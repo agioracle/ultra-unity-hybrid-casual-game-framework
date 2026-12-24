@@ -128,9 +128,11 @@ namespace HCGF.Commerce.Opportunities
     {
         public string PolicyVersion { get; set; } = "policy-v1";
         public int InterstitialCooldownSeconds { get; set; } = 60;
+        public int PostRewardedCooldownSeconds { get; set; } = 45;
         public int InterstitialMaxPerSession { get; set; } = 10;
         public int InterstitialMaxPerDay { get; set; } = 30;
         public int MinLevelForInterstitial { get; set; } = 2;
+        public bool RequireTutorialCompleted { get; set; } = true;
         public string NoAdsEntitlementId { get; set; } = "no_ads";
     }
 }

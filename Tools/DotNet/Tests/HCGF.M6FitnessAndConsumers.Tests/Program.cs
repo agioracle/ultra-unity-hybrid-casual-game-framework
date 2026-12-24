@@ -185,9 +185,11 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             game.Quests.AddProgress("merge_1", 1);
             Assert(game.Quests.Claim("merge_1", 1, RewardSpec.Local("coins", 50), OperationId.Compose("q", "1")).Succeeded, "Quest claim failed");
 
-            // Cap 7 & 8: FrozenQuote Rewarded Ad + Interstitial Decision Trace
+            // Cap 7 & 8: FrozenQuote Rewarded Ad + Post-Rewarded Cooldown + Interstitial Decision Trace
             Assert(game.Ads.ShowQuotedRewardedAsync("rv_double", OperationId.Compose("rv", "1"), "coins", 100, 200).GetAwaiter().GetResult().Succeeded, "Rewarded ad failed");
             Assert(game.Inventory.GetTotal("coins") == 350, $"Expected 350 coins, got {game.Inventory.GetTotal("coins")}");
+            Assert(!game.Ads.EvaluateInterstitial("level_end", "inter_1").Allowed, "PostRewardedCooldown must suppress immediate interstitial");
+            game.Clock.AdvanceMilliseconds(65_000);
             Assert(game.Ads.TryShowInterstitialAsync("level_end", "inter_1").GetAwaiter().GetResult().Succeeded, "Interstitial failed");
 
             // Cap 9 & 10: Dual-Protocol IAP grants no_ads entitlement + paid gems, suppressing future interstitials!

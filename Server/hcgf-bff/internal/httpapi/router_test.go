@@ -158,3 +158,65 @@ func TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation(t *testing.T) {
 		t.Fatalf("refund replay not idempotent: %s", ref2.Body.String())
 	}
 }
+
+func TestSQLitePersistenceAcrossRestart(t *testing.T) {
+	dbPath := t.TempDir() + "/hcgf-bff.sqlite"
+
+	// Boot 1: write session, CAS save via POST /v1/save, Family A IAP, and Family B precreate+push
+	st1, err := store.NewSQLiteStore(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite boot1: %v", err)
+	}
+	r1 := NewRouter(st1, "sec_sqlite")
+	tok := issueToken(t, r1, "com.studio.ultra|app|persist_p1")
+
+	saveRes := doJSON(t, r1, "POST", "/v1/save", tok, map[string]any{"expectedVersion": 0, "payloadBase64": "UEVSU0lTVA=="})
+	if saveRes.Code != http.StatusOK {
+		t.Fatalf("POST /v1/save failed: %d %s", saveRes.Code, saveRes.Body.String())
+	}
+	staleRes := doJSON(t, r1, "POST", "/v1/save", tok, map[string]any{"expectedVersion": 0, "payloadBase64": "U1RBTEU="})
+	if staleRes.Code != http.StatusConflict {
+		t.Fatalf("expected 409 on stale POST /v1/save, got %d", staleRes.Code)
+	}
+
+	iapA := doJSON(t, r1, "POST", "/v1/iap/verify-receipt", tok, map[string]any{
+		"storeId": "apple", "productId": "no_ads_pack", "receiptToken": "sqlite_rcpt_1",
+	})
+	if iapA.Code != http.StatusOK {
+		t.Fatalf("sqlite Family A failed: %d", iapA.Code)
+	}
+	var ordA store.OrderRecord
+	_ = json.Unmarshal(iapA.Body.Bytes(), &ordA)
+	if !st1.HasEntitlement("com.studio.ultra|app|persist_p1", "no_ads") {
+		t.Fatalf("expected no_ads entitlement in sqlite boot1")
+	}
+	if err := st1.Close(); err != nil {
+		t.Fatalf("close sqlite boot1: %v", err)
+	}
+
+	// Boot 2: reopen same SQLite file -> token, save payload, order & entitlement MUST survive restart!
+	st2, err := store.NewSQLiteStore(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite boot2: %v", err)
+	}
+	defer func() { _ = st2.Close() }()
+	r2 := NewRouter(st2, "sec_sqlite")
+
+	getSave := doJSON(t, r2, "GET", "/v1/save", tok, nil)
+	if getSave.Code != http.StatusOK || !bytes.Contains(getSave.Body.Bytes(), []byte("UEVSU0lTVA==")) {
+		t.Fatalf("cloud save did not persist across SQLite restart: %d %s", getSave.Code, getSave.Body.String())
+	}
+	getOrd := doJSON(t, r2, "GET", "/v1/iap/orders/"+ordA.OrderID, tok, nil)
+	if getOrd.Code != http.StatusOK || !bytes.Contains(getOrd.Body.Bytes(), []byte(`"status":"PAID"`)) {
+		t.Fatalf("order did not persist across SQLite restart: %d %s", getOrd.Code, getOrd.Body.String())
+	}
+	if !st2.HasEntitlement("com.studio.ultra|app|persist_p1", "no_ads") {
+		t.Fatalf("entitlement did not persist across SQLite restart")
+	}
+
+	// Refund persists & revokes entitlement
+	ref := doJSON(t, r2, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "sqlite_rev_1"})
+	if ref.Code != http.StatusOK || st2.HasEntitlement("com.studio.ultra|app|persist_p1", "no_ads") {
+		t.Fatalf("sqlite refund revocation failed: %d %s", ref.Code, ref.Body.String())
+	}
+}

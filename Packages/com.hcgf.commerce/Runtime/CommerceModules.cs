@@ -6,6 +6,7 @@ using HCGF.Commerce.Purchases;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Config;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
@@ -43,7 +44,9 @@ namespace HCGF.Commerce
                 r.TryResolve<IRemoteConfigService>(out var rc);
                 r.TryResolve<IOperationTracer>(out var tracer);
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);
-                return new CommercialAdService(prov, save, claims, quotes, ent, consent, clock, bus, rc, tracer, null, fulfill);
+                r.TryResolve<IEnumerable<IAttributionProvider>>(out var attrs);
+                r.TryResolve<ISimulationFaultSource>(out var faults);
+                return new CommercialAdService(prov, save, claims, quotes, ent, consent, clock, bus, rc, tracer, null, fulfill, attrs, faults);
             });
         }
     }
@@ -73,7 +76,9 @@ namespace HCGF.Commerce
                 r.TryResolve<TwoPhaseCommercialReconciler>(out var reconciler);
                 r.TryResolve<IEnumerable<IEntitlementRevocationHandler>>(out var revHandlers);
                 r.TryResolve<IOperationTracer>(out var tracer);
-                return new CommercialPurchaseService(channel, bff, session, save, orders, ents, reconciler, revHandlers, tracer);
+                r.TryResolve<IEnumerable<IAttributionProvider>>(out var attrs);
+                r.TryResolve<ISimulationFaultSource>(out var faults);
+                return new CommercialPurchaseService(channel, bff, session, save, orders, ents, reconciler, revHandlers, tracer, attrs, faults);
             });
         }
     }
@@ -81,6 +86,7 @@ namespace HCGF.Commerce
     [HcgfModule(Id = "hcgf.commerce.cloud", DisplayName = "HCGF Cloud Save & Data Modes", Order = 130, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Commerce)]
     [HcgfRequiresCapability(typeof(IPlayerSession))]
+    [HcgfRequiresCapability(typeof(ICloudSaveTransport))]
     [HcgfProvidesCapability(typeof(CloudSyncService))]
     internal sealed class CommercialCloudModuleInstaller : IHcgfModuleInstaller
     {
@@ -90,7 +96,8 @@ namespace HCGF.Commerce
             {
                 var transport = r.Resolve<ICloudSaveTransport>();
                 var session = r.Resolve<IPlayerSession>();
-                return new CloudSyncService(transport, session);
+                r.TryResolve<ISimulationFaultSource>(out var faults);
+                return new CloudSyncService(transport, session, faults);
             });
         }
     }

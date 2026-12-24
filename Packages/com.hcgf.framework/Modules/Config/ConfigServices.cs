@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
@@ -6,6 +7,7 @@ using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 
 [assembly: HcgfModuleAssembly]
@@ -142,6 +144,77 @@ namespace HCGF.Config
         }
     }
 
+    public sealed class ExperimentAssignmentRecord
+    {
+        public string ExperimentKey { get; set; }
+        public string Variant { get; set; }
+        public string PolicyVersion { get; set; }
+        public bool Exposed { get; set; }
+        public int FirstExposureLevel { get; set; }
+        public long FirstExposureUtcMs { get; set; }
+    }
+
+    /// <summary>
+    /// Persists A/B experiment assignments and first-exposure records across restarts in HotProgress.
+    /// </summary>
+    public sealed class ExperimentSaveModel : ISaveableModel
+    {
+        public const string Key = "hcgf.config.experiments";
+        private readonly Dictionary<string, ExperimentAssignmentRecord> _records =
+            new Dictionary<string, ExperimentAssignmentRecord>(StringComparer.Ordinal);
+
+        public string SaveKey => Key;
+        public int SchemaVersion => 1;
+        public SaveBucket Bucket => SaveBucket.HotProgress;
+        public IReadOnlyDictionary<string, ExperimentAssignmentRecord> Records => _records;
+
+        public void Upsert(ISaveBatch batch, ExperimentAssignmentRecord rec)
+        {
+            if (batch == null || batch.Bucket != SaveBucket.HotProgress)
+                throw new InvalidOperationException("ExperimentSaveModel must mutate inside HotProgress.");
+            _records[rec.ExperimentKey] = rec;
+            batch.MarkDirty(this);
+        }
+
+        public void ResetToDefault() => _records.Clear();
+
+        public void Serialize(IBufferWriter<byte> w)
+        {
+            SaveBinaryIO.WriteInt32(w, _records.Count);
+            foreach (var kv in _records)
+            {
+                var r = kv.Value;
+                SaveBinaryIO.WriteString(w, r.ExperimentKey);
+                SaveBinaryIO.WriteString(w, r.Variant);
+                SaveBinaryIO.WriteString(w, r.PolicyVersion);
+                SaveBinaryIO.WriteBool(w, r.Exposed);
+                SaveBinaryIO.WriteInt32(w, r.FirstExposureLevel);
+                SaveBinaryIO.WriteInt64(w, r.FirstExposureUtcMs);
+            }
+        }
+
+        public void Deserialize(ReadOnlySpan<byte> p, int schemaVersion)
+        {
+            ResetToDefault();
+            var off = 0;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var count) || count < 0) return;
+            for (var i = 0; i < count; i++)
+            {
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var k)) break;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var v)) break;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var pv)) break;
+                if (!SaveBinaryIO.TryReadBool(p, ref off, out var ex)) break;
+                if (!SaveBinaryIO.TryReadInt32(p, ref off, out var lv)) break;
+                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var ts)) break;
+                _records[k] = new ExperimentAssignmentRecord
+                {
+                    ExperimentKey = k, Variant = v, PolicyVersion = pv,
+                    Exposed = ex, FirstExposureLevel = lv, FirstExposureUtcMs = ts
+                };
+            }
+        }
+    }
+
     public sealed class ExperimentDefinition
     {
         public string Key { get; }
@@ -191,6 +264,8 @@ namespace HCGF.Config
         private readonly HashSet<string> _recordedExposures = new HashSet<string>(StringComparer.Ordinal);
         private readonly Func<CancellationToken, UniTask<(string Version, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, bool> Switches)>> _remoteFetcher;
         private readonly Action<string, string, string> _onExposure;
+        private readonly ExperimentSaveModel _experimentStore;
+        private readonly ISaveService _save;
 
         public bool IsFetched { get; private set; }
         public string ActiveVersion { get; private set; } = "static-v0";
@@ -198,10 +273,14 @@ namespace HCGF.Config
 
         public FiveLayerRemoteConfigService(
             Func<CancellationToken, UniTask<(string, IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, bool>)>> remoteFetcher = null,
-            Action<string, string, string> onExposure = null)
+            Action<string, string, string> onExposure = null,
+            ExperimentSaveModel experimentStore = null,
+            ISaveService save = null)
         {
             _remoteFetcher = remoteFetcher;
             _onExposure = onExposure;
+            _experimentStore = experimentStore;
+            _save = save;
         }
 
         public void SetStaticDefault(string key, string value)
@@ -231,7 +310,20 @@ namespace HCGF.Config
         {
             if (definition == null) throw new ArgumentNullException(nameof(definition));
             _experiments[definition.Key] = definition;
-            var variant = AssignDeterministicVariant(definition, playerId.IsValid ? playerId.Value : "anon");
+
+            // Reuse previously persisted variant assignment if present for cross-restart stability!
+            string variant;
+            if (_experimentStore != null && _experimentStore.Records.TryGetValue(definition.Key, out var persisted) && !string.IsNullOrEmpty(persisted.Variant))
+            {
+                variant = persisted.Variant;
+                if (persisted.Exposed) _recordedExposures.Add(definition.Key);
+            }
+            else
+            {
+                variant = AssignDeterministicVariant(definition, playerId.IsValid ? playerId.Value : "anon");
+                PersistExperimentRecord(definition.Key, variant, exposed: false, level: 0, utcMs: 0);
+            }
+
             _assignedVariants[definition.Key] = variant;
 
             if (definition.VariantParameters.TryGetValue(variant, out var overrides))
@@ -326,12 +418,34 @@ namespace HCGF.Config
             return _assignedVariants.TryGetValue(experimentKey.Trim(), out var v) ? v : defaultVariant;
         }
 
-        public void RecordExposure(string experimentKey)
+        public void RecordExposure(string experimentKey) => RecordExposure(experimentKey, currentLevel: 0, utcMs: 0);
+
+        public void RecordExposure(string experimentKey, int currentLevel, long utcMs)
         {
             if (string.IsNullOrWhiteSpace(experimentKey)) return;
             var k = experimentKey.Trim();
             if (!_recordedExposures.Add(k)) return;
-            _onExposure?.Invoke(k, GetVariant(k), ActiveVersion);
+            var variant = GetVariant(k);
+            PersistExperimentRecord(k, variant, exposed: true, level: currentLevel, utcMs: utcMs);
+            _onExposure?.Invoke(k, variant, ActiveVersion);
+        }
+
+        private void PersistExperimentRecord(string key, string variant, bool exposed, int level, long utcMs)
+        {
+            if (_experimentStore == null || _save == null || !_save.IsLoaded) return;
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
+            {
+                _experimentStore.Upsert(batch, new ExperimentAssignmentRecord
+                {
+                    ExperimentKey = key,
+                    Variant = variant,
+                    PolicyVersion = ActiveVersion,
+                    Exposed = exposed,
+                    FirstExposureLevel = level,
+                    FirstExposureUtcMs = utcMs
+                });
+                _save.Commit(batch);
+            }
         }
 
         private static bool IsValidKeyAndValue(string key, string value)
@@ -383,6 +497,7 @@ namespace HCGF.Config
 
     [HcgfModule(Id = "hcgf.config", DisplayName = "HCGF Config & Localization", Order = 30, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Runtime)]
+    [HcgfModuleSave(ExperimentSaveModel.Key, 1)]
     [HcgfProvidesCapability(typeof(IConfigService))]
     [HcgfProvidesCapability(typeof(ILocalizationService))]
     [HcgfProvidesCapability(typeof(IRemoteConfigService))]
@@ -391,6 +506,7 @@ namespace HCGF.Config
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            registrar.RegisterSingletonAsSelfAnd<ExperimentSaveModel, ISaveableModel>();
             registrar.RegisterFactory<IConfigService>(r =>
             {
                 r.TryResolve<IEnumerable<IConfigTableLoader>>(out var loaders);
@@ -402,7 +518,12 @@ namespace HCGF.Config
                 r.TryResolve<IEventBus>(out var bus);
                 return new LocalizationService(bus);
             });
-            registrar.RegisterFactory<FiveLayerRemoteConfigService>(_ => new FiveLayerRemoteConfigService());
+            registrar.RegisterFactory<FiveLayerRemoteConfigService>(r =>
+            {
+                var expStore = r.Resolve<ExperimentSaveModel>();
+                r.TryResolve<ISaveService>(out var save);
+                return new FiveLayerRemoteConfigService(experimentStore: expStore, save: save);
+            });
             registrar.RegisterFactory<IRemoteConfigService>(r => r.Resolve<FiveLayerRemoteConfigService>());
             registrar.RegisterFactory<IExperimentService>(r => r.Resolve<FiveLayerRemoteConfigService>());
         }

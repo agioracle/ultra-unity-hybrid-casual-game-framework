@@ -6,13 +6,19 @@ using Cysharp.Threading.Tasks;
 using HCGF.Analytics;
 using HCGF.Commerce.Ads;
 using HCGF.Commerce.Cloud;
+using HCGF.Commerce.Network;
 using HCGF.Commerce.Opportunities;
 using HCGF.Commerce.Purchases;
+using HCGF.Commerce.Simulation;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Network;
 using HCGF.Contracts.Save;
+using HCGF.Contracts.Time;
+using HCGF.Debug;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
@@ -22,10 +28,12 @@ using HCGF.Kit.Economy;
 using HCGF.Kit.LimitedEvent;
 using HCGF.Kit.Offer;
 using HCGF.Kit.Quest;
+using HCGF.Network;
 using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Events;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
+using HCGF.Runtime.Time;
 
 namespace HCGF.M4Commerce.Tests
 {
@@ -44,6 +52,11 @@ namespace HCGF.M4Commerce.Tests
             Run(nameof(Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation), Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation);
             Run(nameof(Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen), Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen);
             Run(nameof(LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy), LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy);
+            Run(nameof(BatchA_TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset), BatchA_TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset);
+            Run(nameof(BatchA_LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset), BatchA_LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset);
+            Run(nameof(BatchA_Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults), BatchA_Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults);
+            Run(nameof(BatchA_Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce), BatchA_Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce);
+            Run(nameof(BatchA_HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB), BatchA_HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB);
 
             Console.WriteLine($"HCGF Ultra M4 Commerce, Economy, LiveOps & Analytics Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -336,6 +349,273 @@ namespace HCGF.M4Commerce.Tests
             Assert(bp.ClaimTier(1, premiumTrack: true, RewardSpec.Local("coins", 300), OperationId.Compose("bp", "p1")).Succeeded, "BattlePass premium claim failed");
 
             Assert(inv.GetTotal("coins") == 700, $"Expected 50+200+150+300=700 coins, got {inv.GetTotal("coins")}");
+        }
+
+        private static void BatchA_TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset()
+        {
+            var rawClock = new FakeClock { UtcMs = 1_700_000_500_000L, MonoMs = 10_000L };
+            var faults = new RuntimeSimulationFaultSource();
+            var trusted = new TrustedClockService(rawClock, _ => UniTask.FromResult<long?>(1_700_001_000_000L), faults);
+
+            Assert(trusted.TrustState == ClockTrustState.LocalUnverified, "Initial state should be LocalUnverified");
+            // Tamper local wall-clock backwards by 10 minutes -> must flag RollbackDetected and refuse to move backwards!
+            rawClock.UtcMs -= 600_000L;
+            var clamped = trusted.UtcNowMilliseconds;
+            Assert(trusted.TrustState == ClockTrustState.RollbackDetected && clamped == 1_700_000_500_000L,
+                "Wall-clock rollback must be detected and clamped");
+
+            // Anchor to server UTC -> computes serverUtc + monotonic elapsed, immune to further wall-clock tampering!
+            Assert(trusted.RefreshServerAnchorAsync().GetAwaiter().GetResult(), "Server anchor refresh failed");
+            Assert(trusted.TrustState == ClockTrustState.ServerAnchored, "Should be ServerAnchored");
+            rawClock.MonoMs += 5_000L;
+            rawClock.UtcMs = 1_000L; // extreme local clock tamper
+            Assert(trusted.UtcNowMilliseconds == 1_700_001_005_000L, "ServerAnchored clock must advance purely by monotonic delta");
+
+            // Dev fault ClockOffsetMs shifts trusted time for time-travel testing
+            faults.SetSnapshot(new SimulationFaultSnapshot(false, 0, false, false, false, 86_400_000L));
+            Assert(trusted.UtcNowMilliseconds == 1_700_087_405_000L, "ClockOffsetMs did not shift trusted UTC");
+        }
+
+        private static void BatchA_LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset()
+        {
+            using var reg = new LifecycleScopeRegistry();
+            var runDisposed = 0;
+            var txDisposed = 0;
+            var runTok1 = reg.RunScope.Token;
+            reg.RunScope.Track(new ActionDisposable(() => runDisposed++));
+
+            using var windowScope = new ManagedLifetimeScope(LifetimeScopeKind.Window, "shop_window");
+            using var txScope = new ManagedLifetimeScope(LifetimeScopeKind.Transaction, "iap_tx_1");
+            txScope.Track(new ActionDisposable(() => txDisposed++));
+
+            // Closing Window cancels WindowScope ONLY; TransactionScope stays alive!
+            windowScope.Dispose();
+            Assert(windowScope.Token.IsCancellationRequested && !txScope.Token.IsCancellationRequested && txDisposed == 0,
+                "Closing a Window must NEVER cancel an active commercial Transaction!");
+
+            // Starting a new Run cancels & disposes previous RunScope deterministically
+            reg.BeginNewRun();
+            Assert(runTok1.IsCancellationRequested && runDisposed == 1 && !reg.RunScope.Token.IsCancellationRequested,
+                "BeginNewRun must cancel & dispose prior RunScope");
+        }
+
+        private static void BatchA_Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults()
+        {
+            var clock = new FakeClock { UtcMs = 1_700_000_000_000L, MonoMs = 10_000L };
+            var faults = new RuntimeSimulationFaultSource();
+            var store = new InMemoryBucketStore();
+            var session = SignIn("ads_batch_a");
+            var claims = new LocalClaimLedgerModel();
+            var quotes = new FrozenQuoteLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, quotes, inv });
+            save.LoadForCurrentSession();
+
+            var simProv = new DevSimAdMediationProvider(faults);
+            var attr = new RecordingAttribution();
+            var policy = new AdPolicyConfig
+            {
+                MinLevelForInterstitial = 1,
+                RequireTutorialCompleted = true,
+                InterstitialCooldownSeconds = 10,
+                PostRewardedCooldownSeconds = 60
+            };
+            using var ads = new CommercialAdService(
+                simProv, save, claims, quotes,
+                clock: clock, policy: policy,
+                fulfillment: new EconomyFulfillmentPort(inv, clock),
+                attributions: new IAttributionProvider[] { attr }, faults: faults);
+
+            // 1. Novice protection blocks interstitial until TutorialCompleted = true
+            ads.TutorialCompleted = false;
+            var nov = ads.EvaluateInterstitial("lvl_end", "inter_1");
+            Assert(!nov.Allowed && nov.Steps.Any(s => s.RuleName == "TutorialCompleted" && !s.Passed), "TutorialCompleted novice protection failed");
+
+            // 2. Complete tutorial, watch a Rewarded Ad -> forwards revenue to IAttributionProvider AND starts PostRewardedCooldown!
+            ads.TutorialCompleted = true;
+            var rv = ads.ShowQuotedRewardedAsync("rv_bonus", OperationId.Compose("rv", "a1"), "coins", 50).GetAwaiter().GetResult();
+            Assert(rv.Succeeded && inv.GetTotal("coins") == 50 && attr.AdRevenues.Count == 1,
+                "DevSim rewarded ad or Attribution revenue fanout failed");
+
+            var postRv = ads.EvaluateInterstitial("lvl_end", "inter_1");
+            Assert(!postRv.Allowed && postRv.Steps.Any(s => s.RuleName == "PostRewardedCooldown" && !s.Passed),
+                "PostRewardedCooldown failed to suppress interstitial after rewarded ad");
+
+            // 3. Advance past PostRewardedCooldown, enable SimulateOffline -> blocked by live ISimulationFaultSource!
+            clock.MonoMs += 65_000L;
+            faults.SetSnapshot(new SimulationFaultSnapshot(true, 0, false, false, false, 0));
+            var off = ads.EvaluateInterstitial("lvl_end", "inter_1");
+            Assert(!off.Allowed && off.Steps.Any(s => s.RuleName == "ProviderReadiness" && !s.Passed),
+                "Live ISimulationFaultSource.SimulateOffline did not block interstitial");
+        }
+
+        private static void BatchA_Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce()
+        {
+            // Original Ch 18 Fault Playbook:
+            // Purchase -> Server fulfills -> Client response lost -> Crash/Reload -> Switch to Player B -> Switch back to Player A -> RecoverPendingAsync
+            // Assertions: Dispatched ONCE, Granted ONCE to Player A, Player B balance == 0, order acknowledged!
+            var store = new InMemoryBucketStore();
+            var faults = new RuntimeSimulationFaultSource();
+            var bff = new FakeBffClient();
+            var chan = new DevSimPurchaseChannel(faults);
+
+            PlayerSessionService MakeSession(string playerId)
+            {
+                var s = new PlayerSessionService();
+                s.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse(playerId)), true);
+                return s;
+            }
+
+            (CommercialPurchaseService iap, DualLedgerInventoryModel inv, ShardedSaveService save) BootProcess(PlayerSessionService sess)
+            {
+                var claims = new LocalClaimLedgerModel();
+                var pending = new CommercialPendingGrantsModel();
+                var orders = new PendingOrderLedgerModel();
+                var ents = new EntitlementLedgerModel();
+                var inv = new DualLedgerInventoryModel();
+                var save = new ShardedSaveService(store, sess, new ISaveableModel[] { claims, pending, orders, ents, inv });
+                save.LoadForCurrentSession();
+                var rec = new TwoPhaseCommercialReconciler(save, pending, claims, new EconomyFulfillmentPort(inv));
+                var iap = new CommercialPurchaseService(chan, bff, sess, save, orders, ents, rec, faults: faults);
+                return (iap, inv, save);
+            }
+
+            var report = SimulationScenarioRunner.Run("Ch18_PurchaseResponseLost_AccountSwitch_Recovery", faults, new[]
+            {
+                new SimulationStep(
+                    "1. Player A purchases while response/ack drops (ForceBff503 during ack)",
+                    f => chan.SimulateResponseLostAfterStoreSuccess = true,
+                    () =>
+                    {
+                        var sessA = MakeSession("playbook_A");
+                        var (iapA, invA, _) = BootProcess(sessA);
+                        var res = iapA.PurchaseAsync("gems_500").GetAwaiter().GetResult();
+                        // Checkout dispatched once; grant fulfilled locally & queued, ack returned PendingRecovery!
+                        return chan.DispatchCount == 1 && res.IsPendingRecovery && invA.GetBalance("gems").Paid == 100;
+                    }),
+                new SimulationStep(
+                    "2. Crash/Reload as Player B -> RecoverPendingAsync MUST NOT leak A's grant to B",
+                    f => chan.SimulateResponseLostAfterStoreSuccess = false,
+                    () =>
+                    {
+                        var sessB = MakeSession("playbook_B");
+                        var (iapB, invB, _) = BootProcess(sessB);
+                        iapB.RecoverPendingAsync().GetAwaiter().GetResult();
+                        return invB.GetBalance("gems").Paid == 0;
+                    }),
+                new SimulationStep(
+                    "3. Switch back to Player A -> RecoverPendingAsync completes ack idempotently with ZERO double grant",
+                    null,
+                    () =>
+                    {
+                        var sessA2 = MakeSession("playbook_A");
+                        var (iapA2, invA2, _) = BootProcess(sessA2);
+                        var rec = iapA2.RecoverPendingAsync().GetAwaiter().GetResult();
+                        // Replay RecoverPendingAsync a second time -> STILL 100 paid gems, ZERO extra dispatches!
+                        iapA2.RecoverPendingAsync().GetAwaiter().GetResult();
+                        return rec.Succeeded && chan.DispatchCount == 1 && invA2.GetBalance("gems").Paid == 100;
+                    })
+            });
+            Assert(report.Succeeded, "Ch 18 Fault Playbook failed: " + string.Join("; ", report.FailureMessages));
+        }
+
+        private static void BatchA_HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB()
+        {
+            var transport = new GoBffProtocolTransport();
+            var http = new UnityHttpService("https://bff.hcgf.local", transport, maxGetRetries: 1,
+                backoffDelay: (_, __) => UniTask.CompletedTask);
+            var client = new HttpBffClient(http);
+            var scope = "com.studio.ultra|app|http_u1";
+
+            // 1. Auth + Cloud CAS Put v0->v1 + 409 conflict on stale v0 + GetLatest
+            var put1 = client.PutCasAsync(scope, 0, "UEFZMQ==", CancellationToken.None).GetAwaiter().GetResult();
+            Assert(put1.Succeeded && put1.Value.Succeeded && put1.Value.NewVersion == 1, "HttpBffClient PutCas v0->v1 failed");
+
+            var conflict = client.PutCasAsync(scope, 0, "U1RBTEU=", CancellationToken.None).GetAwaiter().GetResult();
+            Assert(conflict.Succeeded && conflict.Value.Conflict && conflict.Value.RemoteDocument.Version == 1, "HttpBffClient 409 conflict parse failed");
+
+            var latest = client.GetLatestAsync(scope, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(latest.Succeeded && latest.Value.Version == 1 && latest.Value.PayloadBase64 == "UEFZMQ==", "HttpBffClient GetLatest failed");
+
+            // 2. Family A verify receipt -> PAID + no_ads + 100 gems
+            var fa = client.VerifyReceiptAsync(scope, "local_1", "no_ads_pack", "rcpt_http_1", CancellationToken.None).GetAwaiter().GetResult();
+            Assert(fa.Succeeded && fa.Value.EntitlementId == "no_ads" && fa.Value.LocalRewards.Items[0].Amount == 100, "HttpBffClient Family A failed");
+
+            // 3. Family B precreate -> PENDING poll -> server push -> PAID poll
+            var pre = client.PrecreateOrderAsync(scope, "gems_500", "wechat_midas", CancellationToken.None).GetAwaiter().GetResult();
+            Assert(pre.Succeeded && !string.IsNullOrEmpty(pre.Value), "HttpBffClient Family B precreate failed");
+            var pollPending = client.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(pollPending.Succeeded && pollPending.Value.IsPendingServerPush, "Expected PENDING before webhook push");
+            transport.ConfirmOrder(pre.Value);
+            var pollPaid = client.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(pollPaid.Succeeded && !pollPaid.Value.IsPendingServerPush && pollPaid.Value.LocalRewards.Items[0].Amount == 500, "Expected PAID 500 gems after push");
+        }
+
+        private sealed class ActionDisposable : IDisposable
+        {
+            private Action _act;
+            public ActionDisposable(Action act) => _act = act;
+            public void Dispose() { _act?.Invoke(); _act = null; }
+        }
+
+        private sealed class RecordingAttribution : IAttributionProvider
+        {
+            public List<AdRevenueInfo> AdRevenues { get; } = new List<AdRevenueInfo>();
+            public List<string> Purchases { get; } = new List<string>();
+            public void ReportAdRevenue(in AdRevenueInfo info) => AdRevenues.Add(info);
+            public void ReportPurchaseRevenue(string productId, double amount, string currency, string transactionId) => Purchases.Add(productId);
+        }
+
+        private sealed class GoBffProtocolTransport : IHttpTransport
+        {
+            private readonly Dictionary<string, (long Ver, string Payload)> _saves = new Dictionary<string, (long, string)>();
+            private readonly Dictionary<string, string> _orderStatus = new Dictionary<string, string>();
+            private string _activeScope;
+
+            public void ConfirmOrder(string orderId) => _orderStatus[orderId] = "PAID";
+
+            public UniTask<HttpResponse> SendAsync(HttpTransportRequest req, CancellationToken ct)
+            {
+                if (req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(req.JsonBody ?? "", "\"scopeId\":\"([^\"]+)\"");
+                    _activeScope = m.Groups[1].Value;
+                    return UniTask.FromResult(new HttpResponse(200, "{\"token\":\"tok_http_test\",\"scopeId\":\"" + _activeScope + "\"}"));
+                }
+                if (!req.Headers.TryGetValue("Authorization", out var auth) || !auth.StartsWith("Bearer tok_http_test", StringComparison.Ordinal))
+                    return UniTask.FromResult(new HttpResponse(401, "{\"error\":\"unauthorized\"}", "401"));
+
+                if (req.Url.EndsWith("/v1/save", StringComparison.Ordinal) && req.Method == "GET")
+                {
+                    _saves.TryGetValue(_activeScope, out var cur);
+                    return UniTask.FromResult(new HttpResponse(200, $"{{\"scopeId\":\"{_activeScope}\",\"version\":{cur.Ver},\"payloadBase64\":\"{cur.Payload ?? ""}\"}}"));
+                }
+                if (req.Url.EndsWith("/v1/save", StringComparison.Ordinal) && req.Method == "POST")
+                {
+                    var ev = long.Parse(System.Text.RegularExpressions.Regex.Match(req.JsonBody, "\"expectedVersion\":(\\d+)").Groups[1].Value);
+                    var pay = System.Text.RegularExpressions.Regex.Match(req.JsonBody, "\"payloadBase64\":\"([^\"]*)\"").Groups[1].Value;
+                    _saves.TryGetValue(_activeScope, out var cur);
+                    if (cur.Ver != ev)
+                        return UniTask.FromResult(new HttpResponse(409, $"{{\"error\":\"version_conflict\",\"remote\":{{\"version\":{cur.Ver},\"payloadBase64\":\"{cur.Payload ?? ""}\"}}}}", "409"));
+                    var next = (cur.Ver + 1, pay);
+                    _saves[_activeScope] = next;
+                    return UniTask.FromResult(new HttpResponse(200, $"{{\"scopeId\":\"{_activeScope}\",\"version\":{next.Item1},\"payloadBase64\":\"{next.pay}\"}}"));
+                }
+                if (req.Url.EndsWith("/v1/iap/verify-receipt", StringComparison.Ordinal))
+                    return UniTask.FromResult(new HttpResponse(200, "{\"orderId\":\"ordA_http1\",\"status\":\"PAID\",\"entitlementId\":\"no_ads\",\"grantItemId\":\"gems\",\"grantAmount\":100}"));
+                if (req.Url.EndsWith("/v1/iap/precreate", StringComparison.Ordinal))
+                {
+                    _orderStatus["ordB_http1"] = "PENDING";
+                    return UniTask.FromResult(new HttpResponse(200, "{\"orderId\":\"ordB_http1\",\"status\":\"PENDING\",\"grantItemId\":\"gems\",\"grantAmount\":500}"));
+                }
+                if (req.Url.Contains("/v1/iap/orders/"))
+                {
+                    var oid = req.Url.Substring(req.Url.LastIndexOf('/') + 1);
+                    var st = _orderStatus.TryGetValue(oid, out var s) ? s : "PENDING";
+                    return UniTask.FromResult(new HttpResponse(200, $"{{\"orderId\":\"{oid}\",\"status\":\"{st}\",\"grantItemId\":\"gems\",\"grantAmount\":500}}"));
+                }
+                return UniTask.FromResult(new HttpResponse(404, "{\"error\":\"not_found\"}", "404"));
+            }
         }
 
         private static PlayerSessionService SignIn(string id)

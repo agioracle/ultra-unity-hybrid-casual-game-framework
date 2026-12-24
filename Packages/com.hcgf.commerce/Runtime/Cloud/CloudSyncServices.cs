@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
@@ -64,20 +65,24 @@ namespace HCGF.Commerce.Cloud
     {
         private readonly ICloudSaveTransport _transport;
         private readonly IPlayerSession _session;
+        private readonly ISimulationFaultSource _faults;
 
         public DataAuthorityMode Mode { get; set; } = DataAuthorityMode.ModeB_LocalFirstCloudProgress;
         public long LastKnownServerVersion { get; private set; }
 
-        public CloudSyncService(ICloudSaveTransport transport, IPlayerSession session)
+        public CloudSyncService(ICloudSaveTransport transport, IPlayerSession session, ISimulationFaultSource faults = null)
         {
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
             _session = session ?? throw new ArgumentNullException(nameof(session));
+            _faults = faults;
         }
 
         public async UniTask<OperationResult<CloudSaveDocument>> PullAsync(CancellationToken ct = default)
         {
             if (Mode == DataAuthorityMode.ModeA_PureOffline)
                 return OperationResult<CloudSaveDocument>.Completed(default, "offline_noop");
+            if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NetworkUnavailable);
             if (!_session.Current.IsReady)
                 return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NotReady);
 
@@ -93,6 +98,8 @@ namespace HCGF.Commerce.Cloud
         {
             if (Mode == DataAuthorityMode.ModeA_PureOffline)
                 return OperationResult<long>.Completed(LastKnownServerVersion, "offline_noop");
+            if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                return OperationResult<long>.Unavailable(ErrorCode.NetworkUnavailable);
             if (!_session.Current.IsReady)
                 return OperationResult<long>.Unavailable(ErrorCode.NotReady);
 

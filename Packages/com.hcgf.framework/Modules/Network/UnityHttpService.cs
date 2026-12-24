@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Network;
 
@@ -136,6 +137,7 @@ namespace HCGF.Network
         private readonly int _timeoutSeconds;
         private readonly int _maxGetRetries;
         private readonly Func<int, CancellationToken, UniTask> _backoffDelay;
+        private readonly ISimulationFaultSource _faultSource;
         private readonly Dictionary<string, string> _defaultHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public UnityHttpService(
@@ -143,13 +145,15 @@ namespace HCGF.Network
             IHttpTransport transport = null,
             int timeoutSeconds = 15,
             int maxGetRetries = 2,
-            Func<int, CancellationToken, UniTask> backoffDelay = null)
+            Func<int, CancellationToken, UniTask> backoffDelay = null,
+            ISimulationFaultSource faultSource = null)
         {
             _baseOrigin = string.IsNullOrWhiteSpace(baseOriginUrl) ? null : new Uri(baseOriginUrl, UriKind.Absolute);
             _transport = transport ?? new UnityWebRequestTransport();
             _timeoutSeconds = Math.Max(1, timeoutSeconds);
             _maxGetRetries = Math.Max(0, maxGetRetries);
             _backoffDelay = backoffDelay;
+            _faultSource = faultSource;
         }
 
         public void SetDefaultHeader(string name, string value)
@@ -186,6 +190,18 @@ namespace HCGF.Network
             // Snapshot URL and sanitized headers BEFORE first await (prevents cross-account token bleed)
             var url = HttpSecurityPolicy.ResolveUrl(_baseOrigin, urlOrPath);
             var headerSnapshot = HttpSecurityPolicy.BuildSafeHeaderSnapshot(_baseOrigin, url, _defaultHeaders, headers);
+
+            // Live Dev Simulation Fault Injection (zero-cost no-op when inactive / Release)
+            if (_faultSource != null && _faultSource.IsActive)
+            {
+                var snap = _faultSource.Current;
+                if (snap.ArtificialLatencyMs > 0)
+                    await UniTask.Delay(TimeSpan.FromMilliseconds(snap.ArtificialLatencyMs), cancellationToken: ct);
+                if (snap.SimulateOffline)
+                    return new HttpResponse(0, string.Empty, "simulated_offline");
+                if (snap.ForceBff503)
+                    return new HttpResponse(503, "{\"error\":\"simulated_503\"}", "simulated_503");
+            }
 
             var attempt = 0;
             while (true)
@@ -255,7 +271,11 @@ namespace HCGF.Network
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterFactory<IHttpService>(_ => new UnityHttpService());
+            registrar.RegisterFactory<IHttpService>(r =>
+            {
+                r.TryResolve<ISimulationFaultSource>(out var faults);
+                return new UnityHttpService(faultSource: faults);
+            });
         }
     }
 }

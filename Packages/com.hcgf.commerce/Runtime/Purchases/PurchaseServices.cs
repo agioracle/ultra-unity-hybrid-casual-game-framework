@@ -5,11 +5,13 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
+using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
 
 namespace HCGF.Commerce.Purchases
@@ -183,9 +185,14 @@ namespace HCGF.Commerce.Purchases
         private readonly EntitlementLedgerModel _entitlements;
         private readonly TwoPhaseCommercialReconciler _reconciler;
         private readonly IReadOnlyList<IEntitlementRevocationHandler> _revocationHandlers;
+        private readonly IReadOnlyList<IAttributionProvider> _attributions;
+        private readonly ISimulationFaultSource _faults;
         private readonly IOperationTracer _tracer;
 
-        public StorePaymentCapability PaymentCapability => _channel.PaymentCapability;
+        public StorePaymentCapability PaymentCapability =>
+            _faults != null && _faults.IsActive && _faults.Current.WeChatIosPaymentDisabled
+                ? StorePaymentCapability.Disabled
+                : _channel.PaymentCapability;
 
         public CommercialPurchaseService(
             IPurchaseChannel channel,
@@ -196,7 +203,9 @@ namespace HCGF.Commerce.Purchases
             EntitlementLedgerModel entitlements,
             TwoPhaseCommercialReconciler reconciler = null,
             IEnumerable<IEntitlementRevocationHandler> revocationHandlers = null,
-            IOperationTracer tracer = null)
+            IOperationTracer tracer = null,
+            IEnumerable<IAttributionProvider> attributions = null,
+            ISimulationFaultSource faults = null)
         {
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
             _bff = bff ?? throw new ArgumentNullException(nameof(bff));
@@ -207,13 +216,15 @@ namespace HCGF.Commerce.Purchases
             _reconciler = reconciler;
             _revocationHandlers = revocationHandlers == null ? Array.Empty<IEntitlementRevocationHandler>() : new List<IEntitlementRevocationHandler>(revocationHandlers);
             _tracer = tracer;
+            _attributions = attributions == null ? Array.Empty<IAttributionProvider>() : new List<IAttributionProvider>(attributions);
+            _faults = faults;
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
         {
             if (!_session.Current.IsReady)
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
-            if (_channel.PaymentCapability == StorePaymentCapability.Disabled)
+            if (PaymentCapability == StorePaymentCapability.Disabled)
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.PlatformUnsupported);
             return _channel.CheckReadiness(operation);
         }
@@ -353,6 +364,7 @@ namespace HCGF.Commerce.Purchases
             }
             order.Acknowledged = true;
             PersistOrder(order);
+            MultiProviderFanout.InvokeEach(_attributions, a => a.ReportPurchaseRevenue(order.ProductId, 0.0, "USD", order.OrderId));
             _tracer?.Record(opId, "order_completed", order.ProductId);
             return OperationResult.Completed(order.OrderId);
         }

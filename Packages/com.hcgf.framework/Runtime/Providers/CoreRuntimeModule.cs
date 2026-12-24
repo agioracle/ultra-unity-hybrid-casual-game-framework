@@ -7,6 +7,8 @@ using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
+using HCGF.Contracts.Time;
+using HCGF.Contracts.Debug;
 using HCGF.Kernel.Time;
 using HCGF.Runtime.Assets;
 using HCGF.Runtime.Bootstrap;
@@ -14,6 +16,7 @@ using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Events;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
+using HCGF.Runtime.Time;
 
 [assembly: HcgfModuleAssembly]
 [assembly: HcgfProviderAssembly]
@@ -86,11 +89,20 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(IMemoryPressureService))]
     [HcgfProvidesCapability(typeof(IOperationTracer))]
     [HcgfProvidesCapability(typeof(IModuleReadinessRegistry))]
+    [HcgfProvidesCapability(typeof(ITrustedClock))]
+    [HcgfProvidesCapability(typeof(LifecycleScopeRegistry))]
     internal sealed class CoreRuntimeModule : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingleton<RuntimeSystemClock, IClock>();
+            registrar.RegisterFactory<ITrustedClock>(resolver =>
+            {
+                var baseClock = resolver.Resolve<IClock>();
+                resolver.TryResolve<ISimulationFaultSource>(out var faults);
+                return new TrustedClockService(baseClock, null, faults);
+            });
+            registrar.RegisterSingleton<LifecycleScopeRegistry>();
             registrar.RegisterSingletonAsSelfAnd<StructEventBus, IEventBus>();
             registrar.RegisterSingletonAsSelfAnd<PlayerSessionService, IPlayerSession>();
             registrar.RegisterSingletonAsSelfAnd<CapabilityReadinessService, IModuleReadinessRegistry>();

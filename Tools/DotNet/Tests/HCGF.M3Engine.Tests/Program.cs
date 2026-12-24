@@ -8,6 +8,7 @@ using HCGF.Adapter.YooAsset;
 using HCGF.Audio;
 using HCGF.Config;
 using HCGF.Contracts.Config;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
@@ -40,7 +41,9 @@ namespace HCGF.M3Engine.Tests
             Run(nameof(Config_AtomicLoadAndCrossTableRefValidation), Config_AtomicLoadAndCrossTableRefValidation);
             Run(nameof(Localization_FallbackChainAndChangeEvent), Localization_FallbackChainAndChangeEvent);
             Run(nameof(RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments), RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments);
+            Run(nameof(RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure), RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure);
             Run(nameof(Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry), Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry);
+            Run(nameof(Network_UnityHttpService_HonorsLiveSimulationFaultSource), Network_UnityHttpService_HonorsLiveSimulationFaultSource);
             Run(nameof(Platform_MiniGameSyncBucketStore_RoundTripAndHostError), Platform_MiniGameSyncBucketStore_RoundTripAndHostError);
             Run(nameof(UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue), UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue);
             Run(nameof(Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory), Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory);
@@ -118,6 +121,62 @@ namespace HCGF.M3Engine.Tests
             svc.RecordExposure("exp_reward");
             svc.RecordExposure("exp_reward");
             Assert(exposures.Count == 1, "Exposure must be deduplicated");
+        }
+
+        private static void RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure()
+        {
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("exp_p1")), true);
+            var clock = new TestClock { MonoMs = 500 };
+
+            // Boot 1: assign experiment, record exposure at level 3
+            var expModel1 = new ExperimentSaveModel();
+            var save1 = new ShardedSaveService(store, session, new ISaveableModel[] { expModel1 });
+            save1.LoadForCurrentSession();
+            var svc1 = new FiveLayerRemoteConfigService(experimentStore: expModel1, save: save1);
+            var def = new ExperimentDefinition("exp_shop_v1", new[] { "A", "B" }, new[] { 50, 50 });
+            svc1.RegisterExperiment(def, PlayerId.Parse("exp_p1"));
+            var assigned = svc1.GetVariant("exp_shop_v1");
+            svc1.RecordExposure("exp_shop_v1", currentLevel: 3, utcMs: clock.UtcNowMilliseconds);
+
+            // Boot 2: reload from same bucket store -> variant AND first-exposure level persist across restart!
+            var expModel2 = new ExperimentSaveModel();
+            var save2 = new ShardedSaveService(store, session, new ISaveableModel[] { expModel2 });
+            save2.LoadForCurrentSession();
+            Assert(expModel2.Records.TryGetValue("exp_shop_v1", out var record) &&
+                   record.Variant == assigned && record.Exposed && record.FirstExposureLevel == 3 &&
+                   record.FirstExposureUtcMs == clock.UtcNowMilliseconds,
+                "ExperimentSaveModel did not persist assignment & first-exposure level across restart");
+
+            // Re-registering with altered weights MUST keep persisted variant sticky!
+            var svc2 = new FiveLayerRemoteConfigService(experimentStore: expModel2, save: save2);
+            var altered = new ExperimentDefinition("exp_shop_v1", new[] { "A", "B" }, new[] { 0, 100 });
+            svc2.RegisterExperiment(altered, PlayerId.Parse("exp_p1"));
+            Assert(svc2.GetVariant("exp_shop_v1") == assigned, "Persisted experiment variant was overwritten instead of staying sticky!");
+        }
+
+        private static void Network_UnityHttpService_HonorsLiveSimulationFaultSource()
+        {
+            var transport = new StubTransport();
+            var faults = new StubFaultSource();
+            var http = new UnityHttpService("https://api.example.com", transport, maxGetRetries: 0, faultSource: faults);
+
+            faults.Active = true;
+            faults.Snapshot = new SimulationFaultSnapshot(true, 0, false, false, false, 0);
+            var off = http.GetAsync("/v1/ping").GetAwaiter().GetResult();
+            Assert(!off.IsSuccess && off.StatusCode == 0 && off.Error == "simulated_offline" && transport.Requests.Count == 0,
+                "SimulateOffline must short-circuit before transport");
+
+            faults.Snapshot = new SimulationFaultSnapshot(false, 0, true, false, false, 0);
+            var f503 = http.GetAsync("/v1/ping").GetAwaiter().GetResult();
+            Assert(!f503.IsSuccess && f503.StatusCode == 503 && f503.Error == "simulated_503",
+                "ForceBff503 must return 503");
+
+            faults.Active = false;
+            transport.QueueResponse(new HttpResponse(200, "{\"ok\":true}"));
+            var ok = http.GetAsync("/v1/ping").GetAwaiter().GetResult();
+            Assert(ok.IsSuccess && transport.Requests.Count == 1, "Clearing fault must restore transport");
         }
 
         private static void Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry()
@@ -301,11 +360,20 @@ namespace HCGF.M3Engine.Tests
                 CopyDir(tpl, Path.Combine(tmp, "Sources/ConfigSource/JSON"));
 
                 var exp = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: false);
-                Assert(exp.Succeeded && exp.GeneratedFiles.Count == 3, "JSON export failed: " + string.Join("; ", exp.Errors));
+                Assert(exp.Succeeded && exp.GeneratedFiles.Count == 7,
+                    $"JSON export expected 7 files (3 .g.cs + 2 Tables/*.json + 2 Localization/*.json), got {exp.GeneratedFiles.Count}: " + string.Join("; ", exp.Errors));
 
-                // Verify client projection excludes server-only field 'ServerAuditWeight'
+                // Verify client projection excludes server-only field 'ServerAuditWeight' AND .g.cs has ZERO hardcoded data rows!
                 var itemCs = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Core/Configs/Generated/ItemConfig.g.cs"));
                 Assert(itemCs.Contains("NameKey") && !itemCs.Contains("ServerAuditWeight"), "c/s projection failed");
+                Assert(itemCs.Contains("IReadOnlyList<ItemConfigRow>") && !itemCs.Contains("\"item_coins\""),
+                    "Generated .g.cs must be pure schema POCO without hardcoded data rows!");
+
+                var itemJson = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Configs/Tables/ItemConfig.json"));
+                Assert(itemJson.Contains("\"coins\"") && !itemJson.Contains("ServerAuditWeight"),
+                    "Exported runtime Tables/ItemConfig.json missing data or leaked ServerAuditWeight");
+                var zhJson = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Configs/Localization/zh-CN.json"));
+                Assert(zhJson.Contains("金币"), "Exported runtime Localization/zh-CN.json missing zh-CN entry");
 
                 // Drift check passes cleanly right after export
                 Assert(ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: true).Succeeded, "--check must pass");
@@ -468,6 +536,15 @@ namespace HCGF.M3Engine.Tests
             public long UtcNowMilliseconds => 1700000000000L;
             public long MonoMs;
             public long MonotonicMilliseconds => MonoMs;
+        }
+
+        private sealed class StubFaultSource : ISimulationFaultSource
+        {
+            public bool Active;
+            public SimulationFaultSnapshot Snapshot;
+            public bool IsActive => Active;
+            public SimulationFaultSnapshot Current => Snapshot;
+            public bool TryGetActiveFault(string domain, out string faultKey) { faultKey = null; return false; }
         }
 
         private static string FindRepoRoot()

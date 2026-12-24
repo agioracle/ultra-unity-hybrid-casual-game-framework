@@ -45,7 +45,31 @@ type ProductCatalogItem struct {
 	GrantAmount   int64
 }
 
-// Store abstracts persistence (MemoryStore for zero-setup tests, SQLite/PostgreSQL in production).
+// Repository is the persistence boundary implemented by MemoryStore and SQLiteStore.
+type Repository interface {
+	IssueSession(scopeID string) (string, error)
+	ResolveSession(token string) (string, bool)
+	GetSave(scopeID string) (CloudSaveRecord, bool)
+	PutSaveCAS(scopeID string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)
+	MigrateGuest(fromScope, toScope, migrationID string) error
+	VerifyReceiptFamilyA(scopeID, storeID, productID, receiptToken string) (*OrderRecord, error)
+	PrecreateOrderFamilyB(scopeID, storeID, productID string) (*OrderRecord, error)
+	ConfirmOrderPushFamilyB(orderID string) (*OrderRecord, error)
+	GetOrder(orderID string) (*OrderRecord, bool)
+	ProcessRefund(scopeID, orderID, revocationID string) (bool, error)
+	HasEntitlement(scopeID, entitlementID string) bool
+	Close() error
+}
+
+func defaultCatalog() map[string]ProductCatalogItem {
+	return map[string]ProductCatalogItem{
+		"no_ads_pack":  {ProductID: "no_ads_pack", EntitlementID: "no_ads", GrantItemID: "gems", GrantAmount: 100},
+		"starter_pack": {ProductID: "starter_pack", EntitlementID: "starter_pack", GrantItemID: "coins", GrantAmount: 2000},
+		"gems_500":     {ProductID: "gems_500", GrantItemID: "gems", GrantAmount: 500},
+	}
+}
+
+// Store is an in-memory Repository implementation for zero-setup local tests.
 type Store struct {
 	mu           sync.Mutex
 	sessions     map[string]string          // token -> scopeId
@@ -67,13 +91,11 @@ func NewMemoryStore() *Store {
 		receiptIndex: make(map[string]string),
 		entitlements: make(map[string]map[string]bool),
 		revocations:  make(map[string]bool),
-		catalog: map[string]ProductCatalogItem{
-			"no_ads_pack":  {ProductID: "no_ads_pack", EntitlementID: "no_ads", GrantItemID: "gems", GrantAmount: 100},
-			"starter_pack": {ProductID: "starter_pack", EntitlementID: "starter_pack", GrantItemID: "coins", GrantAmount: 2000},
-			"gems_500":     {ProductID: "gems_500", GrantItemID: "gems", GrantAmount: 500},
-		},
+		catalog:      defaultCatalog(),
 	}
 }
+
+func (s *Store) Close() error { return nil }
 
 func (s *Store) IssueSession(scopeID string) (string, error) {
 	scopeID = strings.TrimSpace(scopeID)

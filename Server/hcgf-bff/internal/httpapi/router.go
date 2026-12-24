@@ -9,7 +9,7 @@ import (
 	"github.com/hcgf/hcgf-bff/internal/store"
 )
 
-func NewRouter(st *store.Store, webhookSecret string) *gin.Engine {
+func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -58,7 +58,7 @@ func NewRouter(st *store.Store, webhookSecret string) *gin.Engine {
 		c.JSON(http.StatusOK, rec)
 	})
 
-	r.PUT("/v1/save", func(c *gin.Context) {
+	putSaveHandler := func(c *gin.Context) {
 		scope, ok := auth(c)
 		if !ok {
 			return
@@ -81,7 +81,9 @@ func NewRouter(st *store.Store, webhookSecret string) *gin.Engine {
 			return
 		}
 		c.JSON(http.StatusOK, rec)
-	})
+	}
+	r.PUT("/v1/save", putSaveHandler)
+	r.POST("/v1/save", putSaveHandler)
 
 	r.POST("/v1/account/migrate-guest", func(c *gin.Context) {
 		toScope, ok := auth(c)

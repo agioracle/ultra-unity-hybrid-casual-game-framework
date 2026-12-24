@@ -8,12 +8,14 @@ using HCGF.Commerce.Purchases;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Config;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
+using HCGF.Runtime.Lifecycle;
 
 namespace HCGF.Commerce.Ads
 {
@@ -144,7 +146,7 @@ namespace HCGF.Commerce.Ads
     /// - Honest Unconfirmed status when interrupted without provider receipt
     /// - Banner visibility control suppressed by NoAds entitlement
     /// </summary>
-    public sealed class CommercialAdService : IAdService
+    public sealed class CommercialAdService : IAdService, IDisposable
     {
         private readonly IAdMediationProvider _provider;
         private readonly ISaveService _save;
@@ -158,14 +160,18 @@ namespace HCGF.Commerce.Ads
         private readonly IOperationTracer _tracer;
         private readonly AdPolicyConfig _policy;
         private readonly IRewardFulfillmentPort _fulfillment;
+        private readonly IReadOnlyList<IAttributionProvider> _attributions;
+        private readonly ISimulationFaultSource _faults;
 
         private bool _isShowing;
         private long _lastInterstitialMs = long.MinValue;
+        private long _lastRewardedMs = long.MinValue;
         private int _sessionInterstitialCount;
         private int _dailyInterstitialCount;
         private long _dailyBucketDay = -1;
         public bool IsBannerVisible { get; private set; }
         public int CurrentPlayerLevel { get; set; } = 10;
+        public bool TutorialCompleted { get; set; } = true;
 
         public CommercialAdService(
             IAdMediationProvider provider,
@@ -179,7 +185,9 @@ namespace HCGF.Commerce.Ads
             IRemoteConfigService remoteConfig = null,
             IOperationTracer tracer = null,
             AdPolicyConfig policy = null,
-            IRewardFulfillmentPort fulfillment = null)
+            IRewardFulfillmentPort fulfillment = null,
+            IEnumerable<IAttributionProvider> attributions = null,
+            ISimulationFaultSource faults = null)
         {
             _provider = provider ?? throw new ArgumentNullException(nameof(provider));
             _save = save ?? throw new ArgumentNullException(nameof(save));
@@ -193,10 +201,23 @@ namespace HCGF.Commerce.Ads
             _tracer = tracer;
             _policy = policy ?? new AdPolicyConfig();
             _fulfillment = fulfillment;
+            _attributions = attributions == null ? Array.Empty<IAttributionProvider>() : new List<IAttributionProvider>(attributions);
+            _faults = faults;
+            _provider.RevenueObserved += OnProviderRevenueObserved;
         }
+
+        private void OnProviderRevenueObserved(AdRevenueInfo info)
+        {
+            var copy = info;
+            MultiProviderFanout.InvokeEach(_attributions, a => a.ReportAdRevenue(in copy));
+        }
+
+        public void Dispose() => _provider.RevenueObserved -= OnProviderRevenueObserved;
 
         public CapabilityReadiness CheckReadiness(string operation = null)
         {
+            if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.NetworkUnavailable);
             if (_remoteConfig != null && _remoteConfig.IsEmergencyStopped("kill_ads"))
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.Disabled);
             if (_consent != null && !_consent.AllowsThirdPartySdks)
@@ -233,12 +254,16 @@ namespace HCGF.Commerce.Ads
             Check("EmergencySwitch", _remoteConfig == null || !_remoteConfig.IsEmergencyStopped("kill_ads"), "kill_ads");
             Check("PrivacyConsent", _consent == null || _consent.AllowsThirdPartySdks, _consent?.CurrentState.ToString() ?? "Implicit");
             Check("NoAdsEntitlement", !HasNoAds(), _policy.NoAdsEntitlementId);
+            Check("TutorialCompleted", !_policy.RequireTutorialCompleted || TutorialCompleted, TutorialCompleted ? "completed" : "tutorial_active");
             Check("MinLevel", CurrentPlayerLevel >= _policy.MinLevelForInterstitial, $"level={CurrentPlayerLevel}>={_policy.MinLevelForInterstitial}");
             Check("Reentrancy", !_isShowing, _isShowing ? "busy" : "idle");
 
             var nowMs = _clock?.MonotonicMilliseconds ?? 0L;
             var cooldownOk = _lastInterstitialMs == long.MinValue || (nowMs - _lastInterstitialMs) >= _policy.InterstitialCooldownSeconds * 1000L;
             Check("Cooldown", cooldownOk, $"cooldownSec={_policy.InterstitialCooldownSeconds}");
+
+            var postRewardedOk = _lastRewardedMs == long.MinValue || (nowMs - _lastRewardedMs) >= _policy.PostRewardedCooldownSeconds * 1000L;
+            Check("PostRewardedCooldown", postRewardedOk, $"postRewardedSec={_policy.PostRewardedCooldownSeconds}");
 
             RefreshDayBucket();
             Check("SessionCap", _sessionInterstitialCount < _policy.InterstitialMaxPerSession, $"{_sessionInterstitialCount}/{_policy.InterstitialMaxPerSession}");
@@ -405,6 +430,7 @@ namespace HCGF.Commerce.Ads
             }
 
             UpdateQuoteState(operationId.Value, FrozenQuoteState.Fulfilled);
+            _lastRewardedMs = _clock?.MonotonicMilliseconds ?? 0L;
             _tracer?.Record(operationId, "quote_fulfilled", $"{quote.BaseItemId}:{frozenTotal}");
             return OperationResult.Completed(operationId.Value);
         }

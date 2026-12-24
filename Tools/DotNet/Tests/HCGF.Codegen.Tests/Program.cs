@@ -44,6 +44,7 @@ namespace HCGF.Codegen.Tests
             Run(nameof(M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004), M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004);
             Run(nameof(M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling), M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling);
             Run(nameof(M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges), M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges);
+            Run(nameof(BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked), BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -553,7 +554,8 @@ using HCGF.Contracts.Modules;
             CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(commComp, out var commOut, out var commDiags);
             AssertNoErrors(commDiags);
             using var commMs = new MemoryStream();
-            Assert(commOut.Emit(commMs).Success, "HCGF.Commerce emit failed");
+            var commEmit = commOut.Emit(commMs);
+            Assert(commEmit.Success, "HCGF.Commerce emit failed:\n" + string.Join("\n", commEmit.Diagnostics));
             var commRef = MetadataReference.CreateFromImage(commMs.ToArray());
 
             var econFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.kits.liveops/Economy"), "*.cs", SearchOption.AllDirectories);
@@ -566,10 +568,11 @@ using HCGF.Contracts.Modules;
             Assert(econOut.Emit(econMs).Success, "HCGF.Kit.Economy emit failed");
             var econRef = MetadataReference.CreateFromImage(econMs.ToArray());
 
-            // Production ad + IAP providers (simulating native adapter installation)
+            // Production ad + IAP + Cloud providers (simulating native adapter installation)
             var prodAdapters = CompileWithStageA("Test.ProdAdapters", @"
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Commerce;
+using HCGF.Commerce.Cloud;
 [assembly: HcgfProviderAssembly]
 namespace Test.ProdAdapters
 {
@@ -577,7 +580,9 @@ namespace Test.ProdAdapters
     internal sealed class AdsP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
     [HcgfProvider(Contract = typeof(IPurchaseChannel), Id = ""prod.iap"", Kind = ProviderKind.Production)]
     internal sealed class IapP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
-}");
+    [HcgfProvider(Contract = typeof(ICloudSaveTransport), Id = ""prod.cloud"", Kind = ProviderKind.Production)]
+    internal sealed class CloudP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+}", new[] { rtRef, commRef });
 
             // 1. IAA Composition (deactivate IAP & Cloud, keep Ads + Runtime)
             var (iaaSrc, iaaDiags) = RunStageB("Game.Bootstrap", @"
@@ -602,10 +607,59 @@ using HCGF.Contracts.Modules;
             Assert(hybSrc.Contains("TryInstallModule(\"hcgf.kit.economy\""), "Hybrid missing economy");
         }
 
-        private static MetadataReference CompileWithStageA(string asmName, string source)
+        private static void BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.commerce/Runtime")))
+                dir = dir.Parent;
+            Assert(dir != null, "Could not locate repo root");
+            var repoRoot = dir.FullName;
+
+            var rtFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), "*.cs", SearchOption.AllDirectories);
+            var rtComp = CSharpCompilation.Create("HCGF.Runtime",
+                rtFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
+                BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(rtComp, out var rtOut, out var rtDiags);
+            AssertNoErrors(rtDiags);
+            using var rtMs = new MemoryStream();
+            Assert(rtOut.Emit(rtMs).Success, "HCGF.Runtime emit failed");
+            var rtRef = MetadataReference.CreateFromImage(rtMs.ToArray());
+
+            var commFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.commerce/Runtime"), "*.cs", SearchOption.AllDirectories);
+            var commComp = CSharpCompilation.Create("HCGF.Commerce",
+                commFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
+                BaseRefs().Concat(new[] { rtRef }), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(commComp, out var commOut, out var commDiags);
+            AssertNoErrors(commDiags);
+            using var commMs = new MemoryStream();
+            var commEmit = commOut.Emit(commMs);
+            Assert(commEmit.Success, "HCGF.Commerce emit failed:\n" + string.Join("\n", commEmit.Diagnostics));
+            var commRef = MetadataReference.CreateFromImage(commMs.ToArray());
+
+            // 1. In UNITY_EDITOR with zero external SDKs, DevSim providers auto-satisfy Ads/IAP/Cloud!
+            var (edSrc, edDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+", new[] { rtRef, commRef }, new[] { "UNITY_EDITOR" });
+            AssertNoErrors(edDiags);
+            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.ads.sim\""), "Editor missing hcgf.ads.sim");
+            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.iap.sim\""), "Editor missing hcgf.iap.sim");
+            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.cloud.sim\""), "Editor missing hcgf.cloud.sim");
+
+            // 2. In Android Release (no UNITY_EDITOR / DEVELOPMENT_BUILD), DevSim providers CANNOT ship -> fails with HCGF006!
+            var (relSrc, relDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+", new[] { rtRef, commRef }, new[] { "UNITY_ANDROID" });
+            AssertHasDiag(relDiags, "HCGF006");
+            Assert(!relSrc.Contains("hcgf.ads.sim"), "Release must NEVER wire DevSim providers");
+        }
+
+        private static MetadataReference CompileWithStageA(string asmName, string source, MetadataReference[] extraRefs = null)
         {
             var tree = CSharpSyntaxTree.ParseText(source);
-            var comp = CSharpCompilation.Create(asmName, new[] { tree }, BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var refs = extraRefs == null ? BaseRefs() : BaseRefs().Concat(extraRefs).ToArray();
+            var comp = CSharpCompilation.Create(asmName, new[] { tree }, refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             var driver = CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator());
             driver.RunGeneratorsAndUpdateCompilation(comp, out var outComp, out var genDiags);
             AssertNoErrors(genDiags);
@@ -644,12 +698,14 @@ using HCGF.Contracts.Modules;
             var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "System.Private.CoreLib.dll",
+                "System.Private.Uri.dll",
                 "System.Runtime.dll",
                 "System.Runtime.Extensions.dll",
                 "System.Collections.dll",
                 "System.Linq.dll",
                 "System.Memory.dll",
                 "System.IO.FileSystem.dll",
+                "System.Text.RegularExpressions.dll",
                 "System.Threading.dll",
                 "System.Threading.Tasks.dll",
                 "netstandard.dll"
