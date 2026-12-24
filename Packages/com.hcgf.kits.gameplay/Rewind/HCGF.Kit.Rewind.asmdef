@@ -1,0 +1,16 @@
+{
+  "name": "HCGF.Kit.Rewind",
+  "rootNamespace": "HCGF.Kit.Rewind",
+  "references": [
+    "HCGF.Kernel"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

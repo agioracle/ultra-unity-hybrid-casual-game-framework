@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../HCGF.Kernel/HCGF.Kernel.csproj" />
+    <ProjectReference Include="../../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
+    <ProjectReference Include="../../HCGF.Runtime.PureVerify/HCGF.Runtime.PureVerify.csproj" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.gameplay/UtilityAI/*.cs" Link="Gameplay/UtilityAI/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.gameplay/Rewind/*.cs" Link="Gameplay/Rewind/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Economy/*.cs" Link="LiveOps/Economy/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/CheckIn/*.cs" Link="LiveOps/CheckIn/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Quest/*.cs" Link="LiveOps/Quest/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.commerce/Runtime/**/*.cs" Link="Commerce/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Config/*.cs" Link="Modules/Config/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/UI/*.cs" Link="Modules/UI/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Debug/*.cs" Link="Modules/Debug/%(Filename)%(Extension)" />
+    <Compile Include="../../../Verification/Consumers/*.cs" Link="Consumers/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Samples/OrbitMergeFlagship/*.cs" Link="Samples/OrbitMergeFlagship/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

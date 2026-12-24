@@ -111,6 +111,15 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
     fi
   done
 
+  for gkit in UtilityAI Rewind; do
+    GKIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.gameplay/$gkit" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$GKIT_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/HCGF.Kit.$gkit.dll" $GKIT_SRCS
+    fi
+  done
+
   YOO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.yooasset/Runtime" -name '*.cs' 2>/dev/null || true)
   if [ -n "$YOO_SRCS" ]; then
     dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
