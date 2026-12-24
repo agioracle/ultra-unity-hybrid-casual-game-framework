@@ -7,8 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  dotnet-and-gate:
-    name: Pure .NET L1-L4 Tests & Zero-Waiver BaselineGate
+  dotnet-cli-gate:
+    name: Pure .NET L1-L4 Tests, CLI Doctor/Lock & Zero-Waiver BaselineGate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,3 +23,20 @@ jobs:
           done
       - name: Run Zero-Waiver Baseline & Anti-Drift Gate
         run: dotnet run --project Tools/DotNet/HCGF.BaselineGate/HCGF.BaselineGate.csproj -c Release
+      - name: Run HCGF CLI Ownership, Lock Integrity & 10-Dimension Doctor
+        run: |
+          dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- ownership --project .
+          dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- lock --verify --project .
+          dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- doctor --project .
+
+  go-bff:
+    name: Go + Gin + SQLite Standard BFF Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Run Go BFF Unit & Persistence Tests
+        working-directory: Server/hcgf-bff
+        run: go test -v ./...

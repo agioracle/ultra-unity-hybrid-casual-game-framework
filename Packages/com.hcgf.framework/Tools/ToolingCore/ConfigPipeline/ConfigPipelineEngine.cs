@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -49,8 +50,9 @@ namespace HCGF.Tooling.Core.ConfigPipeline
 
     /// <summary>
     /// Pure-C# zero-Python config export & drift verification pipeline supporting None / JSON / Excel(Luban).
-    /// Enforces Single-ConfigSource, cross-table ref integrity, localization key parity across all languages,
-    /// c/s/c,s field projection, and pure POCO generation into Assets/Game/Core/Configs/Generated/.
+    /// Enforces Single-ConfigSource, column type validation, cross-table ref integrity on arbitrary target fields,
+    /// case-insensitive localization key parity across all languages, c/s/c,s field projection,
+    /// and pure POCO + zero-dependency JSON parser + cross-table validator generation into Assets/Game/Core/Configs/Generated/.
     /// </summary>
     public static class ConfigPipelineEngine
     {
@@ -99,57 +101,81 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             var tables = ParseSchema(File.ReadAllText(schemaPath), res.Errors);
             if (res.Errors.Count > 0) return res;
 
-            // 1. Load & parse all table rows
+            // 1. Load, parse, and validate column types & primary keys for all tables
             var rowsByTable = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.Ordinal);
-            var keySetsByTable = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var tableByName = new Dictionary<string, TableSchema>(StringComparer.Ordinal);
+            var fieldIndexByTableAndField = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
             foreach (var t in tables)
             {
+                tableByName[t.Name] = t;
+                var relDataPath = $"Sources/ConfigSource/JSON/tables/{t.Name}.json";
                 var dataPath = Path.Combine(srcDir, "tables", t.Name + ".json");
                 if (!File.Exists(dataPath))
                 {
-                    res.Errors.Add($"Missing table JSON data file: Sources/ConfigSource/JSON/tables/{t.Name}.json");
+                    res.Errors.Add($"Missing table JSON data file: {relDataPath}");
                     continue;
                 }
                 var rows = ParseFlatObjectArray(File.ReadAllText(dataPath));
                 rowsByTable[t.Name] = rows;
 
                 var keySet = new HashSet<string>(StringComparer.Ordinal);
+                var perFieldSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                foreach (var f in t.Fields)
+                    perFieldSets[f.Name] = new HashSet<string>(StringComparer.Ordinal);
+
                 for (var i = 0; i < rows.Count; i++)
                 {
-                    if (!rows[i].TryGetValue(t.KeyField, out var keyVal) || string.IsNullOrWhiteSpace(keyVal))
-                        res.Errors.Add($"Table '{t.Name}' row {i} is missing primary key '{t.KeyField}'.");
+                    var row = rows[i];
+                    if (!row.TryGetValue(t.KeyField, out var keyVal) || string.IsNullOrWhiteSpace(keyVal))
+                        res.Errors.Add($"{relDataPath} row {i}: missing primary key '{t.KeyField}'.");
                     else if (!keySet.Add(keyVal))
-                        res.Errors.Add($"Table '{t.Name}' has duplicate primary key '{keyVal}'.");
+                        res.Errors.Add($"{relDataPath} row {i}: duplicate primary key '{t.KeyField}={keyVal}'.");
+
+                    foreach (var f in t.Fields)
+                    {
+                        if (!row.TryGetValue(f.Name, out var cellVal)) continue;
+                        if (!ValidateCellType(f.Type, cellVal, out var typeErr))
+                            res.Errors.Add($"{relDataPath} row {i} field '{f.Name}': {typeErr}");
+                        else if (!string.IsNullOrEmpty(cellVal))
+                            perFieldSets[f.Name].Add(cellVal);
+                    }
                 }
-                keySetsByTable[t.Name] = keySet;
+
+                foreach (var kv in perFieldSets)
+                    fieldIndexByTableAndField[t.Name + "." + kv.Key] = kv.Value;
             }
 
-            // 2. Cross-table ref validation
+            // 2. Cross-table ref validation against the EXACT referenced field (RefTable.RefField)
             foreach (var t in tables)
             {
                 if (!rowsByTable.TryGetValue(t.Name, out var rows)) continue;
+                var relDataPath = $"Sources/ConfigSource/JSON/tables/{t.Name}.json";
                 foreach (var f in t.Fields)
                 {
                     if (string.IsNullOrEmpty(f.RefTable)) continue;
-                    if (!keySetsByTable.TryGetValue(f.RefTable, out var refKeys))
+                    var refField = string.IsNullOrEmpty(f.RefField) && tableByName.TryGetValue(f.RefTable, out var rt)
+                        ? rt.KeyField
+                        : f.RefField;
+                    var lookupKey = f.RefTable + "." + refField;
+                    if (!fieldIndexByTableAndField.TryGetValue(lookupKey, out var refValues))
                     {
-                        res.Errors.Add($"Table '{t.Name}.{f.Name}' references unknown table '{f.RefTable}'.");
+                        res.Errors.Add($"Schema {t.Name}.{f.Name}: references unknown table/field '{lookupKey}'.");
                         continue;
                     }
                     for (var i = 0; i < rows.Count; i++)
                     {
                         if (!rows[i].TryGetValue(f.Name, out var val) || string.IsNullOrEmpty(val)) continue;
-                        if (!refKeys.Contains(val))
-                            res.Errors.Add($"Cross-table ref violation: {t.Name}[{i}].{f.Name}='{val}' does not exist in {f.RefTable}.{f.RefField}.");
+                        if (!refValues.Contains(val))
+                            res.Errors.Add($"Cross-table ref violation in {relDataPath} row {i} field '{f.Name}': value '{val}' does not exist in {lookupKey}.");
                     }
                 }
             }
 
-            // 3. Localization key parity check across all language files
-            var locDir = Path.Combine(srcDir, "localization");
+            // 3. Localization key parity check (case-insensitive discovery for Localization / localization)
+            var locDir = FindSubdirectoryCaseInsensitive(srcDir, "localization");
             var locTables = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-            if (Directory.Exists(locDir))
+            if (!string.IsNullOrEmpty(locDir) && Directory.Exists(locDir))
             {
                 foreach (var locFile in Directory.GetFiles(locDir, "*.json").OrderBy(p => p, StringComparer.Ordinal))
                 {
@@ -165,24 +191,26 @@ namespace HCGF.Tooling.Core.ConfigPipeline
                     {
                         foreach (var k in allKeys)
                             if (!kv.Value.ContainsKey(k))
-                                res.Errors.Add($"Localization parity violation: language '{kv.Key}' is missing key '{k}'.");
+                                res.Errors.Add($"Localization parity violation ({Path.GetFileName(locDir)}/{kv.Key}.json): missing key '{k}'.");
                     }
                 }
             }
 
             if (res.Errors.Count > 0) return res;
 
-            // 4. Generate pure POCO C# files (ZERO hardcoded data rows!) + separate runtime JSON tables + loaders
+            // 4. Generate pure POCO C# files + runtime zero-dep JSON parser + separate runtime JSON tables
             var generatedMap = new Dictionary<string, string>(StringComparer.Ordinal);
             var genDirRel = "Assets/Game/Core/Configs/Generated";
             var dataDirRel = "Assets/Game/Configs/Tables";
             var locOutDirRel = "Assets/Game/Configs/Localization";
             var groupTag = target == ConfigProjectionTarget.Client ? "c" : "s";
 
+            generatedMap[genDirRel + "/ConfigJsonReader.g.cs"] = EmitConfigJsonReader();
+
             foreach (var t in tables)
             {
                 var projectedFields = t.Fields.Where(f => MatchesGroup(f.Group, groupTag)).ToList();
-                generatedMap[genDirRel + "/" + t.Name + ".g.cs"] = EmitPurePocoTable(t, projectedFields);
+                generatedMap[genDirRel + "/" + t.Name + ".g.cs"] = EmitPurePocoTable(t, projectedFields, tableByName, groupTag);
                 generatedMap[dataDirRel + "/" + t.Name + ".json"] = EmitProjectedJsonRows(projectedFields, rowsByTable[t.Name]);
             }
 
@@ -220,6 +248,60 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             return res;
         }
 
+        private static string FindSubdirectoryCaseInsensitive(string parentDir, string expectedName)
+        {
+            if (!Directory.Exists(parentDir)) return null;
+            var exact = Path.Combine(parentDir, expectedName);
+            if (Directory.Exists(exact)) return exact;
+            foreach (var dir in Directory.GetDirectories(parentDir))
+                if (string.Equals(Path.GetFileName(dir), expectedName, StringComparison.OrdinalIgnoreCase))
+                    return dir;
+            return null;
+        }
+
+        private static bool ValidateCellType(string fieldType, string val, out string error)
+        {
+            error = null;
+            var raw = (val ?? string.Empty).Trim();
+            switch ((fieldType ?? "string").ToLowerInvariant())
+            {
+                case "int":
+                    if (string.IsNullOrEmpty(raw)) return true;
+                    if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                    {
+                        error = $"expected int, got '{raw}'.";
+                        return false;
+                    }
+                    return true;
+                case "long":
+                    if (string.IsNullOrEmpty(raw)) return true;
+                    if (!long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                    {
+                        error = $"expected long, got '{raw}'.";
+                        return false;
+                    }
+                    return true;
+                case "float":
+                    if (string.IsNullOrEmpty(raw)) return true;
+                    if (!float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var fl) || float.IsNaN(fl) || float.IsInfinity(fl))
+                    {
+                        error = $"expected finite float, got '{raw}'.";
+                        return false;
+                    }
+                    return true;
+                case "bool":
+                    if (string.IsNullOrEmpty(raw)) return true;
+                    if (!string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase) && !string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = $"expected bool (true/false), got '{raw}'.";
+                        return false;
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
         private static ConfigPipelineResult RunLubanPipeline(string projectRoot, bool checkOnly)
         {
             var res = new ConfigPipelineResult { SourceKind = ConfigSourceKind.Luban };
@@ -233,7 +315,6 @@ namespace HCGF.Tooling.Core.ConfigPipeline
                 return res;
             }
 
-            // Verify sha256.json integrity if present
             if (File.Exists(shaPath))
             {
                 var shaText = File.ReadAllText(shaPath);
@@ -249,7 +330,6 @@ namespace HCGF.Tooling.Core.ConfigPipeline
                 }
             }
 
-            // Runtime compatibility probe: catch net10.0 mismatch before invoking Luban blindly
             var runtimeCfg = Path.Combine(lubanDir, "Tools", "Luban.runtimeconfig.json");
             if (File.Exists(runtimeCfg))
             {
@@ -295,11 +375,149 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             return res;
         }
 
-        private static string EmitPurePocoTable(TableSchema t, List<FieldSchema> fields)
+        private static string EmitConfigJsonReader()
         {
-            var sb = new StringBuilder(1024);
+            return @"// <auto-generated by HCGF.Tooling.Core ConfigPipeline - DO NOT EDIT MANUALLY />
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace Game.Core.Configs.Generated
+{
+    /// <summary>
+    /// Zero-dependency runtime flat JSON reader for exported config tables and localization maps.
+    /// Pure C# (no UnityEngine / Newtonsoft / System.Text.Json requirement) so Game.Core stays engine-free.
+    /// </summary>
+    public static class ConfigJsonReader
+    {
+        public static List<Dictionary<string, string>> ParseRowArray(string json)
+        {
+            var rows = new List<Dictionary<string, string>>();
+            if (string.IsNullOrWhiteSpace(json)) return rows;
+            var i = 0;
+            var len = json.Length;
+            while (i < len)
+            {
+                SkipWs(json, ref i);
+                if (i >= len) break;
+                if (json[i] == '{')
+                {
+                    rows.Add(ParseObject(json, ref i));
+                }
+                else
+                {
+                    i++;
+                }
+            }
+            return rows;
+        }
+
+        public static Dictionary<string, string> ParseStringMap(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return new Dictionary<string, string>(StringComparer.Ordinal);
+            var i = json.IndexOf('{');
+            if (i < 0) return new Dictionary<string, string>(StringComparer.Ordinal);
+            return ParseObject(json, ref i);
+        }
+
+        public static int GetInt(Dictionary<string, string> row, string key, int def = 0)
+            => row.TryGetValue(key, out var s) && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : def;
+
+        public static long GetLong(Dictionary<string, string> row, string key, long def = 0L)
+            => row.TryGetValue(key, out var s) && long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : def;
+
+        public static float GetFloat(Dictionary<string, string> row, string key, float def = 0f)
+            => row.TryGetValue(key, out var s) && float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && !float.IsNaN(v) && !float.IsInfinity(v) ? v : def;
+
+        public static bool GetBool(Dictionary<string, string> row, string key, bool def = false)
+            => row.TryGetValue(key, out var s) && bool.TryParse(s, out var v) ? v : def;
+
+        public static string GetString(Dictionary<string, string> row, string key, string def = """")
+            => row.TryGetValue(key, out var s) ? (s ?? def) : def;
+
+        private static Dictionary<string, string> ParseObject(string json, ref int i)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (i >= json.Length || json[i] != '{') return map;
+            i++; // '{'
+            while (i < json.Length)
+            {
+                SkipWs(json, ref i);
+                if (i >= json.Length) break;
+                if (json[i] == '}') { i++; break; }
+                if (json[i] == ',') { i++; continue; }
+                if (json[i] != '""') { i++; continue; }
+                var key = ReadQuotedString(json, ref i);
+                SkipWs(json, ref i);
+                if (i < json.Length && json[i] == ':') i++;
+                SkipWs(json, ref i);
+                var val = ReadValue(json, ref i);
+                map[key] = val;
+            }
+            return map;
+        }
+
+        private static string ReadQuotedString(string json, ref int i)
+        {
+            if (i >= json.Length || json[i] != '""') return string.Empty;
+            i++; // opening quote
+            var sb = new StringBuilder();
+            while (i < json.Length)
+            {
+                var c = json[i++];
+                if (c == '""') break;
+                if (c == '\\' && i < json.Length)
+                {
+                    var esc = json[i++];
+                    switch (esc)
+                    {
+                        case '""': sb.Append('""'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        default: sb.Append(esc); break;
+                    }
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static string ReadValue(string json, ref int i)
+        {
+            if (i >= json.Length) return string.Empty;
+            if (json[i] == '""') return ReadQuotedString(json, ref i);
+            var start = i;
+            while (i < json.Length && json[i] != ',' && json[i] != '}' && !char.IsWhiteSpace(json[i]))
+                i++;
+            var raw = json.Substring(start, i - start);
+            return string.Equals(raw, ""null"", StringComparison.Ordinal) ? string.Empty : raw;
+        }
+
+        private static void SkipWs(string json, ref int i)
+        {
+            while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+        }
+    }
+}
+";
+        }
+
+        private static string EmitPurePocoTable(
+            TableSchema t,
+            List<FieldSchema> fields,
+            Dictionary<string, TableSchema> allTables,
+            string groupTag)
+        {
+            var sb = new StringBuilder(1536);
             sb.AppendLine("// <auto-generated by HCGF.Tooling.Core ConfigPipeline - DO NOT EDIT MANUALLY />");
-            sb.AppendLine("// Pure POCO schema only — runtime rows live in Assets/Game/Configs/Tables/" + t.Name + ".json");
+            sb.AppendLine("// Pure POCO schema + runtime JSON loader — runtime rows live in Assets/Game/Configs/Tables/" + t.Name + ".json");
             sb.AppendLine("using System;");
             sb.AppendLine("using System.Collections.Generic;");
             sb.AppendLine();
@@ -323,6 +541,7 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             var keyType = MapCSharpType(keyField.Type);
             sb.AppendLine($"    public sealed class {t.Name}Table");
             sb.AppendLine("    {");
+            sb.AppendLine($"        public const string DefaultAssetPath = \"Assets/Game/Configs/Tables/{t.Name}.json\";");
             sb.AppendLine($"        private readonly Dictionary<{keyType}, {t.Name}Row> _byId = new Dictionary<{keyType}, {t.Name}Row>();");
             sb.AppendLine($"        private readonly IReadOnlyList<{t.Name}Row> _all;");
             sb.AppendLine($"        public IReadOnlyList<{t.Name}Row> All => _all;");
@@ -335,9 +554,63 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine($"        public bool TryGet({keyType} id, out {t.Name}Row row) => _byId.TryGetValue(id, out row);");
+            sb.AppendLine();
+            sb.AppendLine($"        public static {t.Name}Table ParseJson(string json)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            var rawRows = ConfigJsonReader.ParseRowArray(json);");
+            sb.AppendLine($"            var rows = new List<{t.Name}Row>(rawRows.Count);");
+            sb.AppendLine("            for (var i = 0; i < rawRows.Count; i++)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                var r = rawRows[i];");
+            var parseArgs = string.Join(", ", fields.Select(f => FormatReaderCall(f.Type, f.Name)));
+            sb.AppendLine($"                rows.Add(new {t.Name}Row({parseArgs}));");
+            sb.AppendLine("            }");
+            sb.AppendLine($"            return new {t.Name}Table(rows);");
+            sb.AppendLine("        }");
+
+            // Emit runtime cross-table reference validator when any projected field has a RefTable
+            var refFields = fields.Where(f => !string.IsNullOrEmpty(f.RefTable) && allTables.ContainsKey(f.RefTable)).ToList();
+            if (refFields.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("        public void ValidateReferences(Func<Type, object> resolveTable)");
+                sb.AppendLine("        {");
+                sb.AppendLine("            if (resolveTable == null) throw new ArgumentNullException(nameof(resolveTable));");
+                foreach (var rf in refFields)
+                {
+                    var targetTable = allTables[rf.RefTable];
+                    var targetFieldName = string.IsNullOrEmpty(rf.RefField) ? targetTable.KeyField : rf.RefField;
+                    var targetProjected = targetTable.Fields.Any(tf => string.Equals(tf.Name, targetFieldName, StringComparison.Ordinal) && MatchesGroup(tf.Group, groupTag));
+                    if (!targetProjected) continue;
+                    var varName = "ref_" + rf.Name;
+                    sb.AppendLine($"            var {varName}Table = ({rf.RefTable}Table)resolveTable(typeof({rf.RefTable}Table));");
+                    sb.AppendLine($"            var {varName}Set = new HashSet<string>(StringComparer.Ordinal);");
+                    sb.AppendLine($"            for (var j = 0; j < {varName}Table.All.Count; j++) {varName}Set.Add(Convert.ToString({varName}Table.All[j].{targetFieldName}));");
+                    sb.AppendLine("            for (var i = 0; i < _all.Count; i++)");
+                    sb.AppendLine("            {");
+                    sb.AppendLine($"                var v = Convert.ToString(_all[i].{rf.Name});");
+                    sb.AppendLine($"                if (!string.IsNullOrEmpty(v) && !{varName}Set.Contains(v))");
+                    sb.AppendLine($"                    throw new InvalidOperationException($\"{t.Name}[{{i}}].{rf.Name}='{{v}}' missing in {rf.RefTable}.{targetFieldName}\");");
+                    sb.AppendLine("            }");
+                }
+                sb.AppendLine("        }");
+            }
+
             sb.AppendLine("    }");
             sb.AppendLine("}");
             return sb.ToString();
+        }
+
+        private static string FormatReaderCall(string type, string fieldName)
+        {
+            switch ((type ?? "string").ToLowerInvariant())
+            {
+                case "int": return $"ConfigJsonReader.GetInt(r, \"{Escape(fieldName)}\")";
+                case "long": return $"ConfigJsonReader.GetLong(r, \"{Escape(fieldName)}\")";
+                case "float": return $"ConfigJsonReader.GetFloat(r, \"{Escape(fieldName)}\")";
+                case "bool": return $"ConfigJsonReader.GetBool(r, \"{Escape(fieldName)}\")";
+                default: return $"ConfigJsonReader.GetString(r, \"{Escape(fieldName)}\")";
+            }
         }
 
         private static string EmitProjectedJsonRows(List<FieldSchema> fields, List<Dictionary<string, string>> rows)

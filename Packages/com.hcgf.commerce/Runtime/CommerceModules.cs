@@ -12,6 +12,7 @@ using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Time;
+using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
 
 [assembly: HcgfModuleAssembly]
@@ -21,17 +22,20 @@ namespace HCGF.Commerce
     [HcgfModule(Id = "hcgf.commerce.ads", DisplayName = "HCGF Commercial Ads", Order = 110, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Commerce)]
     [HcgfModuleSave(FrozenQuoteLedgerModel.Key, 1)]
+    [HcgfModuleSave(AdPolicyStateModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IAdMediationProvider))]
     [HcgfProvidesCapability(typeof(IAdService))]
+    [HcgfProvidesCapability(typeof(ICommercialAdService))]
     internal sealed class CommercialAdsModuleInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<FrozenQuoteLedgerModel, ISaveableModel>();
+            registrar.RegisterSingletonAsSelfAnd<AdPolicyStateModel, ISaveableModel>();
             registrar.RegisterSingleton<MonetizationOpportunityEvaluator>();
-            registrar.RegisterFactory<IAdService>(r =>
+            registrar.RegisterFactory<CommercialAdService>(r =>
             {
                 var prov = r.Resolve<IAdMediationProvider>();
                 var save = r.Resolve<ISaveService>();
@@ -46,8 +50,12 @@ namespace HCGF.Commerce
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);
                 r.TryResolve<IEnumerable<IAttributionProvider>>(out var attrs);
                 r.TryResolve<ISimulationFaultSource>(out var faults);
-                return new CommercialAdService(prov, save, claims, quotes, ent, consent, clock, bus, rc, tracer, null, fulfill, attrs, faults);
+                r.TryResolve<AdPolicyStateModel>(out var state);
+                r.TryResolve<LifecycleScopeRegistry>(out var scopes);
+                return new CommercialAdService(prov, save, claims, quotes, ent, consent, clock, bus, rc, tracer, null, fulfill, attrs, faults, state, scopes);
             });
+            registrar.RegisterFactory<IAdService>(r => r.Resolve<CommercialAdService>());
+            registrar.RegisterFactory<ICommercialAdService>(r => r.Resolve<CommercialAdService>());
         }
     }
 
@@ -58,6 +66,7 @@ namespace HCGF.Commerce
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(IPlayerSession))]
     [HcgfRequiresCapability(typeof(IPurchaseChannel))]
+    [HcgfRequiresCapability(typeof(IBffPurchaseClient))]
     [HcgfProvidesCapability(typeof(IPurchaseService))]
     internal sealed class CommercialIapModuleInstaller : IHcgfModuleInstaller
     {
@@ -65,7 +74,7 @@ namespace HCGF.Commerce
         {
             registrar.RegisterSingletonAsSelfAnd<EntitlementLedgerModel, ISaveableModel>();
             registrar.RegisterSingletonAsSelfAnd<PendingOrderLedgerModel, ISaveableModel>();
-            registrar.RegisterFactory<IPurchaseService>(r =>
+            registrar.RegisterFactory<CommercialPurchaseService>(r =>
             {
                 var channel = r.Resolve<IPurchaseChannel>();
                 var bff = r.Resolve<IBffPurchaseClient>();
@@ -78,8 +87,11 @@ namespace HCGF.Commerce
                 r.TryResolve<IOperationTracer>(out var tracer);
                 r.TryResolve<IEnumerable<IAttributionProvider>>(out var attrs);
                 r.TryResolve<ISimulationFaultSource>(out var faults);
-                return new CommercialPurchaseService(channel, bff, session, save, orders, ents, reconciler, revHandlers, tracer, attrs, faults);
+                r.TryResolve<IRemoteConfigService>(out var rc);
+                r.TryResolve<LifecycleScopeRegistry>(out var scopes);
+                return new CommercialPurchaseService(channel, bff, session, save, orders, ents, reconciler, revHandlers, tracer, attrs, faults, rc, scopes);
             });
+            registrar.RegisterFactory<IPurchaseService>(r => r.Resolve<CommercialPurchaseService>());
         }
     }
 
@@ -97,7 +109,8 @@ namespace HCGF.Commerce
                 var transport = r.Resolve<ICloudSaveTransport>();
                 var session = r.Resolve<IPlayerSession>();
                 r.TryResolve<ISimulationFaultSource>(out var faults);
-                return new CloudSyncService(transport, session, faults);
+                r.TryResolve<ISaveBucketStore>(out var localStore);
+                return new CloudSyncService(transport, session, faults, localStore);
             });
         }
     }

@@ -530,12 +530,20 @@ namespace HCGF.Runtime.Tests
             Assert(!svc.QueryCapability<ISaveService>().IsOperational, "Registered must not be operational yet");
             svc.MarkAllRegisteredReady();
             Assert(svc.GetModuleState("hcgf.runtime.core") == ModuleLifecycleState.Ready, "Expected Ready");
-            Assert(!svc.QueryCapability<ISaveService>().IsOperational, "Closed runtime gate must block operational readiness");
+            Assert(!svc.QueryCapability<ISaveService>().IsOperational, "Ready must NOT be operational until Enabled (Ch 4.4)");
 
-            gateOpen = true;
-            Assert(svc.QueryCapability<ISaveService>().IsOperational, "Open gate on Ready must be operational");
             svc.MarkAllReadyEnabled();
             Assert(svc.GetModuleState("hcgf.runtime.core") == ModuleLifecycleState.Enabled, "Expected Enabled");
+            Assert(!svc.QueryCapability<ISaveService>().IsOperational, "Closed runtime gate must block operational readiness even when Enabled");
+
+            gateOpen = true;
+            Assert(svc.QueryCapability<ISaveService>().IsOperational, "Open gate on Enabled must be operational");
+
+            var policyAllowed = false;
+            svc.SetProductPolicyPredicate("hcgf.runtime.core", () => policyAllowed);
+            Assert(!svc.QueryCapability<ISaveService>().IsOperational, "Product policy gate false must suppress operational readiness");
+            policyAllowed = true;
+            Assert(svc.QueryCapability<ISaveService>().IsOperational, "Product policy gate true must restore operational readiness");
 
             var deactStatus = svc.QueryCapability<IBattlePassService>();
             Assert(deactStatus.State == ModuleLifecycleState.Deactivated && !deactStatus.IsOperational, "Expected Deactivated status");

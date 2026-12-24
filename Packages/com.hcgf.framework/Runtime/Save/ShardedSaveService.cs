@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using HCGF.Contracts.Analytics;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Save;
+using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 
 namespace HCGF.Runtime.Save
@@ -24,9 +27,13 @@ namespace HCGF.Runtime.Save
     /// </summary>
     public sealed class ShardedSaveService : ISaveService
     {
+        public const string DevicePrefsScopeId = "__hcgf_device__";
+
         private readonly ISaveBucketStore _store;
         private readonly IPlayerSession _session;
         private readonly IEventBus _bus;
+        private readonly IOperationTracer _tracer;
+        private readonly ISimulationFaultSource _faults;
         private readonly Dictionary<SaveBucket, BucketState> _buckets = new Dictionary<SaveBucket, BucketState>();
         private readonly Dictionary<string, ISaveableModel> _modelsByKey = new Dictionary<string, ISaveableModel>(StringComparer.Ordinal);
         private readonly Dictionary<(string Key, int FromVersion), ISaveMigrator> _migrators = new Dictionary<(string, int), ISaveMigrator>();
@@ -53,11 +60,15 @@ namespace HCGF.Runtime.Save
             IPlayerSession session,
             IEnumerable<ISaveableModel> models,
             IEnumerable<ISaveMigrator> migrators = null,
-            IEventBus bus = null)
+            IEventBus bus = null,
+            IOperationTracer tracer = null,
+            ISimulationFaultSource faults = null)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _bus = bus;
+            _tracer = tracer;
+            _faults = faults;
 
             foreach (SaveBucket b in Enum.GetValues(typeof(SaveBucket)))
                 _buckets[b] = new BucketState(b);
@@ -91,10 +102,16 @@ namespace HCGF.Runtime.Save
 
             _loadedOwner = owner;
             foreach (var kv in _buckets)
-                LoadBucket(owner.Scope.StorageId, kv.Value);
+                LoadBucket(ResolveBucketScope(owner.Scope.StorageId, kv.Key), kv.Value);
 
             IsLoaded = true;
         }
+
+        /// <summary>
+        /// SaveBucket.Prefs is device-owned (Ch 9.1) so switching accounts never wipes audio/graphics preferences.
+        /// </summary>
+        public static string ResolveBucketScope(string playerStorageScopeId, SaveBucket bucket)
+            => bucket == SaveBucket.Prefs ? DevicePrefsScopeId : playerStorageScopeId;
 
         public long GetSequence(SaveBucket bucket) => _buckets[bucket].Sequence;
 
@@ -152,18 +169,32 @@ namespace HCGF.Runtime.Save
             var encodedBytes = _encodeScratch.WrittenSpan;
 
             var remaining = _store.GetRemainingCapacityBytes();
-            if (remaining.HasValue && remaining.Value < encodedBytes.Length)
+            var simStorageFull = _faults != null && _faults.IsActive && _faults.Current.StorageCapacity == SimulatedStorageCapacity.Full;
+            if (simStorageFull || (remaining.HasValue && remaining.Value < encodedBytes.Length))
             {
                 active.RollbackInternal();
                 _activeBatch = null;
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_capacity_exceeded", state.Bucket.ToString());
                 return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.StorageCapacityExceeded, state.Sequence);
             }
 
-            var outcome = _store.WriteSlotBytes(active.Owner.Scope.StorageId, state.Bucket, nextSlot, encodedBytes);
+            BucketWriteOutcome outcome;
+            if (_faults != null && _faults.IsActive && _faults.Current.StorageCommitMode != SimulatedStorageCommitMode.Normal)
+            {
+                outcome = _faults.Current.StorageCommitMode == SimulatedStorageCommitMode.Indeterminate
+                    ? BucketWriteOutcome.Indeterminate
+                    : BucketWriteOutcome.Failed;
+            }
+            else
+            {
+                outcome = _store.WriteSlotBytes(ResolveBucketScope(active.Owner.Scope.StorageId, state.Bucket), state.Bucket, nextSlot, encodedBytes);
+            }
+
             if (outcome == BucketWriteOutcome.Failed)
             {
                 active.RollbackInternal();
                 _activeBatch = null;
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_failed", state.Bucket.ToString());
                 return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.Unknown, state.Sequence);
             }
 
@@ -175,12 +206,14 @@ namespace HCGF.Runtime.Save
                 state.PendingRecords = records;
                 active.MarkFinalized();
                 _activeBatch = null;
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_indeterminate", $"seq={nextSequence}");
                 return new SaveCommitResult(SaveCommitStatus.Indeterminate, ErrorCode.SaveRecoveryRequired, state.Sequence);
             }
 
             CommitInMemoryState(state, nextSlot, nextSequence, records);
             active.MarkFinalized();
             _activeBatch = null;
+            _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_committed", $"seq={nextSequence}");
             _bus?.Publish(new SaveBucketCommittedEvent(state.Bucket, nextSequence));
             return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, nextSequence);
         }
@@ -200,7 +233,7 @@ namespace HCGF.Runtime.Save
                 var state = kv.Value;
                 if (state.PendingFrame == null) continue;
 
-                var outcome = _store.WriteSlotBytes(owner.Scope.StorageId, state.Bucket, state.PendingSlot, state.PendingFrame);
+                var outcome = _store.WriteSlotBytes(ResolveBucketScope(owner.Scope.StorageId, state.Bucket), state.Bucket, state.PendingSlot, state.PendingFrame);
                 if (outcome != BucketWriteOutcome.Succeeded)
                 {
                     return new SaveCommitResult(
@@ -265,24 +298,30 @@ namespace HCGF.Runtime.Save
                     continue;
                 }
 
-                var payload = MigratePayloadIfNeeded(rec.SaveKey, rec.SchemaVersion, model.SchemaVersion, rec.Payload);
-                model.Deserialize(payload, model.SchemaVersion);
+                var payload = MigratePayloadIfNeeded(rec.SaveKey, rec.SchemaVersion, model.SchemaVersion, rec.Payload, out var effectiveVersion);
+                model.Deserialize(payload, effectiveVersion);
             }
 
             CaptureInitialModelSnapshots(state);
         }
 
-        private byte[] MigratePayloadIfNeeded(string saveKey, int fromVersion, int targetVersion, byte[] payload)
+        private byte[] MigratePayloadIfNeeded(string saveKey, int fromVersion, int targetVersion, byte[] payload, out int effectiveVersion)
         {
+            if (fromVersion > targetVersion)
+                throw new InvalidOperationException($"Downgrade detected for '{saveKey}': persisted v{fromVersion} > runtime v{targetVersion}.");
+
             var curVer = fromVersion;
             var curBytes = payload ?? Array.Empty<byte>();
             while (curVer < targetVersion)
             {
                 if (!_migrators.TryGetValue((saveKey, curVer), out var migrator))
                     throw new InvalidOperationException($"Missing ISaveMigrator for '{saveKey}' from v{curVer} towards v{targetVersion}.");
+                if (migrator.ToVersion <= curVer)
+                    throw new InvalidOperationException($"Invalid ISaveMigrator for '{saveKey}': ToVersion ({migrator.ToVersion}) must strictly exceed FromVersion ({curVer}).");
                 curBytes = migrator.Migrate(curBytes) ?? Array.Empty<byte>();
                 curVer = migrator.ToVersion;
             }
+            effectiveVersion = curVer;
             return curBytes;
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using HCGF.Contracts.Analytics;
 using HCGF.Kernel.Collections;
 using HCGF.Kernel.Identity;
@@ -8,14 +9,21 @@ using HCGF.Kernel.Time;
 namespace HCGF.Runtime.Diagnostics
 {
     /// <summary>
-    /// Bounded, PII-free in-memory OperationId timeline tracer for rapid diagnosis of interrupted
-    /// save, ad, IAP, and UI flows without unbounded memory growth.
+    /// Bounded, PII-redacted, on-demand in-memory OperationId timeline tracer correlating
+    /// save, ad, IAP, and UI phases without unbounded memory growth or raw credential leaks (Ch 16.2).
     /// </summary>
     public sealed class OperationTracer : IOperationTracer
     {
+        private const int MaxDetailLength = 256;
+        private static readonly Regex EmailRx = new Regex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
+        private static readonly Regex SecretKvRx = new Regex(
+            @"(?i)\b(token|password|passwd|secret|authorization|bearer|receipt|openid|unionid|phone|id_card)\s*([=:]|\s+)\s*([^\s,;""']+)",
+            RegexOptions.Compiled);
+
         private readonly BoundedRingBuffer<OperationTraceEntry> _ring;
         private readonly IClock _clock;
 
+        public bool IsEnabled { get; set; } = true;
         public long DroppedEntries => _ring.DroppedCount;
 
         public OperationTracer(IClock clock = null, int capacity = 256)
@@ -26,9 +34,21 @@ namespace HCGF.Runtime.Diagnostics
 
         public void Record(OperationId operationId, string stage, string detail = null)
         {
+            if (!IsEnabled) return;
             var now = _clock?.UtcNowMilliseconds ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var entry = new OperationTraceEntry(operationId.Value, stage, detail, now);
+            var sanitized = SanitizeDetail(detail);
+            var entry = new OperationTraceEntry(operationId.Value, stage, sanitized, now);
             _ring.Push(in entry);
+        }
+
+        public static string SanitizeDetail(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            var s = EmailRx.Replace(raw, "[REDACTED_EMAIL]");
+            s = SecretKvRx.Replace(s, "$1$2[REDACTED]");
+            if (s.Length > MaxDetailLength)
+                s = s.Substring(0, MaxDetailLength) + "...";
+            return s;
         }
 
         public IReadOnlyList<OperationTraceEntry> GetEntries(OperationId operationId)

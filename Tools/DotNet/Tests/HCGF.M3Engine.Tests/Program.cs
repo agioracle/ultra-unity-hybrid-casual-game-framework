@@ -436,8 +436,8 @@ namespace HCGF.M3Engine.Tests
                 CopyDir(tpl, Path.Combine(tmp, "Sources/ConfigSource/JSON"));
 
                 var exp = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: false);
-                Assert(exp.Succeeded && exp.GeneratedFiles.Count == 7,
-                    $"JSON export expected 7 files (3 .g.cs + 2 Tables/*.json + 2 Localization/*.json), got {exp.GeneratedFiles.Count}: " + string.Join("; ", exp.Errors));
+                Assert(exp.Succeeded && exp.GeneratedFiles.Count == 8,
+                    $"JSON export expected 8 files (4 .g.cs incl. ConfigJsonReader.g.cs + 2 Tables/*.json + 2 Localization/*.json), got {exp.GeneratedFiles.Count}: " + string.Join("; ", exp.Errors));
 
                 // Verify client projection excludes server-only field 'ServerAuditWeight' AND .g.cs has ZERO hardcoded data rows!
                 var itemCs = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Core/Configs/Generated/ItemConfig.g.cs"));

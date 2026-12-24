@@ -65,9 +65,29 @@ namespace HCGF.Runtime.Save
                 if (string.Equals(_entries[i].OperationId, operationId, StringComparison.Ordinal))
                 {
                     _entries[i].Applied = true;
+                    PruneOldAppliedEntries();
                     commercialBatch.MarkDirty(this);
                     return;
                 }
+            }
+        }
+
+        private void PruneOldAppliedEntries()
+        {
+            const int maxAppliedAudit = 64;
+            var appliedCount = 0;
+            for (var i = 0; i < _entries.Count; i++)
+                if (_entries[i].Applied) appliedCount++;
+
+            var excess = appliedCount - maxAppliedAudit;
+            for (var i = 0; i < _entries.Count && excess > 0;)
+            {
+                if (_entries[i].Applied)
+                {
+                    _entries.RemoveAt(i);
+                    excess--;
+                }
+                else i++;
             }
         }
 
@@ -129,17 +149,20 @@ namespace HCGF.Runtime.Save
         private readonly CommercialPendingGrantsModel _pending;
         private readonly ILocalClaimLedger _localClaims;
         private readonly IRewardFulfillmentPort _fulfillment;
+        private readonly IRemoteRewardFulfillmentPort _remoteFulfillment;
 
         public TwoPhaseCommercialReconciler(
             ISaveService save,
             CommercialPendingGrantsModel pending,
             ILocalClaimLedger localClaims,
-            IRewardFulfillmentPort fulfillment)
+            IRewardFulfillmentPort fulfillment,
+            IRemoteRewardFulfillmentPort remoteFulfillment = null)
         {
             _save = save ?? throw new ArgumentNullException(nameof(save));
             _pending = pending ?? throw new ArgumentNullException(nameof(pending));
             _localClaims = localClaims ?? throw new ArgumentNullException(nameof(localClaims));
-            _fulfillment = fulfillment ?? throw new ArgumentNullException(nameof(fulfillment));
+            _fulfillment = fulfillment;
+            _remoteFulfillment = remoteFulfillment;
         }
 
         public OperationResult StageVerifiedLocalRewards(OperationId opId, string source, RewardSpec reward)
@@ -157,7 +180,7 @@ namespace HCGF.Runtime.Save
                 if (entry.Applied) continue;
 
                 var opId = OperationId.Parse(entry.OperationId);
-                if (!_localClaims.HasClaimed(opId) && entry.LocalItems.Count > 0)
+                if (!_localClaims.HasClaimed(opId) && entry.LocalItems.Count > 0 && _fulfillment != null)
                 {
                     using var hotBatch = _save.BeginBatch(SaveBucket.HotProgress);
                     if (_localClaims.TryReserveOnce(hotBatch, opId))
@@ -178,6 +201,23 @@ namespace HCGF.Runtime.Save
             }
 
             return OperationResult.Completed();
+        }
+
+        public Cysharp.Threading.Tasks.UniTask<OperationResult> FulfillAuthoritativeIfNeededAsync(
+            OperationId opId, string source, RewardSpec reward, System.Threading.CancellationToken ct = default)
+        {
+            if (reward == null || _remoteFulfillment == null)
+                return Cysharp.Threading.Tasks.UniTask.FromResult(OperationResult.Completed(opId.Value));
+
+            var authItems = new List<ItemAmount>();
+            for (var i = 0; i < reward.Items.Count; i++)
+                if (reward.Items[i].Authority == AssetAuthority.Authoritative)
+                    authItems.Add(reward.Items[i]);
+
+            if (authItems.Count == 0)
+                return Cysharp.Threading.Tasks.UniTask.FromResult(OperationResult.Completed(opId.Value));
+
+            return _remoteFulfillment.FulfillAuthoritativeAsync(new RewardSpec(authItems.ToArray()), source, opId, ct);
         }
     }
 }

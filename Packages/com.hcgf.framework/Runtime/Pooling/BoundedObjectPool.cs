@@ -41,10 +41,12 @@ namespace HCGF.Runtime.Pooling
         private readonly int _maxIdle;
         private readonly List<Slot> _slots;
         private readonly Stack<int> _idleIndices;
+        private readonly Stack<int> _freeSlotIndices;
 
         public int Order => 30;
         public int ActiveCount { get; private set; }
         public int IdleCount => _idleIndices.Count;
+        public int SlotCapacityCount => _slots.Count;
 
         public BoundedObjectPool(int maxIdle, Func<T> factory, Action<T> onRent = null, Action<T> onReturn = null, Action<T> onDestroy = null)
         {
@@ -56,6 +58,7 @@ namespace HCGF.Runtime.Pooling
             _onDestroy = onDestroy;
             _slots = new List<Slot>(Math.Max(4, maxIdle));
             _idleIndices = new Stack<int>(Math.Max(4, maxIdle));
+            _freeSlotIndices = new Stack<int>(Math.Max(4, maxIdle));
         }
 
         public PoolHandle<T> Rent()
@@ -73,11 +76,24 @@ namespace HCGF.Runtime.Pooling
             }
 
             var item = _factory();
-            var newIdx = _slots.Count;
-            _slots.Add(new Slot { Item = item, Generation = 1, InUse = true });
+            int newIdx;
+            int gen;
+            if (_freeSlotIndices.Count > 0)
+            {
+                newIdx = _freeSlotIndices.Pop();
+                var recycled = _slots[newIdx];
+                gen = recycled.Generation + 1;
+                _slots[newIdx] = new Slot { Item = item, Generation = gen, InUse = true };
+            }
+            else
+            {
+                newIdx = _slots.Count;
+                gen = 1;
+                _slots.Add(new Slot { Item = item, Generation = 1, InUse = true });
+            }
             ActiveCount++;
             _onRent?.Invoke(item);
-            return new PoolHandle<T>(item, newIdx, 1);
+            return new PoolHandle<T>(item, newIdx, gen);
         }
 
         public bool Return(in PoolHandle<T> handle)
@@ -104,6 +120,7 @@ namespace HCGF.Runtime.Pooling
                 var victim = slot.Item;
                 slot.Item = null;
                 _slots[handle.SlotIndex] = slot;
+                _freeSlotIndices.Push(handle.SlotIndex);
                 _onDestroy?.Invoke(victim);
             }
             return true;
@@ -120,6 +137,7 @@ namespace HCGF.Runtime.Pooling
                 slot.Item = null;
                 slot.Generation++;
                 _slots[idx] = slot;
+                _freeSlotIndices.Push(idx);
                 if (victim != null) _onDestroy?.Invoke(victim);
             }
         }
@@ -130,8 +148,18 @@ namespace HCGF.Runtime.Pooling
             if (_idleIndices.Count >= _maxIdle) return false;
             var item = _factory();
             _onReturn?.Invoke(item);
-            var idx = _slots.Count;
-            _slots.Add(new Slot { Item = item, Generation = 1, InUse = false });
+            int idx;
+            if (_freeSlotIndices.Count > 0)
+            {
+                idx = _freeSlotIndices.Pop();
+                var recycled = _slots[idx];
+                _slots[idx] = new Slot { Item = item, Generation = recycled.Generation + 1, InUse = false };
+            }
+            else
+            {
+                idx = _slots.Count;
+                _slots.Add(new Slot { Item = item, Generation = 1, InUse = false });
+            }
             _idleIndices.Push(idx);
             return true;
         }

@@ -11,6 +11,7 @@ namespace HCGF.Tooling.Core
         public string Id { get; }
         public string DisplayName { get; }
         public string SourcePath { get; }
+        public string Platforms { get; set; } = "All";
         public List<string> Requires { get; } = new List<string>();
         public List<string> Provides { get; } = new List<string>();
         public List<(string SaveKey, int SchemaVersion)> SaveSchemas { get; } = new List<(string, int)>();
@@ -26,29 +27,36 @@ namespace HCGF.Tooling.Core
     public sealed class ScannedProviderInfo
     {
         public string ContractName { get; }
+        public string ContractFullName { get; }
         public string ProviderId { get; }
         public string Kind { get; }
+        public string Platforms { get; }
         public string SourcePath { get; }
 
-        public ScannedProviderInfo(string contractName, string providerId, string kind, string sourcePath)
+        public ScannedProviderInfo(string contractName, string providerId, string kind, string sourcePath, string contractFullName = null, string platforms = "All")
         {
             ContractName = contractName;
+            ContractFullName = string.IsNullOrWhiteSpace(contractFullName) ? contractName : contractFullName;
             ProviderId = providerId;
             Kind = kind;
+            Platforms = string.IsNullOrWhiteSpace(platforms) ? "All" : platforms;
             SourcePath = sourcePath;
         }
     }
 
     /// <summary>
     /// Scans C# source directly for [HcgfModule] and [HcgfProvider] metadata (zero JSON descriptor duplication).
+    /// Resolves namespaces and using directives so emitted typeof(global::...) expressions always compile cleanly.
     /// </summary>
     public static class SourceMetadataScanner
     {
         private static readonly Regex ReqRegex = new Regex(@"\[HcgfRequiresCapability\(\s*typeof\(\s*([^\)]+?)\s*\)\s*\)\]", RegexOptions.Compiled);
         private static readonly Regex ProvRegex = new Regex(@"\[HcgfProvidesCapability\(\s*typeof\(\s*([^\)]+?)\s*\)\s*\)\]", RegexOptions.Compiled);
         private static readonly Regex SaveRegex = new Regex(@"\[HcgfModuleSave\(\s*([^,\)]+?)\s*,\s*(\d+)\s*\)\]", RegexOptions.Compiled);
-        private static readonly Regex TypeHeaderRegex = new Regex(@"\b(?:class|struct)\s+([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
+        private static readonly Regex TypeHeaderRegex = new Regex(@"\b(?:class|struct|interface)\s+([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
         private static readonly Regex ConstStringRegex = new Regex(@"\bconst\s+string\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*""([^""]+)""\s*;", RegexOptions.Compiled);
+        private static readonly Regex NamespaceRegex = new Regex(@"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_\.]*)", RegexOptions.Compiled | RegexOptions.Multiline);
+        private static readonly Regex UsingRegex = new Regex(@"^\s*using\s+([A-Za-z_][A-Za-z0-9_\.]*)\s*;", RegexOptions.Compiled | RegexOptions.Multiline);
 
         public static List<ScannedModuleInfo> ScanModules(string projectRoot)
         {
@@ -77,9 +85,9 @@ namespace HCGF.Tooling.Core
                     var id = ExtractQuotedProp(hit.Args, "Id");
                     if (string.IsNullOrEmpty(id) || !seen.Add(id)) continue;
                     var display = ExtractQuotedProp(hit.Args, "DisplayName") ?? id;
-                    var info = new ScannedModuleInfo(id, display, rel);
+                    var plats = ExtractPlatformsProp(hit.Args) ?? "All";
+                    var info = new ScannedModuleInfo(id, display, rel) { Platforms = plats };
 
-                    // Scan sibling attributes strictly between previous brace boundary and the class keyword
                     var blockStart = Math.Max(text.LastIndexOf('{', hit.Index), text.LastIndexOf('}', hit.Index));
                     blockStart = blockStart >= 0 ? blockStart + 1 : 0;
                     var classIdx = text.IndexOf(" class ", hit.EndIndex, StringComparison.Ordinal);
@@ -105,15 +113,22 @@ namespace HCGF.Tooling.Core
 
         public static List<ScannedProviderInfo> ScanProviders(string projectRoot)
         {
-            return ScanProvidersFromFiles(projectRoot, EnumerateCandidateFiles(projectRoot));
+            var allFiles = EnumerateCandidateFiles(projectRoot).ToList();
+            return ScanProvidersFromFiles(projectRoot, allFiles, BuildTypeNamespaceIndex(allFiles));
         }
 
         public static List<ScannedProviderInfo> ScanProvidersInDirectory(string projectRoot, string rootDir)
         {
-            return ScanProvidersFromFiles(projectRoot, EnumerateCandidateFilesInDirectory(rootDir));
+            var dirFiles = EnumerateCandidateFilesInDirectory(rootDir).ToList();
+            var projectFiles = EnumerateCandidateFiles(projectRoot).ToList();
+            var typeIndex = BuildTypeNamespaceIndex(projectFiles.Concat(dirFiles));
+            return ScanProvidersFromFiles(projectRoot, dirFiles, typeIndex);
         }
 
-        private static List<ScannedProviderInfo> ScanProvidersFromFiles(string projectRoot, IEnumerable<string> files)
+        private static List<ScannedProviderInfo> ScanProvidersFromFiles(
+            string projectRoot,
+            IEnumerable<string> files,
+            Dictionary<string, List<string>> typeIndex)
         {
             var results = new List<ScannedProviderInfo>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -122,18 +137,106 @@ namespace HCGF.Tooling.Core
                 var text = File.ReadAllText(cs);
                 if (text.IndexOf("[HcgfProvider(", StringComparison.Ordinal) < 0) continue;
 
+                var fileUsings = ExtractUsings(text);
+                var fileNamespaces = ExtractNamespaces(text);
                 var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, cs));
                 foreach (var hit in ExtractAttributeCalls(text, "[HcgfProvider("))
                 {
                     var id = ExtractQuotedProp(hit.Args, "Id");
                     var contract = ExtractTypeofProp(hit.Args, "Contract");
                     var kind = ExtractEnumProp(hit.Args, "Kind") ?? "Production";
+                    var plats = ExtractPlatformsProp(hit.Args) ?? "All";
                     if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(contract) && seen.Add(contract + "|" + id))
-                        results.Add(new ScannedProviderInfo(contract, id, kind, rel));
+                    {
+                        var full = ResolveFullTypeName(contract, fileUsings, fileNamespaces, typeIndex);
+                        results.Add(new ScannedProviderInfo(contract, id, kind, rel, full, plats));
+                    }
                 }
             }
 
             return results.OrderBy(r => r.ContractName, StringComparer.Ordinal).ThenBy(r => r.ProviderId, StringComparer.Ordinal).ToList();
+        }
+
+        private static Dictionary<string, List<string>> BuildTypeNamespaceIndex(IEnumerable<string> files)
+        {
+            var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var cs in files)
+            {
+                if (!visited.Add(cs) || !File.Exists(cs)) continue;
+                var text = File.ReadAllText(cs);
+                var nsMatches = NamespaceRegex.Matches(text);
+                if (nsMatches.Count == 0) continue;
+
+                foreach (Match tm in TypeHeaderRegex.Matches(text))
+                {
+                    string ns = null;
+                    for (var i = nsMatches.Count - 1; i >= 0; i--)
+                    {
+                        if (nsMatches[i].Index < tm.Index)
+                        {
+                            ns = nsMatches[i].Groups[1].Value;
+                            break;
+                        }
+                    }
+                    if (string.IsNullOrEmpty(ns)) continue;
+                    var typeName = tm.Groups[1].Value;
+                    var full = "global::" + ns + "." + typeName;
+                    if (!map.TryGetValue(typeName, out var list))
+                    {
+                        list = new List<string>();
+                        map[typeName] = list;
+                    }
+                    if (!list.Contains(full)) list.Add(full);
+                }
+            }
+            return map;
+        }
+
+        private static string ResolveFullTypeName(
+            string rawType,
+            List<string> usings,
+            List<string> fileNamespaces,
+            Dictionary<string, List<string>> typeIndex)
+        {
+            var t = (rawType ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(t)) return t;
+            if (t.StartsWith("global::", StringComparison.Ordinal)) return t;
+            if (t.IndexOf('.') >= 0) return "global::" + t;
+
+            if (typeIndex.TryGetValue(t, out var candidates))
+            {
+                if (candidates.Count == 1) return candidates[0];
+                foreach (var ns in fileNamespaces)
+                {
+                    var probe = "global::" + ns + "." + t;
+                    if (candidates.Contains(probe)) return probe;
+                }
+                foreach (var u in usings)
+                {
+                    var probe = "global::" + u + "." + t;
+                    if (candidates.Contains(probe)) return probe;
+                }
+                return candidates[0];
+            }
+
+            if (fileNamespaces.Count > 0)
+                return "global::" + fileNamespaces[0] + "." + t;
+            return t;
+        }
+
+        private static List<string> ExtractUsings(string text)
+        {
+            var list = new List<string>();
+            foreach (Match m in UsingRegex.Matches(text)) list.Add(m.Groups[1].Value.Trim());
+            return list;
+        }
+
+        private static List<string> ExtractNamespaces(string text)
+        {
+            var list = new List<string>();
+            foreach (Match m in NamespaceRegex.Matches(text)) list.Add(m.Groups[1].Value.Trim());
+            return list;
         }
 
         private static IEnumerable<string> EnumerateCandidateFilesInDirectory(string dir)
@@ -256,6 +359,12 @@ namespace HCGF.Tooling.Core
             var raw = m.Groups[1].Value;
             var dot = raw.LastIndexOf('.');
             return dot >= 0 ? raw.Substring(dot + 1) : raw;
+        }
+
+        private static string ExtractPlatformsProp(string args)
+        {
+            var m = Regex.Match(args, @"Platforms\s*=\s*([^,\)]+)");
+            return m.Success ? m.Groups[1].Value.Trim() : null;
         }
     }
 }

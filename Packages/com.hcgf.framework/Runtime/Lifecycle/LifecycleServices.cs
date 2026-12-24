@@ -8,10 +8,13 @@ using HCGF.Kernel.Identity;
 
 namespace HCGF.Runtime.Lifecycle
 {
-    public sealed class PlayerSessionService : IPlayerSession
+    public sealed class PlayerSessionService : IPlayerSession, IDisposable
     {
         private PlayerSessionSnapshot _current;
         private SessionEpoch _epoch = new SessionEpoch(0);
+
+        /// <summary>Explicit Player-scoped lifetime (Ch 8); cancels & disposes subscriptions automatically on account switch or sign-out.</summary>
+        public ManagedLifetimeScope PlayerScope { get; } = new ManagedLifetimeScope(LifetimeScopeKind.Player);
 
         public PlayerSessionSnapshot Current => _current;
         public event Action<PlayerSessionSnapshot> SessionChanged;
@@ -21,6 +24,7 @@ namespace HCGF.Runtime.Lifecycle
             if (!scope.IsValid)
                 throw new ArgumentException("PlatformScope must be valid.", nameof(scope));
 
+            PlayerScope.Reset();
             _epoch = _epoch.Next();
             _current = new PlayerSessionSnapshot(scope, _epoch, isAuthenticated);
             SessionChanged?.Invoke(_current);
@@ -29,6 +33,7 @@ namespace HCGF.Runtime.Lifecycle
 
         public void SignOut()
         {
+            PlayerScope.Reset();
             _epoch = _epoch.Next();
             _current = default;
             SessionChanged?.Invoke(_current);
@@ -36,46 +41,24 @@ namespace HCGF.Runtime.Lifecycle
 
         public bool IsCurrent(PlayerSessionSnapshot snapshot)
             => _current.IsReady && _current.Equals(snapshot);
+
+        public void Dispose() => PlayerScope.Dispose();
     }
 
+    /// <summary>
+    /// Window-scoped lifetime backed directly by ManagedLifetimeScope(LifetimeScopeKind.Window).
+    /// Closing cancels UI tasks & disposes UI subscriptions without affecting TransactionScope.
+    /// </summary>
     public sealed class WindowScope : IDisposable
     {
-        private readonly List<IDisposable> _disposables = new List<IDisposable>(8);
-        private CancellationTokenSource _openCts = new CancellationTokenSource();
-        private bool _disposed;
+        private readonly ManagedLifetimeScope _inner = new ManagedLifetimeScope(LifetimeScopeKind.Window);
 
-        public CancellationToken OpenToken => _openCts.Token;
-        public int ActiveDisposableCount => _disposables.Count;
+        public CancellationToken OpenToken => _inner.Token;
+        public int ActiveDisposableCount => _inner.TrackedCount;
 
-        public void Track(IDisposable disposable)
-        {
-            if (disposable == null) return;
-            if (_disposed) { disposable.Dispose(); return; }
-            _disposables.Add(disposable);
-        }
-
-        public void CloseAndReset()
-        {
-            if (_disposed) return;
-            _openCts.Cancel();
-            _openCts.Dispose();
-            _openCts = new CancellationTokenSource();
-
-            for (var i = _disposables.Count - 1; i >= 0; i--)
-                _disposables[i].Dispose();
-            _disposables.Clear();
-        }
-
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-            _openCts.Cancel();
-            _openCts.Dispose();
-            for (var i = _disposables.Count - 1; i >= 0; i--)
-                _disposables[i].Dispose();
-            _disposables.Clear();
-        }
+        public void Track(IDisposable disposable) => _inner.Track(disposable);
+        public void CloseAndReset() => _inner.Reset();
+        public void Dispose() => _inner.Dispose();
     }
 
     public sealed class MemoryPressureService : IMemoryPressureService, IDisposable

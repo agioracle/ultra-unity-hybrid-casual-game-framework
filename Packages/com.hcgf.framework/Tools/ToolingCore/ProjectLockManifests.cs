@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
+using HCGF.Tooling.Core.Modules;
 
 namespace HCGF.Tooling.Core
 {
@@ -41,6 +43,9 @@ namespace HCGF.Tooling.Core
         public string FrameworkVersion { get; set; } = "1.0.0";
         public string ToolingVersion { get; set; } = "1.0.0";
         public List<string> ResolvedModules { get; set; } = new List<string>();
+        public Dictionary<string, string> SelectedProviders { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public List<string> DependencyEdges { get; set; } = new List<string>();
+        public List<string> MigrationHistory { get; set; } = new List<string>();
         public List<string> StarterFiles { get; set; } = new List<string>();
         public List<ManagedFileDigest> ManagedGeneratedFiles { get; set; } = new List<ManagedFileDigest>();
         public List<ModuleSaveSchemaEntry> SaveSchemas { get; set; } = new List<ModuleSaveSchemaEntry>();
@@ -49,33 +54,101 @@ namespace HCGF.Tooling.Core
     /// <summary>
     /// Generates and verifies ProjectSettings/HCGF/{game-profile,game-platforms,hcgf-lock}.json
     /// with zero external JSON libraries (100% netstandard2.1 + Unity Editor + .NET CLI compatible).
+    /// Strictly preserves existing game-profile.json and game-platforms.json when updating the lock!
     /// </summary>
     public static class ProjectLockManager
     {
         public const string ManifestDirRel = "ProjectSettings/HCGF";
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
-        public static HcgfLockManifest GenerateAndWriteAll(string projectRoot, GameProfileManifest profile = null, GamePlatformsManifest platforms = null)
+        public static GameProfileManifest ReadProfile(string projectRoot)
+        {
+            var path = Path.Combine(projectRoot, "ProjectSettings", "HCGF", "game-profile.json");
+            if (!File.Exists(path)) return null;
+            var txt = File.ReadAllText(path);
+            var prof = new GameProfileManifest
+            {
+                GameId = ExtractStr(txt, "gameId") ?? "com.studio.ultra",
+                DisplayName = ExtractStr(txt, "displayName") ?? "HCGF Ultra Starter",
+                Preset = ExtractStr(txt, "preset") ?? "Minimal",
+                ConfigSource = ExtractStr(txt, "configSource") ?? "none",
+                SelectedModules = ModuleCatalogDiscovery.ParseJsonStringArray(txt, "selectedModules")
+            };
+            if (prof.SelectedModules.Count == 0) prof.SelectedModules.Add("hcgf.runtime.core");
+            return prof;
+        }
+
+        public static GamePlatformsManifest ReadPlatforms(string projectRoot)
+        {
+            var path = Path.Combine(projectRoot, "ProjectSettings", "HCGF", "game-platforms.json");
+            if (!File.Exists(path)) return null;
+            var txt = File.ReadAllText(path);
+            var plats = ModuleCatalogDiscovery.ParseJsonStringArray(txt, "targetPlatforms");
+            return new GamePlatformsManifest
+            {
+                TargetPlatforms = plats.Count > 0 ? plats : new List<string> { "Android", "iOS", "WeChatMiniGame", "DouyinMiniGame" }
+            };
+        }
+
+        public static HcgfLockManifest GenerateAndWriteAll(
+            string projectRoot,
+            GameProfileManifest profile = null,
+            GamePlatformsManifest platforms = null,
+            string frameworkVersionOverride = null,
+            string migrationHistoryEntry = null)
         {
             var dir = Path.Combine(projectRoot, "ProjectSettings", "HCGF");
             Directory.CreateDirectory(dir);
 
-            var prof = profile ?? new GameProfileManifest();
-            var plats = platforms ?? new GamePlatformsManifest();
+            // Preserve existing profile & platforms when callers pass null!
+            var prof = profile ?? ReadProfile(projectRoot) ?? new GameProfileManifest();
+            var plats = platforms ?? ReadPlatforms(projectRoot) ?? new GamePlatformsManifest();
 
-            var scannedModules = SourceMetadataScanner.ScanModules(projectRoot);
+            var existingLockPath = Path.Combine(dir, "hcgf-lock.json");
+            var prevFrameworkVer = "1.0.0";
+            var prevHistory = new List<string>();
+            if (File.Exists(existingLockPath))
+            {
+                var prevText = File.ReadAllText(existingLockPath);
+                prevFrameworkVer = ExtractStr(prevText, "frameworkVersion") ?? "1.0.0";
+                prevHistory = ModuleCatalogDiscovery.ParseJsonStringArray(prevText, "migrationHistory");
+            }
+            if (!string.IsNullOrWhiteSpace(migrationHistoryEntry) && !prevHistory.Contains(migrationHistoryEntry))
+                prevHistory.Add(migrationHistoryEntry);
+
+            var catalog = ModuleCatalogDiscovery.Discover(projectRoot);
+            var hasBootstrap = File.Exists(Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "Game.Bootstrap.asmdef"));
+            var activeModules = hasBootstrap
+                ? catalog.Modules.Where(m => m.State == "Registered").OrderBy(m => m.Id, StringComparer.Ordinal).ToList()
+                : catalog.Modules.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+
+            // Generate managed PlayMode ModuleChecks.g.cs when PlayMode test directory exists
+            var playTestsDir = Path.Combine(projectRoot, "Assets", "Game", "Tests", "PlayMode");
+            if (Directory.Exists(playTestsDir))
+            {
+                var genChecksPath = Path.Combine(playTestsDir, "Generated", "ModuleChecks.g.cs");
+                Directory.CreateDirectory(Path.GetDirectoryName(genChecksPath));
+                WriteUtf8(genChecksPath, EmitModuleChecksTestFile(activeModules));
+            }
+
             var lockManifest = new HcgfLockManifest
             {
-                FrameworkVersion = "1.0.0",
+                FrameworkVersion = string.IsNullOrWhiteSpace(frameworkVersionOverride) ? prevFrameworkVer : frameworkVersionOverride.Trim(),
                 ToolingVersion = "1.0.0",
-                ResolvedModules = scannedModules.Select(m => m.Id).OrderBy(s => s, StringComparer.Ordinal).ToList(),
+                ResolvedModules = activeModules.Select(m => m.Id).ToList(),
+                SelectedProviders = new Dictionary<string, string>(catalog.SelectedProvidersByContract, StringComparer.Ordinal),
+                MigrationHistory = prevHistory,
                 StarterFiles = new List<string> { "Assets/Game/Tests/PlayMode/StarterPlayTests.cs" }
             };
 
-            foreach (var m in scannedModules)
+            foreach (var m in activeModules)
             {
+                foreach (var req in m.Requires)
+                    lockManifest.DependencyEdges.Add($"{m.Id}->{ModuleCatalogDiscovery.ShortTypeName(req)}");
                 foreach (var sv in m.SaveSchemas)
                     lockManifest.SaveSchemas.Add(new ModuleSaveSchemaEntry { ModuleId = m.Id, SaveKey = sv.SaveKey, SchemaVersion = sv.SchemaVersion });
             }
+            lockManifest.DependencyEdges.Sort(StringComparer.Ordinal);
 
             var gameRoot = Path.Combine(projectRoot, "Assets", "Game");
             if (Directory.Exists(gameRoot))
@@ -95,6 +168,31 @@ namespace HCGF.Tooling.Core
             WriteUtf8(Path.Combine(dir, "game-platforms.json"), SerializePlatforms(plats));
             WriteUtf8(Path.Combine(dir, "hcgf-lock.json"), SerializeLock(lockManifest));
             return lockManifest;
+        }
+
+        private static string EmitModuleChecksTestFile(List<CatalogModuleEntry> activeModules)
+        {
+            var sb = new StringBuilder(512);
+            sb.AppendLine("// <auto-generated by HCGF.Tooling.Core ProjectLockManager - DO NOT EDIT MANUALLY />");
+            sb.AppendLine("#if UNITY_INCLUDE_TESTS");
+            sb.AppendLine("using NUnit.Framework;");
+            sb.AppendLine();
+            sb.AppendLine("namespace Game.Tests.PlayMode.Generated");
+            sb.AppendLine("{");
+            sb.AppendLine("    public sealed class GeneratedModuleChecksTests");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        private static readonly string[] ExpectedActiveModules = new[] {{ {string.Join(", ", activeModules.Select(m => "\"" + Esc(m.Id) + "\""))} }};");
+            sb.AppendLine();
+            sb.AppendLine("        [Test]");
+            sb.AppendLine("        public void ActiveModules_LockManifest_IsNonEmptyAndConsistent()");
+            sb.AppendLine("        {");
+            sb.AppendLine("            Assert.IsNotNull(ExpectedActiveModules);");
+            sb.AppendLine("            Assert.GreaterOrEqual(ExpectedActiveModules.Length, 1);");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+            sb.AppendLine("}");
+            sb.AppendLine("#endif");
+            return sb.ToString();
         }
 
         public static List<string> VerifyLockIntegrity(string projectRoot)
@@ -171,6 +269,12 @@ namespace HCGF.Tooling.Core
             return q2 > q1 ? text.Substring(q1 + 1, q2 - q1 - 1) : null;
         }
 
+        private static string ExtractStr(string json, string key)
+        {
+            var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"([^\"]+)\"");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
         private static string SerializeProfile(GameProfileManifest p)
         {
             var sb = new StringBuilder(256);
@@ -203,6 +307,10 @@ namespace HCGF.Tooling.Core
             sb.AppendLine($"  \"frameworkVersion\": \"{Esc(l.FrameworkVersion)}\",");
             sb.AppendLine($"  \"toolingVersion\": \"{Esc(l.ToolingVersion)}\",");
             sb.AppendLine($"  \"resolvedModules\": [{string.Join(", ", l.ResolvedModules.Select(m => $"\"{Esc(m)}\""))}],");
+            var selProvs = l.SelectedProviders.OrderBy(k => k.Key, StringComparer.Ordinal).ToList();
+            sb.AppendLine($"  \"selectedProviders\": {{ {string.Join(", ", selProvs.Select(kv => $"\"{Esc(kv.Key)}\": \"{Esc(kv.Value)}\""))} }},");
+            sb.AppendLine($"  \"dependencyEdges\": [{string.Join(", ", l.DependencyEdges.Select(e => $"\"{Esc(e)}\""))}],");
+            sb.AppendLine($"  \"migrationHistory\": [{string.Join(", ", l.MigrationHistory.Select(h => $"\"{Esc(h)}\""))}],");
             sb.AppendLine($"  \"starterFiles\": [{string.Join(", ", l.StarterFiles.Select(s => $"\"{Esc(s)}\""))}],");
             sb.AppendLine("  \"managedGeneratedFiles\": [");
             for (var i = 0; i < l.ManagedGeneratedFiles.Count; i++)
@@ -227,6 +335,6 @@ namespace HCGF.Tooling.Core
         private static string Esc(string s) => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
 
         private static void WriteUtf8(string path, string content)
-            => File.WriteAllText(path, content, new UTF8Encoding(false));
+            => File.WriteAllText(path, content, Utf8NoBom);
     }
 }

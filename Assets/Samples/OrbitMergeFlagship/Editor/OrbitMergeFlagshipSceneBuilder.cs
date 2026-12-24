@@ -19,10 +19,11 @@ namespace HCGF.Samples.OrbitMergeFlagship.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             var go = new GameObject("OrbitMergeFlagship");
             go.AddComponent<OrbitMergeFlagshipRunner>();
+            go.AddComponent<OrbitMergeFlagshipLifetimeScope>();
             EditorSceneManager.SaveScene(scene, SampleScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log($"[HCGF Samples] Built playable Flagship uGUI scene at {SampleScenePath}.");
+            Debug.Log($"[HCGF Samples] Built VContainer-wired playable Flagship uGUI scene at {SampleScenePath}.");
         }
     }
 }

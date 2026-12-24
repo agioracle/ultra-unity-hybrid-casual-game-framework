@@ -12,6 +12,7 @@
     "HCGF.Debug",
     "HCGF.Kit.Economy",
     "UniTask",
+    "VContainer",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],

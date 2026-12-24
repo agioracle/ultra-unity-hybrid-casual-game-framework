@@ -11,7 +11,8 @@ namespace HCGF.Tooling.Core.Modules
         Install = 0,
         SwitchProvider = 1,
         Deactivate = 2,
-        Remove = 3
+        Remove = 3,
+        Upgrade = 4
     }
 
     public sealed class ModuleMutationPlan
@@ -40,6 +41,7 @@ namespace HCGF.Tooling.Core.Modules
             sb.AppendLine($"OP={Operation}");
             sb.AppendLine($"REQ={string.Join(",", RequestedTargets.OrderBy(x => x, StringComparer.Ordinal))}");
             sb.AppendLine($"ADD_MOD={string.Join(",", AddedModules.OrderBy(x => x, StringComparer.Ordinal))}");
+            sb.AppendLine($"AUTO_DEP={string.Join(",", AutoPulledDependencies.OrderBy(x => x, StringComparer.Ordinal))}");
             sb.AppendLine($"DEACT={string.Join(",", DeactivatedModules.OrderBy(x => x, StringComparer.Ordinal))}");
             sb.AppendLine($"REACT={string.Join(",", ReactivatedModules.OrderBy(x => x, StringComparer.Ordinal))}");
             sb.AppendLine($"REM_MOD={string.Join(",", RemovedModules.OrderBy(x => x, StringComparer.Ordinal))}");
@@ -70,8 +72,8 @@ namespace HCGF.Tooling.Core.Modules
     }
 
     /// <summary>
-    /// Zero-hardcoding generic dependency, reverse-dependency, provider conflict, and save-impact planner.
-    /// Identical behavior in Unity Studio UI and HCGF.Cli.
+    /// Zero-hardcoding generic dependency, reverse-dependency, provider conflict, platform compatibility,
+    /// module upgrade, and save-impact planner. Identical behavior in Unity Studio UI and HCGF.Cli.
     /// </summary>
     public static class ModulePlanEngine
     {
@@ -92,7 +94,7 @@ namespace HCGF.Tooling.Core.Modules
                 return plan;
             }
 
-            // Compute currently active capabilities
+            var targetPlatforms = ProjectLockManager.ReadPlatforms(projectRoot)?.TargetPlatforms ?? new List<string>();
             var activeModules = new HashSet<string>(
                 catalog.Modules.Where(m => m.State == "Registered").Select(m => m.Id),
                 StringComparer.Ordinal);
@@ -118,6 +120,8 @@ namespace HCGF.Tooling.Core.Modules
                 if (!visited.Add(curId)) continue;
 
                 var mod = byId[curId];
+                CheckPlatformCompatibility(mod, targetPlatforms, plan);
+
                 if (mod.State == "Deactivated")
                     plan.ReactivatedModules.Add(curId);
                 else if (mod.State != "Registered")
@@ -136,10 +140,8 @@ namespace HCGF.Tooling.Core.Modules
                     plan.AddedManifestPackages[mod.PackageName] = "file:" + rel;
                 }
 
-                // Resolve required capabilities transitively
                 foreach (var reqCap in mod.Requires.Select(ModuleCatalogDiscovery.ShortTypeName))
                 {
-                    // Already satisfied by an active module or provider in referenced assemblies?
                     var providerCandidates = catalog.Providers.Where(p => string.Equals(p.ContractName, reqCap, StringComparison.Ordinal)).ToList();
                     var activeProviderExists = providerCandidates.Any(p => catalog.BootstrapAssemblyRefs.Contains(p.AssemblyName));
                     var modSuppliers = catalog.Modules.Where(m => m.Provides.Any(p => string.Equals(ModuleCatalogDiscovery.ShortTypeName(p), reqCap, StringComparison.Ordinal))).ToList();
@@ -288,7 +290,6 @@ namespace HCGF.Tooling.Core.Modules
             plan.RemovedModules.Add(target.Id);
             if (!string.IsNullOrEmpty(target.AssemblyName))
             {
-                // Only remove assembly ref if no OTHER active module shares that exact assembly
                 var sharedByActive = catalog.Modules.Any(m =>
                     !string.Equals(m.Id, target.Id, StringComparison.Ordinal) &&
                     m.State == "Registered" &&
@@ -299,6 +300,52 @@ namespace HCGF.Tooling.Core.Modules
 
             plan.FinalizePreviewToken();
             return plan;
+        }
+
+        public static ModuleMutationPlan PlanUpgradeModule(
+            string projectRoot,
+            string moduleId,
+            string targetVersionSpec,
+            IEnumerable<string> extraSearchRoots = null)
+        {
+            var plan = new ModuleMutationPlan { Operation = ModulePlanOperation.Upgrade };
+            plan.RequestedTargets.Add($"{moduleId}@{targetVersionSpec}");
+
+            var catalog = ModuleCatalogDiscovery.Discover(projectRoot, extraSearchRoots);
+            var target = catalog.Modules.FirstOrDefault(m => string.Equals(m.Id, moduleId, StringComparison.Ordinal));
+            if (target == null)
+            {
+                plan.Blockers.Add($"Module '{moduleId}' not found in catalog.");
+                return plan;
+            }
+            if (string.IsNullOrWhiteSpace(targetVersionSpec))
+            {
+                plan.Blockers.Add("Target package version/spec is required for module upgrade.");
+                return plan;
+            }
+            if (!string.IsNullOrEmpty(target.PackageName))
+                plan.AddedManifestPackages[target.PackageName] = targetVersionSpec.Trim();
+
+            CollectSaveKeys(catalog, target, plan.PreservedSaveKeys);
+            if (plan.PreservedSaveKeys.Count > 0)
+                plan.Warnings.Add($"Verify ISaveSchemaMigration coverage for [{string.Join(", ", plan.PreservedSaveKeys)}] when upgrading '{moduleId}'.");
+
+            plan.FinalizePreviewToken();
+            return plan;
+        }
+
+        private static void CheckPlatformCompatibility(CatalogModuleEntry mod, List<string> targetPlatforms, ModuleMutationPlan plan)
+        {
+            if (targetPlatforms == null || targetPlatforms.Count == 0 || string.IsNullOrWhiteSpace(mod.Platforms)) return;
+            var p = mod.Platforms;
+            if (p.IndexOf("All", StringComparison.OrdinalIgnoreCase) >= 0) return;
+
+            var requiresNativeOnly = p.IndexOf("NativeApp", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                     p.IndexOf("MiniGame", StringComparison.OrdinalIgnoreCase) < 0;
+            if (requiresNativeOnly && targetPlatforms.Any(tp => tp.IndexOf("MiniGame", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                plan.Warnings.Add($"Module '{mod.Id}' declares Platforms={p} which does not cover MiniGame targets in game-platforms.json.");
+            }
         }
 
         private static void CheckReverseDependents(ModuleCatalogSnapshot catalog, CatalogModuleEntry target, ModuleMutationPlan plan)
@@ -314,7 +361,6 @@ namespace HCGF.Tooling.Core.Modules
                 {
                     if (!providedByTarget.Contains(req)) continue;
 
-                    // Check if another active module or provider also supplies req
                     var altMod = catalog.Modules.Any(m =>
                         !string.Equals(m.Id, target.Id, StringComparison.Ordinal) &&
                         m.State == "Registered" &&

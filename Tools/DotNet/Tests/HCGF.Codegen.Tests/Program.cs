@@ -573,6 +573,7 @@ using HCGF.Contracts.Modules;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Commerce;
 using HCGF.Commerce.Cloud;
+using HCGF.Commerce.Purchases;
 [assembly: HcgfProviderAssembly]
 namespace Test.ProdAdapters
 {
@@ -580,6 +581,8 @@ namespace Test.ProdAdapters
     internal sealed class AdsP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
     [HcgfProvider(Contract = typeof(IPurchaseChannel), Id = ""prod.iap"", Kind = ProviderKind.Production)]
     internal sealed class IapP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+    [HcgfProvider(Contract = typeof(IBffPurchaseClient), Id = ""prod.bff"", Kind = ProviderKind.Production)]
+    internal sealed class BffP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
     [HcgfProvider(Contract = typeof(ICloudSaveTransport), Id = ""prod.cloud"", Kind = ProviderKind.Production)]
     internal sealed class CloudP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }", new[] { rtRef, commRef });
@@ -644,6 +647,7 @@ using HCGF.Contracts.Modules;
             AssertNoErrors(edDiags);
             Assert(edSrc.Contains("TryInstallProvider(\"hcgf.ads.sim\""), "Editor missing hcgf.ads.sim");
             Assert(edSrc.Contains("TryInstallProvider(\"hcgf.iap.sim\""), "Editor missing hcgf.iap.sim");
+            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.bff.sim\""), "Editor missing hcgf.bff.sim");
             Assert(edSrc.Contains("TryInstallProvider(\"hcgf.cloud.sim\""), "Editor missing hcgf.cloud.sim");
 
             // 2. In Android Release (no UNITY_EDITOR / DEVELOPMENT_BUILD), DevSim providers CANNOT ship -> fails with HCGF006!

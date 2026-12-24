@@ -1,10 +1,14 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
+using System.Linq;
 using HCGF.Contracts.Debug;
+using HCGF.Tooling.Core;
+using HCGF.Tooling.Core.ConfigPipeline;
 using HCGF.Tooling.Core.Doctor;
 using HCGF.Tooling.Core.Modules;
 using HCGF.Tooling.Core.Platforms;
+using HCGF.Tooling.Core.Scaffolding;
 using HCGF.Tooling.Core.Upgrade;
 using UnityEditor;
 using UnityEngine;
@@ -12,33 +16,51 @@ using UnityEngine;
 namespace HCGF.Studio.Editor
 {
     /// <summary>
-    /// Unified HCGF Studio Hub integrating Dashboard, Project Doctor (10 dimensions),
-    /// Platform Profiles & Sync, live PlayMode Simulation Center & Diagnostics, and Framework Upgrade.
+    /// Unified HCGF Studio Hub integrating all 12 Ch 17.1 workbench capabilities:
+    /// Dashboard, Create Game, Manage Modules, Create Feature, Config Center, Resource Center,
+    /// Platform Manager, 7-Domain Simulation Center, Diagnostics (Tracer / AdDecisionTrace / DualLedger),
+    /// 10-Dimension Project Doctor (with Safe Auto-Fix), Build & Release Preflight, and Framework Upgrade.
     /// Shares 100% identical HCGF.Tooling.Core source with HCGF.Cli.
     /// </summary>
     public sealed class HCGFStudioHubWindow : EditorWindow
     {
-        private static readonly string[] Tabs = { "Dashboard", "Project Doctor", "Platforms", "Simulation & Diagnostics", "Upgrade" };
+        private static readonly string[] Tabs =
+        {
+            "Dashboard", "Config & Resources", "Platforms & Release", "7-Domain Simulation", "Diagnostics", "Doctor", "Upgrade"
+        };
         private int _tab;
         private Vector2 _scroll;
         private ProjectDoctorReport _doctorReport;
+        private bool _doctorReleaseMode;
         private string _upgradeTarget = "1.1.0";
+        private string _newFeatureName = "DailyBonus";
+        private bool _newFeatureWithUi = true;
         private string _status = string.Empty;
 
-        // Live PlayMode Simulation Center & Diagnostics state
+        // 7-Domain Simulation Center state (Ch 18)
+        private SimulatedIdentityMode _simIdentity = SimulatedIdentityMode.Normal;
         private bool _simOffline;
         private int _simLatencyMs;
+        private bool _simNetworkTimeout;
         private bool _simBff503;
         private bool _simCloud409;
+        private SimulatedAdOutcome _simAdOutcome = SimulatedAdOutcome.Success;
+        private SimulatedAdCallbackMode _simAdCallback = SimulatedAdCallbackMode.Normal;
+        private SimulatedPurchaseOutcome _simPurchaseOutcome = SimulatedPurchaseOutcome.Success;
+        private SimulatedConfirmOutcome _simConfirmOutcome = SimulatedConfirmOutcome.Success;
         private bool _simWxIosDisabled;
+        private SimulatedStorageCapacity _simStorageCap = SimulatedStorageCapacity.Normal;
+        private SimulatedStorageCommitMode _simStorageCommit = SimulatedStorageCommitMode.Normal;
         private long _simClockOffsetSec;
+        private SimulatedRemoteConfigMode _simRcMode = SimulatedRemoteConfigMode.Default;
+        private string _simForcedVariant = string.Empty;
         private string _traceFilterOpId = string.Empty;
 
         [MenuItem("HCGF/Studio/Open HCGF Studio")]
         public static void Open()
         {
             var win = GetWindow<HCGFStudioHubWindow>("HCGF Studio");
-            win.minSize = new Vector2(760, 500);
+            win.minSize = new Vector2(840, 560);
         }
 
         private string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
@@ -52,10 +74,12 @@ namespace HCGF.Studio.Editor
             switch (_tab)
             {
                 case 0: DrawDashboard(); break;
-                case 1: DrawDoctor(); break;
-                case 2: DrawPlatforms(); break;
-                case 3: DrawSimulationAndDiagnostics(); break;
-                case 4: DrawUpgrade(); break;
+                case 1: DrawConfigAndResources(); break;
+                case 2: DrawPlatformsAndRelease(); break;
+                case 3: DrawSimulationCenter(); break;
+                case 4: DrawDiagnostics(); break;
+                case 5: DrawDoctor(); break;
+                case 6: DrawUpgrade(); break;
             }
 
             if (!string.IsNullOrEmpty(_status))
@@ -68,21 +92,250 @@ namespace HCGF.Studio.Editor
 
         private void DrawDashboard()
         {
-            EditorGUILayout.LabelField("HCGF Ultra Unified Workbench", EditorStyles.boldLabel);
+            var prof = ProjectLockManager.ReadProfile(ProjectRoot) ?? new GameProfileManifest();
             var cat = ModuleCatalogDiscovery.Discover(ProjectRoot);
-            EditorGUILayout.HelpBox($"Discovered {cat.Modules.Count} module(s) & {cat.Providers.Count} provider(s) directly from C# attributes.", MessageType.Info);
+            EditorGUILayout.LabelField($"HCGF Ultra Workbench — {prof.DisplayName} ({prof.GameId})", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                $"Preset: {prof.Preset} | ConfigSource: {prof.ConfigSource} | Active Modules: {cat.Modules.Count(m => m.State == "Registered")}/{cat.Modules.Count} | Providers: {cat.Providers.Count}",
+                MessageType.Info);
+
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("Manage Modules")) ManageModulesWindow.Open();
             if (GUILayout.Button("Create Game Wizard")) CreateGameWizardWindow.Open();
-            if (GUILayout.Button("Export Configs")) CreateGameWizardWindow.ExportConfigsMenu();
+            if (GUILayout.Button("Manage Modules")) ManageModulesWindow.Open();
             if (GUILayout.Button("Setup Boot Scene")) BootSceneBuilderMenu.CreateOrOpenBootScene();
+            if (GUILayout.Button("Refresh Lock"))
+            {
+                var m = ProjectLockManager.GenerateAndWriteAll(ProjectRoot);
+                _status = $"Refreshed lock ({m.ResolvedModules.Count} active modules, {m.ManagedGeneratedFiles.Count} managed files).";
+            }
             EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Create Feature (Vertical Slice + Passive MVP UI + Prefab)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                _newFeatureName = EditorGUILayout.TextField("Feature Name (PascalCase)", _newFeatureName);
+                _newFeatureWithUi = EditorGUILayout.Toggle("Generate Passive MVP UI + Prefab", _newFeatureWithUi);
+                if (GUILayout.Button("Generate Feature Slice"))
+                {
+                    var res = GameScaffoldingEngine.CreateFeature(ProjectRoot, _newFeatureName, _newFeatureWithUi);
+                    if (res.Succeeded && _newFeatureWithUi)
+                        CreateFeaturePrefab(_newFeatureName);
+                    _status = res.Succeeded
+                        ? $"Created feature '{_newFeatureName}' ({res.CreatedFiles.Count} files)."
+                        : string.Join("; ", res.Errors);
+                    AssetDatabase.Refresh();
+                }
+            }
+        }
+
+        private void CreateFeaturePrefab(string featureName)
+        {
+            var prefabDir = "Assets/Game/Features/" + featureName;
+            Directory.CreateDirectory(Path.Combine(ProjectRoot, prefabDir));
+            var prefabPath = prefabDir + "/" + featureName + "View.prefab";
+            if (File.Exists(Path.Combine(ProjectRoot, prefabPath))) return;
+
+            var go = new GameObject(featureName + "View", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
+            try
+            {
+                PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
+            }
+            finally
+            {
+                DestroyImmediate(go);
+            }
+        }
+
+        private void DrawConfigAndResources()
+        {
+            EditorGUILayout.LabelField("Config Center (JSON / Luban Pipeline)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                var errs = new System.Collections.Generic.List<string>();
+                var kind = ConfigPipelineEngine.DetectConfigSource(ProjectRoot, errs);
+                EditorGUILayout.LabelField($"Detected Config Source: {kind}");
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("Verify Drift (--check)"))
+                {
+                    var res = ConfigPipelineEngine.Export(ProjectRoot, ConfigProjectionTarget.Client, checkOnly: true);
+                    _status = res.Succeeded ? $"Config check PASSED ({res.GeneratedFiles.Count} files, 0 drift)." : string.Join("; ", res.Errors);
+                }
+                if (GUILayout.Button("Export Client Configs"))
+                {
+                    var res = ConfigPipelineEngine.Export(ProjectRoot, ConfigProjectionTarget.Client, checkOnly: false);
+                    _status = res.Succeeded ? $"Exported {res.GeneratedFiles.Count} client config file(s)." : string.Join("; ", res.Errors);
+                    AssetDatabase.Refresh();
+                }
+                if (GUILayout.Button("Export Server Projection"))
+                {
+                    var res = ConfigPipelineEngine.Export(ProjectRoot, ConfigProjectionTarget.Server, checkOnly: false);
+                    _status = res.Succeeded ? $"Exported {res.GeneratedFiles.Count} server config file(s)." : string.Join("; ", res.Errors);
+                }
+                EditorGUILayout.EndHorizontal();
+            }
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Resource Center (Active Asset Leases)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                if (HcgfLiveDiagnosticsBridge.QueryAssetLeases != null)
+                {
+                    var leases = HcgfLiveDiagnosticsBridge.QueryAssetLeases();
+                    if (leases == null || leases.Count == 0)
+                        EditorGUILayout.LabelField("(0 active asset leases)");
+                    else
+                        foreach (var l in leases) EditorGUILayout.LabelField(l, EditorStyles.miniLabel);
+                }
+                else
+                {
+                    EditorGUILayout.LabelField("(Enter PlayMode to inspect live IAssetService reference counts & leases)");
+                }
+            }
+        }
+
+        private void DrawPlatformsAndRelease()
+        {
+            var prof = ProjectLockManager.ReadProfile(ProjectRoot) ?? new GameProfileManifest();
+            var gameSlug = string.IsNullOrWhiteSpace(prof.DisplayName) ? "HcgfGame" : prof.DisplayName.Replace(" ", "");
+            var profiles = TargetPlatformSyncEngine.LoadAllProfiles(ProjectRoot);
+
+            EditorGUILayout.LabelField($"Platform Manager — Target Slug: {gameSlug} ({profiles.Count} Profiles)", EditorStyles.boldLabel);
+            foreach (var p in profiles)
+            {
+                EditorGUILayout.BeginHorizontal("box");
+                EditorGUILayout.LabelField(p.Platform, EditorStyles.boldLabel, GUILayout.Width(130));
+                EditorGUILayout.LabelField($"{p.ThreadingModel} | Storage<={p.StorageLimitMb}MB | Mem<={p.MemoryBudgetMb}MB | {p.IapProtocolFamily}");
+                if (GUILayout.Button("Sync Target", GUILayout.Width(95)))
+                {
+                    var rep = TargetPlatformSyncEngine.SyncToTargetPlatform(ProjectRoot, gameSlug, p.Platform);
+                    _status = rep.Succeeded
+                        ? $"Synced {rep.CopiedFiles} files (pruned {rep.PrunedFiles}) to {rep.TargetDirectory} (preserved {rep.PreservedProtectedFiles.Count} protected items)."
+                        : string.Join("; ", rep.Errors);
+                }
+                EditorGUILayout.EndHorizontal();
+            }
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Build & Release Preflight Gate", EditorStyles.boldLabel);
+            if (GUILayout.Button("Run Release Preflight (Doctor Release Mode + Lock + Config + Profiles)", GUILayout.Height(26)))
+            {
+                var doc = ProjectDoctorEngine.RunAll(ProjectRoot, releaseMode: true);
+                _doctorReport = doc;
+                _status = doc.Passed
+                    ? $"Release Preflight PASSED (0 errors, {doc.WarningCount} warnings)."
+                    : $"Release Preflight BLOCKED ({doc.ErrorCount} errors). Open Doctor tab for details.";
+            }
+        }
+
+        private void DrawSimulationCenter()
+        {
+            EditorGUILayout.LabelField("7-Domain Simulation Center (Ch 18 Live PlayMode Fault Injection)", EditorStyles.boldLabel);
+            var hasFaultBridge = HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot != null;
+            if (!Application.isPlaying || !hasFaultBridge)
+                EditorGUILayout.HelpBox("Enter PlayMode with HCGF.Debug or Flagship active to inject live faults across all 7 domains.", MessageType.Info);
+
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                EditorGUILayout.LabelField("1. Identity & Login", EditorStyles.miniBoldLabel);
+                _simIdentity = (SimulatedIdentityMode)EditorGUILayout.EnumPopup("Identity Mode", _simIdentity);
+
+                EditorGUILayout.LabelField("2. Network & BFF / Cloud", EditorStyles.miniBoldLabel);
+                _simOffline = EditorGUILayout.Toggle("Simulate Offline", _simOffline);
+                _simLatencyMs = EditorGUILayout.IntSlider("Artificial Latency (ms)", _simLatencyMs, 0, 5000);
+                _simNetworkTimeout = EditorGUILayout.Toggle("Force Network Timeout", _simNetworkTimeout);
+                _simBff503 = EditorGUILayout.Toggle("Force BFF 503 Unavailable", _simBff503);
+                _simCloud409 = EditorGUILayout.Toggle("Force Cloud Save CAS 409", _simCloud409);
+
+                EditorGUILayout.LabelField("3. Ads", EditorStyles.miniBoldLabel);
+                _simAdOutcome = (SimulatedAdOutcome)EditorGUILayout.EnumPopup("Ad Outcome", _simAdOutcome);
+                _simAdCallback = (SimulatedAdCallbackMode)EditorGUILayout.EnumPopup("Ad Callback Mode", _simAdCallback);
+
+                EditorGUILayout.LabelField("4. Purchases / IAP", EditorStyles.miniBoldLabel);
+                _simPurchaseOutcome = (SimulatedPurchaseOutcome)EditorGUILayout.EnumPopup("Purchase Outcome", _simPurchaseOutcome);
+                _simConfirmOutcome = (SimulatedConfirmOutcome)EditorGUILayout.EnumPopup("BFF Verify/Confirm Outcome", _simConfirmOutcome);
+                _simWxIosDisabled = EditorGUILayout.Toggle("WeChat iOS Direct IAP Disabled", _simWxIosDisabled);
+
+                EditorGUILayout.LabelField("5. Storage / Save", EditorStyles.miniBoldLabel);
+                _simStorageCap = (SimulatedStorageCapacity)EditorGUILayout.EnumPopup("Storage Capacity", _simStorageCap);
+                _simStorageCommit = (SimulatedStorageCommitMode)EditorGUILayout.EnumPopup("Storage Commit Mode", _simStorageCommit);
+
+                EditorGUILayout.LabelField("6. Trusted Clock", EditorStyles.miniBoldLabel);
+                _simClockOffsetSec = EditorGUILayout.LongField("Clock Offset (seconds)", _simClockOffsetSec);
+
+                EditorGUILayout.LabelField("7. Remote Config & A/B Experiments", EditorStyles.miniBoldLabel);
+                _simRcMode = (SimulatedRemoteConfigMode)EditorGUILayout.EnumPopup("Remote Config Mode", _simRcMode);
+                _simForcedVariant = EditorGUILayout.TextField("Forced Experiment Variant", _simForcedVariant);
+
+                EditorGUILayout.BeginHorizontal();
+                GUI.enabled = hasFaultBridge;
+                if (GUILayout.Button("Apply 7-Domain Snapshot"))
+                {
+                    HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot?.Invoke(new SimulationFaultSnapshot(
+                        _simOffline, _simLatencyMs, _simBff503, _simCloud409, _simWxIosDisabled, _simClockOffsetSec * 1000L,
+                        _simIdentity, _simNetworkTimeout, _simAdOutcome, _simAdCallback, _simPurchaseOutcome,
+                        _simConfirmOutcome, _simStorageCap, _simStorageCommit, _simRcMode, _simForcedVariant));
+                    _status = "Applied 7-domain SimulationFaultSnapshot to live runtime.";
+                }
+                if (GUILayout.Button("Clear All Faults"))
+                {
+                    _simIdentity = SimulatedIdentityMode.Normal; _simOffline = false; _simLatencyMs = 0; _simNetworkTimeout = false;
+                    _simBff503 = false; _simCloud409 = false; _simAdOutcome = SimulatedAdOutcome.Success; _simAdCallback = SimulatedAdCallbackMode.Normal;
+                    _simPurchaseOutcome = SimulatedPurchaseOutcome.Success; _simConfirmOutcome = SimulatedConfirmOutcome.Success;
+                    _simWxIosDisabled = false; _simStorageCap = SimulatedStorageCapacity.Normal; _simStorageCommit = SimulatedStorageCommitMode.Normal;
+                    _simClockOffsetSec = 0; _simRcMode = SimulatedRemoteConfigMode.Default; _simForcedVariant = string.Empty;
+                    HcgfLiveDiagnosticsBridge.ClearFaults?.Invoke();
+                    _status = "Cleared all live simulation faults.";
+                }
+                GUI.enabled = true;
+                EditorGUILayout.EndHorizontal();
+            }
+        }
+
+        private void DrawDiagnostics()
+        {
+            EditorGUILayout.LabelField("OperationTracer Timeline Inspector", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                _traceFilterOpId = EditorGUILayout.TextField("Filter by OperationId", _traceFilterOpId);
+                var lines = HcgfLiveDiagnosticsBridge.QueryOperationTraces?.Invoke(_traceFilterOpId);
+                if (lines == null || lines.Count == 0) EditorGUILayout.LabelField("(No matching trace entries)");
+                else for (var i = Math.Max(0, lines.Count - 20); i < lines.Count; i++) EditorGUILayout.LabelField(lines[i], EditorStyles.miniLabel);
+            }
+
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Last AdDecisionTrace", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                var traceLines = HcgfLiveDiagnosticsBridge.QueryAdDecisionTrace?.Invoke();
+                if (traceLines == null || traceLines.Count == 0) EditorGUILayout.LabelField("(No interstitial decision evaluated yet)");
+                else for (var i = 0; i < traceLines.Count; i++) EditorGUILayout.LabelField(traceLines[i], EditorStyles.miniLabel);
+            }
+
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Dual-Ledger Economy Audit Trail", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                var rows = HcgfLiveDiagnosticsBridge.QueryEconomyLedger?.Invoke();
+                if (rows == null || rows.Count == 0) EditorGUILayout.LabelField("(No economy ledger entries)");
+                else for (var i = Math.Max(0, rows.Count - 20); i < rows.Count; i++) EditorGUILayout.LabelField(rows[i], EditorStyles.miniLabel);
+            }
         }
 
         private void DrawDoctor()
         {
-            if (GUILayout.Button("Run 10-Dimension Project Doctor", GUILayout.Height(26)))
-                _doctorReport = ProjectDoctorEngine.RunAll(ProjectRoot);
+            EditorGUILayout.BeginHorizontal();
+            _doctorReleaseMode = EditorGUILayout.ToggleLeft("Strict Release Mode (DevSim = Error)", _doctorReleaseMode, GUILayout.Width(260));
+            if (GUILayout.Button("Run 10-Dimension Doctor", GUILayout.Height(24)))
+                _doctorReport = ProjectDoctorEngine.RunAll(ProjectRoot, _doctorReleaseMode);
+            if (GUILayout.Button("Apply Safe Auto-Fixes", GUILayout.Height(24)))
+            {
+                var fixes = ProjectDoctorEngine.ApplySafeAutoFixes(ProjectRoot);
+                _doctorReport = ProjectDoctorEngine.RunAll(ProjectRoot, _doctorReleaseMode);
+                _status = fixes.Count == 0 ? "No mechanical issues required auto-fix." : "Auto-fixed: " + string.Join("; ", fixes);
+                AssetDatabase.Refresh();
+            }
+            EditorGUILayout.EndHorizontal();
 
             if (_doctorReport == null) return;
             EditorGUILayout.HelpBox(
@@ -98,109 +351,9 @@ namespace HCGF.Studio.Editor
             }
         }
 
-        private void DrawPlatforms()
-        {
-            var profiles = TargetPlatformSyncEngine.LoadAllProfiles(ProjectRoot);
-            EditorGUILayout.LabelField($"Platform Profiles ({profiles.Count})", EditorStyles.boldLabel);
-            foreach (var p in profiles)
-            {
-                EditorGUILayout.BeginHorizontal("box");
-                EditorGUILayout.LabelField(p.Platform, EditorStyles.boldLabel, GUILayout.Width(130));
-                EditorGUILayout.LabelField($"{p.ThreadingModel} | Storage<={p.StorageLimitMb}MB | Mem<={p.MemoryBudgetMb}MB | {p.IapProtocolFamily}");
-                if (GUILayout.Button("Sync Target", GUILayout.Width(95)))
-                {
-                    var rep = TargetPlatformSyncEngine.SyncToTargetPlatform(ProjectRoot, "HcgfGame", p.Platform);
-                    _status = rep.Succeeded
-                        ? $"Synced {rep.CopiedFiles} files to {rep.TargetDirectory} (preserved {rep.PreservedProtectedFiles.Count} protected items)."
-                        : string.Join("; ", rep.Errors);
-                }
-                EditorGUILayout.EndHorizontal();
-            }
-        }
-
-        private void DrawSimulationAndDiagnostics()
-        {
-            EditorGUILayout.LabelField("Simulation Center (Live PlayMode Fault Injection)", EditorStyles.boldLabel);
-            var hasFaultBridge = HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot != null;
-            if (!Application.isPlaying || !hasFaultBridge)
-            {
-                EditorGUILayout.HelpBox(
-                    "Enter PlayMode with HCGF.Debug or OrbitMergeFlagshipRunner active to inject live faults " +
-                    "(Offline / Latency / BFF 503 / Cloud 409 / WeChat iOS Disabled / Clock Offset), " +
-                    "search OperationTracer by OperationId, and inspect DualLedgerInventoryModel trails.",
-                    MessageType.Info);
-            }
-
-            using (new EditorGUILayout.VerticalScope("box"))
-            {
-                _simOffline = EditorGUILayout.Toggle("Simulate Offline (Network/Ads/Cloud)", _simOffline);
-                _simLatencyMs = EditorGUILayout.IntSlider("Artificial Latency (ms)", _simLatencyMs, 0, 5000);
-                _simBff503 = EditorGUILayout.Toggle("Force BFF 503 / Ad Unconfirmed", _simBff503);
-                _simCloud409 = EditorGUILayout.Toggle("Force Cloud Save CAS 409 Conflict", _simCloud409);
-                _simWxIosDisabled = EditorGUILayout.Toggle("WeChat iOS Direct Payment Disabled", _simWxIosDisabled);
-                _simClockOffsetSec = EditorGUILayout.LongField("Trusted Clock Offset (seconds)", _simClockOffsetSec);
-
-                EditorGUILayout.BeginHorizontal();
-                GUI.enabled = hasFaultBridge;
-                if (GUILayout.Button("Apply Live Faults"))
-                {
-                    HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot?.Invoke(new SimulationFaultSnapshot(
-                        _simOffline, _simLatencyMs, _simBff503, _simCloud409, _simWxIosDisabled, _simClockOffsetSec * 1000L));
-                    _status = "Applied live SimulationFaultSnapshot to runtime.";
-                }
-                if (GUILayout.Button("Clear All Faults"))
-                {
-                    _simOffline = false; _simLatencyMs = 0; _simBff503 = false; _simCloud409 = false; _simWxIosDisabled = false; _simClockOffsetSec = 0;
-                    HcgfLiveDiagnosticsBridge.ClearFaults?.Invoke();
-                    _status = "Cleared all live simulation faults.";
-                }
-                GUI.enabled = true;
-                EditorGUILayout.EndHorizontal();
-            }
-
-            EditorGUILayout.Space(6);
-            EditorGUILayout.LabelField("OperationTracer Timeline Inspector", EditorStyles.boldLabel);
-            using (new EditorGUILayout.VerticalScope("box"))
-            {
-                _traceFilterOpId = EditorGUILayout.TextField("Filter by OperationId", _traceFilterOpId);
-                if (HcgfLiveDiagnosticsBridge.QueryOperationTraces != null)
-                {
-                    var lines = HcgfLiveDiagnosticsBridge.QueryOperationTraces(_traceFilterOpId);
-                    if (lines == null || lines.Count == 0)
-                        EditorGUILayout.LabelField("(No matching trace entries yet)");
-                    else
-                        for (var i = Math.Max(0, lines.Count - 20); i < lines.Count; i++)
-                            EditorGUILayout.LabelField(lines[i], EditorStyles.miniLabel);
-                }
-                else
-                {
-                    EditorGUILayout.LabelField("(No active OperationTracer bound)");
-                }
-            }
-
-            EditorGUILayout.Space(6);
-            EditorGUILayout.LabelField("Dual-Ledger Economy Audit Trail", EditorStyles.boldLabel);
-            using (new EditorGUILayout.VerticalScope("box"))
-            {
-                if (HcgfLiveDiagnosticsBridge.QueryEconomyLedger != null)
-                {
-                    var rows = HcgfLiveDiagnosticsBridge.QueryEconomyLedger();
-                    if (rows == null || rows.Count == 0)
-                        EditorGUILayout.LabelField("(No economy ledger transactions recorded yet)");
-                    else
-                        for (var i = Math.Max(0, rows.Count - 20); i < rows.Count; i++)
-                            EditorGUILayout.LabelField(rows[i], EditorStyles.miniLabel);
-                }
-                else
-                {
-                    EditorGUILayout.LabelField("(No active DualLedgerInventoryModel bound)");
-                }
-            }
-        }
-
         private void DrawUpgrade()
         {
-            EditorGUILayout.LabelField("Cross-Version Framework Upgrade", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Cross-Version Framework Upgrade (Shadow-Staged & Recoverable)", EditorStyles.boldLabel);
             _upgradeTarget = EditorGUILayout.TextField("Target Version", _upgradeTarget);
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button("Preview Upgrade Plan"))
@@ -212,6 +365,7 @@ namespace HCGF.Studio.Editor
             {
                 var rep = FrameworkUpgradeEngine.ExecuteUpgrade(ProjectRoot, _upgradeTarget);
                 _status = rep.Summary;
+                AssetDatabase.Refresh();
             }
             EditorGUILayout.EndHorizontal();
         }

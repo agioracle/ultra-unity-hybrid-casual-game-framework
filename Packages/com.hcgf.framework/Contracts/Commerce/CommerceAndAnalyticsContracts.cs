@@ -60,6 +60,14 @@ namespace HCGF.Contracts.Economy
     {
         OperationResult PrepareGrantLocal(ISaveBatch hotProgressBatch, RewardSpec reward, string source, OperationId operationId);
     }
+
+    /// <summary>
+    /// Authoritative remote fulfillment port for server-owned assets (AssetAuthority.Authoritative, Ch 12.1).
+    /// </summary>
+    public interface IRemoteRewardFulfillmentPort
+    {
+        UniTask<OperationResult> FulfillAuthoritativeAsync(RewardSpec reward, string source, OperationId operationId, CancellationToken ct = default);
+    }
 }
 
 namespace HCGF.Contracts.Commerce
@@ -146,6 +154,26 @@ namespace HCGF.Contracts.Commerce
         UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, Func<ISaveBatch, bool> prepareLocalReward, CancellationToken ct = default);
     }
 
+    /// <summary>Optional banner hook implemented by ad mediation providers supporting banner ads.</summary>
+    public interface IBannerAdProvider
+    {
+        bool ShowBanner(string placement);
+        void HideBanner();
+    }
+
+    /// <summary>Extended commercial ad contract exposing FrozenQuote, Banner, Recovery, and LastTrace without breaking M1 IAdService.</summary>
+    public interface ICommercialAdService : IAdService
+    {
+        bool IsBannerVisible { get; }
+        AdDecisionTrace LastDecisionTrace { get; }
+        bool TryShowBanner(string placement = "banner_default");
+        void HideBanner();
+        UniTask<OperationResult> ShowQuotedRewardedAsync(
+            string placement, OperationId operationId, string baseItemId, long baseAmount,
+            int multiplierPercent = 100, long extraAmount = 0, CancellationToken ct = default);
+        int RecoverPendingQuotes();
+    }
+
     public enum PurchaseProtocolFamily : byte
     {
         ReceiptPull = 0,
@@ -212,6 +240,27 @@ namespace HCGF.Contracts.Analytics
     public interface IAnalyticsSink
     {
         void Track(in AnalyticsEvent evt);
+    }
+
+    /// <summary>Optional batch submission sink for high-throughput or offline-flushed analytics.</summary>
+    public interface IAnalyticsBatchSink : IAnalyticsSink
+    {
+        void TrackBatch(IReadOnlyList<AnalyticsEvent> batch);
+    }
+
+    /// <summary>Typed game analytics event (Ch 16.1: _analytics.Track(in myEvent)).</summary>
+    public interface ITypedAnalyticsEvent
+    {
+        string EventName { get; }
+        AnalyticsProperty[] ToProperties();
+    }
+
+    /// <summary>Contract-layer analytics service injectable into L1 Game.Features.</summary>
+    public interface IAnalyticsService
+    {
+        bool Track(string eventName, params AnalyticsProperty[] properties);
+        bool Track<TEvent>(in TEvent typedEvent) where TEvent : struct, ITypedAnalyticsEvent;
+        int FlushBuffered();
     }
 
     [HcgfCapability(ProviderCardinality.Multiple)]

@@ -1,0 +1,16 @@
+{
+  "name": "HCGF.Kit.Grid",
+  "rootNamespace": "HCGF.Kit.Grid",
+  "references": [
+    "HCGF.Kernel"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

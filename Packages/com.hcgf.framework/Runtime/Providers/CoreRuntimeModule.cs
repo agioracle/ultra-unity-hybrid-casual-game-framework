@@ -4,6 +4,7 @@ using System.IO;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Assets;
 using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
@@ -54,7 +55,12 @@ namespace HCGF.Runtime.Providers
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterSingletonAsSelfAnd<LocalSceneService, ISceneService>();
+            registrar.RegisterFactory<LocalSceneService>(r =>
+            {
+                r.TryResolve<LifecycleScopeRegistry>(out var scopes);
+                return new LocalSceneService(scopes);
+            });
+            registrar.RegisterFactory<ISceneService>(r => r.Resolve<LocalSceneService>());
         }
     }
 
@@ -128,7 +134,19 @@ namespace HCGF.Runtime.Providers
                 resolver.TryResolve<IEnumerable<ISaveableModel>>(out var models);
                 resolver.TryResolve<IEnumerable<ISaveMigrator>>(out var migrators);
                 resolver.TryResolve<IEventBus>(out var bus);
-                return new ShardedSaveService(store, session, models, migrators, bus);
+                resolver.TryResolve<IOperationTracer>(out var tracer);
+                resolver.TryResolve<ISimulationFaultSource>(out var faults);
+                return new ShardedSaveService(store, session, models, migrators, bus, tracer, faults);
+            });
+
+            registrar.RegisterFactory<TwoPhaseCommercialReconciler>(resolver =>
+            {
+                var save = resolver.Resolve<ISaveService>();
+                var pending = resolver.Resolve<CommercialPendingGrantsModel>();
+                var claims = resolver.Resolve<ILocalClaimLedger>();
+                resolver.TryResolve<IRewardFulfillmentPort>(out var localFulfill);
+                resolver.TryResolve<IRemoteRewardFulfillmentPort>(out var remoteFulfill);
+                return new TwoPhaseCommercialReconciler(save, pending, claims, localFulfill, remoteFulfill);
             });
 
             registrar.RegisterFactory<StagedBootPipeline>(resolver =>

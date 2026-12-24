@@ -15,14 +15,22 @@ namespace HCGF.Samples.OrbitMergeFlagship.Tests
             var go = new GameObject("FlagshipPlayTestHost");
             try
             {
+                // Boot strictly through VContainer OrbitMergeFlagshipLifetimeScope!
                 var runner = go.AddComponent<OrbitMergeFlagshipRunner>();
+                go.AddComponent<OrbitMergeFlagshipLifetimeScope>();
                 await UniTask.Yield();
-                Assert.IsTrue(runner.IsInitialized, "Flagship runner failed to initialize.");
+                await UniTask.Yield();
+                Assert.IsTrue(runner.IsInitialized, "Flagship runner failed to initialize via VContainer LifetimeScope.");
+                Assert.IsTrue(runner.HudPresenter != null && runner.HudPresenter.IsOpen && runner.Ui.OpenCount >= 1, "Passive MVP HUD presenter not opened via UIService.");
+                Assert.IsTrue(runner.Config.IsLoaded, "ConfigService table not loaded.");
 
-                // 1. Merge Board + Quest
+                // 1. Merge Board (Grid2D) + Level Clear + Quest + Hero Upgrade
                 Assert.IsTrue(runner.TryMergeCells(0, 1), "Initial merge failed.");
                 Assert.AreEqual(20, runner.BoardScore);
+                Assert.AreEqual(2, runner.CurrentLevel, "Config-driven Level 1 clear should advance to Level 2.");
                 Assert.IsTrue(runner.TriggerClaimQuest().Succeeded, "Quest claim failed.");
+                Assert.IsTrue(runner.TryUpgradeHero().Succeeded, "Hero upgrade spend failed.");
+                Assert.AreEqual(2, runner.HeroUpgradeLevel);
 
                 // 2. Daily Check-In + RedDot clear
                 Assert.AreEqual(1, runner.RedDots.GetCount("home"));
@@ -53,9 +61,12 @@ namespace HCGF.Samples.OrbitMergeFlagship.Tests
                 runner.ToggleLanguage();
                 Assert.AreEqual("zh-CN", runner.Localization.CurrentLanguage);
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
                 Assert.IsNotNull(HcgfLiveDiagnosticsBridge.QueryOperationTraces);
                 Assert.GreaterOrEqual(HcgfLiveDiagnosticsBridge.QueryOperationTraces("").Count, 3);
                 Assert.GreaterOrEqual(HcgfLiveDiagnosticsBridge.QueryEconomyLedger().Count, 3);
+                Assert.IsNotNull(HcgfLiveDiagnosticsBridge.QueryAdDecisionTrace?.Invoke());
+#endif
                 Assert.IsTrue(runner.GmCommands.TryInvoke("GrantDebugCoins"));
             }
             finally

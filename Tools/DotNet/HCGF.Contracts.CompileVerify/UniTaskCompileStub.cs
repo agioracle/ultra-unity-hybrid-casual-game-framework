@@ -24,6 +24,17 @@ namespace Cysharp.Threading.Tasks
         public static UniTask Delay(int millisecondsDelay) => new UniTask(Task.Delay(millisecondsDelay));
         public static UniTask Delay(TimeSpan delay, System.Threading.CancellationToken cancellationToken = default)
             => new UniTask(Task.Delay(delay, cancellationToken));
+
+        public static UniTask WhenAll(System.Collections.Generic.IEnumerable<UniTask> tasks)
+        {
+            if (tasks == null) return CompletedTask;
+            var list = new System.Collections.Generic.List<Task>();
+            foreach (var t in tasks) list.Add(t.AsTask());
+            return new UniTask(Task.WhenAll(list));
+        }
+
+        public static UniTask WhenAll(params UniTask[] tasks)
+            => WhenAll((System.Collections.Generic.IEnumerable<UniTask>)tasks);
     }
 
     [AsyncMethodBuilder(typeof(UniTaskMethodBuilder<>))]

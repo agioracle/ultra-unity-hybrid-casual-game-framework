@@ -7,6 +7,10 @@
   "memoryBudgetMb": 256,
   "iapProtocolFamily": "OrderPrecreatePushPoll",
   "requiresPrivacyConsent": true,
+  "supportedCapabilities": ["MidasDirectIapAndroid", "CustomerServiceRedirectIos", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share"],
+  "sdkRequirements": ["WX-WASM-SDK-V2", "WeChatMidasBFF"],
+  "buildSettings": { "scriptingBackend": "IL2CPP_WASM", "stripEngineCode": true, "compression": "Brotli" },
+  "releaseValidators": ["NoDevSimProviders", "StorageUnder10Mb", "MainPkgUnder4Mb", "IosPaymentPolicyCheck"],
   "protectedPlatformFiles": [
     "minigame.json",
     "game.json",

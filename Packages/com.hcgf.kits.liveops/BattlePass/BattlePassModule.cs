@@ -59,11 +59,31 @@ namespace HCGF.Kit.BattlePass
         private readonly IRewardFulfillmentPort _optionalFulfillment;
 
         public int PointsPerTier { get; set; } = 100;
+        public int SeasonId => _model.SeasonId;
+        public int Points => _model.Points;
+        public bool PremiumUnlocked => _model.PremiumUnlocked;
         public int CurrentTier => _model.Points / Math.Max(1, PointsPerTier);
 
         public OfficialBattlePassService(OfficialBattlePassModel model, ISaveService save, ILocalClaimLedger claims, IRewardFulfillmentPort optionalFulfillment = null)
         {
             _model = model; _save = save; _claims = claims; _optionalFulfillment = optionalFulfillment;
+        }
+
+        public bool IsTierClaimed(int tier, bool premiumTrack)
+        {
+            if (tier < 1 || tier > 60) return false;
+            var mask = premiumTrack ? _model.PremiumClaimMask : _model.FreeClaimMask;
+            return (mask & (1L << (tier - 1))) != 0;
+        }
+
+        public OperationResult RotateSeason(int nextSeasonId)
+        {
+            if (nextSeasonId <= _model.SeasonId) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
+            {
+                _model.Update(batch, nextSeasonId, 0, 0L, 0L, false);
+                return _save.Commit(batch).ToOperationResult();
+            }
         }
 
         public OperationResult AddPoints(int delta)
@@ -81,6 +101,18 @@ namespace HCGF.Kit.BattlePass
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 _model.Update(batch, _model.SeasonId, _model.Points, _model.FreeClaimMask, _model.PremiumClaimMask, true);
+                return _save.Commit(batch).ToOperationResult();
+            }
+        }
+
+        public OperationResult SyncPremiumWithEntitlement(Func<string, bool> hasEntitlement, string entitlementId = "battlepass_premium")
+        {
+            if (hasEntitlement == null) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            var active = hasEntitlement(entitlementId);
+            if (active == _model.PremiumUnlocked) return OperationResult.Completed();
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
+            {
+                _model.Update(batch, _model.SeasonId, _model.Points, _model.FreeClaimMask, _model.PremiumClaimMask, active);
                 return _save.Commit(batch).ToOperationResult();
             }
         }

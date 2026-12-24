@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using HCGF.Tooling.Core.Doctor;
+using HCGF.Tooling.Core.Modules;
 
 namespace HCGF.Tooling.Core.Upgrade
 {
@@ -31,8 +32,9 @@ namespace HCGF.Tooling.Core.Upgrade
     /// <summary>
     /// 7-stage previewable, shadow-staged, recoverable cross-version framework upgrade engine:
     ///   1. Diff analysis -> 2. Migration plan -> 3. Business conflict detection ->
-    ///   4. Isolated shadow copy staging -> 5. Transactional backup & lock migration ->
-    ///   6. Post-upgrade Doctor & lock verification -> 7. Upgrade report.
+    ///   4. Isolated shadow copy staging (Packages/manifest.json + ProjectSettings/HCGF + managed files) ->
+    ///   5. Transactional multi-file backup & atomic promotion ->
+    ///   6. Post-upgrade Doctor & lock verification (auto-rollback on critical errors) -> 7. Upgrade report.
     /// </summary>
     public static class FrameworkUpgradeEngine
     {
@@ -53,7 +55,6 @@ namespace HCGF.Tooling.Core.Upgrade
                 plan.FromVersion = "0.0.0";
             }
 
-            // Detect business conflicts (tampered managed .g.cs files)
             var integrity = ProjectLockManager.VerifyLockIntegrity(projectRoot);
             foreach (var err in integrity)
             {
@@ -68,7 +69,7 @@ namespace HCGF.Tooling.Core.Upgrade
                     plan.ManagedFilesToRefresh.Add(FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, g)));
             }
 
-            plan.Notes.Add($"Upgrade path: {plan.FromVersion} -> {plan.TargetVersion} (Starter & GameCode files are strictly preserved untouched).");
+            plan.Notes.Add($"Upgrade path: {plan.FromVersion} -> {plan.TargetVersion} (Starter, GameCode, game-profile.json, and game-platforms.json are strictly preserved).");
             return plan;
         }
 
@@ -90,33 +91,72 @@ namespace HCGF.Tooling.Core.Upgrade
             Directory.CreateDirectory(stageDir);
             report.BackupDirectory = backupDir;
 
-            var lockRel = "ProjectSettings/HCGF/hcgf-lock.json";
-            var lockAbs = Path.Combine(projectRoot, lockRel.Replace('/', Path.DirectorySeparatorChar));
+            var trackedRelPaths = new List<string>
+            {
+                "Packages/manifest.json",
+                "ProjectSettings/HCGF/game-profile.json",
+                "ProjectSettings/HCGF/game-platforms.json",
+                "ProjectSettings/HCGF/hcgf-lock.json",
+                "Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs"
+            };
+            foreach (var mg in plan.ManagedFilesToRefresh)
+                if (!trackedRelPaths.Contains(mg)) trackedRelPaths.Add(mg);
+
             var backupRecords = new List<string>();
-            if (File.Exists(lockAbs))
+            foreach (var rel in trackedRelPaths)
             {
-                var bakFile = Path.Combine(backupDir, lockRel.Replace('/', Path.DirectorySeparatorChar));
-                Directory.CreateDirectory(Path.GetDirectoryName(bakFile));
-                File.Copy(lockAbs, bakFile, overwrite: true);
-                backupRecords.Add("EXISTS|" + lockRel);
-            }
-            else
-            {
-                backupRecords.Add("ABSENT|" + lockRel);
+                var abs = Path.Combine(projectRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(abs))
+                {
+                    var bakFile = Path.Combine(backupDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(bakFile));
+                    File.Copy(abs, bakFile, overwrite: true);
+                    backupRecords.Add("EXISTS|" + rel);
+                }
+                else
+                {
+                    backupRecords.Add("ABSENT|" + rel);
+                }
             }
             File.WriteAllLines(Path.Combine(backupDir, "backup-manifest.txt"), backupRecords, Utf8NoBom);
 
             try
             {
-                // Stage 4: Dry-run generation in isolated shadow directory first
-                ProjectLockManager.GenerateAndWriteAll(projectRoot);
-                var updatedLock = File.ReadAllText(lockAbs);
-                var stagedLock = Regex.Replace(updatedLock, @"""frameworkVersion""\s*:\s*""[^""]+""", $"\"frameworkVersion\": \"{plan.TargetVersion}\"");
-                var stageFile = Path.Combine(stageDir, "hcgf-lock.json");
-                File.WriteAllText(stageFile, stagedLock, Utf8NoBom);
+                // Stage 4: Build isolated shadow copy of manifests & managed files first
+                CopyIfExists(projectRoot, stageDir, "Packages/manifest.json");
+                CopyIfExists(projectRoot, stageDir, "ProjectSettings/HCGF/game-profile.json");
+                CopyIfExists(projectRoot, stageDir, "ProjectSettings/HCGF/game-platforms.json");
+                CopyIfExists(projectRoot, stageDir, "ProjectSettings/HCGF/hcgf-lock.json");
+                CopyIfExists(projectRoot, stageDir, "Assets/Game/Bootstrap/Game.Bootstrap.asmdef");
+                foreach (var mg in plan.ManagedFilesToRefresh)
+                    CopyIfExists(projectRoot, stageDir, mg);
 
-                // Stage 5: Promote verified staged lock atomically
-                File.Copy(stageFile, lockAbs, overwrite: true);
+                // Update any semver-pinned com.hcgf.* dependency inside staged Packages/manifest.json (leaving file: refs intact)
+                var stagedManifest = Path.Combine(stageDir, "Packages", "manifest.json");
+                if (File.Exists(stagedManifest))
+                {
+                    var mText = File.ReadAllText(stagedManifest);
+                    var mUpdated = Regex.Replace(
+                        mText,
+                        @"(""com\.hcgf\.[^""]+""\s*:\s*"")(\d+\.\d+\.\d+[^""]*)("")",
+                        "${1}" + plan.TargetVersion + "${3}");
+                    File.WriteAllText(stagedManifest, mUpdated, Utf8NoBom);
+                }
+
+                // Stage 5: Promote staged manifest & regenerate lock preserving profile/platforms + recording migration history
+                if (File.Exists(stagedManifest))
+                {
+                    var realManifest = Path.Combine(projectRoot, "Packages", "manifest.json");
+                    if (File.Exists(realManifest)) File.Copy(stagedManifest, realManifest, overwrite: true);
+                }
+
+                var histEntry = $"{plan.FromVersion}->{plan.TargetVersion}@{DateTime.UtcNow:yyyyMMdd}";
+                ProjectLockManager.GenerateAndWriteAll(
+                    projectRoot,
+                    profile: null,
+                    platforms: null,
+                    frameworkVersionOverride: plan.TargetVersion,
+                    migrationHistoryEntry: histEntry);
 
                 // Stage 6: Verify lock integrity + 10-dimension doctor
                 var verifyErrors = ProjectLockManager.VerifyLockIntegrity(projectRoot);
@@ -127,14 +167,30 @@ namespace HCGF.Tooling.Core.Upgrade
 
                 report.Succeeded = report.VerificationErrors.Count == 0;
                 report.Summary = report.Succeeded
-                    ? $"Upgraded {plan.FromVersion} -> {plan.TargetVersion} cleanly (backup: {txId})."
+                    ? $"Upgraded {plan.FromVersion} -> {plan.TargetVersion} cleanly via shadow staging (backup: {txId})."
                     : $"Upgrade completed with {report.VerificationErrors.Count} verification issue(s); run 'hcgf modules recover' to roll back.";
+                return report;
+            }
+            catch (Exception ex)
+            {
+                TransactionalPlanExecutor.RestoreFromBackupDir(projectRoot, backupDir);
+                report.VerificationErrors.Add(ex.Message);
+                report.Summary = "Upgrade failed and rolled back cleanly: " + ex.Message;
                 return report;
             }
             finally
             {
                 if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true);
             }
+        }
+
+        private static void CopyIfExists(string srcRoot, string dstRoot, string rel)
+        {
+            var src = Path.Combine(srcRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(src)) return;
+            var dst = Path.Combine(dstRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(dst));
+            File.Copy(src, dst, overwrite: true);
         }
     }
 }

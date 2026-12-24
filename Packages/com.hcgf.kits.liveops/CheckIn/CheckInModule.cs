@@ -16,27 +16,54 @@ namespace HCGF.Kit.CheckIn
         public const string Key = "hcgf.kit.checkin.state";
         public int ClaimedDays { get; private set; }
         public long LastClaimDayIndex { get; private set; } = -1;
+        public long ClaimedDayMask { get; private set; }
 
         public string SaveKey => Key;
-        public int SchemaVersion => 1;
+        public int SchemaVersion => 2;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
-        public void RecordClaim(ISaveBatch batch, int nextDays, long dayIndex)
+        public bool IsDayClaimed(int dayNumber)
+            => dayNumber >= 1 && dayNumber <= 62 && (ClaimedDayMask & (1L << (dayNumber - 1))) != 0;
+
+        public void RecordClaim(ISaveBatch batch, int nextDays, long dayIndex, bool resetMask = false)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
             ClaimedDays = nextDays;
             LastClaimDayIndex = dayIndex;
+            if (resetMask) ClaimedDayMask = 0L;
+            if (nextDays >= 1 && nextDays <= 62)
+                ClaimedDayMask |= 1L << (nextDays - 1);
             batch.MarkDirty(this);
         }
 
-        public void ResetToDefault() { ClaimedDays = 0; LastClaimDayIndex = -1; }
-        public void Serialize(IBufferWriter<byte> w) { SaveBinaryIO.WriteInt32(w, ClaimedDays); SaveBinaryIO.WriteInt64(w, LastClaimDayIndex); }
+        public void RecordMakeUp(ISaveBatch batch, int dayNumber)
+        {
+            if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            if (dayNumber >= 1 && dayNumber <= 62)
+            {
+                ClaimedDayMask |= 1L << (dayNumber - 1);
+                if (dayNumber > ClaimedDays) ClaimedDays = dayNumber;
+            }
+            batch.MarkDirty(this);
+        }
+
+        public void ResetToDefault() { ClaimedDays = 0; LastClaimDayIndex = -1; ClaimedDayMask = 0L; }
+
+        public void Serialize(IBufferWriter<byte> w)
+        {
+            SaveBinaryIO.WriteInt32(w, ClaimedDays);
+            SaveBinaryIO.WriteInt64(w, LastClaimDayIndex);
+            SaveBinaryIO.WriteInt64(w, ClaimedDayMask);
+        }
+
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
             var off = 0;
             if (SaveBinaryIO.TryReadInt32(p, ref off, out var d)) ClaimedDays = d;
             if (SaveBinaryIO.TryReadInt64(p, ref off, out var i)) LastClaimDayIndex = i;
+            if (v >= 2 && SaveBinaryIO.TryReadInt64(p, ref off, out var m)) ClaimedDayMask = m;
+            else if (ClaimedDays > 0 && ClaimedDays <= 62) ClaimedDayMask = (1L << ClaimedDays) - 1L;
         }
     }
 
@@ -50,6 +77,7 @@ namespace HCGF.Kit.CheckIn
 
         public int CycleLength { get; set; } = 7;
         public int ClaimedDays => _model.ClaimedDays;
+        public bool IsDayClaimed(int dayNumber) => _model.IsDayClaimed(dayNumber);
 
         public CheckInService(CheckInSaveModel model, ISaveService save, ILocalClaimLedger claims, IClock clock, IRewardFulfillmentPort optionalFulfillment = null)
         {
@@ -73,11 +101,36 @@ namespace HCGF.Kit.CheckIn
                 if (!_claims.TryReserveOnce(batch, opId))
                     return OperationResult.Completed(opId.Value);
 
-                var nextDay = (_model.ClaimedDays % Math.Max(1, CycleLength)) + 1;
-                _model.RecordClaim(batch, nextDay, today);
+                var cycle = Math.Max(1, CycleLength);
+                var resetMask = _model.ClaimedDays >= cycle;
+                var nextDay = (_model.ClaimedDays % cycle) + 1;
+                _model.RecordClaim(batch, nextDay, today, resetMask);
                 if (_optionalFulfillment != null && reward != null)
                 {
                     var g = _optionalFulfillment.PrepareGrantLocal(batch, reward, "checkin:day_" + nextDay, opId);
+                    if (!g.Succeeded) return g;
+                }
+                return _save.Commit(batch).ToOperationResult(opId.Value);
+            }
+        }
+
+        /// <summary>Retroactive make-up check-in (补签) for a specific missed day in the current cycle.</summary>
+        public OperationResult ClaimMakeUpDay(int dayNumber, RewardSpec reward, OperationId opId)
+        {
+            if (!opId.IsValid || dayNumber < 1 || dayNumber > Math.Max(1, CycleLength))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_model.IsDayClaimed(dayNumber))
+                return OperationResult.Completed(opId.Value);
+
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
+            {
+                if (!_claims.TryReserveOnce(batch, opId))
+                    return OperationResult.Completed(opId.Value);
+
+                _model.RecordMakeUp(batch, dayNumber);
+                if (_optionalFulfillment != null && reward != null)
+                {
+                    var g = _optionalFulfillment.PrepareGrantLocal(batch, reward, "checkin:makeup_day_" + dayNumber, opId);
                     if (!g.Succeeded) return g;
                 }
                 return _save.Commit(batch).ToOperationResult(opId.Value);
@@ -87,7 +140,7 @@ namespace HCGF.Kit.CheckIn
 
     [HcgfModule(Id = "hcgf.kit.checkin", DisplayName = "HCGF Check-In Kit", Order = 150, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.LiveOps)]
-    [HcgfModuleSave(CheckInSaveModel.Key, 1)]
+    [HcgfModuleSave(CheckInSaveModel.Key, 2)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IClock))]

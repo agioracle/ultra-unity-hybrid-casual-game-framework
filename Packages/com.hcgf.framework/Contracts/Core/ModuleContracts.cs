@@ -271,7 +271,8 @@ namespace HCGF.Contracts.Modules
     public readonly struct ModuleCapabilityStatus
     {
         public ModuleLifecycleState State { get; }
-        public bool IsOperational => State == ModuleLifecycleState.Ready || State == ModuleLifecycleState.Enabled;
+        /// <summary>Operational ONLY when both technically Ready AND Enabled by product policy (Ch 4.4).</summary>
+        public bool IsOperational => State == ModuleLifecycleState.Enabled;
         public string ModuleId { get; }
         public string Reason { get; }
 

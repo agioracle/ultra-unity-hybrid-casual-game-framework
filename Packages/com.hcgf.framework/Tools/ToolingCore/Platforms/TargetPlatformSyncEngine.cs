@@ -15,6 +15,7 @@ namespace HCGF.Tooling.Core.Platforms
         public int MaxMainPackageMb { get; set; }
         public int MemoryBudgetMb { get; set; }
         public string IapProtocolFamily { get; set; }
+        public List<string> SupportedCapabilities { get; } = new List<string>();
         public List<string> ProtectedPlatformFiles { get; } = new List<string>();
     }
 
@@ -23,18 +24,26 @@ namespace HCGF.Tooling.Core.Platforms
         public bool Succeeded { get; set; }
         public string TargetDirectory { get; set; }
         public int CopiedFiles { get; set; }
+        public int PrunedFiles { get; set; }
         public List<string> PreservedProtectedFiles { get; } = new List<string>();
         public List<string> Errors { get; } = new List<string>();
     }
 
     /// <summary>
     /// Isolated multi-platform sync & Platform Profile validator (Android / iOS / WeChatMiniGame / DouyinMiniGame).
-    /// Syncs core game/package/config assets into TargetPlatforms/<Game>_<Platform> while strictly preserving
-    /// platform-owned SDK configs, signing keys, and minigame.json / game.json.
+    /// Syncs core game/package/settings/art/HCGF-lock assets into TargetPlatforms/<Game>_<Platform>,
+    /// prunes deleted files cleanly, and strictly preserves platform-owned SDK configs, signing keys, and minigame.json / game.json.
     /// </summary>
     public static class TargetPlatformSyncEngine
     {
-        private static readonly string[] SyncedTopDirs = { "Assets/Game", "Assets/Settings", "Packages" };
+        private static readonly string[] SyncedTopDirs =
+        {
+            "Assets/Game",
+            "Assets/Settings",
+            "Assets/Art",
+            "Packages",
+            "ProjectSettings/HCGF"
+        };
 
         public static List<PlatformProfileInfo> LoadAllProfiles(string projectRoot)
         {
@@ -55,6 +64,8 @@ namespace HCGF.Tooling.Core.Platforms
                     MemoryBudgetMb = ExtractInt(text, "memoryBudgetMb"),
                     IapProtocolFamily = ExtractStr(text, "iapProtocolFamily") ?? string.Empty
                 };
+                foreach (var cap in Modules.ModuleCatalogDiscovery.ParseJsonStringArray(text, "supportedCapabilities"))
+                    p.SupportedCapabilities.Add(cap);
                 foreach (var pf in Modules.ModuleCatalogDiscovery.ParseJsonStringArray(text, "protectedPlatformFiles"))
                     p.ProtectedPlatformFiles.Add(pf);
                 list.Add(p);
@@ -114,6 +125,8 @@ namespace HCGF.Tooling.Core.Platforms
                     report.PreservedProtectedFiles.Add(pf);
             }
 
+            var expectedRelFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var topRel in SyncedTopDirs)
             {
                 var srcDir = Path.Combine(projectRoot, topRel.Replace('/', Path.DirectorySeparatorChar));
@@ -125,10 +138,27 @@ namespace HCGF.Tooling.Core.Platforms
                     if (IsProtected(rel, protectedSet)) continue;
                     if (rel.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 || rel.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
+                    expectedRelFiles.Add(rel);
                     var dstFile = Path.Combine(targetDir, rel.Replace('/', Path.DirectorySeparatorChar));
                     Directory.CreateDirectory(Path.GetDirectoryName(dstFile));
                     File.Copy(srcFile, dstFile, overwrite: true);
                     report.CopiedFiles++;
+                }
+
+                // Prune stale deleted files inside synced subtrees without ever touching ProtectedPlatformFiles
+                var dstTopDir = Path.Combine(targetDir, topRel.Replace('/', Path.DirectorySeparatorChar));
+                if (Directory.Exists(dstTopDir))
+                {
+                    foreach (var dstFile in Directory.GetFiles(dstTopDir, "*", SearchOption.AllDirectories))
+                    {
+                        var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(targetDir, dstFile));
+                        if (IsProtected(rel, protectedSet)) continue;
+                        if (!expectedRelFiles.Contains(rel))
+                        {
+                            File.Delete(dstFile);
+                            report.PrunedFiles++;
+                        }
+                    }
                 }
             }
 

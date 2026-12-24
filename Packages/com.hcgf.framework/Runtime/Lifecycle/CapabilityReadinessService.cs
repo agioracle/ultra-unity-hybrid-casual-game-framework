@@ -14,6 +14,8 @@ namespace HCGF.Runtime.Lifecycle
     {
         private readonly Dictionary<string, ModuleLifecycleState> _moduleStates =
             new Dictionary<string, ModuleLifecycleState>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Func<bool>> _policyPredicates =
+            new Dictionary<string, Func<bool>>(StringComparer.Ordinal);
         private readonly Dictionary<Type, (string ModuleId, Func<bool> Gate)> _capabilityBindings =
             new Dictionary<Type, (string, Func<bool>)>();
         private readonly List<string> _registeredIds = new List<string>();
@@ -65,13 +67,23 @@ namespace HCGF.Runtime.Lifecycle
             }
         }
 
+        public void SetProductPolicyPredicate(string moduleId, Func<bool> policyAllows)
+        {
+            if (string.IsNullOrWhiteSpace(moduleId)) return;
+            if (policyAllows == null) _policyPredicates.Remove(moduleId);
+            else _policyPredicates[moduleId] = policyAllows;
+        }
+
         public void MarkAllReadyEnabled()
         {
             for (var i = 0; i < _registeredIds.Count; i++)
             {
                 var id = _registeredIds[i];
-                if (_moduleStates.TryGetValue(id, out var st) && (st == ModuleLifecycleState.Registered || st == ModuleLifecycleState.Ready))
-                    _moduleStates[id] = ModuleLifecycleState.Enabled;
+                if (_moduleStates.TryGetValue(id, out var st) && st == ModuleLifecycleState.Ready)
+                {
+                    if (!_policyPredicates.TryGetValue(id, out var policy) || policy())
+                        _moduleStates[id] = ModuleLifecycleState.Enabled;
+                }
             }
         }
 
@@ -81,14 +93,16 @@ namespace HCGF.Runtime.Lifecycle
         public ModuleLifecycleState GetModuleState(string moduleId)
         {
             if (string.IsNullOrWhiteSpace(moduleId)) return ModuleLifecycleState.Available;
-            return _moduleStates.TryGetValue(moduleId, out var state) ? state : ModuleLifecycleState.Available;
+            if (!_moduleStates.TryGetValue(moduleId, out var state)) return ModuleLifecycleState.Available;
+            // Live product policy enforcement: Enabled degrades cleanly to Ready if product policy turns off
+            if (state == ModuleLifecycleState.Enabled && _policyPredicates.TryGetValue(moduleId, out var policy) && !policy())
+                return ModuleLifecycleState.Ready;
+            return state;
         }
 
+        /// <summary>Strictly enforces Ch 4.4: Ready (technical) != Enabled (product policy allowed).</summary>
         public bool IsModuleOperational(string moduleId)
-        {
-            var st = GetModuleState(moduleId);
-            return st == ModuleLifecycleState.Ready || st == ModuleLifecycleState.Enabled;
-        }
+            => GetModuleState(moduleId) == ModuleLifecycleState.Enabled;
 
         public ModuleCapabilityStatus QueryCapability(Type capabilityContract)
         {
@@ -102,13 +116,13 @@ namespace HCGF.Runtime.Lifecycle
             if (state == ModuleLifecycleState.Deactivated)
                 return new ModuleCapabilityStatus(ModuleLifecycleState.Deactivated, binding.ModuleId, "module_deactivated");
 
-            if ((state == ModuleLifecycleState.Ready || state == ModuleLifecycleState.Enabled) &&
-                binding.Gate != null && !binding.Gate())
-            {
-                return new ModuleCapabilityStatus(ModuleLifecycleState.Registered, binding.ModuleId, "runtime_gate_closed");
-            }
+            if (state == ModuleLifecycleState.Ready)
+                return new ModuleCapabilityStatus(ModuleLifecycleState.Ready, binding.ModuleId, "disabled_by_policy");
 
-            return new ModuleCapabilityStatus(state, binding.ModuleId, state == ModuleLifecycleState.Ready || state == ModuleLifecycleState.Enabled ? "ok" : state.ToString());
+            if (state == ModuleLifecycleState.Enabled && binding.Gate != null && !binding.Gate())
+                return new ModuleCapabilityStatus(ModuleLifecycleState.Ready, binding.ModuleId, "runtime_gate_closed");
+
+            return new ModuleCapabilityStatus(state, binding.ModuleId, state == ModuleLifecycleState.Enabled ? "ok" : state.ToString());
         }
 
         public ModuleCapabilityStatus QueryCapability<TCapability>() where TCapability : class

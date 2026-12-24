@@ -39,7 +39,7 @@ namespace HCGF.Cli
                 case "create-feature":
                     return RunCreateFeature(projectRoot, args);
                 case "doctor":
-                    return RunDoctor(projectRoot);
+                    return RunDoctor(projectRoot, args);
                 case "platform":
                     return RunPlatform(projectRoot, args);
                 case "upgrade":
@@ -133,9 +133,11 @@ namespace HCGF.Cli
                 plan = ModulePlanEngine.PlanDeactivate(root, args[2], extraRoots);
             else if (sub == "remove" && args.Length > 2)
                 plan = ModulePlanEngine.PlanRemove(root, args[2], confirmData, extraRoots);
+            else if (sub == "upgrade" && args.Length > 3)
+                plan = ModulePlanEngine.PlanUpgradeModule(root, args[2], args[3], extraRoots);
             else
             {
-                Console.WriteLine("Usage: hcgf modules <list | install <id> | switch-provider <contract> <providerId> | deactivate <id> | remove <id> [--confirm-data-impact] | recover> [--extra-root <dir>] [--apply-token <token>]");
+                Console.WriteLine("Usage: hcgf modules <list | install <id> | switch-provider <contract> <providerId> | deactivate <id> | remove <id> [--confirm-data-impact] | upgrade <id> <version> | recover> [--extra-root <dir>] [--apply-token <token>]");
                 return 2;
             }
 
@@ -206,10 +208,17 @@ namespace HCGF.Cli
             return 0;
         }
 
-        private static int RunDoctor(string root)
+        private static int RunDoctor(string root, string[] args)
         {
-            var report = ProjectDoctorEngine.RunAll(root);
-            Console.WriteLine($"=== HCGF 10-Dimension Project Doctor (errors={report.ErrorCount}, warnings={report.WarningCount}) ===");
+            if (Array.Exists(args, a => string.Equals(a, "--fix", StringComparison.OrdinalIgnoreCase)))
+            {
+                var fixes = ProjectDoctorEngine.ApplySafeAutoFixes(root);
+                Console.WriteLine($"[AUTO-FIX] Applied {fixes.Count} fix(es):");
+                foreach (var fx in fixes) Console.WriteLine("  - " + fx);
+            }
+            var releaseMode = Array.Exists(args, a => string.Equals(a, "--release", StringComparison.OrdinalIgnoreCase));
+            var report = ProjectDoctorEngine.RunAll(root, releaseMode);
+            Console.WriteLine($"=== HCGF 10-Dimension Project Doctor (release={releaseMode}, errors={report.ErrorCount}, warnings={report.WarningCount}) ===");
             foreach (var f in report.Findings)
                 Console.WriteLine($"  [{f.Severity,-7}] [{f.Dimension}] {f.Location}: {f.Cause}");
             return report.Passed ? 0 : 1;

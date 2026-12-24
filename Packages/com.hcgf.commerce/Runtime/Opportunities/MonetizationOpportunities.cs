@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Economy;
+using HCGF.Kernel.Identity;
+using HCGF.Kernel.Results;
 
 namespace HCGF.Commerce.Opportunities
 {
@@ -121,6 +125,80 @@ namespace HCGF.Commerce.Opportunities
                 results.Add(new EvaluatedOption(opt, ok, reason));
             }
             return results;
+        }
+    }
+
+    /// <summary>
+    /// Executes an evaluated MonetizationOpportunity option against CommercialAdService,
+    /// CommercialPurchaseService, or economy spend/grant delegates so game features never
+    /// branch directly on ad/IAP/currency fulfillment mechanics.
+    /// </summary>
+    public sealed class MonetizationOpportunityOrchestrator
+    {
+        private readonly MonetizationOpportunityEvaluator _evaluator;
+        private readonly ICommercialAdService _ads;
+        private readonly IPurchaseService _purchases;
+        private readonly Func<string, long, OperationId, OperationResult> _spendCurrency;
+        private readonly Func<RewardSpec, string, OperationId, OperationResult> _grantReward;
+
+        public MonetizationOpportunityOrchestrator(
+            MonetizationOpportunityEvaluator evaluator,
+            ICommercialAdService ads = null,
+            IPurchaseService purchases = null,
+            Func<string, long, OperationId, OperationResult> spendCurrency = null,
+            Func<RewardSpec, string, OperationId, OperationResult> grantReward = null)
+        {
+            _evaluator = evaluator ?? new MonetizationOpportunityEvaluator();
+            _ads = ads;
+            _purchases = purchases;
+            _spendCurrency = spendCurrency;
+            _grantReward = grantReward;
+        }
+
+        public IReadOnlyList<EvaluatedOption> Evaluate(OpportunityContext ctx, IReadOnlyList<OpportunityOption> candidates)
+            => _evaluator.EvaluateOptions(ctx, candidates);
+
+        public async UniTask<OperationResult> ExecuteOptionAsync(
+            OpportunityOption option,
+            OperationId operationId,
+            CancellationToken ct = default)
+        {
+            if (option == null) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!operationId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+
+            switch (option.Kind)
+            {
+                case OfferOptionKind.Free:
+                    if (_grantReward != null && option.Reward != null)
+                        return _grantReward(option.Reward, "opportunity:free:" + option.OptionId, operationId);
+                    return OperationResult.Completed(operationId.Value);
+
+                case OfferOptionKind.RewardedAd:
+                    if (_ads == null) return OperationResult.Unavailable(ErrorCode.NotReady);
+                    if (option.Reward != null && option.Reward.Items.Count > 0)
+                    {
+                        var first = option.Reward.Items[0];
+                        return await _ads.ShowQuotedRewardedAsync(
+                            option.PlacementOrProductId, operationId, first.ItemId, first.Amount, 100, 0, ct);
+                    }
+                    return await _ads.ShowRewardedAsync(option.PlacementOrProductId, operationId, null, ct);
+
+                case OfferOptionKind.IapProduct:
+                    if (_purchases == null) return OperationResult.Unavailable(ErrorCode.NotReady);
+                    return await _purchases.PurchaseAsync(option.PlacementOrProductId, ct);
+
+                case OfferOptionKind.SoftCurrency:
+                case OfferOptionKind.HardCurrency:
+                    if (_spendCurrency == null) return OperationResult.Unavailable(ErrorCode.NotReady);
+                    var spend = _spendCurrency(option.CostItemId, option.CostAmount, operationId);
+                    if (!spend.Succeeded) return spend;
+                    if (_grantReward != null && option.Reward != null)
+                        return _grantReward(option.Reward, "opportunity:currency:" + option.OptionId, operationId);
+                    return OperationResult.Completed(operationId.Value);
+
+                default:
+                    return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            }
         }
     }
 

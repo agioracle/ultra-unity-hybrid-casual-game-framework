@@ -247,8 +247,49 @@ namespace HCGF.BaselineGate
                     var text = File.ReadAllText(cs);
                     if (Regex.IsMatch(text, @"\bvoid\s+OnGUI\s*\("))
                         errors.Add($"OnGUI() is forbidden in feature script '{rel}' (must use uGUI Passive MVP).");
-                    if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|AdService|PurchaseService|FileBucketStore)\s*\("))
+                    if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|CommercialAdService|CommercialPurchaseService|AdService|PurchaseService|FileBucketStore)\s*\("))
                         errors.Add($"Composition root bypass (manual 'new' of framework service) in '{rel}'.");
+                }
+            }
+
+            // Also audit Assets/Samples for composition-root bypasses outside *LifetimeScope.cs
+            var samplesDir = Path.Combine(RepoRoot, "Assets", "Samples");
+            if (Directory.Exists(samplesDir))
+            {
+                foreach (var cs in Directory.GetFiles(samplesDir, "*.cs", SearchOption.AllDirectories))
+                {
+                    var norm = cs.Replace('\\', '/');
+                    if (norm.IndexOf("/Tests/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (norm.IndexOf("/Editor/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (norm.EndsWith("LifetimeScope.cs", StringComparison.OrdinalIgnoreCase)) continue;
+                    var rel = ToRepoRelative(cs);
+                    var text = File.ReadAllText(cs);
+                    if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|CommercialAdService|CommercialPurchaseService|FileBucketStore)\s*\("))
+                        errors.Add($"Composition root bypass in sample script '{rel}' (wire services via VContainer LifetimeScope).");
+                }
+            }
+
+            // Audit HCGF.Contracts for unguarded public static mutable fields/auto-properties
+            var contractsDir = Path.Combine(RepoRoot, "Packages", "com.hcgf.framework", "Contracts");
+            if (Directory.Exists(contractsDir))
+            {
+                foreach (var cs in Directory.GetFiles(contractsDir, "*.cs", SearchOption.AllDirectories))
+                {
+                    var rel = ToRepoRelative(cs);
+                    var lines = File.ReadAllLines(cs);
+                    var inDevGuard = false;
+                    for (var i = 0; i < lines.Length; i++)
+                    {
+                        var t = lines[i].Trim();
+                        if (t.StartsWith("#if", StringComparison.Ordinal) &&
+                            (t.IndexOf("UNITY_EDITOR", StringComparison.Ordinal) >= 0 || t.IndexOf("DEVELOPMENT_BUILD", StringComparison.Ordinal) >= 0))
+                            inDevGuard = true;
+                        else if (t.StartsWith("#endif", StringComparison.Ordinal))
+                            inDevGuard = false;
+
+                        if (!inDevGuard && Regex.IsMatch(t, @"^\s*public\s+static\s+(?!readonly\b|class\b|struct\b|event\b|extern\b)[A-Za-z0-9_<>,\.\?\s]+\s+[A-Za-z_][A-Za-z0-9_]*\s*\{\s*get;\s*set;\s*\}"))
+                            errors.Add($"Unguarded mutable public static property in Contracts '{rel}:{i + 1}' (must be guarded by #if UNITY_EDITOR || DEVELOPMENT_BUILD).");
+                    }
                 }
             }
 

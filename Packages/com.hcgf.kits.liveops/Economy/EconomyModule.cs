@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
@@ -17,7 +18,9 @@ namespace HCGF.Kit.Economy
     public enum SpendOrder : byte
     {
         FreeFirst = 0,
-        PaidFirst = 1
+        PaidFirst = 1,
+        FreeOnly = 2,
+        PaidOnly = 3
     }
 
     public readonly struct DualBalance
@@ -77,12 +80,13 @@ namespace HCGF.Kit.Economy
     }
 
     /// <summary>
-    /// Full Dual-Ledger (free/paid) Economy & Inventory model:
+    /// Production Dual-Ledger (free/paid) Economy & Inventory model (Ch 12):
     /// - Multi-currency & stackable items with dynamic caps and overflow reporting
-    /// - Unique item instances & time-limited expiring items
-    /// - Offline resource/energy regeneration via OfflineRegenClock
-    /// - Atomic composite bundle spending (all-or-nothing)
-    /// - Bounded economy ledger trail for Studio diagnostics
+    /// - Unique item instances (dedup, remove, query, ledger trail) & timed expiration
+    /// - Offline resource/energy regeneration with safe spend-from-full anchor reset
+    /// - Atomic composite bundle spending (FreeFirst / PaidFirst / FreeOnly / PaidOnly)
+    /// - Refund clawback for paid balances
+    /// - Persisted bounded economy ledger trail surviving restarts & batch rollbacks
     /// </summary>
     public sealed class DualLedgerInventoryModel : ISaveableModel
     {
@@ -139,16 +143,31 @@ namespace HCGF.Kit.Economy
 
             if (effective > 0)
             {
+                batch.MarkDirty(this);
                 var next = isPaid
                     ? new DualBalance(cur.Free, SafeMath.SaturatingAdd(cur.Paid, effective))
                     : new DualBalance(SafeMath.SaturatingAdd(cur.Free, effective), cur.Paid);
                 _balances[itemId] = next;
                 var entry = new EconomyLedgerEntry(itemId, isPaid ? 0 : effective, isPaid ? effective : 0, source, opId.Value, policyVersion, nowUtcMs);
                 _ledger.Push(in entry);
-                batch.MarkDirty(this);
             }
 
             return overflow;
+        }
+
+        /// <summary>Deducts paid balance on IAP refund clawback (clamps at 0 and returns actual deducted).</summary>
+        public long ClawbackPaid(ISaveBatch batch, string itemId, long amount, string source, OperationId revocationId, long nowUtcMs)
+        {
+            ValidateHotBatch(batch);
+            if (string.IsNullOrWhiteSpace(itemId) || amount <= 0) return 0;
+            var cur = GetBalance(itemId);
+            var deducted = Math.Min(cur.Paid, amount);
+            if (deducted <= 0) return 0;
+            batch.MarkDirty(this);
+            _balances[itemId] = new DualBalance(cur.Free, cur.Paid - deducted);
+            var entry = new EconomyLedgerEntry(itemId, 0, -deducted, source ?? "refund_clawback", revocationId.Value, "refund", nowUtcMs);
+            _ledger.Push(in entry);
+            return deducted;
         }
 
         public bool TrySpendBundle(
@@ -163,7 +182,6 @@ namespace HCGF.Kit.Economy
             ValidateHotBatch(batch);
             if (costs == null || costs.Count == 0) return true;
 
-            // Aggregate totals by item first so duplicate items in one bundle are checked atomically!
             var required = new Dictionary<string, long>(StringComparer.Ordinal);
             for (var i = 0; i < costs.Count; i++)
             {
@@ -172,12 +190,19 @@ namespace HCGF.Kit.Economy
                 required[c.ItemId] = SafeMath.SaturatingAdd(acc, c.Amount);
             }
 
-            // Phase 1: All-or-nothing affordability check
+            // Phase 1: All-or-nothing affordability check respecting SpendOrder constraint
             foreach (var kv in required)
-                if (GetTotal(kv.Key) < kv.Value)
+            {
+                var bal = GetBalance(kv.Key);
+                var available = order == SpendOrder.FreeOnly ? bal.Free
+                    : order == SpendOrder.PaidOnly ? bal.Paid
+                    : bal.Total;
+                if (available < kv.Value)
                     return false;
+            }
 
-            // Phase 2: Deduct deterministically across free/paid sub-ledgers
+            // Phase 2: Mark dirty BEFORE mutating so rollback restores atomically on any unexpected exception
+            batch.MarkDirty(this);
             foreach (var kv in required)
             {
                 var cur = GetBalance(kv.Key);
@@ -185,32 +210,69 @@ namespace HCGF.Kit.Economy
                 long spendFree;
                 long spendPaid;
 
-                if (order == SpendOrder.FreeFirst)
+                switch (order)
                 {
-                    spendFree = Math.Min(cur.Free, need);
-                    spendPaid = need - spendFree;
-                }
-                else
-                {
-                    spendPaid = Math.Min(cur.Paid, need);
-                    spendFree = need - spendPaid;
+                    case SpendOrder.FreeOnly:
+                        spendFree = need; spendPaid = 0; break;
+                    case SpendOrder.PaidOnly:
+                        spendFree = 0; spendPaid = need; break;
+                    case SpendOrder.PaidFirst:
+                        spendPaid = Math.Min(cur.Paid, need); spendFree = need - spendPaid; break;
+                    default:
+                        spendFree = Math.Min(cur.Free, need); spendPaid = need - spendFree; break;
                 }
 
-                _balances[kv.Key] = new DualBalance(cur.Free - spendFree, cur.Paid - spendPaid);
+                var nextBal = new DualBalance(cur.Free - spendFree, cur.Paid - spendPaid);
+                _balances[kv.Key] = nextBal;
+
+                // Fix spend-from-full offline regen bug: when dropping from >=MaxCap to <MaxCap, anchor regen clock to nowUtcMs!
+                if (_regenConfigs.TryGetValue(kv.Key, out var rcfg) && cur.Total >= rcfg.MaxCap && nextBal.Total < rcfg.MaxCap)
+                    _regenAnchorMs[kv.Key] = nowUtcMs;
+
                 var entry = new EconomyLedgerEntry(kv.Key, -spendFree, -spendPaid, source, opId.Value, policyVersion, nowUtcMs);
                 _ledger.Push(in entry);
             }
 
-            batch.MarkDirty(this);
             return true;
         }
 
-        public void AddUniqueItem(ISaveBatch batch, string instanceId, string itemId, long expiresAtUtcMs = 0)
+        public bool HasUniqueItem(string instanceId)
+        {
+            if (string.IsNullOrWhiteSpace(instanceId)) return false;
+            for (var i = 0; i < _uniqueItems.Count; i++)
+                if (string.Equals(_uniqueItems[i].InstanceId, instanceId, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        public bool AddUniqueItem(ISaveBatch batch, string instanceId, string itemId, long expiresAtUtcMs = 0, string source = "grant", OperationId opId = default, long nowUtcMs = 0)
         {
             ValidateHotBatch(batch);
-            if (string.IsNullOrWhiteSpace(instanceId) || string.IsNullOrWhiteSpace(itemId)) return;
-            _uniqueItems.Add(new UniqueItemInstance { InstanceId = instanceId, ItemId = itemId, ExpiresAtUtcMs = expiresAtUtcMs });
+            if (string.IsNullOrWhiteSpace(instanceId) || string.IsNullOrWhiteSpace(itemId)) return false;
+            if (HasUniqueItem(instanceId)) return false;
             batch.MarkDirty(this);
+            _uniqueItems.Add(new UniqueItemInstance { InstanceId = instanceId, ItemId = itemId, ExpiresAtUtcMs = expiresAtUtcMs });
+            var entry = new EconomyLedgerEntry(itemId, 1, 0, source ?? "unique_add", opId.IsValid ? opId.Value : instanceId, "v1", nowUtcMs);
+            _ledger.Push(in entry);
+            return true;
+        }
+
+        public bool TryRemoveUniqueItem(ISaveBatch batch, string instanceId, string source = "consume", OperationId opId = default, long nowUtcMs = 0)
+        {
+            ValidateHotBatch(batch);
+            for (var i = 0; i < _uniqueItems.Count; i++)
+            {
+                if (string.Equals(_uniqueItems[i].InstanceId, instanceId, StringComparison.Ordinal))
+                {
+                    var itemId = _uniqueItems[i].ItemId;
+                    batch.MarkDirty(this);
+                    _uniqueItems.RemoveAt(i);
+                    var entry = new EconomyLedgerEntry(itemId, -1, 0, source ?? "unique_remove", opId.IsValid ? opId.Value : instanceId, "v1", nowUtcMs);
+                    _ledger.Push(in entry);
+                    return true;
+                }
+            }
+            return false;
         }
 
         public int PruneExpiredUniqueItems(ISaveBatch batch, long nowUtcMs)
@@ -221,11 +283,14 @@ namespace HCGF.Kit.Economy
             {
                 if (_uniqueItems[i].ExpiresAtUtcMs > 0 && _uniqueItems[i].ExpiresAtUtcMs <= nowUtcMs)
                 {
+                    if (removed == 0) batch.MarkDirty(this);
+                    var itemId = _uniqueItems[i].ItemId;
                     _uniqueItems.RemoveAt(i);
+                    var entry = new EconomyLedgerEntry(itemId, -1, 0, "unique_expired", "expire", "v1", nowUtcMs);
+                    _ledger.Push(in entry);
                     removed++;
                 }
             }
-            if (removed > 0) batch.MarkDirty(this);
             return removed;
         }
 
@@ -234,11 +299,11 @@ namespace HCGF.Kit.Economy
             ValidateHotBatch(batch);
             if (!_regenConfigs.TryGetValue(itemId, out var cfg)) return 0;
 
+            batch.MarkDirty(this);
             var cur = GetBalance(itemId);
             if (!_regenAnchorMs.TryGetValue(itemId, out var anchor))
             {
                 _regenAnchorMs[itemId] = nowUtcMs;
-                batch.MarkDirty(this);
                 return 0;
             }
 
@@ -250,7 +315,6 @@ namespace HCGF.Kit.Economy
                 var entry = new EconomyLedgerEntry(itemId, result.Gained, 0, "offline_regen", "regen", "v1", nowUtcMs);
                 _ledger.Push(in entry);
             }
-            batch.MarkDirty(this);
             return result.Gained;
         }
 
@@ -284,6 +348,19 @@ namespace HCGF.Kit.Economy
                 SaveBinaryIO.WriteString(w, _uniqueItems[i].ItemId);
                 SaveBinaryIO.WriteInt64(w, _uniqueItems[i].ExpiresAtUtcMs);
             }
+            // Persist bounded ledger trail (backward compatible trailing section)
+            SaveBinaryIO.WriteInt32(w, _ledger.Count);
+            for (var i = 0; i < _ledger.Count; i++)
+            {
+                ref readonly var e = ref _ledger[i];
+                SaveBinaryIO.WriteString(w, e.ItemId);
+                SaveBinaryIO.WriteInt64(w, e.DeltaFree);
+                SaveBinaryIO.WriteInt64(w, e.DeltaPaid);
+                SaveBinaryIO.WriteString(w, e.Source);
+                SaveBinaryIO.WriteString(w, e.OperationId);
+                SaveBinaryIO.WriteString(w, e.PolicyVersion);
+                SaveBinaryIO.WriteInt64(w, e.TimestampUtcMs);
+            }
         }
 
         public void Deserialize(ReadOnlySpan<byte> p, int schemaVersion)
@@ -313,6 +390,21 @@ namespace HCGF.Kit.Economy
                 if (!SaveBinaryIO.TryReadInt64(p, ref off, out var exp)) break;
                 _uniqueItems.Add(new UniqueItemInstance { InstanceId = inst, ItemId = id, ExpiresAtUtcMs = exp });
             }
+            if (off < p.Length && SaveBinaryIO.TryReadInt32(p, ref off, out var lc) && lc > 0)
+            {
+                for (var i = 0; i < lc; i++)
+                {
+                    if (!SaveBinaryIO.TryReadString(p, ref off, out var id)) break;
+                    if (!SaveBinaryIO.TryReadInt64(p, ref off, out var df)) break;
+                    if (!SaveBinaryIO.TryReadInt64(p, ref off, out var dp)) break;
+                    if (!SaveBinaryIO.TryReadString(p, ref off, out var src)) break;
+                    if (!SaveBinaryIO.TryReadString(p, ref off, out var op)) break;
+                    if (!SaveBinaryIO.TryReadString(p, ref off, out var pv)) break;
+                    if (!SaveBinaryIO.TryReadInt64(p, ref off, out var ts)) break;
+                    var entry = new EconomyLedgerEntry(id, df, dp, src, op, pv, ts);
+                    _ledger.Push(in entry);
+                }
+            }
         }
 
         private static void ValidateHotBatch(ISaveBatch batch)
@@ -320,6 +412,70 @@ namespace HCGF.Kit.Economy
             if (batch == null) throw new ArgumentNullException(nameof(batch));
             if (batch.Bucket != SaveBucket.HotProgress)
                 throw new InvalidOperationException("DualLedgerInventoryModel must mutate inside SaveBucket.HotProgress.");
+        }
+    }
+
+    /// <summary>
+    /// Pure C# Economy Loop Simulator (Ch 12.3) helping designers validate currency faucet/sink curves,
+    /// energy bottlenecks, and paid vs free inflation over N simulated days.
+    /// </summary>
+    public sealed class EconomySimulationParams
+    {
+        public int SimulatedDays { get; set; } = 14;
+        public int LevelsPerDay { get; set; } = 8;
+        public long BaseCoinRewardPerLevel { get; set; } = 120;
+        public long CoinSinkPerUpgrade { get; set; } = 450;
+        public int UpgradesPerDay { get; set; } = 2;
+        public long EnergyCap { get; set; } = 30;
+        public long EnergyCostPerLevel { get; set; } = 5;
+        public long EnergyRegenMinutes { get; set; } = 10;
+    }
+
+    public sealed class EconomySimulationReport
+    {
+        public long EndingCoins { get; set; }
+        public long PeakCoins { get; set; }
+        public long MinCoins { get; set; }
+        public int EnergyBottleneckDays { get; set; }
+        public double FaucetToSinkRatio { get; set; }
+    }
+
+    public static class EconomyModelSimulator
+    {
+        public static EconomySimulationReport Run(EconomySimulationParams p)
+        {
+            if (p == null) p = new EconomySimulationParams();
+            long coins = 0;
+            long peak = 0;
+            long min = 0;
+            long totalFaucet = 0;
+            long totalSink = 0;
+            var bottlenecks = 0;
+            var dailyEnergyBudget = p.EnergyCap + (p.EnergyRegenMinutes > 0 ? (24 * 60) / p.EnergyRegenMinutes : 0);
+
+            for (var day = 1; day <= Math.Max(1, p.SimulatedDays); day++)
+            {
+                var neededEnergy = p.LevelsPerDay * p.EnergyCostPerLevel;
+                var playableLevels = p.EnergyCostPerLevel > 0 ? Math.Min(p.LevelsPerDay, (int)(dailyEnergyBudget / p.EnergyCostPerLevel)) : p.LevelsPerDay;
+                if (neededEnergy > dailyEnergyBudget) bottlenecks++;
+
+                var gained = playableLevels * p.BaseCoinRewardPerLevel;
+                var spent = p.UpgradesPerDay * p.CoinSinkPerUpgrade;
+                totalFaucet += gained;
+                totalSink += spent;
+                coins += gained - spent;
+                if (coins > peak) peak = coins;
+                if (coins < min) min = coins;
+            }
+
+            return new EconomySimulationReport
+            {
+                EndingCoins = coins,
+                PeakCoins = peak,
+                MinCoins = min,
+                EnergyBottleneckDays = bottlenecks,
+                FaucetToSinkRatio = totalSink > 0 ? (double)totalFaucet / totalSink : totalFaucet
+            };
         }
     }
 
@@ -361,7 +517,24 @@ namespace HCGF.Kit.Economy
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterSingletonAsSelfAnd<DualLedgerInventoryModel, ISaveableModel>();
+            registrar.RegisterFactory<DualLedgerInventoryModel>(r =>
+            {
+                var inv = new DualLedgerInventoryModel();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                HcgfLiveDiagnosticsBridge.QueryEconomyLedger = () =>
+                {
+                    var rows = new List<string>(inv.LedgerCount);
+                    for (var i = 0; i < inv.LedgerCount; i++)
+                    {
+                        var tx = inv.GetLedgerEntry(i);
+                        rows.Add($"[{tx.TimestampUtcMs}] {tx.ItemId} free={tx.DeltaFree:+#;-#;0} paid={tx.DeltaPaid:+#;-#;0} src={tx.Source} op={tx.OperationId}");
+                    }
+                    return rows;
+                };
+#endif
+                return inv;
+            });
+            registrar.RegisterFactory<ISaveableModel>(r => r.Resolve<DualLedgerInventoryModel>());
             registrar.RegisterFactory<IRewardFulfillmentPort>(r =>
             {
                 var inv = r.Resolve<DualLedgerInventoryModel>();

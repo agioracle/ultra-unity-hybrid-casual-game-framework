@@ -102,7 +102,7 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/HCGF.Commerce.dll" $COMM_SRCS
   fi
 
-  for kit in Economy CheckIn Quest Offer BattlePass LimitedEvent; do
+  for kit in Economy CheckIn Quest Offer BattlePass LimitedEvent Achievement Season Mail Leaderboard Energy; do
     KIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.liveops/$kit" -name '*.cs' 2>/dev/null || true)
     if [ -n "$KIT_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
@@ -111,7 +111,7 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
     fi
   done
 
-  for gkit in UtilityAI Rewind; do
+  for gkit in UtilityAI Rewind Grid Simulation Timeline SpatialQuery SpawnSystem Attributes; do
     GKIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.gameplay/$gkit" -name '*.cs' 2>/dev/null || true)
     if [ -n "$GKIT_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \

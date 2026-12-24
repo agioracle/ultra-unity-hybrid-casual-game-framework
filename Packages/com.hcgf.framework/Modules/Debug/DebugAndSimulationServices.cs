@@ -70,10 +70,9 @@ namespace HCGF.Debug
     }
 
     /// <summary>
-    /// Live runtime-consumed fault injection source powering Simulation Center (zero disconnected JSON stubs).
-    /// Exposes both typed SimulationFaultSnapshot and keyed domain faults (identity/network/ads/iap/storage/clock/remote_config).
+    /// Live runtime-consumed 7-domain fault injection source powering Simulation Center (Ch 18).
     /// </summary>
-    public sealed class RuntimeSimulationFaultSource : ISimulationFaultSource
+    public sealed class RuntimeSimulationFaultSource : ISimulationFaultSource, IDisposable
     {
         private readonly Dictionary<string, string> _domainFaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -83,10 +82,7 @@ namespace HCGF.Debug
         public void SetSnapshot(SimulationFaultSnapshot snapshot)
         {
             Current = snapshot;
-            IsActive = snapshot.SimulateOffline || snapshot.ArtificialLatencyMs > 0 ||
-                       snapshot.ForceBff503 || snapshot.ForceCloud409Conflict ||
-                       snapshot.WeChatIosPaymentDisabled || snapshot.ClockOffsetMs != 0 ||
-                       _domainFaults.Count > 0;
+            IsActive = snapshot.HasAnyActiveFault || _domainFaults.Count > 0;
         }
 
         public void SetFault(string domain, string faultKey)
@@ -94,7 +90,7 @@ namespace HCGF.Debug
             if (string.IsNullOrWhiteSpace(domain)) return;
             if (string.IsNullOrWhiteSpace(faultKey)) _domainFaults.Remove(domain.Trim());
             else _domainFaults[domain.Trim()] = faultKey.Trim();
-            IsActive = _domainFaults.Count > 0 || Current.SimulateOffline || Current.ForceBff503 || Current.ForceCloud409Conflict;
+            IsActive = _domainFaults.Count > 0 || Current.HasAnyActiveFault;
         }
 
         public void ClearAll()
@@ -112,9 +108,21 @@ namespace HCGF.Debug
 
         public void AttachToLiveDiagnosticsBridge()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = SetSnapshot;
             HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = () => Current;
             HcgfLiveDiagnosticsBridge.ClearFaults = ClearAll;
+#endif
+        }
+
+        public void Dispose()
+        {
+            ClearAll();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = null;
+            HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = null;
+            HcgfLiveDiagnosticsBridge.ClearFaults = null;
+#endif
         }
     }
 

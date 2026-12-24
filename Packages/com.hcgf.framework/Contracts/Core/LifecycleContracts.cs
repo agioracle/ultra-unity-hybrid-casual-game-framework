@@ -14,7 +14,10 @@ namespace HCGF.Contracts.Lifecycle
         Stage0_Blocking = 0,
 
         /// <summary>Non-blocking background warmup after First Interactive (consent-gated & fault-isolated).</summary>
-        Stage1_Background = 1
+        Stage1_Background = 1,
+
+        /// <summary>Independent account ownership & commercial recovery barrier (IAP/FrozenQuote reconciliation).</summary>
+        Stage2_CommercialReady = 2
     }
 
     public interface IBootStep

@@ -105,13 +105,31 @@ namespace HCGF.Platform
 
             var vm = ValueRx.Match(json);
             if (!vm.Success) return new SyncStorageResult(SyncStorageStatus.Ok, null);
-            var unescaped = vm.Groups[1].Value
-                .Replace("\\\"", "\"")
-                .Replace("\\n", "\n")
-                .Replace("\\r", "\r")
-                .Replace("\\t", "\t")
-                .Replace("\\\\", "\\");
-            return new SyncStorageResult(SyncStorageStatus.Ok, unescaped);
+            return new SyncStorageResult(SyncStorageStatus.Ok, UnescapeJsonString(vm.Groups[1].Value));
+        }
+
+        private static string UnescapeJsonString(string raw)
+        {
+            if (string.IsNullOrEmpty(raw) || raw.IndexOf('\\') < 0) return raw;
+            var sb = new StringBuilder(raw.Length);
+            for (var i = 0; i < raw.Length; i++)
+            {
+                if (raw[i] == '\\' && i + 1 < raw.Length)
+                {
+                    var next = raw[++i];
+                    switch (next)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        default: sb.Append('\\').Append(next); break;
+                    }
+                }
+                else sb.Append(raw[i]);
+            }
+            return sb.ToString();
         }
 
         private string InvokeJslib(int operation, string key, string value)

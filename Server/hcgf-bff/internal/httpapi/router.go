@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"strings"
@@ -8,6 +9,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hcgf/hcgf-bff/internal/store"
 )
+
+func verifySecret(provided, expected string) bool {
+	if expected == "" {
+		return true
+	}
+	if len(provided) != len(expected) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
+}
 
 func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
@@ -102,6 +113,8 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 			status := http.StatusBadRequest
 			if errors.Is(err, store.ErrCrossPlatform) {
 				status = http.StatusForbidden
+			} else if errors.Is(err, store.ErrGuestMigrated) {
+				status = http.StatusConflict
 			}
 			c.JSON(status, gin.H{"error": err.Error()})
 			return
@@ -155,7 +168,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 	})
 
 	r.POST("/v1/iap/webhook/push", func(c *gin.Context) {
-		if webhookSecret != "" && c.GetHeader("X-Webhook-Secret") != webhookSecret {
+		if !verifySecret(c.GetHeader("X-Webhook-Secret"), webhookSecret) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "invalid_webhook_secret"})
 			return
 		}
@@ -187,18 +200,28 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 		c.JSON(http.StatusOK, ord)
 	})
 
+	// Server-to-server / admin refund revocation endpoint (protected by constant-time webhook secret)
 	r.POST("/v1/iap/refund", func(c *gin.Context) {
-		scope, ok := auth(c)
-		if !ok {
+		if !verifySecret(c.GetHeader("X-Webhook-Secret"), webhookSecret) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "invalid_webhook_secret"})
 			return
 		}
 		var req struct {
+			ScopeID      string `json:"scopeId"`
 			OrderID      string `json:"orderId"`
 			RevocationID string `json:"revocationId"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
 			return
+		}
+		scope := req.ScopeID
+		if scope == "" {
+			if hdr := c.GetHeader("Authorization"); strings.HasPrefix(hdr, "Bearer ") {
+				if resolved, ok := st.ResolveSession(strings.TrimPrefix(hdr, "Bearer ")); ok {
+					scope = resolved
+				}
+			}
 		}
 		newlyRevoked, err := st.ProcessRefund(scope, req.OrderID, req.RevocationID)
 		if err != nil {

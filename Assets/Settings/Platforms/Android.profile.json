@@ -7,6 +7,10 @@
   "memoryBudgetMb": 512,
   "iapProtocolFamily": "ReceiptPull",
   "requiresPrivacyConsent": true,
+  "supportedCapabilities": ["DirectIap", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share", "Haptics"],
+  "sdkRequirements": ["GooglePlayBilling", "AdMediationSDK", "UMP_Consent"],
+  "buildSettings": { "scriptingBackend": "IL2CPP", "stripEngineCode": true, "aab": true },
+  "releaseValidators": ["NoDevSimProviders", "LockIntegrity", "ConfigDriftZero", "MemoryBudget"],
   "protectedPlatformFiles": [
     "Assets/Plugins/Android/AndroidManifest.xml",
     "Assets/Plugins/Android/mainTemplate.gradle",

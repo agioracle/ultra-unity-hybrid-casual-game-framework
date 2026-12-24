@@ -14,7 +14,9 @@
     "HCGF.Kit.Economy",
     "HCGF.Kit.CheckIn",
     "HCGF.Kit.Quest",
+    "HCGF.Kit.Grid",
     "UniTask",
+    "VContainer",
     "UnityEngine.UI"
   ],
   "includePlatforms": [],

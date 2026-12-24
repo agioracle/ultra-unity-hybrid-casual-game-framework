@@ -139,14 +139,88 @@ namespace HCGF.Commerce.Ads
     }
 
     /// <summary>
-    /// Full commercial AdService implementing:
-    /// - Explainable AdDecisionTrace (Consent, EmergencySwitch, NoAds entitlement, Cooldown, Session/Daily FrequencyCap, Provider readiness)
-    /// - ShowGuardedAsync re-entrancy mutex + AudioInterruptEvent bracketing
-    /// - FrozenRewardQuote persistence in CommercialLedger BEFORE ad dispatch
-    /// - Honest Unconfirmed status when interrupted without provider receipt
-    /// - Banner visibility control suppressed by NoAds entitlement
+    /// Persisted daily ad cap and cooldown timestamps in HotProgress so daily limits
+    /// and post-rewarded suppression survive app restarts.
     /// </summary>
-    public sealed class CommercialAdService : IAdService, IDisposable
+    public sealed class AdPolicyStateModel : ISaveableModel
+    {
+        public const string Key = "hcgf.commerce.ad_policy_state";
+        public string SaveKey => Key;
+        public int SchemaVersion => 1;
+        public SaveBucket Bucket => SaveBucket.HotProgress;
+
+        public long DailyBucketDay { get; private set; } = -1;
+        public int DailyInterstitialCount { get; private set; }
+        public long LastInterstitialUtcMs { get; private set; } = long.MinValue;
+        public long LastRewardedUtcMs { get; private set; } = long.MinValue;
+
+        public void EnsureDayBucket(ISaveBatch hotBatch, long day)
+        {
+            if (DailyBucketDay == day) return;
+            DailyBucketDay = day;
+            DailyInterstitialCount = 0;
+            hotBatch?.MarkDirty(this);
+        }
+
+        public void RecordInterstitial(ISaveBatch hotBatch, long day, long utcMs)
+        {
+            if (DailyBucketDay != day)
+            {
+                DailyBucketDay = day;
+                DailyInterstitialCount = 0;
+            }
+            DailyInterstitialCount++;
+            LastInterstitialUtcMs = utcMs;
+            hotBatch?.MarkDirty(this);
+        }
+
+        public void RecordRewarded(ISaveBatch hotBatch, long utcMs)
+        {
+            LastRewardedUtcMs = utcMs;
+            hotBatch?.MarkDirty(this);
+        }
+
+        public void ResetToDefault()
+        {
+            DailyBucketDay = -1;
+            DailyInterstitialCount = 0;
+            LastInterstitialUtcMs = long.MinValue;
+            LastRewardedUtcMs = long.MinValue;
+        }
+
+        public void Serialize(IBufferWriter<byte> w)
+        {
+            SaveBinaryIO.WriteInt64(w, DailyBucketDay);
+            SaveBinaryIO.WriteInt32(w, DailyInterstitialCount);
+            SaveBinaryIO.WriteInt64(w, LastInterstitialUtcMs);
+            SaveBinaryIO.WriteInt64(w, LastRewardedUtcMs);
+        }
+
+        public void Deserialize(ReadOnlySpan<byte> p, int schemaVersion)
+        {
+            ResetToDefault();
+            var off = 0;
+            if (!SaveBinaryIO.TryReadInt64(p, ref off, out var day)) return;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var count)) return;
+            if (!SaveBinaryIO.TryReadInt64(p, ref off, out var lastInt)) return;
+            if (!SaveBinaryIO.TryReadInt64(p, ref off, out var lastRew)) return;
+            DailyBucketDay = day;
+            DailyInterstitialCount = count < 0 ? 0 : count;
+            LastInterstitialUtcMs = lastInt;
+            LastRewardedUtcMs = lastRew;
+        }
+    }
+
+    /// <summary>
+    /// Full commercial AdService implementing:
+    /// - Explainable AdDecisionTrace (Consent, EmergencySwitch, NoAds entitlement, Cooldown, PostRewardedCooldown, Session/Daily Cap, Provider readiness)
+    /// - Persisted daily caps via AdPolicyStateModel and RemoteConfig runtime policy overrides
+    /// - ShowGuardedAsync re-entrancy mutex + AudioInterruptEvent bracketing + TransactionScope detachment
+    /// - FrozenRewardQuote persistence in CommercialLedger BEFORE ad dispatch + RecoverPendingQuotes
+    /// - Honest Unconfirmed status when interrupted without provider receipt
+    /// - Banner visibility control delegating to IBannerAdProvider and suppressed by NoAds entitlement
+    /// </summary>
+    public sealed class CommercialAdService : ICommercialAdService, IDisposable
     {
         private readonly IAdMediationProvider _provider;
         private readonly ISaveService _save;
@@ -162,6 +236,8 @@ namespace HCGF.Commerce.Ads
         private readonly IRewardFulfillmentPort _fulfillment;
         private readonly IReadOnlyList<IAttributionProvider> _attributions;
         private readonly ISimulationFaultSource _faults;
+        private readonly AdPolicyStateModel _policyState;
+        private readonly LifecycleScopeRegistry _scopes;
 
         private bool _isShowing;
         private long _lastInterstitialMs = long.MinValue;
@@ -169,7 +245,9 @@ namespace HCGF.Commerce.Ads
         private int _sessionInterstitialCount;
         private int _dailyInterstitialCount;
         private long _dailyBucketDay = -1;
+
         public bool IsBannerVisible { get; private set; }
+        public AdDecisionTrace LastDecisionTrace { get; private set; }
         public int CurrentPlayerLevel { get; set; } = 10;
         public bool TutorialCompleted { get; set; } = true;
 
@@ -187,7 +265,9 @@ namespace HCGF.Commerce.Ads
             AdPolicyConfig policy = null,
             IRewardFulfillmentPort fulfillment = null,
             IEnumerable<IAttributionProvider> attributions = null,
-            ISimulationFaultSource faults = null)
+            ISimulationFaultSource faults = null,
+            AdPolicyStateModel policyState = null,
+            LifecycleScopeRegistry scopes = null)
         {
             _provider = provider ?? throw new ArgumentNullException(nameof(provider));
             _save = save ?? throw new ArgumentNullException(nameof(save));
@@ -203,8 +283,31 @@ namespace HCGF.Commerce.Ads
             _fulfillment = fulfillment;
             _attributions = attributions == null ? Array.Empty<IAttributionProvider>() : new List<IAttributionProvider>(attributions);
             _faults = faults;
+            _policyState = policyState;
+            _scopes = scopes;
             _provider.RevenueObserved += OnProviderRevenueObserved;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            HcgfLiveDiagnosticsBridge.QueryAdDecisionTrace = FormatLastDecisionTrace;
+#endif
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private IReadOnlyList<string> FormatLastDecisionTrace()
+        {
+            var t = LastDecisionTrace;
+            if (t == null) return Array.Empty<string>();
+            var lines = new List<string>(t.Steps.Count + 1)
+            {
+                $"[{t.PolicyVersion}] {t.Opportunity}/{t.Placement} -> {(t.Allowed ? "ALLOWED" : "BLOCKED")}"
+            };
+            for (var i = 0; i < t.Steps.Count; i++)
+            {
+                var s = t.Steps[i];
+                lines.Add($"  [{(s.Passed ? "PASS" : "FAIL")}] {s.RuleName}: {s.Detail}");
+            }
+            return lines;
+        }
+#endif
 
         private void OnProviderRevenueObserved(AdRevenueInfo info)
         {
@@ -212,7 +315,13 @@ namespace HCGF.Commerce.Ads
             MultiProviderFanout.InvokeEach(_attributions, a => a.ReportAdRevenue(in copy));
         }
 
-        public void Dispose() => _provider.RevenueObserved -= OnProviderRevenueObserved;
+        public void Dispose()
+        {
+            _provider.RevenueObserved -= OnProviderRevenueObserved;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            HcgfLiveDiagnosticsBridge.QueryAdDecisionTrace = null;
+#endif
+        }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
         {
@@ -227,22 +336,32 @@ namespace HCGF.Commerce.Ads
             return _provider.CheckReadiness(operation);
         }
 
-        public bool TryShowBanner()
+        public bool TryShowBanner(string placement = "banner_default")
         {
             if (HasNoAds() || !CheckReadiness("banner").IsReady)
             {
-                IsBannerVisible = false;
+                HideBanner();
                 return false;
+            }
+            if (_provider is IBannerAdProvider banner)
+            {
+                IsBannerVisible = banner.ShowBanner(placement ?? "banner_default");
+                return IsBannerVisible;
             }
             IsBannerVisible = true;
             return true;
         }
 
-        public void HideBanner() => IsBannerVisible = false;
+        public void HideBanner()
+        {
+            IsBannerVisible = false;
+            if (_provider is IBannerAdProvider banner)
+                banner.HideBanner();
+        }
 
         public AdDecisionTrace EvaluateInterstitial(string opportunity, string placement)
         {
-            var steps = new List<AdDecisionStep>(8);
+            var steps = new List<AdDecisionStep>(10);
             var allowed = true;
 
             void Check(string rule, bool pass, string detail)
@@ -251,46 +370,59 @@ namespace HCGF.Commerce.Ads
                 if (!pass) allowed = false;
             }
 
+            var policyVersion = GetRemoteString("ad.policy_version", _policy.PolicyVersion);
+            var cooldownSec = GetRemoteInt("ad.interstitial_cooldown_sec", _policy.InterstitialCooldownSeconds);
+            var postRewardedSec = GetRemoteInt("ad.post_rewarded_cooldown_sec", _policy.PostRewardedCooldownSeconds);
+            var maxSession = GetRemoteInt("ad.max_per_session", _policy.InterstitialMaxPerSession);
+            var maxDaily = GetRemoteInt("ad.max_per_day", _policy.InterstitialMaxPerDay);
+            var minLevel = GetRemoteInt("ad.min_level", _policy.MinLevelForInterstitial);
+
             Check("EmergencySwitch", _remoteConfig == null || !_remoteConfig.IsEmergencyStopped("kill_ads"), "kill_ads");
             Check("PrivacyConsent", _consent == null || _consent.AllowsThirdPartySdks, _consent?.CurrentState.ToString() ?? "Implicit");
             Check("NoAdsEntitlement", !HasNoAds(), _policy.NoAdsEntitlementId);
             Check("TutorialCompleted", !_policy.RequireTutorialCompleted || TutorialCompleted, TutorialCompleted ? "completed" : "tutorial_active");
-            Check("MinLevel", CurrentPlayerLevel >= _policy.MinLevelForInterstitial, $"level={CurrentPlayerLevel}>={_policy.MinLevelForInterstitial}");
+            Check("MinLevel", CurrentPlayerLevel >= minLevel, $"level={CurrentPlayerLevel}>={minLevel}");
             Check("Reentrancy", !_isShowing, _isShowing ? "busy" : "idle");
 
             var nowMs = _clock?.MonotonicMilliseconds ?? 0L;
-            var cooldownOk = _lastInterstitialMs == long.MinValue || (nowMs - _lastInterstitialMs) >= _policy.InterstitialCooldownSeconds * 1000L;
-            Check("Cooldown", cooldownOk, $"cooldownSec={_policy.InterstitialCooldownSeconds}");
+            var cooldownOk = _lastInterstitialMs == long.MinValue || (nowMs - _lastInterstitialMs) >= cooldownSec * 1000L;
+            Check("Cooldown", cooldownOk, $"cooldownSec={cooldownSec}");
 
-            var postRewardedOk = _lastRewardedMs == long.MinValue || (nowMs - _lastRewardedMs) >= _policy.PostRewardedCooldownSeconds * 1000L;
-            Check("PostRewardedCooldown", postRewardedOk, $"postRewardedSec={_policy.PostRewardedCooldownSeconds}");
+            var postRewardedOk = _lastRewardedMs == long.MinValue || (nowMs - _lastRewardedMs) >= postRewardedSec * 1000L;
+            Check("PostRewardedCooldown", postRewardedOk, $"postRewardedSec={postRewardedSec}");
 
             RefreshDayBucket();
-            Check("SessionCap", _sessionInterstitialCount < _policy.InterstitialMaxPerSession, $"{_sessionInterstitialCount}/{_policy.InterstitialMaxPerSession}");
-            Check("DailyCap", _dailyInterstitialCount < _policy.InterstitialMaxPerDay, $"{_dailyInterstitialCount}/{_policy.InterstitialMaxPerDay}");
+            var dailyCount = EffectiveDailyCount();
+            Check("SessionCap", _sessionInterstitialCount < maxSession, $"{_sessionInterstitialCount}/{maxSession}");
+            Check("DailyCap", dailyCount < maxDaily, $"{dailyCount}/{maxDaily}");
 
             var provReady = _provider.CheckReadiness("interstitial");
             Check("ProviderReadiness", provReady.IsReady, provReady.Status.ToString());
 
-            return new AdDecisionTrace(opportunity, placement, _policy.PolicyVersion, allowed, steps);
+            var trace = new AdDecisionTrace(opportunity, placement, policyVersion, allowed, steps);
+            LastDecisionTrace = trace;
+            return trace;
         }
 
         public async UniTask<OperationResult> TryShowInterstitialAsync(string opportunity, string placement, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             var trace = EvaluateInterstitial(opportunity, placement);
             if (!trace.Allowed)
                 return OperationResult.Rejected(ErrorCode.PolicySuppressed, trace.PolicyVersion);
 
             _isShowing = true;
             _eventBus?.Publish(new AudioInterruptEvent(true));
+            var txToken = _scopes?.TransactionScope?.Token ?? CancellationToken.None;
             try
             {
-                var res = await _provider.ShowInterstitialAsync(placement, ct);
+                var res = await _provider.ShowInterstitialAsync(placement, txToken);
                 if (res.Succeeded)
                 {
                     _lastInterstitialMs = _clock?.MonotonicMilliseconds ?? 0L;
                     _sessionInterstitialCount++;
                     _dailyInterstitialCount++;
+                    PersistInterstitialCount();
                 }
                 return res;
             }
@@ -307,6 +439,7 @@ namespace HCGF.Commerce.Ads
             Func<ISaveBatch, bool> prepareLocalReward,
             CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled(operationId.Value);
             if (!operationId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (_claims.HasClaimed(operationId)) return OperationResult.Completed(operationId.Value);
             var readiness = CheckReadiness("rewarded");
@@ -315,9 +448,11 @@ namespace HCGF.Commerce.Ads
             _isShowing = true;
             _eventBus?.Publish(new AudioInterruptEvent(true));
             _tracer?.Record(operationId, "ad_dispatched", placement);
+            // Detach ad callback & reward settlement from caller UI CancellationToken so closing a window cannot drop a reward.
+            var txToken = _scopes?.TransactionScope?.Token ?? CancellationToken.None;
             try
             {
-                var adRes = await _provider.ShowRewardedAsync(placement, operationId, ct);
+                var adRes = await _provider.ShowRewardedAsync(placement, operationId, txToken);
                 _tracer?.Record(operationId, "ad_callback", adRes.Status.ToString());
                 if (!adRes.Succeeded) return adRes;
 
@@ -327,7 +462,10 @@ namespace HCGF.Commerce.Ads
                         return OperationResult.Completed(operationId.Value);
                     if (prepareLocalReward != null && !prepareLocalReward(batch))
                         return OperationResult.Rejected(ErrorCode.Unknown, operationId.Value);
+                    _policyState?.RecordRewarded(batch, _clock?.UtcNowMilliseconds ?? 0L);
                     var commit = _save.Commit(batch);
+                    if (commit.Succeeded)
+                        _lastRewardedMs = _clock?.MonotonicMilliseconds ?? 0L;
                     _tracer?.Record(operationId, "reward_committed", commit.Status.ToString());
                     return commit.ToOperationResult(operationId.Value);
                 }
@@ -342,7 +480,7 @@ namespace HCGF.Commerce.Ads
         /// <summary>
         /// Commercial FrozenQuote rewarded ad flow:
         /// 1. Persists FrozenRewardQuote into CommercialLedger BEFORE ad dispatch.
-        /// 2. Dispatches guarded rewarded ad with audio interrupt bracketing.
+        /// 2. Dispatches guarded rewarded ad detached from caller UI CT with audio interrupt bracketing.
         /// 3. Fulfills strictly by the ORIGINAL frozen quote (immune to mid-ad config changes).
         /// 4. Marks PendingRecovery/interrupted callbacks honestly as Unconfirmed.
         /// </summary>
@@ -355,10 +493,13 @@ namespace HCGF.Commerce.Ads
             long extraAmount = 0,
             CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled(operationId.Value);
             if (!operationId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (_claims.HasClaimed(operationId)) return OperationResult.Completed(operationId.Value);
             var readiness = CheckReadiness("rewarded");
             if (!readiness.IsReady) return OperationResult.Unavailable(readiness.Reason);
+
+            var policyVersion = GetRemoteString("ad.policy_version", _policy.PolicyVersion);
 
             // Step 1: Freeze reward quote BEFORE ad dispatch
             var quote = _quoteLedger.Find(operationId.Value);
@@ -368,7 +509,7 @@ namespace HCGF.Commerce.Ads
                 {
                     OperationId = operationId.Value,
                     Placement = placement ?? string.Empty,
-                    PolicyVersion = _policy.PolicyVersion,
+                    PolicyVersion = policyVersion,
                     BaseItemId = itemId,
                     BaseAmount = baseAmount,
                     MultiplierPercent = multiplierPercent,
@@ -384,14 +525,15 @@ namespace HCGF.Commerce.Ads
             }
             _tracer?.Record(operationId, "quote_frozen", $"{quote.BaseItemId}:{quote.ComputeTotalAmount()}@{quote.PolicyVersion}");
 
-            // Step 2: Guarded dispatch
+            // Step 2: Guarded dispatch detached from UI CancellationToken
             _isShowing = true;
             _eventBus?.Publish(new AudioInterruptEvent(true));
             _tracer?.Record(operationId, "ad_dispatched", placement);
+            var txToken = _scopes?.TransactionScope?.Token ?? CancellationToken.None;
             OperationResult adRes;
             try
             {
-                adRes = await _provider.ShowRewardedAsync(placement, operationId, ct);
+                adRes = await _provider.ShowRewardedAsync(placement, operationId, txToken);
             }
             finally
             {
@@ -425,6 +567,7 @@ namespace HCGF.Commerce.Ads
                         operationId);
                     if (!grant.Succeeded) return grant;
                 }
+                _policyState?.RecordRewarded(hotBatch, _clock?.UtcNowMilliseconds ?? 0L);
                 var hotCommit = _save.Commit(hotBatch);
                 if (!hotCommit.Succeeded) return hotCommit.ToOperationResult(operationId.Value);
             }
@@ -433,6 +576,30 @@ namespace HCGF.Commerce.Ads
             _lastRewardedMs = _clock?.MonotonicMilliseconds ?? 0L;
             _tracer?.Record(operationId, "quote_fulfilled", $"{quote.BaseItemId}:{frozenTotal}");
             return OperationResult.Completed(operationId.Value);
+        }
+
+        /// <summary>
+        /// Cold-restart recovery for interrupted rewarded ad quotes still left in Pending state.
+        /// Transitions them honestly to Unconfirmed without granting unverified rewards.
+        /// </summary>
+        public int RecoverPendingQuotes()
+        {
+            var recovered = 0;
+            using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
+            {
+                var quotes = _quoteLedger.Quotes;
+                for (var i = 0; i < quotes.Count; i++)
+                {
+                    if (quotes[i].State == FrozenQuoteState.Pending)
+                    {
+                        _quoteLedger.UpdateState(batch, quotes[i].OperationId, FrozenQuoteState.Unconfirmed);
+                        _tracer?.Record(OperationId.Parse(quotes[i].OperationId), "quote_recovered_unconfirmed", quotes[i].Placement);
+                        recovered++;
+                    }
+                }
+                if (recovered > 0) _save.Commit(batch);
+            }
+            return recovered;
         }
 
         private void UpdateQuoteState(string opId, FrozenQuoteState state)
@@ -454,8 +621,35 @@ namespace HCGF.Commerce.Ads
             if (day != _dailyBucketDay)
             {
                 _dailyBucketDay = day;
-                _dailyInterstitialCount = 0;
+                _dailyInterstitialCount = (_policyState != null && _policyState.DailyBucketDay == day)
+                    ? _policyState.DailyInterstitialCount
+                    : 0;
             }
         }
+
+        private int EffectiveDailyCount()
+        {
+            if (_policyState != null && _policyState.DailyBucketDay == _dailyBucketDay)
+                return Math.Max(_dailyInterstitialCount, _policyState.DailyInterstitialCount);
+            return _dailyInterstitialCount;
+        }
+
+        private void PersistInterstitialCount()
+        {
+            if (_policyState == null) return;
+            var utcMs = _clock?.UtcNowMilliseconds ?? 0L;
+            var day = utcMs / 86_400_000L;
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
+            {
+                _policyState.RecordInterstitial(batch, day, utcMs);
+                _save.Commit(batch);
+            }
+        }
+
+        private int GetRemoteInt(string key, int fallback)
+            => _remoteConfig != null ? _remoteConfig.GetInt(key, fallback) : fallback;
+
+        private string GetRemoteString(string key, string fallback)
+            => _remoteConfig != null ? _remoteConfig.GetString(key, fallback) : fallback;
     }
 }

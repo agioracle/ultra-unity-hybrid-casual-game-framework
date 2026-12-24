@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using HCGF.Contracts.Save;
@@ -63,26 +64,37 @@ namespace HCGF.Runtime.Save
 
         public BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data)
         {
+            var path = GetSlotPath(scopeId, bucket, slotIndex);
+            var tmp = path + ".tmp";
+            var tmpWritten = false;
+            var rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, data.Length));
             try
             {
-                var path = GetSlotPath(scopeId, bucket, slotIndex);
                 var dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-                var tmp = path + ".tmp";
+                data.CopyTo(rented);
                 using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    fs.Write(data.ToArray(), 0, data.Length);
+                    fs.Write(rented, 0, data.Length);
                     fs.Flush(true);
                 }
+                tmpWritten = true;
 
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(tmp, path);
+                if (File.Exists(path))
+                    File.Replace(tmp, path, null);
+                else
+                    File.Move(tmp, path);
                 return BucketWriteOutcome.Succeeded;
             }
             catch
             {
-                return BucketWriteOutcome.Failed;
+                // If tmp was durably flushed and atomic swap failed/interrupted, report Indeterminate (never lie as clean Failed!)
+                return tmpWritten ? BucketWriteOutcome.Indeterminate : BucketWriteOutcome.Failed;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
             }
         }
 

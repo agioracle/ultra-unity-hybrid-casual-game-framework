@@ -72,7 +72,8 @@ namespace HCGF.Runtime.Lifecycle
     }
 
     /// <summary>
-    /// Central explicit scope holder for Application, GameSession, Run, and Scene scopes.
+    /// Central explicit scope holder for Application, GameSession, Run, Scene, and Transaction scopes.
+    /// TransactionScope outlives Window/Run/Scene so closing UI never cancels in-flight commercial transactions (Ch 8).
     /// </summary>
     public sealed class LifecycleScopeRegistry : IDisposable
     {
@@ -80,6 +81,7 @@ namespace HCGF.Runtime.Lifecycle
         public ManagedLifetimeScope GameSessionScope { get; } = new ManagedLifetimeScope(LifetimeScopeKind.GameSession);
         public ManagedLifetimeScope RunScope { get; } = new ManagedLifetimeScope(LifetimeScopeKind.Run);
         public ManagedLifetimeScope SceneScope { get; } = new ManagedLifetimeScope(LifetimeScopeKind.Scene);
+        public ManagedLifetimeScope TransactionScope { get; } = new ManagedLifetimeScope(LifetimeScopeKind.Transaction);
 
         public void BeginNewRun() => RunScope.Reset();
         public void EndGameSession() { RunScope.Reset(); GameSessionScope.Reset(); }
@@ -90,6 +92,7 @@ namespace HCGF.Runtime.Lifecycle
             RunScope.Dispose();
             SceneScope.Dispose();
             GameSessionScope.Dispose();
+            TransactionScope.Dispose();
             ApplicationScope.Dispose();
         }
     }

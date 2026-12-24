@@ -7,6 +7,10 @@
   "memoryBudgetMb": 256,
   "iapProtocolFamily": "OrderPrecreatePushPoll",
   "requiresPrivacyConsent": true,
+  "supportedCapabilities": ["ByteGameIap", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share", "SidebarReward"],
+  "sdkRequirements": ["ByteGameSDK", "DouyinOrderBFF"],
+  "buildSettings": { "scriptingBackend": "IL2CPP_WASM", "stripEngineCode": true, "compression": "Brotli" },
+  "releaseValidators": ["NoDevSimProviders", "StorageUnder10Mb", "MainPkgUnder4Mb"],
   "protectedPlatformFiles": [
     "game.json",
     "project.config.json",

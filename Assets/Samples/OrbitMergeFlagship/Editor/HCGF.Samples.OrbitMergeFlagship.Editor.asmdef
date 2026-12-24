@@ -2,7 +2,8 @@
   "name": "HCGF.Samples.OrbitMergeFlagship.Editor",
   "rootNamespace": "HCGF.Samples.OrbitMergeFlagship.Editor",
   "references": [
-    "HCGF.Samples.OrbitMergeFlagship"
+    "HCGF.Samples.OrbitMergeFlagship",
+    "VContainer"
   ],
   "includePlatforms": [
     "Editor"

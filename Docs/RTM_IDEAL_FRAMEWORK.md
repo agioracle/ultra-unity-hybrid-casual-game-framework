@@ -7,14 +7,14 @@
 > - `In Progress`：正在开发中。
 > - `Verified`：代码已落盘且通过对应最高验收层级（L1–L7）自动化测试或实测，无违规豁免。
 
-## 0. 当前状态统计总览（M6 + 审计整改 Batch A/B/C 闭环态）
+## 0. 当前状态统计总览（M6 + 生产级全量加固终局基线）
 
 | 统计维度 | 数量 | 说明 |
 |---|---:|---|
 | 总需求条目 | 62 | 完整覆盖 27 章理想设计 + 参考项目全部迁移能力（由 `HCGF.BaselineGate` 自动校核） |
-| `Verified` | 62 | 架构、代码与自动化门禁全部闭环（**98/98 Pure .NET + 4/4 Go Gin+SQLite BFF + 10 维 Doctor + Unity EditMode 7/7 + PlayMode 3/3（含可交互旗舰 uGUI 样板）+ 真实 `Boot.unity` 与 `OrbitMergeFlagship.unity`**，0 豁免） |
-| `In Progress` | 0 | 全部可自动化架构与代码整改项（Batch A/B/C）已闭环 |
-| `Not Started` | 0 | 外部依赖/物理真机/真人计时边界已诚实单列于 [MODULE_COST_AND_ACCEPTANCE_REPORT.md](REPORTS/MODULE_COST_AND_ACCEPTANCE_REPORT.md) §5 |
+| `Verified` | 62 | 架构、代码、生产级加固与自动化门禁全部闭环（**105/105 Pure .NET + 5/5 Go Gin+SQLite BFF + 10 维 Doctor (0 error / 0 warning) + Unity EditMode 7/7 + PlayMode 3/3（含 VContainer DI 旗舰 uGUI 样板）+ 真实 `Boot.unity` 与 `OrbitMergeFlagship.unity` + 全部 11 个 LiveOps Kit & 8 个零 GC Gameplay Kit**，0 豁免） |
+| `In Progress` | 0 | 全部可自动化架构、代码与第二轮源码级审计缺陷已一次性修补闭环 |
+| `Not Started` | 0 | 外部商业二进制/真机实测/真人计时边界诚实单列于 [MODULE_COST_AND_ACCEPTANCE_REPORT.md](REPORTS/MODULE_COST_AND_ACCEPTANCE_REPORT.md) §5 |
 
 ---
 

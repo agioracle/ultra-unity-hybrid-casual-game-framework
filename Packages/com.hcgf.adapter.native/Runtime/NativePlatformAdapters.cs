@@ -27,14 +27,30 @@ namespace HCGF.Adapter.Native
         }
 
         public bool IsMiniGame => false;
-        public SafeAreaRect GetSafeArea() => new SafeAreaRect(0f, 0f, 1080f, 1920f);
+
+        public SafeAreaRect GetSafeArea()
+        {
+#if UNITY_5_3_OR_NEWER
+            var sa = UnityEngine.Screen.safeArea;
+            return new SafeAreaRect(sa.x, sa.y, sa.width, sa.height);
+#else
+            return new SafeAreaRect(0f, 0f, 1080f, 1920f);
+#endif
+        }
+
         public UniTask InitializeAsync(CancellationToken ct = default) => UniTask.CompletedTask;
         public UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
             => UniTask.FromResult(OperationResult<string>.Completed("native_device_account"));
         public UniTask<OperationResult> ShareAsync(string title, string imageUrl = null, CancellationToken ct = default)
             => UniTask.FromResult(OperationResult.Completed("native_share"));
         public void TriggerGC() => GC.Collect();
-        public void SetTargetFrameRate(int fps) { }
+
+        public void SetTargetFrameRate(int fps)
+        {
+#if UNITY_5_3_OR_NEWER
+            UnityEngine.Application.targetFrameRate = fps;
+#endif
+        }
     }
 
     /// <summary>Protocol Family A (ReceiptPull) channel descriptor for Apple App Store / Google Play.</summary>

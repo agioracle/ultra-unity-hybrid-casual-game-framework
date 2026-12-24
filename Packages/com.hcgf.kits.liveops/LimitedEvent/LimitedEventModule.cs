@@ -24,12 +24,15 @@ namespace HCGF.Kit.LimitedEvent
     {
         public const string Key = "hcgf.kit.limited_event.state";
         private readonly Dictionary<string, long> _scores = new Dictionary<string, long>(StringComparer.Ordinal);
+        private readonly HashSet<string> _claimedMilestones = new HashSet<string>(StringComparer.Ordinal);
 
         public string SaveKey => Key;
-        public int SchemaVersion => 1;
+        public int SchemaVersion => 2;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public long GetScore(string eventId) => _scores.TryGetValue(eventId, out var s) ? s : 0L;
+        public bool HasClaimedMilestone(string milestoneKey) => _claimedMilestones.Contains(milestoneKey);
+
         public void AddScore(ISaveBatch batch, string eventId, long delta)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
@@ -37,12 +40,27 @@ namespace HCGF.Kit.LimitedEvent
             batch.MarkDirty(this);
         }
 
-        public void ResetToDefault() => _scores.Clear();
+        public void MarkMilestoneClaimed(ISaveBatch batch, string milestoneKey)
+        {
+            if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            if (_claimedMilestones.Add(milestoneKey))
+                batch.MarkDirty(this);
+        }
+
+        public void ResetToDefault()
+        {
+            _scores.Clear();
+            _claimedMilestones.Clear();
+        }
+
         public void Serialize(IBufferWriter<byte> w)
         {
             SaveBinaryIO.WriteInt32(w, _scores.Count);
             foreach (var kv in _scores) { SaveBinaryIO.WriteString(w, kv.Key); SaveBinaryIO.WriteInt64(w, kv.Value); }
+            SaveBinaryIO.WriteInt32(w, _claimedMilestones.Count);
+            foreach (var m in _claimedMilestones) SaveBinaryIO.WriteString(w, m);
         }
+
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
@@ -51,6 +69,12 @@ namespace HCGF.Kit.LimitedEvent
             for (var i = 0; i < c; i++)
                 if (SaveBinaryIO.TryReadString(p, ref off, out var k) && SaveBinaryIO.TryReadInt64(p, ref off, out var s))
                     _scores[k] = s;
+            if (v >= 2 && SaveBinaryIO.TryReadInt32(p, ref off, out var mc))
+            {
+                for (var i = 0; i < mc; i++)
+                    if (SaveBinaryIO.TryReadString(p, ref off, out var mk))
+                        _claimedMilestones.Add(mk);
+            }
         }
     }
 
@@ -66,6 +90,10 @@ namespace HCGF.Kit.LimitedEvent
         {
             _model = model; _save = save; _claims = claims; _clock = clock; _optionalFulfillment = optionalFulfillment;
         }
+
+        public long GetScore(string eventId) => _model.GetScore(eventId);
+        public bool HasClaimedMilestone(string eventId, long requiredScore)
+            => _model.HasClaimedMilestone(MilestoneKey(eventId, requiredScore));
 
         public EventPhase EvaluatePhase(TimeRange activeRange, long graceDurationMs)
         {
@@ -89,28 +117,37 @@ namespace HCGF.Kit.LimitedEvent
 
         public OperationResult ClaimMilestone(string eventId, TimeRange activeRange, long graceMs, long requiredScore, RewardSpec reward, OperationId opId)
         {
+            if (string.IsNullOrWhiteSpace(eventId) || !opId.IsValid)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
             var phase = EvaluatePhase(activeRange, graceMs);
             if (phase != EventPhase.Active && phase != EventPhase.GraceClaim)
                 return OperationResult.Rejected(new ErrorCode("event_closed"));
             if (_model.GetScore(eventId) < requiredScore)
                 return OperationResult.Rejected(new ErrorCode("score_insufficient"));
 
+            var mKey = MilestoneKey(eventId, requiredScore);
+            if (_model.HasClaimedMilestone(mKey))
+                return OperationResult.Completed(opId.Value);
+
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 if (!_claims.TryReserveOnce(batch, opId)) return OperationResult.Completed(opId.Value);
+                _model.MarkMilestoneClaimed(batch, mKey);
                 if (_optionalFulfillment != null && reward != null)
                 {
-                    var g = _optionalFulfillment.PrepareGrantLocal(batch, reward, "event:" + eventId, opId);
+                    var g = _optionalFulfillment.PrepareGrantLocal(batch, reward, "event:" + mKey, opId);
                     if (!g.Succeeded) return g;
                 }
                 return _save.Commit(batch).ToOperationResult(opId.Value);
             }
         }
+
+        private static string MilestoneKey(string eventId, long requiredScore) => eventId + ":" + requiredScore;
     }
 
     [HcgfModule(Id = "hcgf.kit.limited_event", DisplayName = "HCGF Limited Event Kit", Order = 165, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.LiveOps)]
-    [HcgfModuleSave(LimitedEventSaveModel.Key, 1)]
+    [HcgfModuleSave(LimitedEventSaveModel.Key, 2)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IClock))]

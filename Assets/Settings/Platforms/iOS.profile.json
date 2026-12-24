@@ -7,6 +7,10 @@
   "memoryBudgetMb": 512,
   "iapProtocolFamily": "ReceiptPull",
   "requiresPrivacyConsent": true,
+  "supportedCapabilities": ["DirectIap", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share", "Haptics", "ATT"],
+  "sdkRequirements": ["StoreKit2", "AdMediationSDK", "ATT_Consent"],
+  "buildSettings": { "scriptingBackend": "IL2CPP", "stripEngineCode": true, "bitcode": false },
+  "releaseValidators": ["NoDevSimProviders", "LockIntegrity", "ConfigDriftZero", "PrivacyManifestPresent"],
   "protectedPlatformFiles": [
     "Assets/Plugins/iOS/PrivacyInfo.xcprivacy",
     "ExportOptions.plist"

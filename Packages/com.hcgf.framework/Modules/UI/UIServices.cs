@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.UI;
+using HCGF.Kernel.Identity;
 using HCGF.Runtime.Lifecycle;
 
 [assembly: HcgfModuleAssembly]
@@ -19,10 +21,18 @@ namespace HCGF.UI
     }
 
     /// <summary>
+    /// Enables UIService to attach an instantiated IWindowView from an asset prefab directly to its presenter.
+    /// </summary>
+    public interface IViewAttachablePresenter
+    {
+        bool TryAttachView(object viewInstance);
+    }
+
+    /// <summary>
     /// Passive MVP presenter owning an explicit WindowScope: closing cancels open-scoped tasks
     /// and disposes UI subscriptions cleanly without ever cancelling commercial transactions.
     /// </summary>
-    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable where TView : class, IWindowView
+    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable, IViewAttachablePresenter where TView : class, IWindowView
     {
         protected TView View { get; private set; }
         protected WindowScope Scope { get; } = new WindowScope();
@@ -35,6 +45,16 @@ namespace HCGF.UI
         public bool IsCulledByFullscreen { get; private set; }
 
         public void AttachView(TView view) => View = view;
+
+        public bool TryAttachView(object viewInstance)
+        {
+            if (viewInstance is TView typed)
+            {
+                View = typed;
+                return true;
+            }
+            return false;
+        }
 
         public void SetFullscreenCulled(bool culled)
         {
@@ -90,19 +110,22 @@ namespace HCGF.UI
         private readonly List<IWindowPresenter> _openStack = new List<IWindowPresenter>();
         private readonly Dictionary<Type, RegisteredWindowDescriptor> _descriptors = new Dictionary<Type, RegisteredWindowDescriptor>();
         private readonly HCGF.Contracts.Assets.IAssetService _assets;
+        private readonly IOperationTracer _tracer;
         private Action _acquireInputBlock;
         private Action _releaseInputBlock;
 #if UNITY_5_3_OR_NEWER
         private UIRoot _unityRoot;
         private readonly Dictionary<IWindowPresenter, IDisposable> _windowAssetLeases = new Dictionary<IWindowPresenter, IDisposable>();
+        private readonly Dictionary<IWindowPresenter, UnityEngine.GameObject> _spawnedWindowObjects = new Dictionary<IWindowPresenter, UnityEngine.GameObject>();
 #endif
 
         public int OpenCount => _openStack.Count;
         public int RegisteredDescriptorCount => _descriptors.Count;
 
-        public UIService(HCGF.Contracts.Assets.IAssetService assets = null)
+        public UIService(HCGF.Contracts.Assets.IAssetService assets = null, IOperationTracer tracer = null)
         {
             _assets = assets;
+            _tracer = tracer;
         }
 
         public void SetInputBlockerHooks(Action acquire, Action release)
@@ -174,8 +197,16 @@ namespace HCGF.UI
                         if (lease.Asset != null)
                         {
                             var parent = _unityRoot.GetLayerRoot(desc.Layer);
-                            UnityEngine.Object.Instantiate(lease.Asset, parent, false);
+                            var spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
+                            _spawnedWindowObjects[presenter] = spawned;
                             _windowAssetLeases[presenter] = lease;
+
+                            if (presenter is IViewAttachablePresenter attachable)
+                            {
+                                var viewComp = spawned.GetComponent<IWindowView>() ?? spawned.GetComponentInChildren<IWindowView>(true);
+                                if (viewComp != null)
+                                    attachable.TryAttachView(viewComp);
+                            }
                         }
                         else
                         {
@@ -191,7 +222,15 @@ namespace HCGF.UI
                     _openStack.Add(presenter);
 
                 await presenter.OpenInternalAsync(args, ct);
+#if UNITY_5_3_OR_NEWER
+                if (_spawnedWindowObjects.TryGetValue(presenter, out var openGo) && openGo != null &&
+                    openGo.TryGetComponent<UnityEngine.CanvasGroup>(out var cg) && UnityEngine.Application.isPlaying)
+                {
+                    await FadeScaleTransition.PlayAsync(cg, openGo.transform, show: true, durationSeconds: 0.12f, ct: ct);
+                }
+#endif
                 RefreshFullscreenCulling();
+                _tracer?.Record(OperationId.Compose("ui", type.Name), "ui_opened", type.Name);
                 return (TPresenter)presenter;
             }
             finally
@@ -235,10 +274,20 @@ namespace HCGF.UI
         {
             p.BeginClose();
             p.CloseInternal();
+            _tracer?.Record(OperationId.Compose("ui", p.GetType().Name), "ui_closed", p.GetType().Name);
             if (!p.CacheOnClose)
             {
                 p.Dispose();
 #if UNITY_5_3_OR_NEWER
+                if (_spawnedWindowObjects.TryGetValue(p, out var go))
+                {
+                    _spawnedWindowObjects.Remove(p);
+                    if (go != null)
+                    {
+                        if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(go);
+                        else UnityEngine.Object.DestroyImmediate(go);
+                    }
+                }
                 if (_windowAssetLeases.TryGetValue(p, out var lease))
                 {
                     _windowAssetLeases.Remove(p);
@@ -270,6 +319,15 @@ namespace HCGF.UI
                 kv.Value.Dispose();
             _cache.Clear();
 #if UNITY_5_3_OR_NEWER
+            foreach (var kv in _spawnedWindowObjects)
+            {
+                if (kv.Value != null)
+                {
+                    if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(kv.Value);
+                    else UnityEngine.Object.DestroyImmediate(kv.Value);
+                }
+            }
+            _spawnedWindowObjects.Clear();
             foreach (var kv in _windowAssetLeases)
                 kv.Value.Dispose();
             _windowAssetLeases.Clear();
@@ -486,7 +544,8 @@ namespace HCGF.UI
             registrar.RegisterFactory<UIService>(r =>
             {
                 r.TryResolve<HCGF.Contracts.Assets.IAssetService>(out var assets);
-                var ui = new UIService(assets);
+                r.TryResolve<IOperationTracer>(out var tracer);
+                var ui = new UIService(assets, tracer);
                 if (r.TryResolve<IReadOnlyList<RegisteredWindowDescriptor>>(out var descriptors))
                     ui.RegisterWindowDescriptors(descriptors);
                 return ui;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -19,11 +20,13 @@ namespace HCGF.Commerce.Network
     public sealed class HttpBffClient : IBffPurchaseClient, ICloudSaveTransport
     {
         private readonly IHttpService _http;
+        private readonly string _storeId;
         private string _authenticatedScope;
 
-        public HttpBffClient(IHttpService http)
+        public HttpBffClient(IHttpService http, string storeId = "apple")
         {
             _http = http ?? throw new ArgumentNullException(nameof(http));
+            _storeId = string.IsNullOrWhiteSpace(storeId) ? "apple" : storeId.Trim();
         }
 
         public async UniTask<OperationResult> AuthenticateScopeAsync(string scopeId, CancellationToken ct = default)
@@ -53,8 +56,11 @@ namespace HCGF.Commerce.Network
         {
             if (!await EnsureAuthenticatedAsync(ownerStorageId, ct))
                 return OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable);
-            var body = $"{{\"storeId\":\"{Esc(storeId)}\",\"productId\":\"{Esc(productId)}\"}}";
+            var effStore = string.IsNullOrWhiteSpace(storeId) ? _storeId : storeId;
+            var body = $"{{\"storeId\":\"{Esc(effStore)}\",\"productId\":\"{Esc(productId)}\"}}";
             var resp = await _http.PostJsonAsync("/v1/iap/precreate", body, allowRetry: false, ct: ct);
+            if (resp.StatusCode >= 400 && resp.StatusCode < 500)
+                return OperationResult<string>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess) return OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable);
             var oid = ExtractStr(resp.Body, "orderId");
             return string.IsNullOrEmpty(oid)
@@ -66,8 +72,10 @@ namespace HCGF.Commerce.Network
         {
             if (!await EnsureAuthenticatedAsync(ownerStorageId, ct))
                 return OperationResult<VerifiedOrderGrant>.Unavailable(ErrorCode.NetworkUnavailable);
-            var body = $"{{\"storeId\":\"apple\",\"productId\":\"{Esc(productId)}\",\"receiptToken\":\"{Esc(storeToken)}\"}}";
+            var body = $"{{\"storeId\":\"{Esc(_storeId)}\",\"clientOrderId\":\"{Esc(orderId)}\",\"productId\":\"{Esc(productId)}\",\"receiptToken\":\"{Esc(storeToken)}\"}}";
             var resp = await _http.PostJsonAsync("/v1/iap/verify-receipt", body, allowRetry: true, ct: ct);
+            if (resp.StatusCode >= 400 && resp.StatusCode < 500)
+                return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess) return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable);
             return ParseOrderGrant(resp.Body);
         }
@@ -77,6 +85,8 @@ namespace HCGF.Commerce.Network
             if (!await EnsureAuthenticatedAsync(ownerStorageId, ct))
                 return OperationResult<VerifiedOrderGrant>.Unavailable(ErrorCode.NetworkUnavailable);
             var resp = await _http.GetAsync("/v1/iap/orders/" + Uri.EscapeDataString(orderId), allowRetry: true, ct: ct);
+            if (resp.StatusCode >= 400 && resp.StatusCode < 500)
+                return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess) return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable);
             return ParseOrderGrant(resp.Body);
         }
@@ -128,15 +138,26 @@ namespace HCGF.Commerce.Network
         {
             var oid = ExtractStr(json, "orderId") ?? string.Empty;
             var status = ExtractStr(json, "status") ?? string.Empty;
+            if (string.Equals(status, "REFUNDED", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(status, "CANCELLED", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(status, "REJECTED", StringComparison.OrdinalIgnoreCase))
+            {
+                return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed, "order_" + status.ToLowerInvariant());
+            }
+
             var ent = ExtractStr(json, "entitlementId");
             var item = ExtractStr(json, "grantItemId");
             var amt = ExtractLong(json, "grantAmount");
+            var price = ExtractDouble(json, "priceUsd");
+            var cur = ExtractStr(json, "currency") ?? "USD";
             var grant = new VerifiedOrderGrant
             {
                 OrderId = oid,
                 EntitlementId = ent,
                 LocalRewards = !string.IsNullOrEmpty(item) && amt > 0 ? RewardSpec.Local(item, amt) : null,
-                IsPendingServerPush = string.Equals(status, "PENDING", StringComparison.OrdinalIgnoreCase)
+                IsPendingServerPush = string.Equals(status, "PENDING", StringComparison.OrdinalIgnoreCase),
+                PriceUsd = price,
+                CurrencyCode = cur
             };
             return OperationResult<VerifiedOrderGrant>.Completed(grant);
         }
@@ -151,6 +172,12 @@ namespace HCGF.Commerce.Network
         {
             var m = Regex.Match(json ?? string.Empty, "\"" + key + "\"\\s*:\\s*(-?\\d+)");
             return m.Success && long.TryParse(m.Groups[1].Value, out var v) ? v : 0L;
+        }
+
+        private static double ExtractDouble(string json, string key)
+        {
+            var m = Regex.Match(json ?? string.Empty, "\"" + key + "\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)");
+            return m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0.0;
         }
 
         private static string Esc(string s) => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");

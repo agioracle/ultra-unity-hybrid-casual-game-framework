@@ -18,10 +18,17 @@ namespace HCGF.Tooling.Core.Modules
 
     /// <summary>
     /// Preview-token gated transactional applier with automatic .hcgf/backups snapshot & one-command recovery.
+    /// Preserves platform #if/#elif/#else/#endif blocks in CompositionSelection.g.cs and emits compilable global::... typeofs.
     /// </summary>
     public static class TransactionalPlanExecutor
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly Regex SelectProviderLineRx = new Regex(
+            @"^\s*\[assembly:\s*HcgfSelectProvider\(\s*typeof\(\s*([^\)]+?)\s*\)\s*,\s*""([^""]+)""\s*\)\s*\]\s*$",
+            RegexOptions.Compiled);
+        private static readonly Regex DeactivateLineRx = new Regex(
+            @"^\s*\[assembly:\s*HcgfDeactivateModule\(\s*""([^""]+)""\s*\)\s*\]\s*$",
+            RegexOptions.Compiled);
 
         public static ExecutionResult Apply(string projectRoot, ModuleMutationPlan plan, string expectedPreviewToken)
         {
@@ -47,6 +54,7 @@ namespace HCGF.Tooling.Core.Modules
             {
                 "Assets/Game/Bootstrap/Game.Bootstrap.asmdef",
                 "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs",
+                "Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs",
                 "ProjectSettings/HCGF/game-profile.json",
                 "ProjectSettings/HCGF/game-platforms.json",
                 "ProjectSettings/HCGF/hcgf-lock.json"
@@ -93,7 +101,7 @@ namespace HCGF.Tooling.Core.Modules
                     res.ModifiedFiles.Add("Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
                 }
 
-                // Always refresh ProjectSettings/HCGF lock manifests to keep SHA-256 digests in sync
+                // Refresh ProjectSettings/HCGF lock manifests while preserving game-profile.json & game-platforms.json!
                 ProjectLockManager.GenerateAndWriteAll(projectRoot);
                 res.ModifiedFiles.Add("ProjectSettings/HCGF/hcgf-lock.json");
 
@@ -134,7 +142,7 @@ namespace HCGF.Tooling.Core.Modules
             return res;
         }
 
-        private static void RestoreFromBackupDir(string projectRoot, string backupDir)
+        internal static void RestoreFromBackupDir(string projectRoot, string backupDir)
         {
             var manifest = Path.Combine(backupDir, "backup-manifest.txt");
             if (!File.Exists(manifest)) return;
@@ -161,7 +169,7 @@ namespace HCGF.Tooling.Core.Modules
             }
         }
 
-        private static void UpdateBootstrapAsmdef(string projectRoot, List<string> toAdd, List<string> toRemove)
+        internal static void UpdateBootstrapAsmdef(string projectRoot, List<string> toAdd, List<string> toRemove)
         {
             var path = Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "Game.Bootstrap.asmdef");
             if (!File.Exists(path)) throw new FileNotFoundException("Game.Bootstrap.asmdef missing.", path);
@@ -194,7 +202,12 @@ namespace HCGF.Tooling.Core.Modules
 
             foreach (var kv in addedPackages)
             {
-                if (text.IndexOf("\"" + kv.Key + "\"", StringComparison.Ordinal) >= 0) continue;
+                var pattern = "\"" + Regex.Escape(kv.Key) + "\"\\s*:\\s*\"[^\"]+\"";
+                if (Regex.IsMatch(text, pattern))
+                {
+                    text = Regex.Replace(text, pattern, $"\"{kv.Key}\": \"{kv.Value}\"");
+                    continue;
+                }
                 var depIdx = text.IndexOf("\"dependencies\"", StringComparison.Ordinal);
                 var openBrace = depIdx >= 0 ? text.IndexOf('{', depIdx) : -1;
                 if (openBrace < 0) throw new InvalidOperationException("Malformed Packages/manifest.json (missing dependencies object).");
@@ -210,30 +223,92 @@ namespace HCGF.Tooling.Core.Modules
             var path = Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "Generated", "CompositionSelection.g.cs");
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
+            var preservedUsings = new SortedSet<string>(StringComparer.Ordinal) { "using HCGF.Contracts.Modules;" };
+            var preservedConditionalBlocks = new List<string>();
             var existingDeactivated = new SortedSet<string>(StringComparer.Ordinal);
-            var existingSelections = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            // Key by ShortTypeName so replacing IAdMediationProvider with global::HCGF.Contracts.Commerce.IAdMediationProvider never duplicates!
+            var topLevelSelections = new SortedDictionary<string, (string FullType, string ProviderId)>(StringComparer.Ordinal);
 
             if (File.Exists(path))
             {
-                var old = File.ReadAllText(path);
-                foreach (Match m in Regex.Matches(old, @"\[assembly:\s*HcgfDeactivateModule\(\s*""([^""]+)"""))
-                    existingDeactivated.Add(m.Groups[1].Value.Trim());
-                foreach (Match m in Regex.Matches(old, @"\[assembly:\s*HcgfSelectProvider\(\s*typeof\(\s*([^\)]+?)\s*\)\s*,\s*""([^""]+)"""))
-                    existingSelections[m.Groups[1].Value.Trim()] = m.Groups[2].Value.Trim();
+                var lines = File.ReadAllLines(path);
+                var condDepth = 0;
+                var currentBlock = new StringBuilder();
+
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    var line = lines[i];
+                    var trimmed = line.Trim();
+
+                    if (trimmed.StartsWith("#if", StringComparison.Ordinal))
+                    {
+                        condDepth++;
+                        currentBlock.AppendLine(line);
+                        continue;
+                    }
+                    if (condDepth > 0)
+                    {
+                        currentBlock.AppendLine(line);
+                        if (trimmed.StartsWith("#endif", StringComparison.Ordinal))
+                        {
+                            condDepth--;
+                            if (condDepth == 0)
+                            {
+                                preservedConditionalBlocks.Add(currentBlock.ToString().TrimEnd());
+                                currentBlock.Clear();
+                            }
+                        }
+                        continue;
+                    }
+
+                    if (trimmed.StartsWith("using ", StringComparison.Ordinal) && trimmed.EndsWith(";", StringComparison.Ordinal))
+                    {
+                        preservedUsings.Add(trimmed);
+                        continue;
+                    }
+
+                    var dm = DeactivateLineRx.Match(line);
+                    if (dm.Success)
+                    {
+                        existingDeactivated.Add(dm.Groups[1].Value.Trim());
+                        continue;
+                    }
+
+                    var sm = SelectProviderLineRx.Match(line);
+                    if (sm.Success)
+                    {
+                        var typeExpr = sm.Groups[1].Value.Trim();
+                        var provId = sm.Groups[2].Value.Trim();
+                        topLevelSelections[ModuleCatalogDiscovery.ShortTypeName(typeExpr)] = (typeExpr, provId);
+                    }
+                }
             }
 
             foreach (var d in plan.DeactivatedModules) existingDeactivated.Add(d);
             foreach (var r in plan.ReactivatedModules) existingDeactivated.Remove(r);
             foreach (var rem in plan.RemovedModules) existingDeactivated.Remove(rem);
-            foreach (var kv in plan.UpdatedProviderSelections) existingSelections[kv.Key] = kv.Value;
+            foreach (var kv in plan.UpdatedProviderSelections)
+            {
+                var shortKey = ModuleCatalogDiscovery.ShortTypeName(kv.Key);
+                topLevelSelections[shortKey] = (kv.Key, kv.Value);
+            }
 
             var sb = new StringBuilder(512);
             sb.AppendLine("// <auto-generated by HCGF.Tooling.Core - DO NOT EDIT MANUALLY />");
-            sb.AppendLine("using HCGF.Contracts.Modules;");
+            foreach (var u in preservedUsings)
+                sb.AppendLine(u);
             sb.AppendLine();
             sb.AppendLine("[assembly: HcgfBootstrapAssembly]");
-            foreach (var kv in existingSelections)
-                sb.AppendLine($"[assembly: HcgfSelectProvider(typeof({kv.Key}), \"{kv.Value}\")]");
+
+            if (preservedConditionalBlocks.Count > 0)
+            {
+                sb.AppendLine();
+                foreach (var block in preservedConditionalBlocks)
+                    sb.AppendLine(block);
+            }
+
+            foreach (var kv in topLevelSelections)
+                sb.AppendLine($"[assembly: HcgfSelectProvider(typeof({kv.Value.FullType}), \"{kv.Value.ProviderId}\")]");
             foreach (var id in existingDeactivated)
                 sb.AppendLine($"[assembly: HcgfDeactivateModule(\"{id}\")]");
 

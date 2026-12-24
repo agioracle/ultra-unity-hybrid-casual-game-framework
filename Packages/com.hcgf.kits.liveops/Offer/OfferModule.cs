@@ -16,33 +16,59 @@ namespace HCGF.Kit.Offer
     {
         public const string Key = "hcgf.kit.offer.state";
         private readonly Dictionary<string, int> _purchaseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly Dictionary<string, long> _periodBuckets = new Dictionary<string, long>(StringComparer.Ordinal);
 
         public string SaveKey => Key;
-        public int SchemaVersion => 1;
+        public int SchemaVersion => 2;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
-        public int GetCount(string offerId) => _purchaseCounts.TryGetValue(offerId, out var c) ? c : 0;
-        public void Increment(ISaveBatch batch, string offerId)
+        public int GetCount(string offerId, long activePeriodBucket = 0)
+        {
+            if (activePeriodBucket > 0 && _periodBuckets.TryGetValue(offerId, out var prev) && prev != activePeriodBucket)
+                return 0;
+            return _purchaseCounts.TryGetValue(offerId, out var c) ? c : 0;
+        }
+
+        public void Increment(ISaveBatch batch, string offerId, long activePeriodBucket = 0)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            _purchaseCounts[offerId] = GetCount(offerId) + 1;
+            var cur = GetCount(offerId, activePeriodBucket);
+            _purchaseCounts[offerId] = cur + 1;
+            if (activePeriodBucket > 0) _periodBuckets[offerId] = activePeriodBucket;
             batch.MarkDirty(this);
         }
 
-        public void ResetToDefault() => _purchaseCounts.Clear();
+        public void ResetToDefault()
+        {
+            _purchaseCounts.Clear();
+            _periodBuckets.Clear();
+        }
+
         public void Serialize(IBufferWriter<byte> w)
         {
             SaveBinaryIO.WriteInt32(w, _purchaseCounts.Count);
-            foreach (var kv in _purchaseCounts) { SaveBinaryIO.WriteString(w, kv.Key); SaveBinaryIO.WriteInt32(w, kv.Value); }
+            foreach (var kv in _purchaseCounts)
+            {
+                SaveBinaryIO.WriteString(w, kv.Key);
+                SaveBinaryIO.WriteInt32(w, kv.Value);
+                SaveBinaryIO.WriteInt64(w, _periodBuckets.TryGetValue(kv.Key, out var pb) ? pb : 0L);
+            }
         }
+
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
             var off = 0;
             if (!SaveBinaryIO.TryReadInt32(p, ref off, out var c)) return;
             for (var i = 0; i < c; i++)
-                if (SaveBinaryIO.TryReadString(p, ref off, out var k) && SaveBinaryIO.TryReadInt32(p, ref off, out var n))
-                    _purchaseCounts[k] = n;
+            {
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var k)) break;
+                if (!SaveBinaryIO.TryReadInt32(p, ref off, out var n)) break;
+                long pb = 0;
+                if (v >= 2) SaveBinaryIO.TryReadInt64(p, ref off, out pb);
+                _purchaseCounts[k] = n;
+                if (pb > 0) _periodBuckets[k] = pb;
+            }
         }
     }
 
@@ -59,18 +85,34 @@ namespace HCGF.Kit.Offer
             _model = model; _save = save; _claims = claims; _clock = clock; _optionalFulfillment = optionalFulfillment;
         }
 
-        public bool IsOfferAvailable(string offerId, TimeRange activeWindow, int maxPurchases)
-            => activeWindow.Contains(_clock.UtcNowMilliseconds) && _model.GetCount(offerId) < maxPurchases;
+        public int GetPurchaseCount(string offerId, int resetPeriodDays = 0)
+            => _model.GetCount(offerId, ComputePeriodBucket(resetPeriodDays));
 
-        public OperationResult RedeemOffer(string offerId, TimeRange activeWindow, int maxPurchases, RewardSpec reward, OperationId opId)
+        public bool IsOfferAvailable(string offerId, TimeRange activeWindow, int maxPurchases, Func<bool> eligibility = null, int resetPeriodDays = 0)
+        {
+            if (eligibility != null && !eligibility()) return false;
+            return activeWindow.Contains(_clock.UtcNowMilliseconds) &&
+                   _model.GetCount(offerId, ComputePeriodBucket(resetPeriodDays)) < maxPurchases;
+        }
+
+        public OperationResult RedeemOffer(
+            string offerId,
+            TimeRange activeWindow,
+            int maxPurchases,
+            RewardSpec reward,
+            OperationId opId,
+            Func<bool> eligibility = null,
+            int resetPeriodDays = 0)
         {
             if (string.IsNullOrWhiteSpace(offerId) || !opId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (!IsOfferAvailable(offerId, activeWindow, maxPurchases)) return OperationResult.Rejected(new ErrorCode("offer_unavailable"));
+            if (!IsOfferAvailable(offerId, activeWindow, maxPurchases, eligibility, resetPeriodDays))
+                return OperationResult.Rejected(new ErrorCode("offer_unavailable"));
 
+            var periodBucket = ComputePeriodBucket(resetPeriodDays);
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 if (!_claims.TryReserveOnce(batch, opId)) return OperationResult.Completed(opId.Value);
-                _model.Increment(batch, offerId);
+                _model.Increment(batch, offerId, periodBucket);
                 if (_optionalFulfillment != null && reward != null)
                 {
                     var g = _optionalFulfillment.PrepareGrantLocal(batch, reward, "offer:" + offerId, opId);
@@ -79,11 +121,18 @@ namespace HCGF.Kit.Offer
                 return _save.Commit(batch).ToOperationResult(opId.Value);
             }
         }
+
+        private long ComputePeriodBucket(int resetPeriodDays)
+        {
+            if (resetPeriodDays <= 0) return 0L;
+            var day = _clock.UtcNowMilliseconds / 86_400_000L;
+            return (day / resetPeriodDays) + 1L;
+        }
     }
 
     [HcgfModule(Id = "hcgf.kit.offer", DisplayName = "HCGF Limited Offer Kit", Order = 160, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.LiveOps)]
-    [HcgfModuleSave(OfferSaveModel.Key, 1)]
+    [HcgfModuleSave(OfferSaveModel.Key, 2)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IClock))]

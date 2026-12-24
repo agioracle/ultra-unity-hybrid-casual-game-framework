@@ -2,9 +2,12 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Config;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
@@ -18,6 +21,153 @@ namespace HCGF.Config
     {
         Type TableType { get; }
         UniTask<object> LoadTableAsync(CancellationToken ct);
+    }
+
+    /// <summary>
+    /// Reusable runtime JSON table loader bridging exported Assets/Game/Configs/Tables/*.json
+    /// (loaded via file I/O, IAssetService, or TextAsset delegate) to generated TTable.ParseJson(json).
+    /// </summary>
+    public sealed class JsonConfigTableLoader<TTable> : IConfigTableLoader where TTable : class
+    {
+        private readonly Func<CancellationToken, UniTask<string>> _readJsonAsync;
+        private readonly Func<string, TTable> _parser;
+        private readonly Action<TTable, Func<Type, object>> _validateReferences;
+
+        public Type TableType => typeof(TTable);
+
+        public JsonConfigTableLoader(
+            Func<CancellationToken, UniTask<string>> readJsonAsync,
+            Func<string, TTable> parser,
+            Action<TTable, Func<Type, object>> validateReferences = null)
+        {
+            _readJsonAsync = readJsonAsync ?? throw new ArgumentNullException(nameof(readJsonAsync));
+            _parser = parser ?? throw new ArgumentNullException(nameof(parser));
+            _validateReferences = validateReferences;
+        }
+
+        public static JsonConfigTableLoader<TTable> FromFile(
+            string absoluteFilePath,
+            Func<string, TTable> parser,
+            Action<TTable, Func<Type, object>> validateReferences = null)
+        {
+            if (string.IsNullOrWhiteSpace(absoluteFilePath)) throw new ArgumentException("File path required.", nameof(absoluteFilePath));
+            return new JsonConfigTableLoader<TTable>(
+                ct =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    return UniTask.FromResult(File.ReadAllText(absoluteFilePath, Encoding.UTF8));
+                },
+                parser,
+                validateReferences);
+        }
+
+        public async UniTask<object> LoadTableAsync(CancellationToken ct)
+        {
+            var json = await _readJsonAsync(ct);
+            var table = _parser(json ?? string.Empty);
+            if (_validateReferences != null && table != null)
+                return new ValidatedTableEnvelope(table, resolver => _validateReferences(table, resolver));
+            return table;
+        }
+
+        internal sealed class ValidatedTableEnvelope
+        {
+            public readonly TTable Table;
+            public readonly Action<Func<Type, object>> Validate;
+            public ValidatedTableEnvelope(TTable table, Action<Func<Type, object>> validate)
+            {
+                Table = table;
+                Validate = validate;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adapter wrapping a generated table's ValidateReferences delegate as IConfigReferenceValidator.
+    /// </summary>
+    public sealed class DelegateConfigReferenceValidator : IConfigReferenceValidator
+    {
+        private readonly Action<Func<Type, object>> _validator;
+        public DelegateConfigReferenceValidator(Action<Func<Type, object>> validator)
+            => _validator = validator ?? throw new ArgumentNullException(nameof(validator));
+        public void ValidateReferences(Func<Type, object> resolveTable) => _validator(resolveTable);
+    }
+
+    /// <summary>
+    /// Runtime loader for exported Assets/Game/Configs/Localization/{lang}.json string maps.
+    /// </summary>
+    public static class LocalizationJsonLoader
+    {
+        public static void LoadJsonInto(LocalizationService service, string languageCode, string jsonText)
+        {
+            if (service == null || string.IsNullOrWhiteSpace(languageCode)) return;
+            service.RegisterLanguageTable(languageCode, ParseFlatStringMap(jsonText));
+        }
+
+        public static int LoadDirectoryInto(LocalizationService service, string directoryPath)
+        {
+            if (service == null || string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+                return 0;
+            var loaded = 0;
+            var files = Directory.GetFiles(directoryPath, "*.json");
+            Array.Sort(files, StringComparer.Ordinal);
+            for (var i = 0; i < files.Length; i++)
+            {
+                var lang = Path.GetFileNameWithoutExtension(files[i]);
+                LoadJsonInto(service, lang, File.ReadAllText(files[i], Encoding.UTF8));
+                loaded++;
+            }
+            return loaded;
+        }
+
+        internal static Dictionary<string, string> ParseFlatStringMap(string json)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (string.IsNullOrWhiteSpace(json)) return map;
+            var i = json.IndexOf('{');
+            if (i < 0) return map;
+            i++;
+            while (i < json.Length)
+            {
+                while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+                if (i >= json.Length || json[i] == '}') break;
+                if (json[i] == ',') { i++; continue; }
+                if (json[i] != '"') { i++; continue; }
+                var key = ReadQuoted(json, ref i);
+                while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+                if (i < json.Length && json[i] == ':') i++;
+                while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+                var val = i < json.Length && json[i] == '"' ? ReadQuoted(json, ref i) : string.Empty;
+                map[key] = val;
+            }
+            return map;
+        }
+
+        private static string ReadQuoted(string json, ref int i)
+        {
+            i++;
+            var sb = new StringBuilder();
+            while (i < json.Length)
+            {
+                var c = json[i++];
+                if (c == '"') break;
+                if (c == '\\' && i < json.Length)
+                {
+                    var esc = json[i++];
+                    switch (esc)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        default: sb.Append(esc); break;
+                    }
+                }
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
     }
 
     /// <summary>
@@ -50,6 +200,8 @@ namespace HCGF.Config
         public async UniTask LoadAllAsync(CancellationToken ct = default)
         {
             var staged = new Dictionary<Type, object>(_loaders.Count);
+            var envelopeValidators = new List<Action<Func<Type, object>>>();
+
             for (var i = 0; i < _loaders.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -57,7 +209,20 @@ namespace HCGF.Config
                 var table = await loader.LoadTableAsync(ct);
                 if (table == null)
                     throw new InvalidOperationException($"Config loader for '{loader.TableType.Name}' returned null.");
-                staged[loader.TableType] = table;
+
+                // Unwrap JsonConfigTableLoader<T>.ValidatedTableEnvelope if present
+                var tType = table.GetType();
+                if (tType.IsGenericType && tType.DeclaringType == typeof(JsonConfigTableLoader<>))
+                {
+                    var actualTable = tType.GetField("Table").GetValue(table);
+                    var validateAction = (Action<Func<Type, object>>)tType.GetField("Validate").GetValue(table);
+                    staged[loader.TableType] = actualTable;
+                    if (validateAction != null) envelopeValidators.Add(validateAction);
+                }
+                else
+                {
+                    staged[loader.TableType] = table;
+                }
             }
 
             object ResolveStaged(Type t)
@@ -69,6 +234,9 @@ namespace HCGF.Config
 
             for (var i = 0; i < _validators.Count; i++)
                 _validators[i].ValidateReferences(ResolveStaged);
+
+            for (var i = 0; i < envelopeValidators.Count; i++)
+                envelopeValidators[i](ResolveStaged);
 
             foreach (var kv in staged)
             {
@@ -220,6 +388,7 @@ namespace HCGF.Config
         public string Key { get; }
         public IReadOnlyList<string> Variants { get; }
         public IReadOnlyList<int> Weights { get; }
+        public Func<PlayerId, bool> EligibilityPredicate { get; set; }
         public Dictionary<string, Dictionary<string, string>> VariantParameters { get; } =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
@@ -245,19 +414,22 @@ namespace HCGF.Config
     /// <summary>
     /// Five-layer remote configuration & A/B experimentation engine:
     ///   Layer 1 (lowest): Static defaults
-    ///   Layer 2: Remote config values
-    ///   Layer 3: Experiment variant overrides (deterministic FNV-1a bucketing)
+    ///   Layer 2: Remote config values (with numeric range validation and version rollback)
+    ///   Layer 3: Experiment variant overrides (deterministic FNV-1a bucketing + eligibility predicate)
     ///   Layer 4: Session snapshot (frozen for current session consistency)
-    ///   Layer 5 (highest): Emergency kill-switches
-    /// Rejects NaN/Infinity floats and blank keys; falls back safely on type mismatch.
+    ///   Layer 5 (highest): Emergency kill-switches (+ Simulation Center fault overrides)
+    /// Rejects NaN/Infinity floats and blank keys; falls back safely on type/range mismatch.
     /// </summary>
     public sealed class FiveLayerRemoteConfigService : IRemoteConfigService, IExperimentService
     {
         private readonly Dictionary<string, string> _staticLayer = new Dictionary<string, string>(StringComparer.Ordinal);
-        private readonly Dictionary<string, string> _remoteLayer = new Dictionary<string, string>(StringComparer.Ordinal);
+        private Dictionary<string, string> _remoteLayer = new Dictionary<string, string>(StringComparer.Ordinal);
+        private Dictionary<string, string> _previousRemoteLayer;
+        private string _previousVersion;
         private readonly Dictionary<string, string> _experimentLayer = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _sessionSnapshot = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, bool> _emergencySwitches = new Dictionary<string, bool>(StringComparer.Ordinal);
+        private readonly Dictionary<string, (float Min, float Max)> _numericRanges = new Dictionary<string, (float, float)>(StringComparer.Ordinal);
 
         private readonly Dictionary<string, ExperimentDefinition> _experiments = new Dictionary<string, ExperimentDefinition>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _assignedVariants = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -266,21 +438,31 @@ namespace HCGF.Config
         private readonly Action<string, string, string> _onExposure;
         private readonly ExperimentSaveModel _experimentStore;
         private readonly ISaveService _save;
+        private readonly ISimulationFaultSource _faults;
 
         public bool IsFetched { get; private set; }
         public string ActiveVersion { get; private set; } = "static-v0";
         public bool IsSessionSnapshotFrozen { get; private set; }
+        public bool CanRollback => _previousRemoteLayer != null;
 
         public FiveLayerRemoteConfigService(
             Func<CancellationToken, UniTask<(string, IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, bool>)>> remoteFetcher = null,
             Action<string, string, string> onExposure = null,
             ExperimentSaveModel experimentStore = null,
-            ISaveService save = null)
+            ISaveService save = null,
+            ISimulationFaultSource faults = null)
         {
             _remoteFetcher = remoteFetcher;
             _onExposure = onExposure;
             _experimentStore = experimentStore;
             _save = save;
+            _faults = faults;
+        }
+
+        public void SetNumericRange(string key, float min, float max)
+        {
+            if (string.IsNullOrWhiteSpace(key) || min > max) return;
+            _numericRanges[key.Trim()] = (min, max);
         }
 
         public void SetStaticDefault(string key, string value)
@@ -290,12 +472,26 @@ namespace HCGF.Config
 
         public void ApplyRemotePayload(string version, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, bool> emergencySwitches = null)
         {
+            if (IsFetched)
+            {
+                _previousRemoteLayer = new Dictionary<string, string>(_remoteLayer, StringComparer.Ordinal);
+                _previousVersion = ActiveVersion;
+            }
             if (!string.IsNullOrWhiteSpace(version)) ActiveVersion = version.Trim();
             if (values != null)
             {
                 foreach (var kv in values)
-                    if (IsValidKeyAndValue(kv.Key, kv.Value))
-                        _remoteLayer[kv.Key.Trim()] = kv.Value;
+                {
+                    if (!IsValidKeyAndValue(kv.Key, kv.Value)) continue;
+                    var k = kv.Key.Trim();
+                    if (_numericRanges.TryGetValue(k, out var range))
+                    {
+                        if (!float.TryParse(kv.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var num) ||
+                            float.IsNaN(num) || float.IsInfinity(num) || num < range.Min || num > range.Max)
+                            continue; // reject out-of-range remote parameter safely
+                    }
+                    _remoteLayer[k] = kv.Value;
+                }
             }
             if (emergencySwitches != null)
             {
@@ -306,12 +502,27 @@ namespace HCGF.Config
             IsFetched = true;
         }
 
+        public bool RollbackToPreviousVersion()
+        {
+            if (_previousRemoteLayer == null) return false;
+            _remoteLayer = _previousRemoteLayer;
+            ActiveVersion = _previousVersion ?? "static-v0";
+            _previousRemoteLayer = null;
+            _previousVersion = null;
+            return true;
+        }
+
         public void RegisterExperiment(ExperimentDefinition definition, PlayerId playerId)
         {
             if (definition == null) throw new ArgumentNullException(nameof(definition));
             _experiments[definition.Key] = definition;
 
-            // Reuse previously persisted variant assignment if present for cross-restart stability!
+            if (definition.EligibilityPredicate != null && !definition.EligibilityPredicate(playerId))
+            {
+                _assignedVariants[definition.Key] = definition.Variants[0];
+                return;
+            }
+
             string variant;
             if (_experimentStore != null && _experimentStore.Records.TryGetValue(definition.Key, out var persisted) && !string.IsNullOrEmpty(persisted.Variant))
             {
@@ -343,6 +554,12 @@ namespace HCGF.Config
             IsSessionSnapshotFrozen = true;
         }
 
+        public void UnfreezeSessionSnapshot()
+        {
+            _sessionSnapshot.Clear();
+            IsSessionSnapshotFrozen = false;
+        }
+
         public void SetEmergencySwitch(string switchKey, bool stopped)
         {
             if (!string.IsNullOrWhiteSpace(switchKey))
@@ -350,7 +567,11 @@ namespace HCGF.Config
         }
 
         public bool IsEmergencyStopped(string switchKey)
-            => !string.IsNullOrWhiteSpace(switchKey) && _emergencySwitches.TryGetValue(switchKey.Trim(), out var v) && v;
+        {
+            if (_faults != null && _faults.IsActive && _faults.Current.RemoteConfigMode == SimulatedRemoteConfigMode.EmergencyStopAll)
+                return true;
+            return !string.IsNullOrWhiteSpace(switchKey) && _emergencySwitches.TryGetValue(switchKey.Trim(), out var v) && v;
+        }
 
         public string GetString(string key, string defaultValue = "")
         {
@@ -366,9 +587,13 @@ namespace HCGF.Config
         public int GetInt(string key, int defaultValue = 0)
         {
             var raw = GetString(key, null);
-            return raw != null && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
-                ? parsed
-                : defaultValue;
+            if (raw != null && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            {
+                if (_numericRanges.TryGetValue(key.Trim(), out var r) && (parsed < r.Min || parsed > r.Max))
+                    return defaultValue;
+                return parsed;
+            }
+            return defaultValue;
         }
 
         public float GetFloat(string key, float defaultValue = 0f)
@@ -378,6 +603,8 @@ namespace HCGF.Config
                 float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
                 !float.IsNaN(parsed) && !float.IsInfinity(parsed))
             {
+                if (_numericRanges.TryGetValue(key.Trim(), out var r) && (parsed < r.Min || parsed > r.Max))
+                    return defaultValue;
                 return parsed;
             }
             return defaultValue;
@@ -391,6 +618,10 @@ namespace HCGF.Config
 
         public async UniTask<bool> FetchAsync(CancellationToken ct = default)
         {
+            if (_faults != null && _faults.IsActive &&
+                (_faults.Current.SimulateOffline || _faults.Current.SimulateNetworkTimeout))
+                return false;
+
             if (_remoteFetcher == null)
             {
                 IsFetched = true;
@@ -415,7 +646,34 @@ namespace HCGF.Config
         public string GetVariant(string experimentKey, string defaultVariant = "control")
         {
             if (string.IsNullOrWhiteSpace(experimentKey)) return defaultVariant;
+            if (_faults != null && _faults.IsActive &&
+                _faults.Current.RemoteConfigMode == SimulatedRemoteConfigMode.ForceExperimentVariant &&
+                !string.IsNullOrWhiteSpace(_faults.Current.ForcedExperimentVariant))
+                return _faults.Current.ForcedExperimentVariant;
             return _assignedVariants.TryGetValue(experimentKey.Trim(), out var v) ? v : defaultVariant;
+        }
+
+        public IReadOnlyList<ExperimentAssignmentRecord> GetExperimentDiagnostics()
+        {
+            var list = new List<ExperimentAssignmentRecord>(_assignedVariants.Count);
+            foreach (var kv in _assignedVariants)
+            {
+                if (_experimentStore != null && _experimentStore.Records.TryGetValue(kv.Key, out var stored))
+                {
+                    list.Add(stored);
+                }
+                else
+                {
+                    list.Add(new ExperimentAssignmentRecord
+                    {
+                        ExperimentKey = kv.Key,
+                        Variant = kv.Value,
+                        PolicyVersion = ActiveVersion,
+                        Exposed = _recordedExposures.Contains(kv.Key)
+                    });
+                }
+            }
+            return list;
         }
 
         public void RecordExposure(string experimentKey) => RecordExposure(experimentKey, currentLevel: 0, utcMs: 0);
@@ -522,7 +780,8 @@ namespace HCGF.Config
             {
                 var expStore = r.Resolve<ExperimentSaveModel>();
                 r.TryResolve<ISaveService>(out var save);
-                return new FiveLayerRemoteConfigService(experimentStore: expStore, save: save);
+                r.TryResolve<ISimulationFaultSource>(out var faults);
+                return new FiveLayerRemoteConfigService(experimentStore: expStore, save: save, faults: faults);
             });
             registrar.RegisterFactory<IRemoteConfigService>(r => r.Resolve<FiveLayerRemoteConfigService>());
             registrar.RegisterFactory<IExperimentService>(r => r.Resolve<FiveLayerRemoteConfigService>());

@@ -16,6 +16,7 @@ namespace HCGF.Tooling.Core.Modules
         public string PackageRoot { get; set; }
         public string PackageVersion { get; set; }
         public bool IsExternalPackage { get; set; }
+        public string Platforms { get; set; } = "All";
         public string SourcePath { get; set; }
         public List<string> Requires { get; set; } = new List<string>();
         public List<string> Provides { get; set; } = new List<string>();
@@ -33,6 +34,7 @@ namespace HCGF.Tooling.Core.Modules
         public string PackageName { get; set; }
         public string PackageRoot { get; set; }
         public bool IsExternalPackage { get; set; }
+        public string Platforms { get; set; } = "All";
         public string SourcePath { get; set; }
     }
 
@@ -107,6 +109,7 @@ namespace HCGF.Tooling.Core.Modules
                         PackageRoot = pkgRoot ?? string.Empty,
                         PackageVersion = pkgVer ?? "0.0.0",
                         IsExternalPackage = isExternal,
+                        Platforms = m.Platforms,
                         SourcePath = relPath,
                         Requires = new List<string>(m.Requires),
                         Provides = new List<string>(m.Provides),
@@ -130,13 +133,14 @@ namespace HCGF.Tooling.Core.Modules
                     snap.Providers.Add(new CatalogProviderEntry
                     {
                         ContractName = ShortTypeName(p.ContractName),
-                        ContractFullName = p.ContractName,
+                        ContractFullName = p.ContractFullName,
                         ProviderId = p.ProviderId,
                         Kind = p.Kind,
                         AssemblyName = asmName ?? string.Empty,
                         PackageName = pkgName ?? string.Empty,
                         PackageRoot = pkgRoot ?? string.Empty,
                         IsExternalPackage = isExternal,
+                        Platforms = p.Platforms,
                         SourcePath = relPath
                     });
                 }

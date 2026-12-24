@@ -50,13 +50,28 @@ namespace HCGF.Feedback
                 while (_service != null && _service.TryDequeue(out var item))
                 {
                     if (_label != null) _label.text = item.Message;
-                    if (_group != null) _group.alpha = 1f;
+                    await FadeAlphaAsync(0f, 1f, 0.12f, ct);
                     await UniTask.Delay(TimeSpan.FromSeconds(item.DurationSeconds), ignoreTimeScale: true, cancellationToken: ct);
-                    if (_group != null) _group.alpha = 0f;
+                    await FadeAlphaAsync(1f, 0f, 0.15f, ct);
                 }
             }
             catch (OperationCanceledException) { }
             finally { _draining = false; }
+        }
+
+        private async UniTask FadeAlphaAsync(float from, float to, float duration, CancellationToken ct)
+        {
+            if (_group == null) return;
+            if (duration <= 0f || !Application.isPlaying) { _group.alpha = to; return; }
+            var elapsed = 0f;
+            while (elapsed < duration)
+            {
+                ct.ThrowIfCancellationRequested();
+                elapsed += Time.unscaledDeltaTime;
+                _group.alpha = Mathf.Lerp(from, to, Mathf.Clamp01(elapsed / duration));
+                await UniTask.Yield(PlayerLoopTiming.Update, ct);
+            }
+            _group.alpha = to;
         }
 
         private void Unbind()

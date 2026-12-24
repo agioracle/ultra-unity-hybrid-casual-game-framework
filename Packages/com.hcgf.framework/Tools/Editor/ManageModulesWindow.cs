@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
+using System.Linq;
 using HCGF.Tooling.Core.Modules;
 using UnityEditor;
 using UnityEngine;
@@ -9,12 +10,15 @@ namespace HCGF.Studio.Editor
 {
     /// <summary>
     /// Zero-hardcoding Manage Modules Studio window sharing 100% identical HCGF.Tooling.Core.Modules
-    /// discovery, planning, preview-token verification, backup, and recovery with HCGF.Cli.
+    /// discovery, planning (Install / Switch Provider / Deactivate / Remove with Confirm Data Impact / Upgrade),
+    /// preview-token verification, backup, and recovery with HCGF.Cli.
     /// </summary>
     public sealed class ManageModulesWindow : EditorWindow
     {
         private ModuleCatalogSnapshot _catalog;
         private ModuleMutationPlan _pendingPlan;
+        private bool _confirmDataImpact;
+        private string _upgradeVersion = "1.1.0";
         private string _statusMessage = string.Empty;
         private Vector2 _scroll;
 
@@ -22,7 +26,7 @@ namespace HCGF.Studio.Editor
         public static void Open()
         {
             var win = GetWindow<ManageModulesWindow>("HCGF Manage Modules");
-            win.minSize = new Vector2(680, 440);
+            win.minSize = new Vector2(780, 520);
             win.RefreshCatalog();
         }
 
@@ -49,6 +53,7 @@ namespace HCGF.Studio.Editor
                 AssetDatabase.Refresh();
             }
             GUILayout.FlexibleSpace();
+            _confirmDataImpact = GUILayout.Toggle(_confirmDataImpact, "Confirm Data Impact (Remove)", EditorStyles.toolbarButton);
             EditorGUILayout.EndHorizontal();
 
             if (_catalog == null) return;
@@ -57,22 +62,44 @@ namespace HCGF.Studio.Editor
             EditorGUILayout.LabelField($"Discovered Modules ({_catalog.Modules.Count})", EditorStyles.boldLabel);
             foreach (var mod in _catalog.Modules)
             {
-                EditorGUILayout.BeginHorizontal("box");
+                EditorGUILayout.BeginVertical("box");
+                EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField($"[{mod.State}]", GUILayout.Width(95));
                 EditorGUILayout.LabelField($"{mod.DisplayName} ({mod.Id})", EditorStyles.boldLabel, GUILayout.Width(280));
-                EditorGUILayout.LabelField(mod.AssemblyName, GUILayout.Width(150));
+                EditorGUILayout.LabelField(mod.AssemblyName, GUILayout.Width(140));
 
                 if (mod.State == "Installed" || mod.State == "Available" || mod.State == "Deactivated")
                 {
-                    if (GUILayout.Button(mod.State == "Deactivated" ? "Plan Reactivate" : "Plan Install", GUILayout.Width(110)))
+                    if (GUILayout.Button(mod.State == "Deactivated" ? "Plan Reactivate" : "Plan Install", GUILayout.Width(105)))
                         _pendingPlan = ModulePlanEngine.PlanInstall(ProjectRoot, new[] { mod.Id });
                 }
                 else if (mod.State == "Registered" && !string.Equals(mod.Id, "hcgf.runtime.core", StringComparison.Ordinal))
                 {
-                    if (GUILayout.Button("Plan Deactivate", GUILayout.Width(110)))
+                    if (GUILayout.Button("Deactivate", GUILayout.Width(80)))
                         _pendingPlan = ModulePlanEngine.PlanDeactivate(ProjectRoot, mod.Id);
-                    if (GUILayout.Button("Plan Remove", GUILayout.Width(95)))
-                        _pendingPlan = ModulePlanEngine.PlanRemove(ProjectRoot, mod.Id, confirmDataImpact: false);
+                    if (GUILayout.Button("Remove", GUILayout.Width(65)))
+                        _pendingPlan = ModulePlanEngine.PlanRemove(ProjectRoot, mod.Id, _confirmDataImpact);
+                    if (GUILayout.Button("Upgrade", GUILayout.Width(68)))
+                        _pendingPlan = ModulePlanEngine.PlanUpgradeModule(ProjectRoot, mod.Id, _upgradeVersion);
+                }
+                EditorGUILayout.EndHorizontal();
+                var reqStr = mod.Requires.Count > 0 ? "Requires: " + string.Join(", ", mod.Requires) : "Requires: none";
+                var provStr = mod.Provides.Count > 0 ? "Provides: " + string.Join(", ", mod.Provides) : "Provides: none";
+                EditorGUILayout.LabelField($"  {reqStr}  |  {provStr}", EditorStyles.miniLabel);
+                EditorGUILayout.EndVertical();
+            }
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField($"Capability Providers ({_catalog.Providers.Count}) — Switch Provider", EditorStyles.boldLabel);
+            foreach (var group in _catalog.Providers.GroupBy(p => p.ContractName, StringComparer.Ordinal))
+            {
+                _catalog.SelectedProvidersByContract.TryGetValue(group.Key, out var activeId);
+                EditorGUILayout.BeginHorizontal("box");
+                EditorGUILayout.LabelField($"{group.Key} (active: {activeId ?? "auto"})", EditorStyles.boldLabel, GUILayout.Width(260));
+                foreach (var p in group)
+                {
+                    if (GUILayout.Button($"{p.ProviderId} [{p.Kind}]"))
+                        _pendingPlan = ModulePlanEngine.PlanSwitchProvider(ProjectRoot, p.ContractName, p.ProviderId);
                 }
                 EditorGUILayout.EndHorizontal();
             }

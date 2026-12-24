@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Assets;
 using HCGF.Contracts.Lifecycle;
+using HCGF.Runtime.Lifecycle;
 
 namespace HCGF.Runtime.Assets
 {
@@ -23,7 +25,8 @@ namespace HCGF.Runtime.Assets
 
     /// <summary>
     /// Lightweight zero-YooAsset IAssetService with logical address mapping,
-    /// in-flight duplicate-load coalescing, lease reference counting, owner-tag leak diagnostics,
+    /// safe multi-await in-flight coalescing (isolated from caller-1 cancellation),
+    /// bounded concurrency, group preloading, lease reference counting, owner-tag leak diagnostics,
     /// and low-memory eviction.
     /// </summary>
     public sealed class LocalAssetService : IAssetService, IMemoryPressureResponder
@@ -38,11 +41,20 @@ namespace HCGF.Runtime.Assets
 
         private readonly Dictionary<string, (Func<CancellationToken, UniTask<object>> Loader, Action<object> Unloader)> _registry =
             new Dictionary<string, (Func<CancellationToken, UniTask<object>>, Action<object>)>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _groups =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, CacheEntry> _cache = new Dictionary<string, CacheEntry>(StringComparer.Ordinal);
-        private readonly Dictionary<string, UniTask<object>> _inFlight = new Dictionary<string, UniTask<object>>(StringComparer.Ordinal);
+        // Task<object> guarantees safe multi-await coalescing across concurrent callers without Cysharp UniTask single-await exceptions
+        private readonly Dictionary<string, Task<object>> _inFlight = new Dictionary<string, Task<object>>(StringComparer.Ordinal);
+        private readonly SemaphoreSlim _concurrencyGate;
 
         public int Order => 20;
         public int CachedCount => _cache.Count;
+
+        public LocalAssetService(int maxConcurrentLoads = 8)
+        {
+            _concurrencyGate = new SemaphoreSlim(Math.Max(1, maxConcurrentLoads));
+        }
 
         public void RegisterLogicalAddress<T>(string logicalAddress, Func<CancellationToken, UniTask<T>> loader, Action<T> unloader = null)
             where T : class
@@ -50,6 +62,19 @@ namespace HCGF.Runtime.Assets
             if (string.IsNullOrWhiteSpace(logicalAddress)) throw new ArgumentException("Address required.", nameof(logicalAddress));
             if (loader == null) throw new ArgumentNullException(nameof(loader));
             _registry[logicalAddress] = (async ct => await loader(ct), unloader == null ? (Action<object>)null : obj => unloader((T)obj));
+        }
+
+        public void RegisterGroup(string groupId, params string[] logicalAddresses)
+        {
+            if (string.IsNullOrWhiteSpace(groupId) || logicalAddresses == null) return;
+            if (!_groups.TryGetValue(groupId, out var set))
+            {
+                set = new HashSet<string>(StringComparer.Ordinal);
+                _groups[groupId] = set;
+            }
+            for (var i = 0; i < logicalAddresses.Length; i++)
+                if (!string.IsNullOrWhiteSpace(logicalAddresses[i]))
+                    set.Add(logicalAddresses[i]);
         }
 
         public bool ContainsAddress(string address)
@@ -68,19 +93,24 @@ namespace HCGF.Runtime.Assets
             {
                 if (!_inFlight.TryGetValue(address, out var loadTask))
                 {
-                    loadTask = spec.Loader(ct);
+                    // Decouple underlying load from caller 1's CancellationToken so caller 1 cancelling never kills caller 2
+                    loadTask = LoadIsolatedAsync(address, spec.Loader);
                     _inFlight[address] = loadTask;
                 }
 
+                // Wait for shared load while still allowing THIS caller to cancel its own wait
                 object loaded;
-                try
+                if (ct.CanBeCanceled)
                 {
-                    loaded = await loadTask;
+                    var cancelTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using (ct.Register(() => cancelTcs.TrySetResult(true)))
+                    {
+                        var finished = await Task.WhenAny(loadTask, cancelTcs.Task);
+                        if (finished == cancelTcs.Task)
+                            ct.ThrowIfCancellationRequested();
+                    }
                 }
-                finally
-                {
-                    _inFlight.Remove(address);
-                }
+                loaded = await loadTask;
 
                 if (!_cache.TryGetValue(address, out cached))
                 {
@@ -102,6 +132,20 @@ namespace HCGF.Runtime.Assets
             });
         }
 
+        private async Task<object> LoadIsolatedAsync(string address, Func<CancellationToken, UniTask<object>> loader)
+        {
+            await _concurrencyGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                return await loader(CancellationToken.None);
+            }
+            finally
+            {
+                _concurrencyGate.Release();
+                _inFlight.Remove(address);
+            }
+        }
+
         public IReadOnlyList<ActiveAssetLeaseDiagnostic> GetActiveLeaseDiagnostics()
         {
             var list = new List<ActiveAssetLeaseDiagnostic>();
@@ -113,7 +157,16 @@ namespace HCGF.Runtime.Assets
             return list;
         }
 
-        public UniTask PreloadGroupAsync(string groupId, CancellationToken ct = default) => UniTask.CompletedTask;
+        public async UniTask PreloadGroupAsync(string groupId, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(groupId) || !_groups.TryGetValue(groupId, out var set)) return;
+            foreach (var addr in set)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!_registry.ContainsKey(addr) || _cache.ContainsKey(addr)) continue;
+                using var lease = await LoadAsync<object>(addr, "preload:" + groupId, ct);
+            }
+        }
 
         public UniTask UnloadUnusedAsync(CancellationToken ct = default)
         {
@@ -135,14 +188,21 @@ namespace HCGF.Runtime.Assets
     }
 
     /// <summary>
-    /// Serial local scene coordinator preventing duplicate additive scene loads and supporting clean shutdown.
+    /// Serial local scene coordinator preventing duplicate additive scene loads,
+    /// resetting LifecycleScopeRegistry.SceneScope on single-scene transitions, and supporting clean shutdown.
     /// </summary>
     public sealed class LocalSceneService : ISceneService
     {
+        private readonly LifecycleScopeRegistry _scopes;
         private readonly HashSet<string> _loadedScenes = new HashSet<string>(StringComparer.Ordinal);
         private bool _shuttingDown;
 
         public IReadOnlyCollection<string> LoadedScenes => _loadedScenes;
+
+        public LocalSceneService(LifecycleScopeRegistry scopes = null)
+        {
+            _scopes = scopes;
+        }
 
         public async UniTask LoadSceneAsync(string location, SceneLoadMode mode = SceneLoadMode.Single, IProgress<float> progress = null, CancellationToken ct = default)
         {
@@ -154,7 +214,10 @@ namespace HCGF.Runtime.Assets
                 throw new InvalidOperationException($"Scene '{location}' is already loaded.");
 
             if (mode == SceneLoadMode.Single)
+            {
+                _scopes?.BeginSceneTransition();
                 _loadedScenes.Clear();
+            }
 
 #if UNITY_5_3_OR_NEWER
             var unityMode = mode == SceneLoadMode.Additive
@@ -195,6 +258,7 @@ namespace HCGF.Runtime.Assets
         public UniTask ShutdownAsync(CancellationToken ct = default)
         {
             _shuttingDown = true;
+            _scopes?.BeginSceneTransition();
             _loadedScenes.Clear();
             return UniTask.CompletedTask;
         }

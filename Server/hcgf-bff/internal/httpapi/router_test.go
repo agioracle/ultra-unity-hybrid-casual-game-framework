@@ -54,7 +54,6 @@ func TestCloudSaveCAS_And_409Conflict(t *testing.T) {
 		t.Fatalf("expected 200, got %d", res1.Code)
 	}
 
-	// Stale expectedVersion=0 MUST return 409 Conflict with remote version=1
 	resConflict := doJSON(t, r, "PUT", "/v1/save", tok, map[string]any{"expectedVersion": 0, "payloadBase64": "BAUG"})
 	if resConflict.Code != http.StatusConflict {
 		t.Fatalf("expected 409 Conflict, got %d", resConflict.Code)
@@ -72,7 +71,6 @@ func TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected(t *testing.T) 
 	guestTok := issueToken(t, r, "com.studio.ultra|wx|guest_1")
 	doJSON(t, r, "PUT", "/v1/save", guestTok, map[string]any{"expectedVersion": 0, "payloadBase64": "R1VFU1Q="})
 
-	// Cross-platform (wx -> app) MUST be rejected with 403
 	appTok := issueToken(t, r, "com.studio.ultra|app|auth_1")
 	bad := doJSON(t, r, "POST", "/v1/account/migrate-guest", appTok, map[string]any{
 		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "migrationId": "mig_bad",
@@ -81,7 +79,6 @@ func TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected(t *testing.T) 
 		t.Fatalf("expected 403 cross-platform forbidden, got %d", bad.Code)
 	}
 
-	// Same-platform (wx -> wx) migrates cleanly and replays idempotently
 	wxAuthTok := issueToken(t, r, "com.studio.ultra|wx|auth_1")
 	ok := doJSON(t, r, "POST", "/v1/account/migrate-guest", wxAuthTok, map[string]any{
 		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "migrationId": "mig_1",
@@ -93,14 +90,72 @@ func TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected(t *testing.T) 
 	if !bytes.Contains(get.Body.Bytes(), []byte("R1VFU1Q=")) {
 		t.Fatalf("migrated payload missing: %s", get.Body.String())
 	}
+
+	// Tombstoned guest cannot be migrated again to a second account
+	wxAuthTok2 := issueToken(t, r, "com.studio.ultra|wx|auth_2")
+	dup := doJSON(t, r, "POST", "/v1/account/migrate-guest", wxAuthTok2, map[string]any{
+		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "migrationId": "mig_2",
+	})
+	if dup.Code != http.StatusConflict {
+		t.Fatalf("expected 409 on migrating tombstoned guest to different account, got %d", dup.Code)
+	}
+}
+
+func TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat(t *testing.T) {
+	dbPath := t.TempDir() + "/migrate_dunder.sqlite"
+	st, err := store.NewSQLiteStore(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	r := NewRouter(st, "sec_dunder")
+
+	guestScope := "com.studio.ultra__wx__guest_99"
+	guestTok := issueToken(t, r, guestScope)
+	doJSON(t, r, "PUT", "/v1/save", guestTok, map[string]any{"expectedVersion": 0, "payloadBase64": "RFVOREVS"})
+	iap := doJSON(t, r, "POST", "/v1/iap/verify-receipt", guestTok, map[string]any{
+		"storeId": "wechat", "productId": "no_ads_pack", "receiptToken": "rcpt_dunder_1",
+	})
+	var ord store.OrderRecord
+	_ = json.Unmarshal(iap.Body.Bytes(), &ord)
+
+	// Cross-platform with real C# PlatformScope.StorageId delimiter "__" MUST return 403!
+	appTok := issueToken(t, r, "com.studio.ultra__app__auth_99")
+	bad := doJSON(t, r, "POST", "/v1/account/migrate-guest", appTok, map[string]any{
+		"fromGuestScopeId": guestScope, "migrationId": "mig_dunder_bad",
+	})
+	if bad.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 cross-platform forbidden for __ scope, got %d %s", bad.Code, bad.Body.String())
+	}
+
+	// Same-platform "__" migration succeeds, transfers save + entitlement + wallet + iap_orders, and tombstones guest
+	wxAuthScope := "com.studio.ultra__wx__auth_99"
+	wxTok := issueToken(t, r, wxAuthScope)
+	ok := doJSON(t, r, "POST", "/v1/account/migrate-guest", wxTok, map[string]any{
+		"fromGuestScopeId": guestScope, "migrationId": "mig_dunder_ok",
+	})
+	if ok.Code != http.StatusOK {
+		t.Fatalf("expected 200 same-platform __ migration, got %d %s", ok.Code, ok.Body.String())
+	}
+	if !st.HasEntitlement(wxAuthScope, "no_ads") || st.HasEntitlement(guestScope, "no_ads") {
+		t.Fatalf("entitlement did not transfer cleanly")
+	}
+	if st.GetWalletBalance(wxAuthScope, "gems") != 100 || st.GetWalletBalance(guestScope, "gems") != 0 {
+		t.Fatalf("wallet balance did not transfer cleanly")
+	}
+	getOrd := doJSON(t, r, "GET", "/v1/iap/orders/"+ord.OrderID, wxTok, nil)
+	if getOrd.Code != http.StatusOK {
+		t.Fatalf("iap_order did not transfer to authenticated scope: %d", getOrd.Code)
+	}
 }
 
 func TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation(t *testing.T) {
 	st := store.NewMemoryStore()
 	r := NewRouter(st, "secret123")
-	tok := issueToken(t, r, "com.studio.ultra|app|buyer_1")
+	scope := "com.studio.ultra|app|buyer_1"
+	tok := issueToken(t, r, scope)
 
-	// 1. Protocol Family A: ReceiptPull + idempotent replay
+	// 1. Protocol Family A: ReceiptPull + idempotent replay + real price/currency + authoritative wallet credit
 	rA1 := doJSON(t, r, "POST", "/v1/iap/verify-receipt", tok, map[string]any{
 		"storeId": "apple", "productId": "no_ads_pack", "receiptToken": "rcpt_001",
 	})
@@ -109,8 +164,11 @@ func TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation(t *testing.T) {
 	}
 	var ordA store.OrderRecord
 	_ = json.Unmarshal(rA1.Body.Bytes(), &ordA)
-	if ordA.Status != "PAID" || ordA.EntitlementID != "no_ads" {
+	if ordA.Status != "PAID" || ordA.EntitlementID != "no_ads" || ordA.PriceUsd <= 0 || ordA.Currency != "USD" {
 		t.Fatalf("unexpected Family A order: %+v", ordA)
+	}
+	if st.GetWalletBalance(scope, "gems") != 100 {
+		t.Fatalf("expected 100 gems in authoritative wallet, got %d", st.GetWalletBalance(scope, "gems"))
 	}
 	rA2 := doJSON(t, r, "POST", "/v1/iap/verify-receipt", tok, map[string]any{
 		"storeId": "apple", "productId": "no_ads_pack", "receiptToken": "rcpt_001",
@@ -141,19 +199,20 @@ func TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation(t *testing.T) {
 	poll := doJSON(t, r, "GET", "/v1/iap/orders/"+ordB.OrderID, tok, nil)
 	var ordBAfter store.OrderRecord
 	_ = json.Unmarshal(poll.Body.Bytes(), &ordBAfter)
-	if ordBAfter.Status != "PAID" || ordBAfter.GrantAmount != 500 {
-		t.Fatalf("expected PAID 500 gems, got %+v", ordBAfter)
+	if ordBAfter.Status != "PAID" || ordBAfter.GrantAmount != 500 || st.GetWalletBalance(scope, "gems") != 600 {
+		t.Fatalf("expected PAID 500 gems (total 600), got %+v wallet=%d", ordBAfter, st.GetWalletBalance(scope, "gems"))
 	}
 
-	// 3. Refund revocation revokes no_ads entitlement & replays idempotently
-	if !st.HasEntitlement("com.studio.ultra|app|buyer_1", "no_ads") {
-		t.Fatalf("expected no_ads entitlement before refund")
+	// 3. Refund revocation requires webhook/admin secret, revokes entitlement + claws back wallet & replays idempotently
+	unauthRef := doJSON(t, r, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "rev_unauth"})
+	if unauthRef.Code != http.StatusForbidden {
+		t.Fatalf("refund without webhook secret MUST return 403, got %d", unauthRef.Code)
 	}
-	ref1 := doJSON(t, r, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "rev_1"})
-	if ref1.Code != http.StatusOK || st.HasEntitlement("com.studio.ultra|app|buyer_1", "no_ads") {
-		t.Fatalf("refund did not revoke no_ads")
+	ref1 := doJSON(t, r, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "rev_1"}, [2]string{"X-Webhook-Secret", "secret123"})
+	if ref1.Code != http.StatusOK || st.HasEntitlement(scope, "no_ads") || st.GetWalletBalance(scope, "gems") != 500 {
+		t.Fatalf("refund did not revoke no_ads or clawback 100 gems (wallet=%d)", st.GetWalletBalance(scope, "gems"))
 	}
-	ref2 := doJSON(t, r, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "rev_1"})
+	ref2 := doJSON(t, r, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "rev_1"}, [2]string{"X-Webhook-Secret", "secret123"})
 	if ref2.Code != http.StatusOK || !bytes.Contains(ref2.Body.Bytes(), []byte(`"newlyRevoked":false`)) {
 		t.Fatalf("refund replay not idempotent: %s", ref2.Body.String())
 	}
@@ -162,13 +221,14 @@ func TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation(t *testing.T) {
 func TestSQLitePersistenceAcrossRestart(t *testing.T) {
 	dbPath := t.TempDir() + "/hcgf-bff.sqlite"
 
-	// Boot 1: write session, CAS save via POST /v1/save, Family A IAP, and Family B precreate+push
+	// Boot 1: write session, CAS save via POST /v1/save, Family A IAP
 	st1, err := store.NewSQLiteStore(dbPath)
 	if err != nil {
 		t.Fatalf("open sqlite boot1: %v", err)
 	}
 	r1 := NewRouter(st1, "sec_sqlite")
-	tok := issueToken(t, r1, "com.studio.ultra|app|persist_p1")
+	scope := "com.studio.ultra|app|persist_p1"
+	tok := issueToken(t, r1, scope)
 
 	saveRes := doJSON(t, r1, "POST", "/v1/save", tok, map[string]any{"expectedVersion": 0, "payloadBase64": "UEVSU0lTVA=="})
 	if saveRes.Code != http.StatusOK {
@@ -187,14 +247,14 @@ func TestSQLitePersistenceAcrossRestart(t *testing.T) {
 	}
 	var ordA store.OrderRecord
 	_ = json.Unmarshal(iapA.Body.Bytes(), &ordA)
-	if !st1.HasEntitlement("com.studio.ultra|app|persist_p1", "no_ads") {
-		t.Fatalf("expected no_ads entitlement in sqlite boot1")
+	if !st1.HasEntitlement(scope, "no_ads") || st1.GetWalletBalance(scope, "gems") != 100 {
+		t.Fatalf("expected no_ads entitlement & 100 gems in sqlite boot1")
 	}
 	if err := st1.Close(); err != nil {
 		t.Fatalf("close sqlite boot1: %v", err)
 	}
 
-	// Boot 2: reopen same SQLite file -> token, save payload, order & entitlement MUST survive restart!
+	// Boot 2: reopen same SQLite file -> token, save payload, order, wallet & entitlement MUST survive restart!
 	st2, err := store.NewSQLiteStore(dbPath)
 	if err != nil {
 		t.Fatalf("open sqlite boot2: %v", err)
@@ -210,13 +270,13 @@ func TestSQLitePersistenceAcrossRestart(t *testing.T) {
 	if getOrd.Code != http.StatusOK || !bytes.Contains(getOrd.Body.Bytes(), []byte(`"status":"PAID"`)) {
 		t.Fatalf("order did not persist across SQLite restart: %d %s", getOrd.Code, getOrd.Body.String())
 	}
-	if !st2.HasEntitlement("com.studio.ultra|app|persist_p1", "no_ads") {
-		t.Fatalf("entitlement did not persist across SQLite restart")
+	if !st2.HasEntitlement(scope, "no_ads") || st2.GetWalletBalance(scope, "gems") != 100 {
+		t.Fatalf("entitlement/wallet did not persist across SQLite restart")
 	}
 
-	// Refund persists & revokes entitlement
-	ref := doJSON(t, r2, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "sqlite_rev_1"})
-	if ref.Code != http.StatusOK || st2.HasEntitlement("com.studio.ultra|app|persist_p1", "no_ads") {
-		t.Fatalf("sqlite refund revocation failed: %d %s", ref.Code, ref.Body.String())
+	// Refund persists, revokes entitlement, and claws back wallet gems
+	ref := doJSON(t, r2, "POST", "/v1/iap/refund", tok, map[string]any{"orderId": ordA.OrderID, "revocationId": "sqlite_rev_1"}, [2]string{"X-Webhook-Secret", "sec_sqlite"})
+	if ref.Code != http.StatusOK || st2.HasEntitlement(scope, "no_ads") || st2.GetWalletBalance(scope, "gems") != 0 {
+		t.Fatalf("sqlite refund revocation/clawback failed: %d %s wallet=%d", ref.Code, ref.Body.String(), st2.GetWalletBalance(scope, "gems"))
 	}
 }
