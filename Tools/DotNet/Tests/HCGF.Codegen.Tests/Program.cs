@@ -43,6 +43,7 @@ namespace HCGF.Codegen.Tests
             Run(nameof(M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006), M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006);
             Run(nameof(M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004), M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004);
             Run(nameof(M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling), M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling);
+            Run(nameof(M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges), M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -524,6 +525,81 @@ using HCGF.Contracts.Modules;
             var idxCore = genSrc.IndexOf("TryInstallModule(\"hcgf.runtime.core\"", StringComparison.Ordinal);
             var idxBp = genSrc.IndexOf("TryInstallModule(\"acme.battlepass\"", StringComparison.Ordinal);
             Assert(idxCore > 0 && idxBp > idxCore, $"Expected hcgf.runtime.core installed before acme.battlepass:\n{genSrc}");
+        }
+
+        private static void M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.commerce/Runtime")))
+                dir = dir.Parent;
+            Assert(dir != null, "Could not locate repo root");
+            var repoRoot = dir.FullName;
+
+            // Compile real HCGF.Runtime, HCGF.Commerce, and HCGF.Kit.Economy via Stage A
+            var rtFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), "*.cs", SearchOption.AllDirectories);
+            var rtComp = CSharpCompilation.Create("HCGF.Runtime",
+                rtFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
+                BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(rtComp, out var rtOut, out var rtDiags);
+            AssertNoErrors(rtDiags);
+            using var rtMs = new MemoryStream();
+            Assert(rtOut.Emit(rtMs).Success, "HCGF.Runtime emit failed");
+            var rtRef = MetadataReference.CreateFromImage(rtMs.ToArray());
+
+            var commFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.commerce/Runtime"), "*.cs", SearchOption.AllDirectories);
+            var commComp = CSharpCompilation.Create("HCGF.Commerce",
+                commFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
+                BaseRefs().Concat(new[] { rtRef }), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(commComp, out var commOut, out var commDiags);
+            AssertNoErrors(commDiags);
+            using var commMs = new MemoryStream();
+            Assert(commOut.Emit(commMs).Success, "HCGF.Commerce emit failed");
+            var commRef = MetadataReference.CreateFromImage(commMs.ToArray());
+
+            var econFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.kits.liveops/Economy"), "*.cs", SearchOption.AllDirectories);
+            var econComp = CSharpCompilation.Create("HCGF.Kit.Economy",
+                econFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
+                BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(econComp, out var econOut, out var econDiags);
+            AssertNoErrors(econDiags);
+            using var econMs = new MemoryStream();
+            Assert(econOut.Emit(econMs).Success, "HCGF.Kit.Economy emit failed");
+            var econRef = MetadataReference.CreateFromImage(econMs.ToArray());
+
+            // Production ad + IAP providers (simulating native adapter installation)
+            var prodAdapters = CompileWithStageA("Test.ProdAdapters", @"
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Commerce;
+[assembly: HcgfProviderAssembly]
+namespace Test.ProdAdapters
+{
+    [HcgfProvider(Contract = typeof(IAdMediationProvider), Id = ""prod.ads"", Kind = ProviderKind.Production)]
+    internal sealed class AdsP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+    [HcgfProvider(Contract = typeof(IPurchaseChannel), Id = ""prod.iap"", Kind = ProviderKind.Production)]
+    internal sealed class IapP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+}");
+
+            // 1. IAA Composition (deactivate IAP & Cloud, keep Ads + Runtime)
+            var (iaaSrc, iaaDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+[assembly: HcgfDeactivateModule(""hcgf.commerce.iap"")]
+[assembly: HcgfDeactivateModule(""hcgf.commerce.cloud"")]
+", new[] { rtRef, commRef, prodAdapters }, new[] { "UNITY_ANDROID" });
+            AssertNoErrors(iaaDiags);
+            Assert(iaaSrc.Contains("TryInstallModule(\"hcgf.commerce.ads\""), "IAA missing ads module");
+            Assert(!iaaSrc.Contains("TryInstallModule(\"hcgf.commerce.iap\""), "IAA must not install IAP");
+
+            // 2. Hybrid Composition (add Economy + enable IAP & Cloud -> ZERO Game.Core / Game.Features changes!)
+            var (hybSrc, hybDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+", new[] { rtRef, commRef, econRef, prodAdapters }, new[] { "UNITY_ANDROID" });
+            AssertNoErrors(hybDiags);
+            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.commerce.ads\""), "Hybrid missing ads");
+            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.commerce.iap\""), "Hybrid missing iap");
+            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.commerce.cloud\""), "Hybrid missing cloud");
+            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.kit.economy\""), "Hybrid missing economy");
         }
 
         private static MetadataReference CompileWithStageA(string asmName, string source)

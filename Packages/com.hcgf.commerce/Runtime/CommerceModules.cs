@@ -1,0 +1,97 @@
+using System.Collections.Generic;
+using HCGF.Commerce.Ads;
+using HCGF.Commerce.Cloud;
+using HCGF.Commerce.Opportunities;
+using HCGF.Commerce.Purchases;
+using HCGF.Contracts.Analytics;
+using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Config;
+using HCGF.Contracts.Economy;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Save;
+using HCGF.Kernel.Time;
+using HCGF.Runtime.Save;
+
+[assembly: HcgfModuleAssembly]
+
+namespace HCGF.Commerce
+{
+    [HcgfModule(Id = "hcgf.commerce.ads", DisplayName = "HCGF Commercial Ads", Order = 110, Platforms = HcgfPlatforms.All)]
+    [HcgfModuleCategory(ModuleCategory.Commerce)]
+    [HcgfModuleSave(FrozenQuoteLedgerModel.Key, 1)]
+    [HcgfRequiresCapability(typeof(ISaveService))]
+    [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
+    [HcgfRequiresCapability(typeof(IAdMediationProvider))]
+    [HcgfProvidesCapability(typeof(IAdService))]
+    internal sealed class CommercialAdsModuleInstaller : IHcgfModuleInstaller
+    {
+        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
+        {
+            registrar.RegisterSingletonAsSelfAnd<FrozenQuoteLedgerModel, ISaveableModel>();
+            registrar.RegisterSingleton<MonetizationOpportunityEvaluator>();
+            registrar.RegisterFactory<IAdService>(r =>
+            {
+                var prov = r.Resolve<IAdMediationProvider>();
+                var save = r.Resolve<ISaveService>();
+                var claims = r.Resolve<ILocalClaimLedger>();
+                var quotes = r.Resolve<FrozenQuoteLedgerModel>();
+                r.TryResolve<EntitlementLedgerModel>(out var ent);
+                r.TryResolve<IConsentService>(out var consent);
+                r.TryResolve<IClock>(out var clock);
+                r.TryResolve<IEventBus>(out var bus);
+                r.TryResolve<IRemoteConfigService>(out var rc);
+                r.TryResolve<IOperationTracer>(out var tracer);
+                r.TryResolve<IRewardFulfillmentPort>(out var fulfill);
+                return new CommercialAdService(prov, save, claims, quotes, ent, consent, clock, bus, rc, tracer, null, fulfill);
+            });
+        }
+    }
+
+    [HcgfModule(Id = "hcgf.commerce.iap", DisplayName = "HCGF Dual-Protocol IAP", Order = 120, Platforms = HcgfPlatforms.All)]
+    [HcgfModuleCategory(ModuleCategory.Commerce)]
+    [HcgfModuleSave(EntitlementLedgerModel.Key, 1)]
+    [HcgfModuleSave(PendingOrderLedgerModel.Key, 1)]
+    [HcgfRequiresCapability(typeof(ISaveService))]
+    [HcgfRequiresCapability(typeof(IPlayerSession))]
+    [HcgfRequiresCapability(typeof(IPurchaseChannel))]
+    [HcgfProvidesCapability(typeof(IPurchaseService))]
+    internal sealed class CommercialIapModuleInstaller : IHcgfModuleInstaller
+    {
+        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
+        {
+            registrar.RegisterSingletonAsSelfAnd<EntitlementLedgerModel, ISaveableModel>();
+            registrar.RegisterSingletonAsSelfAnd<PendingOrderLedgerModel, ISaveableModel>();
+            registrar.RegisterFactory<IPurchaseService>(r =>
+            {
+                var channel = r.Resolve<IPurchaseChannel>();
+                var bff = r.Resolve<IBffPurchaseClient>();
+                var session = r.Resolve<IPlayerSession>();
+                var save = r.Resolve<ISaveService>();
+                var orders = r.Resolve<PendingOrderLedgerModel>();
+                var ents = r.Resolve<EntitlementLedgerModel>();
+                r.TryResolve<TwoPhaseCommercialReconciler>(out var reconciler);
+                r.TryResolve<IEnumerable<IEntitlementRevocationHandler>>(out var revHandlers);
+                r.TryResolve<IOperationTracer>(out var tracer);
+                return new CommercialPurchaseService(channel, bff, session, save, orders, ents, reconciler, revHandlers, tracer);
+            });
+        }
+    }
+
+    [HcgfModule(Id = "hcgf.commerce.cloud", DisplayName = "HCGF Cloud Save & Data Modes", Order = 130, Platforms = HcgfPlatforms.All)]
+    [HcgfModuleCategory(ModuleCategory.Commerce)]
+    [HcgfRequiresCapability(typeof(IPlayerSession))]
+    [HcgfProvidesCapability(typeof(CloudSyncService))]
+    internal sealed class CommercialCloudModuleInstaller : IHcgfModuleInstaller
+    {
+        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
+        {
+            registrar.RegisterFactory<CloudSyncService>(r =>
+            {
+                var transport = r.Resolve<ICloudSaveTransport>();
+                var session = r.Resolve<IPlayerSession>();
+                return new CloudSyncService(transport, session);
+            });
+        }
+    }
+}

@@ -77,12 +77,28 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/Acme.BattlePass.dll" $ACME_BP_SRCS
   fi
 
-  for mod in Config Network Platform UI Audio Feedback; do
+  for mod in Config Network Platform UI Audio Feedback Analytics; do
     MOD_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/$mod" -name '*.cs' 2>/dev/null || true)
     if [ -n "$MOD_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
         -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
         -out:"$TMP_OUT/HCGF.$mod.dll" $MOD_SRCS
+    fi
+  done
+
+  COMM_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.commerce/Runtime" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$COMM_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Commerce.dll" $COMM_SRCS
+  fi
+
+  for kit in Economy CheckIn Quest Offer BattlePass LimitedEvent; do
+    KIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.liveops/$kit" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$KIT_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/HCGF.Kit.$kit.dll" $KIT_SRCS
     fi
   done
 

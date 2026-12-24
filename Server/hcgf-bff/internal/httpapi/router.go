@@ -1,0 +1,210 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/hcgf/hcgf-bff/internal/store"
+)
+
+func NewRouter(st *store.Store, webhookSecret string) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Recovery())
+
+	r.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "hcgf-bff"})
+	})
+
+	r.POST("/v1/auth/session", func(c *gin.Context) {
+		var req struct {
+			ScopeID string `json:"scopeId"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		tok, err := st.IssueSession(req.ScopeID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"token": tok, "scopeId": req.ScopeID})
+	})
+
+	auth := func(c *gin.Context) (string, bool) {
+		hdr := c.GetHeader("Authorization")
+		tok := strings.TrimPrefix(hdr, "Bearer ")
+		scope, ok := st.ResolveSession(tok)
+		if !ok {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return "", false
+		}
+		return scope, true
+	}
+
+	r.GET("/v1/save", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		rec, exists := st.GetSave(scope)
+		if !exists {
+			c.JSON(http.StatusOK, store.CloudSaveRecord{ScopeID: scope, Version: 0})
+			return
+		}
+		c.JSON(http.StatusOK, rec)
+	})
+
+	r.PUT("/v1/save", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		var req struct {
+			ExpectedVersion int64  `json:"expectedVersion"`
+			PayloadBase64   string `json:"payloadBase64"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		rec, err := st.PutSaveCAS(scope, req.ExpectedVersion, req.PayloadBase64)
+		if errors.Is(err, store.ErrVersionConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "version_conflict", "remote": rec})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, rec)
+	})
+
+	r.POST("/v1/account/migrate-guest", func(c *gin.Context) {
+		toScope, ok := auth(c)
+		if !ok {
+			return
+		}
+		var req struct {
+			FromGuestScopeID string `json:"fromGuestScopeId"`
+			MigrationID      string `json:"migrationId"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		if err := st.MigrateGuest(req.FromGuestScopeID, toScope, req.MigrationID); err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, store.ErrCrossPlatform) {
+				status = http.StatusForbidden
+			}
+			c.JSON(status, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "migrated", "migrationId": req.MigrationID})
+	})
+
+	// Protocol Family A: ReceiptPull (Apple / Google)
+	r.POST("/v1/iap/verify-receipt", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		var req struct {
+			StoreID      string `json:"storeId"`
+			ProductID    string `json:"productId"`
+			ReceiptToken string `json:"receiptToken"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		ord, err := st.VerifyReceiptFamilyA(scope, req.StoreID, req.ProductID, req.ReceiptToken)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, ord)
+	})
+
+	// Protocol Family B: OrderPrecreatePushPoll (WeChat Midas / Douyin)
+	r.POST("/v1/iap/precreate", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		var req struct {
+			StoreID   string `json:"storeId"`
+			ProductID string `json:"productId"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		ord, err := st.PrecreateOrderFamilyB(scope, req.StoreID, req.ProductID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, ord)
+	})
+
+	r.POST("/v1/iap/webhook/push", func(c *gin.Context) {
+		if webhookSecret != "" && c.GetHeader("X-Webhook-Secret") != webhookSecret {
+			c.JSON(http.StatusForbidden, gin.H{"error": "invalid_webhook_secret"})
+			return
+		}
+		var req struct {
+			OrderID string `json:"orderId"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		ord, err := st.ConfirmOrderPushFamilyB(req.OrderID)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, ord)
+	})
+
+	r.GET("/v1/iap/orders/:orderId", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		ord, found := st.GetOrder(c.Param("orderId"))
+		if !found || ord.ScopeID != scope {
+			c.JSON(http.StatusNotFound, gin.H{"error": "order_not_found"})
+			return
+		}
+		c.JSON(http.StatusOK, ord)
+	})
+
+	r.POST("/v1/iap/refund", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		var req struct {
+			OrderID      string `json:"orderId"`
+			RevocationID string `json:"revocationId"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		newlyRevoked, err := st.ProcessRefund(scope, req.OrderID, req.RevocationID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "refunded", "newlyRevoked": newlyRevoked})
+	})
+
+	return r
+}

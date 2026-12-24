@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../HCGF.Kernel/HCGF.Kernel.csproj" />
+    <ProjectReference Include="../../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
+    <ProjectReference Include="../../HCGF.Runtime.PureVerify/HCGF.Runtime.PureVerify.csproj" />
+    <Compile Include="../../../../Packages/com.hcgf.commerce/Runtime/**/*.cs" Link="Commerce/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Analytics/*.cs" Link="Analytics/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Economy/*.cs" Link="Kits/Economy/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/CheckIn/*.cs" Link="Kits/CheckIn/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Quest/*.cs" Link="Kits/Quest/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Offer/*.cs" Link="Kits/Offer/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/LimitedEvent/*.cs" Link="Kits/LimitedEvent/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/BattlePass/*.cs" Link="Kits/BattlePass/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
