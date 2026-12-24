@@ -1,0 +1,14 @@
+{
+  "platform": "iOS",
+  "threadingModel": "MultiThreaded",
+  "storageBackend": "hcgf.save.file",
+  "storageLimitMb": 512,
+  "maxMainPackageMb": 200,
+  "memoryBudgetMb": 512,
+  "iapProtocolFamily": "ReceiptPull",
+  "requiresPrivacyConsent": true,
+  "protectedPlatformFiles": [
+    "Assets/Plugins/iOS/PrivacyInfo.xcprivacy",
+    "ExportOptions.plist"
+  ]
+}

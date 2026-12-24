@@ -1,0 +1,19 @@
+{
+  "name": "HCGF.Adapter.Douyin",
+  "rootNamespace": "HCGF.Adapter.Douyin",
+  "references": [
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Platform",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

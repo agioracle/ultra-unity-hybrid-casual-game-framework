@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../HCGF.Kernel/HCGF.Kernel.csproj" />
+    <ProjectReference Include="../../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
+    <ProjectReference Include="../../HCGF.Runtime.PureVerify/HCGF.Runtime.PureVerify.csproj" />
+    <ProjectReference Include="../../HCGF.Tooling.Core/HCGF.Tooling.Core.csproj" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Debug/*.cs" Link="Modules/Debug/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Platform/*.cs" Link="Modules/Platform/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.adapter.native/Runtime/*.cs" Link="Adapters/Native/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.adapter.wechat/Runtime/*.cs" Link="Adapters/WeChat/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.adapter.douyin/Runtime/*.cs" Link="Adapters/Douyin/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

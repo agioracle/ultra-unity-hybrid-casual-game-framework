@@ -7,14 +7,14 @@
 > - `In Progress`：正在开发中。
 > - `Verified`：代码已落盘且通过对应最高验收层级（L1–L7）自动化测试或实测，无违规豁免。
 
-## 0. 当前状态统计总览（M4 退出态）
+## 0. 当前状态统计总览（M5 退出态）
 
 | 统计维度 | 数量 | 说明 |
 |---|---:|---|
 | 总需求条目 | 62 | 完整覆盖 27 章理想设计 + 参考项目全部迁移能力（由 `HCGF.BaselineGate` 自动校核） |
-| `Verified` | 43 | M0–M4 退出门禁已通过 L1–L6 全量自动化实测（76/76 Pure .NET + Go Gin BFF 3/3 + Unity EditMode 6/6 + PlayMode 2/2） |
-| `In Progress` | 6 | 跨阶段演进需求（热路径、经济工作台诊断、小游戏双端适配、OperationTrace 界面、统一工作台、反模式守卫） |
-| `Not Started` | 13 | M5（多端同步/Profile/仿真中心/GM/Doctor/升级）与 M6（玩法库/旗舰 Sample/多品类消费者/性能报告） |
+| `Verified` | 53 | M0–M5 退出门禁已通过 L1–L6 全量自动化实测（81/81 Pure .NET + Go Gin BFF 3/3 + 10 维 Doctor 0 错误 + Unity 6+2） |
+| `In Progress` | 2 | `REQ-06.3`（热路径 + M6 压力实测）、`REQ-26.1`（全周期反模式守卫，随 M6 最终结项） |
+| `Not Started` | 7 | M6 终局验收（`UtilityAI`/`Rewind` 玩法库、性能模块成本报告、旗舰商业 Sample、5 品类消费者与 7 项新手计时验收） |
 
 ---
 
@@ -55,30 +55,30 @@
 | `REQ-11.1` | 11 IAA→Hybrid 四阶段演进 | 原型→IAA→免广告 IAP→付费货币与 LiveOps 四阶段无痛增装；保持 App/微信/抖音平台内账号隔离与游客迁移 | M4 | `Verified` | `com.hcgf.commerce` + 场景 B 端到端测试 | L4/L5/L6 | `GATE-SCENARIO-B` |
 | `REQ-12.1` | 12.1 完整双账本经济与背包恢复 | 多货币、普通/可堆叠/唯一实例/限时道具、原子组合扣费、动态容量上限与溢出、离线资源/体力恢复、双子账本（`free/paid`） | M4 | `Verified` | `com.hcgf.kits.liveops/Economy` | L1/L2 | `GATE-M4-ECONOMY` |
 | `REQ-12.2` | 12.2 经济与运营模块解耦 | CheckIn/Quest/Offer/BattlePass 仅通过可选 `IRewardFulfillmentPort` 交互，0 Kit 编译互依，无金币游戏可独立使用 | M1/M2 | `Verified` | `Contracts/Commerce` + `com.hcgf.kits.liveops` | L1/L4 | `GATE-M1-KIT-ISOLATION` |
-| `REQ-12.3` | 12.3 经济流水与数值模拟诊断 | 每笔资产变动携带 `(Source, OperationId, PolicyVersion, Timestamp)`，提供编辑器经济流水查看与经济模型模拟 | M4/M5 | `In Progress` | `kits.liveops/Economy` + `Studio/Diagnostics` | L5 | `GATE-M5-ECON-DIAG` |
+| `REQ-12.3` | 12.3 经济流水与数值模拟诊断 | 每笔资产变动携带 `(Source, OperationId, PolicyVersion, Timestamp)`，提供编辑器经济流水查看与经济模型模拟 | M4/M5 | `Verified` | `kits.liveops/Economy` + `Studio/Diagnostics` | L5 | `GATE-M5-ECON-DIAG` |
 | `REQ-13.1` | 13.1 单一配置源与 Luban/JSON 导出管线 | 支持 `None / JSON / Excel(Luban)` 单一源（含多语言与 `c`/`s`/`c,s` 投影），纯 C# 编排调用 `Luban.dll`（零 Python/`openpyxl`）+ 跨表 `ref` 校验 + 纯 POCO（`noEngineReferences: true`）+ `--check` 漂移校验 + `IConfigService` 原子加载与 `ILocalizationService` 回退 | M3 | `Verified` | `Modules/Config` + `ToolingCore/ConfigPipeline` + `Tools/Templates/ConfigSource` | L2/L5 | `GATE-M3-CONFIG` |
 | `REQ-13.2` | 13.2 五层远端配置、实验与快照 | Static / Remote / Experiment / SessionSnapshot / EmergencySwitch，拒收 `NaN`/`Infinity`/空白键，类型范围校验与回退 | M3 | `Verified` | `Modules/Config/Remote` | L2 | `GATE-M3-REMOTE-CFG` |
 | `REQ-14.1` | 14.1 资源、场景、对象池、预下载与低内存 | 轻量本地 + 真实 `com.hcgf.adapter.yooasset` 双后端；`AssetLease<T>`、`ISceneService`（串行/取消卸载/排空）、`IGameObjectPool`（2.5ms 分帧预热 + `GameObjectRental` 代次保护）、`IPreloadService`、`IMemoryPressureService` 与持有者泄漏追踪 | M1/M3 | `Verified` | `Runtime/Assets` + `Runtime/Pooling` + `com.hcgf.adapter.yooasset` | L3/L5 | `GATE-M3-ASSETS` |
 | `REQ-14.2` | 14.2 uGUI 被动 MVP、红点、弹窗队列与脚手架 | `ViewBase`（Canvas 显隐防重建）、`Presenter<TView, TArgs>`、`UIRoot`/`SafeAreaFitter`、`InputBlocker`、`IRedDotService` 前缀树、`IPopupQueue`、`LocalizedTextView`、`FadeScaleTransition` + `Create Feature -> UI Window` | M3 | `Verified` | `Modules/UI` + `Studio/Creation` | L5 | `GATE-M3-UI` |
 | `REQ-14.3` | 14.3 休闲 UI 反馈（Toast/飞奖励）与音频服务 | `IToastService`、`IFlyingRewardService`（对象池化贝塞尔飞行）、数字滚动/引导遮罩；独立 `HCGF.Audio`（1 BGM + 8 延迟 SFX 池、50ms 限流、`AppPause`/`AudioInterrupt` 双标志防误恢复、低内存清缓存） | M3 | `Verified` | `Modules/Feedback` + `Modules/Audio` | L5 | `GATE-M3-FEEDBACK-AUDIO` |
 | `REQ-14.4` | 参考迁移 · WebGL 安全 HTTP 网络层 | `HCGF.Network`（`UnityWebRequest` + `UniTask`、同源 HTTPS 凭据保护、`redirectLimit=0`、首次 `await` 前凭据快照、GET 退避重试、非幂等 POST 禁重试、防 CR/LF 注入） | M3/M4 | `Verified` | `Modules/Network` | L2/L5 | `GATE-M3-NETWORK` |
-| `REQ-14.5` | 参考迁移 · 平台服务与小游戏同步存储桥 | `HCGF.Platform`（`IPlatformService`/`IHapticsService`/`IGameRecorderService`/`ISidebarService`）+ `HcgfSyncStorage.jslib` 接入小游戏四桶 A/B CRC32 存储驱动 | M3/M5 | `In Progress` | `Modules/Platform` + `com.hcgf.adapter.{wechat,douyin}` | L3/L5 | `GATE-M5-MINIGAME-BRIDGE` |
+| `REQ-14.5` | 参考迁移 · 平台服务与小游戏同步存储桥 | `HCGF.Platform`（`IPlatformService`/`IHapticsService`/`IGameRecorderService`/`ISidebarService`）+ `HcgfSyncStorage.jslib` 接入小游戏四桶 A/B CRC32 存储驱动 | M3/M5 | `Verified` | `Modules/Platform` + `com.hcgf.adapter.{wechat,douyin}` | L3/L5 | `GATE-M5-MINIGAME-BRIDGE` |
 | `REQ-14.6` | 参考迁移 · 纯 C# 玩法算法库（UtilityAI / Rewind） | 零 GC `HCGF.Kit.UtilityAI` 与 `HCGF.Kit.Rewind`（`noEngineReferences: true`, `autoReferenced: false`），完整保留零分配与边界保护语义 | M6 | `Not Started` | `Packages/com.hcgf.kits.gameplay` | L1 | `GATE-M6-REF-GAMEPLAY` |
-| `REQ-14.7` | 参考迁移 · 游戏内 GM 调试浮窗与命令注册 | `HCGF.Debug`（`IDebugCommandRegistry` 业务零 `#if`、Release 退化为零开销空实现、`GMDebugOverlay` FPS/MB 浮标与低内存/安全重置/商业模拟），联动 Simulation Center | M5 | `Not Started` | `Modules/Debug` | L5 | `GATE-M5-GM-DEBUG` |
+| `REQ-14.7` | 参考迁移 · 游戏内 GM 调试浮窗与命令注册 | `HCGF.Debug`（`IDebugCommandRegistry` 业务零 `#if`、Release 退化为零开销空实现、`GMDebugOverlay` FPS/MB 浮标与低内存/安全重置/商业模拟），联动 Simulation Center | M5 | `Verified` | `Modules/Debug` | L5 | `GATE-M5-GM-DEBUG` |
 | `REQ-15.1` | 15.1 可复用运营模块生态 | `CheckIn`/`Quest`/`Offer`/`BattlePass`/`LimitedEvent`（以及 M6 按需扩展 `Achievement`/`Season`/`Mail`/`Leaderboard`/`Energy`）各自独立 opt-in `.asmdef` | M4/M6 | `Verified` | `Packages/com.hcgf.kits.liveops` | L2/L4 | `GATE-M6-LIVEOPS` |
 | `REQ-15.2` | 15.2 统一 A/B 实验服务 | Assignment / Eligibility / Parameter / Exposure / Persistence / Diagnostics（稳定分组、曝光持久化、策略版本追溯） | M3/M4 | `Verified` | `Modules/Config/Remote` | L2 | `GATE-M4-EXPERIMENT` |
 | `REQ-16.1` | 16.1 统一分析埋点管线 | 业务事件→Schema 校验→Consent 门控→敏感脱敏→离线缓冲批量提交→多 `IAnalyticsSink` 故障隔离扇出 | M4 | `Verified` | `Modules/Analytics` | L2/L3 | `GATE-M4-ANALYTICS` |
-| `REQ-16.2` | 16.2 操作级诊断（Operation Trace） | 按 `OperationId` 串联全链路阶段（结算→选奖→落盘→派发→回调→履约→UI），容量有界、脱敏、可在工作台检索 | M1/M5 | `In Progress` | `Runtime/Diagnostics` + `Studio/Diagnostics` | L2/L5 | `GATE-M5-DIAGNOSTICS` |
-| `REQ-17.1` | 17.1 统一 HCGF 工作台 + 单一源码纯 C# CLI | Dashboard / Create Game / Manage Modules / Create Feature / Config / Resource / Platform / Simulation / Diagnostics / Project Doctor / Build / Upgrade；Editor 与 CLI 共享 `Tools/ToolingCore` | M1–M5 | `In Progress` | `Tools/ToolingCore` + `Tools/Editor` + `Tools/DotNet/HCGF.Cli` | L4/L5 | `GATE-M5-STUDIO` |
+| `REQ-16.2` | 16.2 操作级诊断（Operation Trace） | 按 `OperationId` 串联全链路阶段（结算→选奖→落盘→派发→回调→履约→UI），容量有界、脱敏、可在工作台检索 | M1/M5 | `Verified` | `Runtime/Diagnostics` + `Studio/Diagnostics` | L2/L5 | `GATE-M5-DIAGNOSTICS` |
+| `REQ-17.1` | 17.1 统一 HCGF 工作台 + 单一源码纯 C# CLI | Dashboard / Create Game / Manage Modules / Create Feature / Config / Resource / Platform / Simulation / Diagnostics / Project Doctor / Build / Upgrade；Editor 与 CLI 共享 `Tools/ToolingCore` | M1–M5 | `Verified` | `Tools/ToolingCore` + `Tools/Editor` + `Tools/DotNet/HCGF.Cli` | L4/L5 | `GATE-M5-STUDIO` |
 | `REQ-17.2` | 17.2 Create Game 五步向导 | 基础信息→预设（Minimal/Casual/IAA/Hybrid/Custom）→模块与配置源→目标平台→预览清单（解释自动依赖、模拟警告、缺失生产 SDK） | M3 | `Verified` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M3-CREATE-GAME` |
 | `REQ-17.3` | 17.3 Manage Modules 全生命周期管理 | 跨领域包与包内 opt-in 模块安装、依赖/反向依赖图、替换提供者、升级、安全停用、数据影响检查、条件移除、预览令牌与备份恢复 | M2 | `Verified` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M2-MANAGE-MODULES` |
-| `REQ-17.4` | 17.4 全维度 Project Doctor | 10 项体检（Architecture/Module Deps/DI/Save Schema/Config Ref/Asset Address/Platform/Commercial Readiness/UI Registration/Memory Budget）+ 位置/原因/影响/一键修复 | M5 | `Not Started` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M5-DOCTOR` |
-| `REQ-18.1` | 18 真生效 Simulation Center + 故障剧本自动断言 | 运行时读取 `ISimulationFaultSource` 控制身份/网络/广告/支付/存储/时间/远端配置；支持保存回放多步故障剧本并自动断言 | M5 | `Not Started` | `Modules/Debug` + `Studio` | L5/L6 | `GATE-M5-SIMULATOR` |
-| `REQ-19.1` | 19.1–19.2 多平台隔离同步与统一业务代码 | 主工程与 `TargetPlatforms/<Game>_{Android,iOS,WeChat,Douyin}` 隔离同步，保护平台 SDK/签名/渠道配置；业务 0 平台 `#if` | M5 | `Not Started` | `ToolingCore` + `com.hcgf.adapter.*` | L4/L5 | `GATE-M5-PLATFORMS` |
-| `REQ-19.2` | 19.3 Platform Profile 与发布校验门禁 | 四端独立 Profile（支持能力/SDK/线程模型/存储/资源限制/内存预算/构建设置/发布校验），开发期提前暴露小游戏约束 | M5 | `Not Started` | `Assets/Settings/Platforms` + `ToolingCore` | L4/L5 | `GATE-M5-PLATFORM-PROFILE` |
+| `REQ-17.4` | 17.4 全维度 Project Doctor | 10 项体检（Architecture/Module Deps/DI/Save Schema/Config Ref/Asset Address/Platform/Commercial Readiness/UI Registration/Memory Budget）+ 位置/原因/影响/一键修复 | M5 | `Verified` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M5-DOCTOR` |
+| `REQ-18.1` | 18 真生效 Simulation Center + 故障剧本自动断言 | 运行时读取 `ISimulationFaultSource` 控制身份/网络/广告/支付/存储/时间/远端配置；支持保存回放多步故障剧本并自动断言 | M5 | `Verified` | `Modules/Debug` + `Studio` | L5/L6 | `GATE-M5-SIMULATOR` |
+| `REQ-19.1` | 19.1–19.2 多平台隔离同步与统一业务代码 | 主工程与 `TargetPlatforms/<Game>_{Android,iOS,WeChat,Douyin}` 隔离同步，保护平台 SDK/签名/渠道配置；业务 0 平台 `#if` | M5 | `Verified` | `ToolingCore` + `com.hcgf.adapter.*` | L4/L5 | `GATE-M5-PLATFORMS` |
+| `REQ-19.2` | 19.3 Platform Profile 与发布校验门禁 | 四端独立 Profile（支持能力/SDK/线程模型/存储/资源限制/内存预算/构建设置/发布校验），开发期提前暴露小游戏约束 | M5 | `Verified` | `Assets/Settings/Platforms` + `ToolingCore` | L4/L5 | `GATE-M5-PLATFORM-PROFILE` |
 | `REQ-20.1` | 20 性能原则与模块成本报告 | 空闲 0 GC、高频无分配、缓存有界淘汰；量化输出 `Module Cost Report`（启动/内存/包体/帧耗时/存档 P95-P99/编译/安装时间） | M5/M6 | `Not Started` | `HCGF.Fitness.Tests` + `Studio` | L5/L7 | `GATE-M6-PERF-REPORT` |
 | `REQ-21.1` | 21.1–21.2 文件所有权与工程锁定清单 | 8 类文件所有权（`.g.cs` 与 Starter/Game 代码分离）；生成并校验 `ProjectSettings/HCGF/{game-profile,game-platforms,hcgf-lock}.json` | M1 | `Verified` | `ToolingCore` + `ProjectSettings/HCGF` | L4 | `GATE-M1-OWNERSHIP` |
-| `REQ-21.2` | 21.3 可预览可恢复跨版本升级体系 | 差异分析→迁移计划→业务冲突检测→独立副本执行→代码与数据迁移→验证→升级报告 | M5 | `Not Started` | `ToolingCore` + `HCGF.Cli` | L4/L6 | `GATE-M5-UPGRADE` |
+| `REQ-21.2` | 21.3 可预览可恢复跨版本升级体系 | 差异分析→迁移计划→业务冲突检测→独立副本执行→代码与数据迁移→验证→升级报告 | M5 | `Verified` | `ToolingCore` + `HCGF.Cli` | L4/L6 | `GATE-M5-UPGRADE` |
 | `REQ-22.1` | 22.1 完整可玩旗舰商业 Sample | 1 个独立完整参考工程覆盖 13 项产品能力（主界面/关卡/成长/经济/签到/任务/激励/插屏/内购/权益/云进度/配置多语言/商业恢复/调试工具） | M6 | `Not Started` | `Samples/` | L5/L6 | `GATE-M6-SAMPLE` |
 | `REQ-22.2` | 22.2 多品类轻量消费者 | 常驻验证 `Merge / Idle / Runner / Puzzle / Action` + `CustomModuleAuthor` 六类消费者 | M6 | `Not Started` | `Tools/Verification/{Consumers,ExternalFixtures}` | L4/L5 | `GATE-M6-CONSUMERS` |
 | `REQ-22.3` | 22.3 七层测试金字塔与新手任务计时验收 | 补全 L1–L7 全层测试（含隔离 Unity PlayMode 与 L7 真机导出）+ 7 项新手任务耗时实测记录 | M0–M6 | `Not Started` | `Tools/DotNet/Tests` + `Tools/Scripts/run_unity_tests.sh` | L1–L7 | `GATE-M6-TEST-PYRAMID` |

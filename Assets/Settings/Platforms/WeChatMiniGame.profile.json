@@ -1,0 +1,16 @@
+{
+  "platform": "WeChatMiniGame",
+  "threadingModel": "SingleThreadedWebGL",
+  "storageBackend": "hcgf.save.wechat",
+  "storageLimitMb": 10,
+  "maxMainPackageMb": 4,
+  "memoryBudgetMb": 256,
+  "iapProtocolFamily": "OrderPrecreatePushPoll",
+  "requiresPrivacyConsent": true,
+  "protectedPlatformFiles": [
+    "minigame.json",
+    "game.json",
+    "project.config.json",
+    "Assets/WX-WASM-SDK-V2"
+  ]
+}

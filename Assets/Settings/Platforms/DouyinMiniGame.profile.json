@@ -1,0 +1,15 @@
+{
+  "platform": "DouyinMiniGame",
+  "threadingModel": "SingleThreadedWebGL",
+  "storageBackend": "hcgf.save.douyin",
+  "storageLimitMb": 10,
+  "maxMainPackageMb": 4,
+  "memoryBudgetMb": 256,
+  "iapProtocolFamily": "OrderPrecreatePushPoll",
+  "requiresPrivacyConsent": true,
+  "protectedPlatformFiles": [
+    "game.json",
+    "project.config.json",
+    "Assets/ByteGame"
+  ]
+}

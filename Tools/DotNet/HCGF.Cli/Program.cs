@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using HCGF.Tooling.Core;
 using HCGF.Tooling.Core.ConfigPipeline;
+using HCGF.Tooling.Core.Doctor;
 using HCGF.Tooling.Core.Modules;
+using HCGF.Tooling.Core.Platforms;
 using HCGF.Tooling.Core.Scaffolding;
+using HCGF.Tooling.Core.Upgrade;
 
 namespace HCGF.Cli
 {
@@ -35,8 +38,14 @@ namespace HCGF.Cli
                     return RunCreateGame(projectRoot, args);
                 case "create-feature":
                     return RunCreateFeature(projectRoot, args);
+                case "doctor":
+                    return RunDoctor(projectRoot);
+                case "platform":
+                    return RunPlatform(projectRoot, args);
+                case "upgrade":
+                    return RunUpgrade(projectRoot, args);
                 default:
-                    Console.WriteLine("Usage: hcgf <lock | ownership | scan | modules | config | create-game | create-feature> [--project <path>]");
+                    Console.WriteLine("Usage: hcgf <lock | ownership | scan | modules | config | create-game | create-feature | doctor | platform | upgrade> [--project <path>]");
                     return 0;
             }
         }
@@ -195,6 +204,55 @@ namespace HCGF.Cli
             if (!res.Succeeded) return 1;
             Console.WriteLine($"[OK] Created feature '{args[1]}' ({res.CreatedFiles.Count} files).");
             return 0;
+        }
+
+        private static int RunDoctor(string root)
+        {
+            var report = ProjectDoctorEngine.RunAll(root);
+            Console.WriteLine($"=== HCGF 10-Dimension Project Doctor (errors={report.ErrorCount}, warnings={report.WarningCount}) ===");
+            foreach (var f in report.Findings)
+                Console.WriteLine($"  [{f.Severity,-7}] [{f.Dimension}] {f.Location}: {f.Cause}");
+            return report.Passed ? 0 : 1;
+        }
+
+        private static int RunPlatform(string root, string[] args)
+        {
+            var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "validate";
+            if (sub == "validate")
+            {
+                var errs = TargetPlatformSyncEngine.ValidateProfiles(root);
+                foreach (var e in errs) Console.WriteLine("  [FAIL] " + e);
+                if (errs.Count > 0) return 1;
+                Console.WriteLine("[OK] All 4 platform profiles validated.");
+                return 0;
+            }
+            if (sub == "sync" && args.Length > 3)
+            {
+                var rep = TargetPlatformSyncEngine.SyncToTargetPlatform(root, args[2], args[3]);
+                foreach (var e in rep.Errors) Console.WriteLine("  [FAIL] " + e);
+                if (!rep.Succeeded) return 1;
+                Console.WriteLine($"[OK] Synced {rep.CopiedFiles} files to {rep.TargetDirectory} (preserved {rep.PreservedProtectedFiles.Count} protected items).");
+                return 0;
+            }
+            Console.WriteLine("Usage: hcgf platform <validate | sync <gameSlug> <Android|iOS|WeChatMiniGame|DouyinMiniGame>>");
+            return 2;
+        }
+
+        private static int RunUpgrade(string root, string[] args)
+        {
+            var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "plan";
+            var targetVer = args.Length > 2 ? args[2] : "1.1.0";
+            if (sub == "apply")
+            {
+                var rep = FrameworkUpgradeEngine.ExecuteUpgrade(root, targetVer);
+                Console.WriteLine(rep.Summary);
+                foreach (var e in rep.VerificationErrors) Console.WriteLine("  [FAIL] " + e);
+                return rep.Succeeded ? 0 : 1;
+            }
+            var plan = FrameworkUpgradeEngine.PlanUpgrade(root, targetVer);
+            Console.WriteLine($"Upgrade Plan: {plan.FromVersion} -> {plan.TargetVersion} (canApply={plan.CanApply})");
+            foreach (var c in plan.BusinessConflicts) Console.WriteLine("  [CONFLICT] " + c);
+            return plan.CanApply ? 0 : 1;
         }
 
         private static string GetOptionValue(string[] args, string flag)

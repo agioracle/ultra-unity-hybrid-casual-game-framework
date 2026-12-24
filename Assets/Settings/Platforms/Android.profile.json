@@ -1,0 +1,15 @@
+{
+  "platform": "Android",
+  "threadingModel": "MultiThreaded",
+  "storageBackend": "hcgf.save.file",
+  "storageLimitMb": 512,
+  "maxMainPackageMb": 150,
+  "memoryBudgetMb": 512,
+  "iapProtocolFamily": "ReceiptPull",
+  "requiresPrivacyConsent": true,
+  "protectedPlatformFiles": [
+    "Assets/Plugins/Android/AndroidManifest.xml",
+    "Assets/Plugins/Android/mainTemplate.gradle",
+    "keystore.properties"
+  ]
+}

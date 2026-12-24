@@ -77,12 +77,21 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/Acme.BattlePass.dll" $ACME_BP_SRCS
   fi
 
-  for mod in Config Network Platform UI Audio Feedback Analytics; do
+  for mod in Config Network Platform UI Audio Feedback Analytics Debug; do
     MOD_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/$mod" -name '*.cs' 2>/dev/null || true)
     if [ -n "$MOD_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
         -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
         -out:"$TMP_OUT/HCGF.$mod.dll" $MOD_SRCS
+    fi
+  done
+
+  for adp in native wechat douyin; do
+    ADP_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.$adp/Runtime" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$ADP_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Platform.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/HCGF.Adapter.$adp.dll" $ADP_SRCS
     fi
   done
 
