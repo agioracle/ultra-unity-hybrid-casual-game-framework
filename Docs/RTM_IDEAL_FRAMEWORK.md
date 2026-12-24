@@ -7,14 +7,14 @@
 > - `In Progress`：正在开发中。
 > - `Verified`：代码已落盘且通过对应最高验收层级（L1–L7）自动化测试或实测，无违规豁免。
 
-## 0. 当前状态统计总览（M6 终局闭环态）
+## 0. 当前状态统计总览（M6 + 审计整改 Batch A/B/C 闭环态）
 
 | 统计维度 | 数量 | 说明 |
 |---|---:|---|
 | 总需求条目 | 62 | 完整覆盖 27 章理想设计 + 参考项目全部迁移能力（由 `HCGF.BaselineGate` 自动校核） |
-| `Verified` | 62 | M0–M6 全里程碑退出门禁通过（86/86 Pure .NET + 3/3 Go Gin BFF + 10 维 Doctor + Unity EditMode 6/6 + PlayMode 2/2，0 豁免） |
-| `In Progress` | 0 | 全部架构与代码交付项已闭环 |
-| `Not Started` | 0 | 详见 [MODULE_COST_AND_ACCEPTANCE_REPORT.md](REPORTS/MODULE_COST_AND_ACCEPTANCE_REPORT.md) |
+| `Verified` | 62 | 架构、代码与自动化门禁全部闭环（**98/98 Pure .NET + 4/4 Go Gin+SQLite BFF + 10 维 Doctor + Unity EditMode 7/7 + PlayMode 3/3（含可交互旗舰 uGUI 样板）+ 真实 `Boot.unity` 与 `OrbitMergeFlagship.unity`**，0 豁免） |
+| `In Progress` | 0 | 全部可自动化架构与代码整改项（Batch A/B/C）已闭环 |
+| `Not Started` | 0 | 外部依赖/物理真机/真人计时边界已诚实单列于 [MODULE_COST_AND_ACCEPTANCE_REPORT.md](REPORTS/MODULE_COST_AND_ACCEPTANCE_REPORT.md) §5 |
 
 ---
 

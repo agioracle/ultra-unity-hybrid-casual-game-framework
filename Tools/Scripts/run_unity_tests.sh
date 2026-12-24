@@ -19,14 +19,14 @@ mkdir -p "$ISO_DIR"
 
 echo "=== Copying isolated Unity workspace to $ISO_DIR ==="
 rsync -a \
-  --exclude 'Library/' \
-  --exclude 'Temp/' \
-  --exclude 'Logs/' \
-  --exclude 'UserSettings/' \
-  --exclude '.git/' \
-  --exclude 'TargetPlatforms/' \
-  --exclude 'Server/' \
-  --exclude 'Samples/' \
+  --exclude '/Library/' \
+  --exclude '/Temp/' \
+  --exclude '/Logs/' \
+  --exclude '/UserSettings/' \
+  --exclude '/.git/' \
+  --exclude '/TargetPlatforms/' \
+  --exclude '/Server/' \
+  --exclude '/Samples/' \
   --exclude 'Tools/DotNet/**/bin/' \
   --exclude 'Tools/DotNet/**/obj/' \
   "$REPO_ROOT/" "$ISO_DIR/"
