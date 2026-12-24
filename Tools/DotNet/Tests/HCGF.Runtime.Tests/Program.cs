@@ -3,10 +3,13 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using Acme.BattlePass;
 using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Assets;
 using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
@@ -43,6 +46,10 @@ namespace HCGF.Runtime.Tests
             Run(nameof(LocalAssetService_CoalescingLeaseAndEviction), LocalAssetService_CoalescingLeaseAndEviction);
             Run(nameof(OperationTracer_CorrelatesByIdAndBoundsCapacity), OperationTracer_CorrelatesByIdAndBoundsCapacity);
             Run(nameof(SteadyState_ZeroGcAllocationAcross1000Frames), SteadyState_ZeroGcAllocationAcross1000Frames);
+            Run(nameof(M2_CapabilityReadiness_FivePlusOneStates_And_Gate), M2_CapabilityReadiness_FivePlusOneStates_And_Gate);
+            Run(nameof(M2_MultiProviderFanout_FaultIsolationSyncAndAsync), M2_MultiProviderFanout_FaultIsolationSyncAndAsync);
+            Run(nameof(M2_L3_BehavioralContracts_BucketStores_AssetAndScene), M2_L3_BehavioralContracts_BucketStores_AssetAndScene);
+            Run(nameof(M2_ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve), M2_ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -490,6 +497,179 @@ namespace HCGF.Runtime.Tests
             public void OnEnter(DummyCtx c) { }
             public void OnTick(DummyCtx c, float dt) { }
             public void OnExit(DummyCtx c) { }
+        }
+
+        private sealed class LegacyBattlePassV1Model : ISaveableModel
+        {
+            public string SaveKey => BattlePassSaveModel.Key;
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.HotProgress;
+            public int SeasonId { get; set; } = 3;
+            public int Xp { get; set; } = 250;
+            public void ResetToDefault() { SeasonId = 1; Xp = 0; }
+            public void Serialize(IBufferWriter<byte> w) { SaveBinaryIO.WriteInt32(w, SeasonId); SaveBinaryIO.WriteInt32(w, Xp); }
+            public void Deserialize(ReadOnlySpan<byte> p, int v) { }
+        }
+
+        private static void M2_CapabilityReadiness_FivePlusOneStates_And_Gate()
+        {
+            var svc = new CapabilityReadinessService();
+            Assert(svc.GetModuleState("unseen.mod") == ModuleLifecycleState.Available, "Expected Available");
+
+            svc.RegisterKnownInstalled("opt.mod");
+            Assert(svc.GetModuleState("opt.mod") == ModuleLifecycleState.Installed, "Expected Installed");
+
+            svc.SeedFromBootstrap(new[] { "hcgf.runtime.core", "acme.battlepass" }, new[] { "disabled.mod" });
+            Assert(svc.GetModuleState("hcgf.runtime.core") == ModuleLifecycleState.Registered, "Expected Registered");
+            Assert(svc.GetModuleState("disabled.mod") == ModuleLifecycleState.Deactivated, "Expected Deactivated");
+
+            var gateOpen = false;
+            svc.BindCapability<ISaveService>("hcgf.runtime.core", () => gateOpen);
+            svc.BindCapability<IBattlePassService>("disabled.mod");
+
+            Assert(!svc.QueryCapability<ISaveService>().IsOperational, "Registered must not be operational yet");
+            svc.MarkAllRegisteredReady();
+            Assert(svc.GetModuleState("hcgf.runtime.core") == ModuleLifecycleState.Ready, "Expected Ready");
+            Assert(!svc.QueryCapability<ISaveService>().IsOperational, "Closed runtime gate must block operational readiness");
+
+            gateOpen = true;
+            Assert(svc.QueryCapability<ISaveService>().IsOperational, "Open gate on Ready must be operational");
+            svc.MarkAllReadyEnabled();
+            Assert(svc.GetModuleState("hcgf.runtime.core") == ModuleLifecycleState.Enabled, "Expected Enabled");
+
+            var deactStatus = svc.QueryCapability<IBattlePassService>();
+            Assert(deactStatus.State == ModuleLifecycleState.Deactivated && !deactStatus.IsOperational, "Expected Deactivated status");
+        }
+
+        private static void M2_MultiProviderFanout_FaultIsolationSyncAndAsync()
+        {
+            var called = new List<string>();
+            var errors = new List<string>();
+            var providers = new Action[]
+            {
+                () => called.Add("p1"),
+                () => throw new InvalidOperationException("p2_boom"),
+                () => called.Add("p3")
+            };
+
+            var okCount = MultiProviderFanout.InvokeEach(providers, p => p(), (p, ex) => errors.Add(ex.Message));
+            Assert(okCount == 2 && called.Count == 2 && called[0] == "p1" && called[1] == "p3", "Sync fanout must isolate p2 failure");
+            Assert(errors.Count == 1 && errors[0] == "p2_boom", "Expected captured p2 error");
+
+            called.Clear();
+            errors.Clear();
+            var asyncOk = MultiProviderFanout.InvokeEachAsync(
+                providers,
+                (p, ct) => { p(); return UniTask.CompletedTask; },
+                (p, ex) => errors.Add(ex.Message)).GetAwaiter().GetResult();
+            Assert(asyncOk == 2 && called.Count == 2 && errors.Count == 1, "Async fanout must isolate p2 failure");
+        }
+
+        private static void M2_L3_BehavioralContracts_BucketStores_AssetAndScene()
+        {
+            // Verify identical L3 contract across BOTH InMemoryBucketStore AND FileBucketStore
+            VerifyBucketStoreContract(new InMemoryBucketStore());
+
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-ultra-l3-" + Guid.NewGuid().ToString("N"));
+            try { VerifyBucketStoreContract(new FileBucketStore(tmp)); }
+            finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
+
+            // SceneService contract: duplicate additive rejected, single resets set, shutdown rejects new loads
+            var scene = new LocalSceneService();
+            scene.LoadSceneAsync("Boot", SceneLoadMode.Single).GetAwaiter().GetResult();
+            scene.LoadSceneAsync("HUD", SceneLoadMode.Additive).GetAwaiter().GetResult();
+            var dupThrown = false;
+            try { scene.LoadSceneAsync("HUD", SceneLoadMode.Additive).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { dupThrown = true; }
+            Assert(dupThrown, "Duplicate additive scene load must throw");
+            scene.UnloadSceneAsync("HUD").GetAwaiter().GetResult();
+            scene.ShutdownAsync().GetAwaiter().GetResult();
+            var shutdownThrown = false;
+            try { scene.LoadSceneAsync("Next", SceneLoadMode.Single).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { shutdownThrown = true; }
+            Assert(shutdownThrown, "Load after ShutdownAsync must throw");
+        }
+
+        private static void VerifyBucketStoreContract(ISaveBucketStore store)
+        {
+            const string owner = "l3_owner";
+            Assert(store.ReadSlotBytes(owner, SaveBucket.HotProgress, 0) == null, "Fresh slot must be null");
+
+            var data0 = new byte[] { 1, 2, 3, 4 };
+            var data1 = new byte[] { 9, 8, 7 };
+            Assert(store.WriteSlotBytes(owner, SaveBucket.HotProgress, 0, data0) == BucketWriteOutcome.Succeeded, "Slot 0 write failed");
+            Assert(store.WriteSlotBytes(owner, SaveBucket.HotProgress, 1, data1) == BucketWriteOutcome.Succeeded, "Slot 1 write failed");
+
+            var read0 = store.ReadSlotBytes(owner, SaveBucket.HotProgress, 0);
+            var read1 = store.ReadSlotBytes(owner, SaveBucket.HotProgress, 1);
+            Assert(read0 != null && read0.Length == 4 && read0[3] == 4, "Slot 0 mismatch");
+            Assert(read1 != null && read1.Length == 3 && read1[0] == 9, "Slot 1 mismatch");
+
+            var overwrite = new byte[] { 42, 43 };
+            Assert(store.WriteSlotBytes(owner, SaveBucket.HotProgress, 0, overwrite) == BucketWriteOutcome.Succeeded, "Overwrite failed");
+            var readOver = store.ReadSlotBytes(owner, SaveBucket.HotProgress, 0);
+            Assert(readOver != null && readOver.Length == 2 && readOver[0] == 42, "Overwrite read mismatch");
+
+            store.DeleteScope(owner);
+            Assert(store.ReadSlotBytes(owner, SaveBucket.HotProgress, 0) == null, "DeleteScope must clear slots");
+        }
+
+        private static void M2_ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve()
+        {
+            var store = new InMemoryBucketStore();
+            var session = CreateSignedInSession("bp_player");
+
+            // 1. Seed a legacy v1 BattlePass save payload
+            var legacy = new LegacyBattlePassV1Model();
+            var sLegacy = new ShardedSaveService(store, session, new ISaveableModel[] { legacy });
+            sLegacy.LoadForCurrentSession();
+            using (var b = sLegacy.BeginBatch(SaveBucket.HotProgress))
+            {
+                legacy.SeasonId = 4;
+                legacy.Xp = 220;
+                b.MarkDirty(legacy);
+                Assert(sLegacy.Commit(b).Succeeded, "Legacy v1 commit failed");
+            }
+
+            // 2. Load v2 BattlePass with its own migrator, WITHOUT any Economy module (optionalFulfillment == null)
+            var bpModel = new BattlePassSaveModel();
+            var claims = new LocalClaimLedgerModel();
+            var sV2 = new ShardedSaveService(
+                store, session,
+                new ISaveableModel[] { bpModel, claims },
+                new ISaveMigrator[] { new BattlePassV1ToV2Migrator() });
+            sV2.LoadForCurrentSession();
+            Assert(bpModel.SeasonId == 4 && bpModel.Xp == 220, $"v1->v2 migration failed: s={bpModel.SeasonId}, xp={bpModel.Xp}");
+
+            var bpNoEcon = new BattlePassService(bpModel, sV2, claims, optionalFulfillment: null);
+            Assert(bpNoEcon.CurrentTier == 2, "Expected tier 2");
+            Assert(bpNoEcon.ClaimTier(1, OperationId.Compose("bp", "t1")).Succeeded, "Standalone claim tier 1 failed");
+            Assert(bpNoEcon.IsTierClaimed(1), "Tier 1 should be claimed");
+
+            // 3. Re-run WITH optional Economy fulfillment port -> tier 2 grants 100 coins atomically
+            var wallet = new CounterModel("wallet.coins", SaveBucket.HotProgress, 1);
+            var sEcon = new ShardedSaveService(store, session, new ISaveableModel[] { bpModel, claims, wallet });
+            sEcon.LoadForCurrentSession();
+            var bpWithEcon = new BattlePassService(bpModel, sEcon, claims, new CounterFulfillmentPort(wallet));
+            Assert(bpWithEcon.ClaimTier(2, OperationId.Compose("bp", "t2")).Succeeded, "Economy claim tier 2 failed");
+            Assert(wallet.Value == 100 && bpWithEcon.IsTierClaimed(2), "Expected 100 coins granted for tier 2");
+
+            // 4. Safe Deactivation: reload WITHOUT BattlePassSaveModel, mutate unrelated wallet, commit
+            var walletOnly = new CounterModel("wallet.coins", SaveBucket.HotProgress, 1);
+            var claimsOnly = new LocalClaimLedgerModel();
+            var sDeact = new ShardedSaveService(store, session, new ISaveableModel[] { walletOnly, claimsOnly });
+            sDeact.LoadForCurrentSession();
+            CommitValue(sDeact, walletOnly, 999);
+
+            // 5. Reactivate BattlePass: Season 4, XP 220, Tiers 1 & 2 MUST still be intact!
+            var bpRe = new BattlePassSaveModel();
+            var walletRe = new CounterModel("wallet.coins", SaveBucket.HotProgress, 1);
+            var claimsRe = new LocalClaimLedgerModel();
+            var sRe = new ShardedSaveService(store, session, new ISaveableModel[] { bpRe, walletRe, claimsRe });
+            sRe.LoadForCurrentSession();
+            var bpAfter = new BattlePassService(bpRe, sRe, claimsRe);
+            Assert(bpAfter.SeasonId == 4 && bpAfter.CurrentXp == 220 && bpAfter.IsTierClaimed(1) && bpAfter.IsTierClaimed(2) && walletRe.Value == 999,
+                "Deactivated third-party BattlePass save data was not preserved verbatim!");
         }
 
         private static void Run(string name, Action test)

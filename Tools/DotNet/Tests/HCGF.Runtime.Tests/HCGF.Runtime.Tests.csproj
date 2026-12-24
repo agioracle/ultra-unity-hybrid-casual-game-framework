@@ -12,5 +12,6 @@
     <ProjectReference Include="../../HCGF.Kernel/HCGF.Kernel.csproj" />
     <ProjectReference Include="../../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
     <ProjectReference Include="../../HCGF.Runtime.PureVerify/HCGF.Runtime.PureVerify.csproj" />
+    <Compile Include="../../../Verification/ExternalFixtures/com.acme.hcgf.battlepass/Runtime/AcmeBattlePassModule.cs" Link="ExternalFixtures/AcmeBattlePassModule.cs" />
   </ItemGroup>
 </Project>

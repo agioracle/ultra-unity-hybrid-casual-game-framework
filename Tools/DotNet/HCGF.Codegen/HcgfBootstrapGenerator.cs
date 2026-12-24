@@ -22,6 +22,7 @@ namespace HCGF.Codegen
         private const string ModuleDescAttr = "HCGF.Contracts.Modules.HcgfModuleDescriptorAttribute";
         private const string ProviderDescAttr = "HCGF.Contracts.Modules.HcgfProviderDescriptorAttribute";
         private const string SelectProviderAttr = "HCGF.Contracts.Modules.HcgfSelectProviderAttribute";
+        private const string DeactivateModuleAttr = "HCGF.Contracts.Modules.HcgfDeactivateModuleAttribute";
         private const string CapabilityAttr = "HCGF.Contracts.Modules.HcgfCapabilityAttribute";
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -105,9 +106,11 @@ namespace HCGF.Codegen
             }
 
             var selections = new Dictionary<string, List<(string ProviderId, int Priority)>>(StringComparer.Ordinal);
+            var deactivatedIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var attr in compilation.Assembly.GetAttributes())
             {
-                if (attr.AttributeClass?.ToDisplayString() == SelectProviderAttr &&
+                var attrName = attr.AttributeClass?.ToDisplayString();
+                if (attrName == SelectProviderAttr &&
                     attr.ConstructorArguments.Length >= 2 &&
                     attr.ConstructorArguments[0].Value is INamedTypeSymbol contract &&
                     attr.ConstructorArguments[1].Value is string providerId)
@@ -121,7 +124,26 @@ namespace HCGF.Codegen
                     }
                     list.Add((providerId, priority));
                 }
+                else if (attrName == DeactivateModuleAttr &&
+                    attr.ConstructorArguments.Length >= 1 &&
+                    attr.ConstructorArguments[0].Value is string deactId &&
+                    !string.IsNullOrWhiteSpace(deactId))
+                {
+                    deactivatedIds.Add(deactId);
+                }
             }
+
+            // Safely deactivate requested modules before capability satisfaction & topological install
+            var activeModules = new List<ModuleInfo>(modules.Count);
+            var activeDeactivated = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var m in modules)
+            {
+                if (deactivatedIds.Contains(m.Id))
+                    activeDeactivated.Add(m.Id);
+                else
+                    activeModules.Add(m);
+            }
+            modules = activeModules;
 
             var providersByContract = providers
                 .GroupBy(p => p.Contract.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), StringComparer.Ordinal)
@@ -253,7 +275,7 @@ namespace HCGF.Codegen
             // 5. Granular module-level Kahn topological sort (Requires -> Provides) with HCGF013 cycle detection
             var sortedModules = TopologicalSortModules(spc, modules, moduleProvidersByCapability);
 
-            EmitBootstrapClass(spc, winningProviders, sortedModules, windowManifests);
+            EmitBootstrapClass(spc, winningProviders, sortedModules, activeDeactivated, windowManifests);
         }
 
         private static List<ModuleInfo> TopologicalSortModules(
@@ -354,6 +376,7 @@ namespace HCGF.Codegen
             SourceProductionContext spc,
             List<ProviderInfo> winningProviders,
             List<ModuleInfo> sortedModules,
+            SortedSet<string> deactivatedModules,
             List<string> windowManifests)
         {
             // Instantiate ONLY manifests that actually have a winning provider or an active module
@@ -371,11 +394,18 @@ namespace HCGF.Codegen
             sb.AppendLine("    public static class HcgfGeneratedBootstrap");
             sb.AppendLine("    {");
 
-            // Registered module IDs metadata for 5-state lifecycle inspection
+            // Registered & Deactivated module IDs metadata for 5+1 lifecycle inspection
             sb.AppendLine("        public static readonly string[] RegisteredModuleIds = new string[]");
             sb.AppendLine("        {");
             foreach (var m in sortedModules)
                 sb.AppendLine($"            \"{Escape(m.Id)}\",");
+            sb.AppendLine("        };");
+            sb.AppendLine();
+
+            sb.AppendLine("        public static readonly string[] DeactivatedModuleIds = new string[]");
+            sb.AppendLine("        {");
+            foreach (var id in deactivatedModules)
+                sb.AppendLine($"            \"{Escape(id)}\",");
             sb.AppendLine("        };");
             sb.AppendLine();
 

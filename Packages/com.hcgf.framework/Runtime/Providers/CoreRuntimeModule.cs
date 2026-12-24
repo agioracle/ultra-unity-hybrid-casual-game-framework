@@ -85,6 +85,7 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(ILocalClaimLedger))]
     [HcgfProvidesCapability(typeof(IMemoryPressureService))]
     [HcgfProvidesCapability(typeof(IOperationTracer))]
+    [HcgfProvidesCapability(typeof(IModuleReadinessRegistry))]
     internal sealed class CoreRuntimeModule : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -92,6 +93,7 @@ namespace HCGF.Runtime.Providers
             registrar.RegisterSingleton<RuntimeSystemClock, IClock>();
             registrar.RegisterSingletonAsSelfAnd<StructEventBus, IEventBus>();
             registrar.RegisterSingletonAsSelfAnd<PlayerSessionService, IPlayerSession>();
+            registrar.RegisterSingletonAsSelfAnd<CapabilityReadinessService, IModuleReadinessRegistry>();
             registrar.RegisterSingletonAsSelfAnd<LocalClaimLedgerModel, ISaveableModel, ILocalClaimLedger>();
             registrar.RegisterSingletonAsSelfAnd<CommercialPendingGrantsModel, ISaveableModel>();
 

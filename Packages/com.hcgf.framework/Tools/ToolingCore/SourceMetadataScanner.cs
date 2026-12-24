@@ -52,9 +52,18 @@ namespace HCGF.Tooling.Core
 
         public static List<ScannedModuleInfo> ScanModules(string projectRoot)
         {
+            return ScanModulesFromFiles(projectRoot, EnumerateCandidateFiles(projectRoot).ToList());
+        }
+
+        public static List<ScannedModuleInfo> ScanModulesInDirectory(string projectRoot, string rootDir)
+        {
+            return ScanModulesFromFiles(projectRoot, EnumerateCandidateFilesInDirectory(rootDir).ToList());
+        }
+
+        private static List<ScannedModuleInfo> ScanModulesFromFiles(string projectRoot, List<string> files)
+        {
             var results = new List<ScannedModuleInfo>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var files = EnumerateCandidateFiles(projectRoot).ToList();
             var constStrings = BuildConstStringTable(files);
 
             foreach (var cs in files)
@@ -94,6 +103,52 @@ namespace HCGF.Tooling.Core
             return results.OrderBy(r => r.Id, StringComparer.Ordinal).ToList();
         }
 
+        public static List<ScannedProviderInfo> ScanProviders(string projectRoot)
+        {
+            return ScanProvidersFromFiles(projectRoot, EnumerateCandidateFiles(projectRoot));
+        }
+
+        public static List<ScannedProviderInfo> ScanProvidersInDirectory(string projectRoot, string rootDir)
+        {
+            return ScanProvidersFromFiles(projectRoot, EnumerateCandidateFilesInDirectory(rootDir));
+        }
+
+        private static List<ScannedProviderInfo> ScanProvidersFromFiles(string projectRoot, IEnumerable<string> files)
+        {
+            var results = new List<ScannedProviderInfo>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var cs in files)
+            {
+                var text = File.ReadAllText(cs);
+                if (text.IndexOf("[HcgfProvider(", StringComparison.Ordinal) < 0) continue;
+
+                var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, cs));
+                foreach (var hit in ExtractAttributeCalls(text, "[HcgfProvider("))
+                {
+                    var id = ExtractQuotedProp(hit.Args, "Id");
+                    var contract = ExtractTypeofProp(hit.Args, "Contract");
+                    var kind = ExtractEnumProp(hit.Args, "Kind") ?? "Production";
+                    if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(contract) && seen.Add(contract + "|" + id))
+                        results.Add(new ScannedProviderInfo(contract, id, kind, rel));
+                }
+            }
+
+            return results.OrderBy(r => r.ContractName, StringComparer.Ordinal).ThenBy(r => r.ProviderId, StringComparer.Ordinal).ToList();
+        }
+
+        private static IEnumerable<string> EnumerateCandidateFilesInDirectory(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) yield break;
+            foreach (var cs in Directory.GetFiles(dir, "*.cs", SearchOption.AllDirectories))
+            {
+                var norm = cs.Replace('\\', '/');
+                if (norm.IndexOf("/Tests/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (norm.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (norm.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                yield return cs;
+            }
+        }
+
         private static Dictionary<string, string> BuildConstStringTable(List<string> files)
         {
             var table = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -131,29 +186,6 @@ namespace HCGF.Tooling.Core
             if (constStrings.TryGetValue(expr, out var resolved))
                 return resolved;
             return expr.Trim('"');
-        }
-
-        public static List<ScannedProviderInfo> ScanProviders(string projectRoot)
-        {
-            var results = new List<ScannedProviderInfo>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var cs in EnumerateCandidateFiles(projectRoot))
-            {
-                var text = File.ReadAllText(cs);
-                if (text.IndexOf("[HcgfProvider(", StringComparison.Ordinal) < 0) continue;
-
-                var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, cs));
-                foreach (var hit in ExtractAttributeCalls(text, "[HcgfProvider("))
-                {
-                    var id = ExtractQuotedProp(hit.Args, "Id");
-                    var contract = ExtractTypeofProp(hit.Args, "Contract");
-                    var kind = ExtractEnumProp(hit.Args, "Kind") ?? "Production";
-                    if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(contract) && seen.Add(contract + "|" + id))
-                        results.Add(new ScannedProviderInfo(contract, id, kind, rel));
-                }
-            }
-
-            return results.OrderBy(r => r.ContractName, StringComparer.Ordinal).ThenBy(r => r.ProviderId, StringComparer.Ordinal).ToList();
         }
 
         private static IEnumerable<(int Index, int EndIndex, string Args)> ExtractAttributeCalls(string text, string prefix)

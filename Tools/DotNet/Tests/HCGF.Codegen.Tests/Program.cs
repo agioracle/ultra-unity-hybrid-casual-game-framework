@@ -40,6 +40,9 @@ namespace HCGF.Codegen.Tests
             Run(nameof(HCGF012_ModuleMissingParameterlessCtorForbidden), HCGF012_ModuleMissingParameterlessCtorForbidden);
             Run(nameof(Benchmark_1001Files_IncrementalStageA_Under150ms), Benchmark_1001Files_IncrementalStageA_Under150ms);
             Run(nameof(L4_MinimalOfflineZeroTax_RealRuntimeStageAB_And_ZeroOptionalLeaks), L4_MinimalOfflineZeroTax_RealRuntimeStageAB_And_ZeroOptionalLeaks);
+            Run(nameof(M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006), M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006);
+            Run(nameof(M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004), M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004);
+            Run(nameof(M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling), M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -426,6 +429,101 @@ namespace Minimal.Bootstrap
             {
                 Assert(!genSrc.Contains(forbidden), $"Minimal Offline zero-tax violation: generated bootstrap referenced '{forbidden}'");
             }
+        }
+
+        private static void M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006()
+        {
+            var modAsm = CompileWithStageA("Test.Deact", @"
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Economy;
+[assembly: HcgfModuleAssembly]
+namespace Test.Deact
+{
+    [HcgfModule(Id = ""mod.sup"", Order = 10)]
+    [HcgfProvidesCapability(typeof(IRewardFulfillmentPort))]
+    internal sealed class Sup : IHcgfModuleInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+
+    [HcgfModule(Id = ""mod.leaf"", Order = 20)]
+    [HcgfRequiresCapability(typeof(IRewardFulfillmentPort))]
+    internal sealed class Leaf : IHcgfModuleInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+}");
+
+            // Case 1: Deactivating leaf module succeeds, emits DeactivatedModuleIds, skips installing mod.leaf
+            var (okSrc, okDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+[assembly: HcgfDeactivateModule(""mod.leaf"", ""feature_off"")]
+", new[] { modAsm }, new[] { "UNITY_EDITOR" });
+            AssertNoErrors(okDiags);
+            Assert(okSrc.Contains("DeactivatedModuleIds") && okSrc.Contains("\"mod.leaf\""), "Missing mod.leaf in DeactivatedModuleIds");
+            Assert(!okSrc.Contains("TryInstallModule(\"mod.leaf\""), "Deactivated mod.leaf must not be installed");
+            Assert(okSrc.Contains("TryInstallModule(\"mod.sup\""), "Active mod.sup must still be installed");
+
+            // Case 2: Deactivating supplier while consumer stays active MUST fail with HCGF006
+            var (_, badDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+[assembly: HcgfDeactivateModule(""mod.sup"")]
+", new[] { modAsm }, new[] { "UNITY_EDITOR" });
+            AssertHasDiag(badDiags, "HCGF006");
+        }
+
+        private static void M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004()
+        {
+            var multiAsm = CompileWithStageA("Test.MultiAnalytics", @"
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Analytics;
+[assembly: HcgfProviderAssembly]
+namespace Test.MultiAnalytics
+{
+    [HcgfProvider(Contract = typeof(IAnalyticsSink), Id = ""sink.a"", Order = 10)]
+    internal sealed class SinkA : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+
+    [HcgfProvider(Contract = typeof(IAnalyticsSink), Id = ""sink.b"", Order = 20)]
+    internal sealed class SinkB : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+}");
+            var (genSrc, diags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+", new[] { multiAsm }, new[] { "UNITY_ANDROID" });
+            AssertNoErrors(diags);
+            Assert(genSrc.Contains("TryInstallProvider(\"sink.a\""), "Expected sink.a");
+            Assert(genSrc.Contains("TryInstallProvider(\"sink.b\""), "Expected sink.b");
+        }
+
+        private static void M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.framework/Runtime")))
+                dir = dir.Parent;
+            Assert(dir != null, "Could not locate repo root");
+            var repoRoot = dir.FullName;
+
+            // 1. Compile real HCGF.Runtime via Stage A
+            var rtFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), "*.cs", SearchOption.AllDirectories);
+            var rtComp = CSharpCompilation.Create("HCGF.Runtime",
+                rtFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
+                BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(rtComp, out var rtOut, out var rtDiags);
+            AssertNoErrors(rtDiags);
+            using var rtMs = new MemoryStream();
+            Assert(rtOut.Emit(rtMs).Success, "HCGF.Runtime emit failed");
+            var rtRef = MetadataReference.CreateFromImage(rtMs.ToArray());
+
+            // 2. Compile real external third-party com.acme.hcgf.battlepass via Stage A (0 framework edits, 0 Economy!)
+            var bpPath = Path.Combine(repoRoot, "Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass/Runtime/AcmeBattlePassModule.cs");
+            var bpRef = CompileWithStageA("Acme.BattlePass", File.ReadAllText(bpPath));
+
+            // 3. Stage B Bootstrap referencing ONLY Kernel + Contracts + Runtime + Acme.BattlePass
+            var (genSrc, bootDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+", new[] { rtRef, bpRef }, new[] { "UNITY_ANDROID" });
+            AssertNoErrors(bootDiags);
+
+            var idxCore = genSrc.IndexOf("TryInstallModule(\"hcgf.runtime.core\"", StringComparison.Ordinal);
+            var idxBp = genSrc.IndexOf("TryInstallModule(\"acme.battlepass\"", StringComparison.Ordinal);
+            Assert(idxCore > 0 && idxBp > idxCore, $"Expected hcgf.runtime.core installed before acme.battlepass:\n{genSrc}");
         }
 
         private static MetadataReference CompileWithStageA(string asmName, string source)

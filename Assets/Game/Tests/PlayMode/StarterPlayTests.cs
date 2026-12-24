@@ -1,6 +1,8 @@
 using System.Collections;
 using Game.Bootstrap;
 using Game.Features.Starter;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using NUnit.Framework;
 using UnityEngine;
@@ -29,6 +31,10 @@ namespace Game.Tests.PlayMode
                     yield return null;
 
                 Assert.IsTrue(entry.FirstInteractiveReached, "GameEntry did not reach FirstInteractive.");
+
+                var readiness = scope.Container.Resolve<IModuleReadinessRegistry>();
+                Assert.AreEqual(ModuleLifecycleState.Enabled, readiness.GetModuleState("hcgf.runtime.core"));
+                Assert.IsTrue(readiness.QueryCapability<ISaveService>().IsOperational);
 
                 var useCase = scope.Container.Resolve<StarterSessionUseCase>();
                 var startLevel = useCase.CurrentLevel;

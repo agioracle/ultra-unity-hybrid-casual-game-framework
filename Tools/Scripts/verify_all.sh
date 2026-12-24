@@ -69,6 +69,13 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -analyzer:"$ANALYZER_DLL" \
       -out:"$TMP_OUT/Game.Core.dll" $GAMECORE_SRCS
   fi
+
+  ACME_BP_SRCS=$(find "$REPO_ROOT/Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass/Runtime" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$ACME_BP_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/Acme.BattlePass.dll" $ACME_BP_SRCS
+  fi
   echo "  [OK] Unity netstandard2.1 assemblies compiled with 0 warnings."
 else
   echo "=== [2/5] Unity netstandard2.1 compilation skipped (M0 mode) ==="

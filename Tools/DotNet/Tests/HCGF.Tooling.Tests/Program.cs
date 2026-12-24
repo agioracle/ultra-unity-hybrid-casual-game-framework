@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HCGF.Tooling.Core;
+using HCGF.Tooling.Core.Modules;
 
 namespace HCGF.Tooling.Tests
 {
@@ -18,6 +19,7 @@ namespace HCGF.Tooling.Tests
             Run(nameof(Ownership_CurrentRepoGeneratedFilesPassAudit), Ownership_CurrentRepoGeneratedFilesPassAudit);
             Run(nameof(Scanner_FindsCoreRuntimeModuleAndDefaultProviders), Scanner_FindsCoreRuntimeModuleAndDefaultProviders);
             Run(nameof(LockManifest_GenerateVerifyAndDetectManualTampering), LockManifest_GenerateVerifyAndDetectManualTampering);
+            Run(nameof(M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover), M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -80,6 +82,86 @@ namespace HCGF.Tooling.Tests
             {
                 if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
             }
+        }
+
+        private static void M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover()
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-ultra-m2-eng-" + Guid.NewGuid().ToString("N"));
+            var extBattlePass = Path.Combine(RepoRoot, "Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass");
+            try
+            {
+                // Stage an isolated copy of minimal project files + Packages/com.hcgf.framework/Runtime
+                CopyFile(RepoRoot, tmp, "Packages/manifest.json");
+                CopyFile(RepoRoot, tmp, "Assets/Game/Bootstrap/Game.Bootstrap.asmdef");
+                CopyFile(RepoRoot, tmp, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/package.json");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/HCGF.Runtime.asmdef");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Save/LocalClaimLedgerModel.cs");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Save/TwoPhaseCommercialReconciler.cs");
+                ProjectLockManager.GenerateAndWriteAll(tmp);
+
+                var extra = new[] { extBattlePass };
+
+                // 1. Generic catalog discovers BOTH core and third-party Scenario D package with zero hardcoding
+                var cat0 = ModuleCatalogDiscovery.Discover(tmp, extra);
+                Assert(cat0.Modules.Any(m => m.Id == "hcgf.runtime.core" && m.State == "Registered"), "Expected core Registered");
+                Assert(cat0.Modules.Any(m => m.Id == "acme.battlepass" && m.State == "Available"), "Expected acme.battlepass Available");
+
+                // 2. Plan & apply install of external third-party Scenario D package
+                var installPlan = ModulePlanEngine.PlanInstall(tmp, new[] { "acme.battlepass" }, extra);
+                Assert(installPlan.CanApply, "Install plan blocked: " + string.Join("; ", installPlan.Blockers));
+                Assert(installPlan.AddedAssemblyRefs.Contains("Acme.BattlePass"), "Expected Acme.BattlePass ref");
+                Assert(installPlan.AddedManifestPackages.ContainsKey("com.acme.hcgf.battlepass"), "Expected UPM manifest package entry");
+
+                // Wrong preview token MUST be rejected
+                var wrongExec = TransactionalPlanExecutor.Apply(tmp, installPlan, "plan-deadbeef");
+                Assert(!wrongExec.Succeeded, "Wrong preview token must fail");
+
+                // Correct preview token succeeds and updates asmdef + manifest + lock
+                var okExec = TransactionalPlanExecutor.Apply(tmp, installPlan, installPlan.PreviewToken);
+                Assert(okExec.Succeeded, "Install apply failed: " + okExec.Error);
+                Assert(File.ReadAllText(Path.Combine(tmp, "Assets/Game/Bootstrap/Game.Bootstrap.asmdef")).Contains("Acme.BattlePass"), "Bootstrap asmdef not updated");
+                Assert(File.ReadAllText(Path.Combine(tmp, "Packages/manifest.json")).Contains("com.acme.hcgf.battlepass"), "manifest.json not updated");
+                Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity broken after install");
+
+                // 3. Removing a module with persisted SaveSchemas without --confirm-data-impact MUST be blocked
+                var blockedRem = ModulePlanEngine.PlanRemove(tmp, "acme.battlepass", confirmDataImpact: false, extra);
+                Assert(!blockedRem.CanApply && blockedRem.Blockers.Any(b => b.Contains("acme.battlepass.state")), "Expected save-data impact blocker");
+
+                // 4. Core module cannot be deactivated
+                var coreDeact = ModulePlanEngine.PlanDeactivate(tmp, "hcgf.runtime.core", extra);
+                Assert(!coreDeact.CanApply, "Core module deactivation must be blocked");
+
+                // 5. Safe Deactivate succeeds, preserves save key warning, writes [HcgfDeactivateModule], state becomes Deactivated
+                var deactPlan = ModulePlanEngine.PlanDeactivate(tmp, "acme.battlepass", extra);
+                Assert(deactPlan.CanApply && deactPlan.PreservedSaveKeys.Contains("acme.battlepass.state"), "Expected preserved save key in deactivate plan");
+                var deactExec = TransactionalPlanExecutor.Apply(tmp, deactPlan, deactPlan.PreviewToken);
+                Assert(deactExec.Succeeded, "Deactivate apply failed: " + deactExec.Error);
+
+                var catDeact = ModuleCatalogDiscovery.Discover(tmp, extra);
+                Assert(catDeact.Modules.Any(m => m.Id == "acme.battlepass" && m.State == "Deactivated"), "Expected Deactivated state");
+                Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity broken after deactivate");
+
+                // 6. Transactional Recover rolls back deactivation cleanly back to Registered!
+                var rec = TransactionalPlanExecutor.RecoverLatest(tmp);
+                Assert(rec.Succeeded, "Recover failed: " + rec.Error);
+                var catRecovered = ModuleCatalogDiscovery.Discover(tmp, extra);
+                Assert(catRecovered.Modules.Any(m => m.Id == "acme.battlepass" && m.State == "Registered"), "Expected Registered state after RecoverLatest");
+                Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity broken after recover");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
+        private static void CopyFile(string srcRoot, string dstRoot, string rel)
+        {
+            var src = Path.Combine(srcRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+            var dst = Path.Combine(dstRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(dst));
+            File.Copy(src, dst, overwrite: true);
         }
 
         private static void Run(string name, Action test)

@@ -251,6 +251,53 @@ namespace HCGF.Contracts.Modules
         }
     }
 
+    /// <summary>
+    /// Safely deactivates an installed module at compile time without uninstalling its package or deleting its save data.
+    /// ShardedSaveService preserves the deactivated module's SaveKey payload verbatim until reactivated.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+    public sealed class HcgfDeactivateModuleAttribute : Attribute
+    {
+        public string ModuleId { get; }
+        public string Reason { get; }
+
+        public HcgfDeactivateModuleAttribute(string moduleId, string reason = null)
+        {
+            ModuleId = moduleId ?? string.Empty;
+            Reason = reason ?? string.Empty;
+        }
+    }
+
+    public readonly struct ModuleCapabilityStatus
+    {
+        public ModuleLifecycleState State { get; }
+        public bool IsOperational => State == ModuleLifecycleState.Ready || State == ModuleLifecycleState.Enabled;
+        public string ModuleId { get; }
+        public string Reason { get; }
+
+        public ModuleCapabilityStatus(ModuleLifecycleState state, string moduleId = null, string reason = null)
+        {
+            State = state;
+            ModuleId = moduleId ?? string.Empty;
+            Reason = reason ?? string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Unified runtime readiness query across the 5+1 module lifecycle states
+    /// (Available / Installed / Registered / Ready / Enabled / Deactivated).
+    /// Business code queries readiness by capability or module ID instead of scattered null checks.
+    /// </summary>
+    public interface IModuleReadinessRegistry
+    {
+        ModuleLifecycleState GetModuleState(string moduleId);
+        bool IsModuleOperational(string moduleId);
+        ModuleCapabilityStatus QueryCapability(Type capabilityContract);
+        ModuleCapabilityStatus QueryCapability<TCapability>() where TCapability : class;
+        System.Collections.Generic.IReadOnlyList<string> GetRegisteredModuleIds();
+        System.Collections.Generic.IReadOnlyList<string> GetDeactivatedModuleIds();
+    }
+
     public enum UILayer : byte
     {
         Background = 0,

@@ -67,17 +67,23 @@ namespace Game.Bootstrap
     public sealed class GameEntry : IAsyncStartable
     {
         private readonly StagedBootPipeline _pipeline;
+        private readonly CapabilityReadinessService _readiness;
 
         public bool FirstInteractiveReached => _pipeline.FirstInteractiveReached;
 
-        public GameEntry(StagedBootPipeline pipeline)
+        public GameEntry(StagedBootPipeline pipeline, CapabilityReadinessService readiness)
         {
             _pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
+            _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         }
 
         public async UniTask StartAsync(CancellationToken cancellation)
         {
+            _readiness.SeedFromBootstrap(HcgfGeneratedBootstrap.RegisteredModuleIds, HcgfGeneratedBootstrap.DeactivatedModuleIds);
+            _readiness.BindCapability<ISaveService>("hcgf.runtime.core");
             await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, cancellation);
+            _readiness.MarkAllRegisteredReady();
+            _readiness.MarkAllReadyEnabled();
             _pipeline.RunStage1BackgroundAsync(cancellation).Forget();
         }
     }

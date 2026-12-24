@@ -7,14 +7,14 @@
 > - `In Progress`：正在开发中。
 > - `Verified`：代码已落盘且通过对应最高验收层级（L1–L7）自动化测试或实测，无违规豁免。
 
-## 0. 当前状态统计总览（M0 + M1 退出态）
+## 0. 当前状态统计总览（M2 退出态）
 
 | 统计维度 | 数量 | 说明 |
 |---|---:|---|
 | 总需求条目 | 62 | 完整覆盖 27 章理想设计 + 参考项目全部迁移能力（由 `HCGF.BaselineGate` 自动校核） |
-| `Verified` | 11 | M0 + M1 退出门禁已通过 L1–L5/L6 全量自动化实测（含隔离 Unity EditMode 3/3 + PlayMode 2/2） |
-| `In Progress` | 10 | 跨 M1→M2/M3/M5 的需求（Roslyn/模块体系、热路径、生命周期、资产池、OperationTrace、统一工作台、反模式守卫） |
-| `Not Started` | 41 | 按 M2→M6 顺序垂直切片交付 |
+| `Verified` | 19 | M0 + M1 + M2 退出门禁已通过 L1–L6 全量自动化实测（55/55 Pure .NET + Unity EditMode 3/3 + PlayMode 2/2） |
+| `In Progress` | 6 | 跨阶段演进需求（热路径、生命周期、资产池、OperationTrace、统一工作台、反模式守卫） |
+| `Not Started` | 37 | 按 M3→M6 顺序垂直切片交付 |
 
 ---
 
@@ -25,16 +25,16 @@
 | `REQ-01.1` | 1.2 场景 A | 新人仅实现棋盘/规则/UI/关卡即可获得完整存档、资源、音频、广告能力 | M3 | `Not Started` | `Assets/Game` + `com.hcgf.framework` | L5 | `GATE-SCENARIO-A` |
 | `REQ-01.2` | 1.2 场景 B | 纯 IAA 上线后增装免广告、钻石、账号与云存档，原有玩法代码改动 = 0 | M4 | `Not Started` | `+ com.hcgf.commerce` + `kits.liveops/Economy` + `Server/hcgf-bff` | L5/L6 | `GATE-SCENARIO-B` |
 | `REQ-01.3` | 1.2 场景 C | 合成切换至放置/跑酷/解谜/动作等不同品类，运营与商业模块直接复用 | M6 | `Not Started` | `Tools/Verification/Consumers/*` | L4/L5 | `GATE-SCENARIO-C` |
-| `REQ-01.4` | 1.2 场景 D | 第三方独立开发、测试、发布通行证 UPM 包，游戏零改框架与工具直接安装 | M2 | `Not Started` | `Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass` | L2/L4 | `GATE-SCENARIO-D` |
+| `REQ-01.4` | 1.2 场景 D | 第三方独立开发、测试、发布通行证 UPM 包，游戏零改框架与工具直接安装 | M2 | `Verified` | `Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass` | L2/L4 | `GATE-SCENARIO-D` |
 | `REQ-02.1` | 2 整体架构 | 严格依赖拓扑：`Game.Core -> Kernel`、`Game.Features -> Core+Contracts(+UI)`、`Game.Bootstrap` 唯一组合根 | M1 | `Verified` | `Assets/Game/{Core,Features,Bootstrap}` + `HCGF.BaselineGate` | L1/L4 | `GATE-M1-ASMDEF` |
 | `REQ-02.2` | 2 整体架构 | 真实 Unity 运行时经 `GameLifetimeScope` + Roslyn 装配 + `GameEntry` + `StagedBootPipeline` 驱动，0 旁路 | M1 | `Verified` | `Assets/Game/Bootstrap` + `Boot.unity` | L5 | `GATE-M1-BOOT` |
 | `REQ-03.1` | 3.1 极简内核 | 纯内核（`OperationResult`/`ErrorCode`/`PlayerId`/`OperationId`/`IClock`/`TimeRange`/`Math`/`Random`/`Collections`）零引擎/零外部依赖 | M1 | `Verified` | `com.hcgf.framework/Kernel` | L1 | `GATE-KERNEL-PURE` |
 | `REQ-03.2` | 3.2 内核/运行时/可选分层 | 8 包黄金拓扑 + `Modules/*` 与领域包内所有 `.asmdef` `autoReferenced: false`，未选能力零编译与包体税 | M1 | `Verified` | `Packages/com.hcgf.*` + Minimal L4 测试 | L4 | `GATE-M1-MINIMAL-STRIP` |
-| `REQ-04.1` | 4.1 独立模块交付单元 | 官方模块采用 8 包分层 + 独立 opt-in `.asmdef` + 独立 `[HcgfModule]`；外部模块独立 UPM 包交付 | M1/M2 | `In Progress` | `Packages/com.hcgf.*` + `ExternalFixtures` | L4 | `GATE-M2-MODULE-PKG` |
-| `REQ-04.2` | 4.2 纯 C# 编译期模块声明（替代 JSON） | C# 强类型 Attribute（`[HcgfModule]`/`[HcgfProvider]`/`[HcgfRequiresCapability]`/`[HcgfProvidesCapability]`/`[HcgfModuleSave]`/`[HcgfModuleCategory]`）+ Roslyn 源生成为唯一真相 | M1/M2 | `In Progress` | `Contracts/Core` + `Tools/DotNet/HCGF.Codegen` | L2/L4 | `GATE-M2-ROSLYN-META` |
-| `REQ-04.3` | 4.3 能力依赖与多提供者 | 能力级依赖求解（统一 Provider + Module）；Single 1:1 切换与 Multiple 1:N 故障隔离扇出 + 行为契约测试 | M1/M2 | `In Progress` | `HCGF.Codegen` + 契约测试套 | L3/L4 | `GATE-M2-CAPABILITY` |
-| `REQ-04.4` | 4.4 五种模块状态 | 区分 `Available / Installed / Registered / Ready / Enabled` + `Deactivated` 安全停用；业务按操作查询就绪态 | M2 | `Not Started` | `HcgfGeneratedBootstrap.RegisteredModuleIds` + `ICapabilityReadiness` | L2/L4 | `GATE-M2-STATES` |
-| `REQ-04.5` | 4.5 构建期静态装配与通用工具引擎 | 模块粒度 `TryInstallModule` + Kahn 拓扑排序 + `HCGF013` 环检测 + 零特判通用安装计划器 | M1/M2 | `In Progress` | `HCGF.Codegen` + `ToolingCore/Modules` | L4 | `GATE-M2-PLANNER` |
+| `REQ-04.1` | 4.1 独立模块交付单元 | 官方模块采用 8 包分层 + 独立 opt-in `.asmdef` + 独立 `[HcgfModule]`；外部模块独立 UPM 包交付 | M1/M2 | `Verified` | `Packages/com.hcgf.*` + `ExternalFixtures` | L4 | `GATE-M2-MODULE-PKG` |
+| `REQ-04.2` | 4.2 纯 C# 编译期模块声明（替代 JSON） | C# 强类型 Attribute（`[HcgfModule]`/`[HcgfProvider]`/`[HcgfRequiresCapability]`/`[HcgfProvidesCapability]`/`[HcgfModuleSave]`/`[HcgfModuleCategory]`）+ Roslyn 源生成为唯一真相 | M1/M2 | `Verified` | `Contracts/Core` + `Tools/DotNet/HCGF.Codegen` | L2/L4 | `GATE-M2-ROSLYN-META` |
+| `REQ-04.3` | 4.3 能力依赖与多提供者 | 能力级依赖求解（统一 Provider + Module）；Single 1:1 切换与 Multiple 1:N 故障隔离扇出 + 行为契约测试 | M1/M2 | `Verified` | `HCGF.Codegen` + 契约测试套 | L3/L4 | `GATE-M2-CAPABILITY` |
+| `REQ-04.4` | 4.4 五种模块状态 | 区分 `Available / Installed / Registered / Ready / Enabled` + `Deactivated` 安全停用；业务按操作查询就绪态 | M2 | `Verified` | `HcgfGeneratedBootstrap.RegisteredModuleIds` + `IModuleReadinessRegistry` | L2/L4 | `GATE-M2-STATES` |
+| `REQ-04.5` | 4.5 构建期静态装配与通用工具引擎 | 模块粒度 `TryInstallModule` + Kahn 拓扑排序 + `HCGF013` 环检测 + 零特判通用安装计划器 | M1/M2 | `Verified` | `HCGF.Codegen` + `ToolingCore/Modules` | L4 | `GATE-M2-PLANNER` |
 | `REQ-05.1` | 5.1 清晰游戏目录 | 规范 v2 `Assets/Game` + `Assets/Art` + `Assets/Settings` 与 3 个默认业务程序集 | M1/M3 | `Not Started` | `Assets/` + `Create Game` 模板 | L4 | `GATE-M3-PROJECT-LAYOUT` |
 | `REQ-05.2` | 5.2 按功能垂直组织 | `Assets/Game/Features/<Feature>/` 自含脚本与专属 Prefab；复杂度随功能增长 | M3 | `Not Started` | `Assets/Game/Features/` + `Create Feature` | L5 | `GATE-M3-VERTICAL-SLICE` |
 | `REQ-05.3` | 5.3 程序集表达真实依赖 | 接入广告/支付/云存档后，`Game.Core` 仅引用 `HCGF.Kernel`，`Game.Features` 依赖不变 | M1/M4 | `Not Started` | `HCGF.BaselineGate` + 场景 B 回归 | L1/L4 | `GATE-M1-ASMDEF` |
@@ -54,7 +54,7 @@
 | `REQ-10.4` | 10.4 独立 IAP 订单生命周期与标准 Go BFF | 双协议族（Apple/Google 拉取 A + 微信米大师/抖音预下单回调 B）、切号隔离、退款撤销、标准 Go + Gin BFF（SQLite/PG） | M4 | `Not Started` | `com.hcgf.commerce/Runtime/Purchases` + `Server/hcgf-bff` | L2/L6 | `GATE-M4-IAP` |
 | `REQ-11.1` | 11 IAA→Hybrid 四阶段演进 | 原型→IAA→免广告 IAP→付费货币与 LiveOps 四阶段无痛增装；保持 App/微信/抖音平台内账号隔离与游客迁移 | M4 | `Not Started` | `com.hcgf.commerce` + 场景 B 端到端测试 | L4/L5/L6 | `GATE-SCENARIO-B` |
 | `REQ-12.1` | 12.1 完整双账本经济与背包恢复 | 多货币、普通/可堆叠/唯一实例/限时道具、原子组合扣费、动态容量上限与溢出、离线资源/体力恢复、双子账本（`free/paid`） | M4 | `Not Started` | `com.hcgf.kits.liveops/Economy` | L1/L2 | `GATE-M4-ECONOMY` |
-| `REQ-12.2` | 12.2 经济与运营模块解耦 | CheckIn/Quest/Offer/BattlePass 仅通过可选 `IRewardFulfillmentPort` 交互，0 Kit 编译互依，无金币游戏可独立使用 | M1/M2 | `Not Started` | `Contracts/Commerce` + `com.hcgf.kits.liveops` | L1/L4 | `GATE-M1-KIT-ISOLATION` |
+| `REQ-12.2` | 12.2 经济与运营模块解耦 | CheckIn/Quest/Offer/BattlePass 仅通过可选 `IRewardFulfillmentPort` 交互，0 Kit 编译互依，无金币游戏可独立使用 | M1/M2 | `Verified` | `Contracts/Commerce` + `com.hcgf.kits.liveops` | L1/L4 | `GATE-M1-KIT-ISOLATION` |
 | `REQ-12.3` | 12.3 经济流水与数值模拟诊断 | 每笔资产变动携带 `(Source, OperationId, PolicyVersion, Timestamp)`，提供编辑器经济流水查看与经济模型模拟 | M4/M5 | `Not Started` | `kits.liveops/Economy` + `Studio/Diagnostics` | L5 | `GATE-M5-ECON-DIAG` |
 | `REQ-13.1` | 13.1 单一配置源与 Luban/JSON 导出管线 | 支持 `None / JSON / Excel(Luban)` 单一源（含多语言与 `c`/`s`/`c,s` 投影），纯 C# 编排调用 `Luban.dll`（零 Python/`openpyxl`）+ 跨表 `ref` 校验 + 纯 POCO（`noEngineReferences: true`）+ `--check` 漂移校验 + `IConfigService` 原子加载与 `ILocalizationService` 回退 | M3 | `Not Started` | `Modules/Config` + `ToolingCore/ConfigPipeline` + `Tools/Templates/ConfigSource` | L2/L5 | `GATE-M3-CONFIG` |
 | `REQ-13.2` | 13.2 五层远端配置、实验与快照 | Static / Remote / Experiment / SessionSnapshot / EmergencySwitch，拒收 `NaN`/`Infinity`/空白键，类型范围校验与回退 | M3 | `Not Started` | `Modules/Config/Remote` | L2 | `GATE-M3-REMOTE-CFG` |
@@ -71,7 +71,7 @@
 | `REQ-16.2` | 16.2 操作级诊断（Operation Trace） | 按 `OperationId` 串联全链路阶段（结算→选奖→落盘→派发→回调→履约→UI），容量有界、脱敏、可在工作台检索 | M1/M5 | `In Progress` | `Runtime/Diagnostics` + `Studio/Diagnostics` | L2/L5 | `GATE-M5-DIAGNOSTICS` |
 | `REQ-17.1` | 17.1 统一 HCGF 工作台 + 单一源码纯 C# CLI | Dashboard / Create Game / Manage Modules / Create Feature / Config / Resource / Platform / Simulation / Diagnostics / Project Doctor / Build / Upgrade；Editor 与 CLI 共享 `Tools/ToolingCore` | M1–M5 | `In Progress` | `Tools/ToolingCore` + `Tools/Editor` + `Tools/DotNet/HCGF.Cli` | L4/L5 | `GATE-M5-STUDIO` |
 | `REQ-17.2` | 17.2 Create Game 五步向导 | 基础信息→预设（Minimal/Casual/IAA/Hybrid/Custom）→模块与配置源→目标平台→预览清单（解释自动依赖、模拟警告、缺失生产 SDK） | M3 | `Not Started` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M3-CREATE-GAME` |
-| `REQ-17.3` | 17.3 Manage Modules 全生命周期管理 | 跨领域包与包内 opt-in 模块安装、依赖/反向依赖图、替换提供者、升级、安全停用、数据影响检查、条件移除、预览令牌与备份恢复 | M2 | `Not Started` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M2-MANAGE-MODULES` |
+| `REQ-17.3` | 17.3 Manage Modules 全生命周期管理 | 跨领域包与包内 opt-in 模块安装、依赖/反向依赖图、替换提供者、升级、安全停用、数据影响检查、条件移除、预览令牌与备份恢复 | M2 | `Verified` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M2-MANAGE-MODULES` |
 | `REQ-17.4` | 17.4 全维度 Project Doctor | 10 项体检（Architecture/Module Deps/DI/Save Schema/Config Ref/Asset Address/Platform/Commercial Readiness/UI Registration/Memory Budget）+ 位置/原因/影响/一键修复 | M5 | `Not Started` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M5-DOCTOR` |
 | `REQ-18.1` | 18 真生效 Simulation Center + 故障剧本自动断言 | 运行时读取 `ISimulationFaultSource` 控制身份/网络/广告/支付/存储/时间/远端配置；支持保存回放多步故障剧本并自动断言 | M5 | `Not Started` | `Modules/Debug` + `Studio` | L5/L6 | `GATE-M5-SIMULATOR` |
 | `REQ-19.1` | 19.1–19.2 多平台隔离同步与统一业务代码 | 主工程与 `TargetPlatforms/<Game>_{Android,iOS,WeChat,Douyin}` 隔离同步，保护平台 SDK/签名/渠道配置；业务 0 平台 `#if` | M5 | `Not Started` | `ToolingCore` + `com.hcgf.adapter.*` | L4/L5 | `GATE-M5-PLATFORMS` |
