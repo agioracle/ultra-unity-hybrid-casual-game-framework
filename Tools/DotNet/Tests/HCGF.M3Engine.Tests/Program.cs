@@ -1,0 +1,504 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Adapter.YooAsset;
+using HCGF.Audio;
+using HCGF.Config;
+using HCGF.Contracts.Config;
+using HCGF.Contracts.Feedback;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Network;
+using HCGF.Contracts.Save;
+using HCGF.Contracts.UI;
+using HCGF.Feedback;
+using HCGF.Kernel.Identity;
+using HCGF.Kernel.Time;
+using HCGF.Network;
+using HCGF.Platform;
+using HCGF.Runtime.Assets;
+using HCGF.Runtime.Events;
+using HCGF.Runtime.Lifecycle;
+using HCGF.Runtime.Save;
+using HCGF.Tooling.Core.ConfigPipeline;
+using HCGF.Tooling.Core.Scaffolding;
+using HCGF.UI;
+
+namespace HCGF.M3Engine.Tests
+{
+    internal static class Program
+    {
+        private static readonly string RepoRoot = FindRepoRoot();
+        private static int _passed;
+        private static int _failed;
+
+        private static int Main()
+        {
+            Run(nameof(Config_AtomicLoadAndCrossTableRefValidation), Config_AtomicLoadAndCrossTableRefValidation);
+            Run(nameof(Localization_FallbackChainAndChangeEvent), Localization_FallbackChainAndChangeEvent);
+            Run(nameof(RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments), RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments);
+            Run(nameof(Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry), Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry);
+            Run(nameof(Platform_MiniGameSyncBucketStore_RoundTripAndHostError), Platform_MiniGameSyncBucketStore_RoundTripAndHostError);
+            Run(nameof(UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue), UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue);
+            Run(nameof(Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory), Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory);
+            Run(nameof(Feedback_Throttle_ToastQueue_And_BezierFlight), Feedback_Throttle_ToastQueue_And_BezierFlight);
+            Run(nameof(YooAsset_InitProfileSelector_And_TagPreloadPauseResume), YooAsset_InitProfileSelector_And_TagPreloadPauseResume);
+            Run(nameof(ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck), ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck);
+            Run(nameof(ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation), ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation);
+            Run(nameof(Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice), Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice);
+
+            Console.WriteLine($"HCGF Ultra M3 Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Config_AtomicLoadAndCrossTableRefValidation()
+        {
+            var good = new ConfigService(
+                new IConfigTableLoader[] { new StaticLoader(typeof(string), "items_v1") },
+                new IConfigReferenceValidator[] { new TestValidator(shouldThrow: false) });
+            good.LoadAllAsync().GetAwaiter().GetResult();
+            Assert(good.IsLoaded && good.Get<string>() == "items_v1", "Good config load failed");
+
+            var bad = new ConfigService(
+                new IConfigTableLoader[] { new StaticLoader(typeof(string), "bad_v2") },
+                new IConfigReferenceValidator[] { new TestValidator(shouldThrow: true) });
+            var threw = false;
+            try { bad.LoadAllAsync().GetAwaiter().GetResult(); } catch (InvalidOperationException) { threw = true; }
+            Assert(threw && !bad.IsLoaded, "Failed validation must not mark ConfigService loaded");
+        }
+
+        private static void Localization_FallbackChainAndChangeEvent()
+        {
+            var bus = new StructEventBus();
+            var changedTo = string.Empty;
+            using var sub = bus.Subscribe<LanguageChangedEvent>(e => changedTo = e.LanguageCode);
+
+            var loc = new LocalizationService(bus);
+            loc.SetFallbackLanguage("en");
+            loc.RegisterLanguageTable("en", new Dictionary<string, string> { { "hello", "Hello {0}" }, { "only_en", "Fallback" } });
+            loc.RegisterLanguageTable("zh-CN", new Dictionary<string, string> { { "hello", "你好 {0}" } });
+
+            loc.SetLanguage("zh-CN");
+            Assert(changedTo == "zh-CN", "Expected LanguageChangedEvent");
+            Assert(loc.Format("hello", "Hero") == "你好 Hero", "Expected zh-CN format");
+            Assert(loc.Get("only_en") == "Fallback", "Expected fallback to en");
+            Assert(loc.Get("missing_key") == "missing_key", "Expected raw key fallback");
+        }
+
+        private static void RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments()
+        {
+            var exposures = new List<string>();
+            var svc = new FiveLayerRemoteConfigService(onExposure: (k, v, ver) => exposures.Add($"{k}:{v}:{ver}"));
+            svc.SetStaticDefault("bonus_mult", "1.0");
+            svc.SetStaticDefault("bad_float", "NaN");
+            Assert(svc.GetFloat("bad_float", 2.5f) == 2.5f, "NaN must be rejected and fall back to default");
+
+            svc.ApplyRemotePayload("rem-v2",
+                new Dictionary<string, string> { { "bonus_mult", "1.5" }, { "inf_val", "Infinity" } },
+                new Dictionary<string, bool> { { "kill_iap", true } });
+            Assert(svc.GetFloat("bonus_mult") == 1.5f && svc.IsEmergencyStopped("kill_iap"), "Remote + emergency switch failed");
+            Assert(svc.GetFloat("inf_val", 3f) == 3f, "Infinity must be rejected");
+
+            var exp = new ExperimentDefinition("exp_reward", new[] { "control", "double" }, new[] { 50, 50 });
+            exp.VariantParameters["control"] = new Dictionary<string, string> { { "bonus_mult", "1.5" } };
+            exp.VariantParameters["double"] = new Dictionary<string, string> { { "bonus_mult", "2.0" } };
+            svc.RegisterExperiment(exp, PlayerId.Parse("player_42"));
+            var v1 = svc.GetVariant("exp_reward");
+            svc.RegisterExperiment(exp, PlayerId.Parse("player_42"));
+            Assert(v1 == svc.GetVariant("exp_reward"), "Experiment bucketing must be deterministic");
+
+            svc.FreezeSessionSnapshot();
+            var snapVal = svc.GetString("bonus_mult");
+            svc.ApplyRemotePayload("rem-v3", new Dictionary<string, string> { { "bonus_mult", "9.9" } });
+            Assert(svc.GetString("bonus_mult") == snapVal, "SessionSnapshot must freeze values for session consistency");
+
+            svc.RecordExposure("exp_reward");
+            svc.RecordExposure("exp_reward");
+            Assert(exposures.Count == 1, "Exposure must be deduplicated");
+        }
+
+        private static void Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry()
+        {
+            var transport = new StubTransport();
+            var http = new UnityHttpService("https://api.example.com", transport, maxGetRetries: 2,
+                backoffDelay: (_, __) => UniTask.CompletedTask);
+            http.SetDefaultHeader("Authorization", "Bearer secret_token");
+
+            // CR/LF header injection MUST throw
+            var crlfThrown = false;
+            try { http.SetDefaultHeader("X-Test", "ok\r\nEvil: 1"); } catch (ArgumentException) { crlfThrown = true; }
+            Assert(crlfThrown, "CR/LF header injection must throw");
+
+            // Same-origin HTTPS gets Authorization + redirectLimit == 0
+            transport.QueueResponse(new HttpResponse(503, "", "busy"));
+            transport.QueueResponse(new HttpResponse(200, "{\"ok\":true}"));
+            var getRes = http.GetAsync("/v1/ping").GetAwaiter().GetResult();
+            Assert(getRes.IsSuccess && transport.Requests.Count == 2, "GET should retry 503 and succeed");
+            Assert(transport.Requests[0].RedirectLimit == 0, "redirectLimit must be 0");
+            Assert(transport.Requests[0].Headers.ContainsKey("Authorization"), "Same-origin HTTPS must carry Authorization");
+
+            // Cross-origin strips Authorization silently from default headers
+            transport.Requests.Clear();
+            transport.QueueResponse(new HttpResponse(200, "ok"));
+            http.GetAsync("https://cdn.other.com/file.json").GetAwaiter().GetResult();
+            Assert(!transport.Requests[0].Headers.ContainsKey("Authorization"), "Cross-origin must strip Authorization");
+
+            // Non-idempotent POST MUST NOT retry by default
+            transport.Requests.Clear();
+            transport.QueueResponse(new HttpResponse(503, "", "busy"));
+            var postRes = http.PostJsonAsync("/v1/order", "{}").GetAwaiter().GetResult();
+            Assert(!postRes.IsSuccess && transport.Requests.Count == 1, "Non-idempotent POST must not auto-retry");
+        }
+
+        private static void Platform_MiniGameSyncBucketStore_RoundTripAndHostError()
+        {
+            var bridge = new FakeMiniGameBridge { RemainingBytes = 4096 };
+            var store = new MiniGameSyncBucketStore(bridge);
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "wx", PlayerId.Parse("wx_u1")), true);
+            var model = new AudioPrefsModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { model });
+            save.LoadForCurrentSession();
+
+            using (var b = save.BeginBatch(SaveBucket.Prefs))
+            {
+                model.SetPreferences(b, false, true);
+                Assert(save.Commit(b).Succeeded, "MiniGameSyncBucketStore commit failed");
+            }
+            Assert(store.GetRemainingCapacityBytes() == 4096, "Quota query mismatch");
+
+            var model2 = new AudioPrefsModel();
+            var save2 = new ShardedSaveService(store, session, new ISaveableModel[] { model2 });
+            save2.LoadForCurrentSession();
+            Assert(!model2.MusicEnabled && model2.SfxEnabled, "MiniGameSyncBucketStore reload mismatch");
+
+            bridge.SimulateHostError = true;
+            Assert(store.WriteSlotBytes("x", SaveBucket.Prefs, 0, new byte[] { 1 }) == BucketWriteOutcome.Indeterminate,
+                "Host storage error must map to Indeterminate");
+        }
+
+        private static void UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue()
+        {
+            // Passive MVP + WindowScope cancellation on close
+            var ui = new UIService();
+            var view = new FakeView();
+            TestPresenter lastPresenter = null;
+            ui.RegisterFactory(() => { lastPresenter = new TestPresenter(); lastPresenter.AttachView(view); return lastPresenter; });
+
+            var opened = ui.OpenAsync<TestPresenter, string>("hello").GetAwaiter().GetResult();
+            Assert(ui.OpenCount == 1 && opened.IsOpen && view.Visible && opened.LastArg == "hello", "Open failed");
+            Assert(!opened.CapturedToken.IsCancellationRequested, "WindowScope token should be active");
+            Assert(ui.HandleBackPressed() && ui.OpenCount == 0 && !opened.IsOpen, "Back press close failed");
+            Assert(opened.CapturedToken.IsCancellationRequested, "WindowScope token must cancel on close");
+
+            // RedDot prefix-tree rollup
+            var red = new RedDotService();
+            var rootNotified = 0;
+            using var sub = red.Subscribe("home", c => rootNotified = c);
+            red.SetCount("home/shop/daily", 2);
+            red.SetCount("home/shop/vip", 3);
+            Assert(red.GetCount("home/shop") == 5 && red.GetCount("home") == 5 && rootNotified == 5, "RedDot trie rollup failed");
+            red.SetCount("home/shop/daily", 0);
+            Assert(red.GetCount("home") == 3 && rootNotified == 3, "RedDot decrement rollup failed");
+
+            // PopupQueue priority + canShow + pause/resume
+            var pq = new PopupQueueService();
+            var order = new List<string>();
+            pq.Pause();
+            pq.Enqueue(10, () => true, _ => { order.Add("low"); return UniTask.CompletedTask; });
+            pq.Enqueue(100, () => true, _ => { order.Add("high"); return UniTask.CompletedTask; });
+            pq.Enqueue(50, () => false, _ => { order.Add("skipped"); return UniTask.CompletedTask; });
+            Assert(order.Count == 0, "Paused PopupQueue must not show");
+            pq.Resume();
+            pq.DrainNowAsync().GetAwaiter().GetResult();
+            Assert(order.Count == 2 && order[0] == "high" && order[1] == "low", "PopupQueue priority/canShow failed");
+        }
+
+        private static void Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory()
+        {
+            var bus = new StructEventBus();
+            var clock = new TestClock { MonoMs = 100 };
+            var assets = new LocalAssetService();
+            assets.RegisterLogicalAddress("sfx/click", _ => UniTask.FromResult<object>(new object()));
+
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("p1")), true);
+            var prefs = new AudioPrefsModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { prefs });
+            save.LoadForCurrentSession();
+
+            using var audio = new AudioService(prefs, save, clock, assets, bus);
+            audio.PlayMusicAsync("bgm/main").GetAwaiter().GetResult();
+            Assert(audio.IsMusicActive, "Music should be active");
+
+            // Dual-flag: BOTH AppPause and AudioInterrupt become true; clearing ONLY AudioInterrupt MUST keep suspended!
+            bus.Publish(new AppPauseEvent(true));
+            bus.Publish(new AudioInterruptEvent(true));
+            Assert(audio.IsSuspended && !audio.IsMusicActive, "Should be suspended");
+            bus.Publish(new AudioInterruptEvent(false));
+            Assert(audio.IsSuspended && !audio.IsMusicActive, "Must stay suspended while AppPause is still true!");
+            bus.Publish(new AppPauseEvent(false));
+            Assert(!audio.IsSuspended && audio.IsMusicActive, "Should resume only when BOTH flags clear");
+
+            // Prefs persisted in SaveBucket.Prefs
+            audio.MusicEnabled = false;
+            Assert(!prefs.MusicEnabled && save.GetSequence(SaveBucket.Prefs) == 1, "Audio prefs must persist to SaveBucket.Prefs");
+
+            // Preload + low-memory eviction
+            audio.PreloadSfxAsync("sfx/click").GetAwaiter().GetResult();
+            Assert(audio.CachedSfxCount == 1, "Expected 1 cached SFX");
+            audio.TrimMemoryAsync(1, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(audio.CachedSfxCount == 0, "TrimMemoryAsync must release SFX cache");
+        }
+
+        private static void Feedback_Throttle_ToastQueue_And_BezierFlight()
+        {
+            var fb = new FeedbackService();
+            Assert(fb.TryPlay(new FeedbackCue(1, HapticIntensity.Light), 100), "First cue must play");
+            Assert(!fb.TryPlay(new FeedbackCue(1, HapticIntensity.Light), 120), "Cue within 50ms must throttle");
+            Assert(fb.TryPlay(new FeedbackCue(1, HapticIntensity.Light), 160), "Cue after 50ms must play");
+
+            var toast = new ToastService();
+            toast.Show("Saved!");
+            Assert(toast.TryDequeue(out var t) && t.Message == "Saved!", "Toast dequeue failed");
+
+            var mid = FlyingRewardService.EvaluateQuadraticBezier(new Vec2(0, 0), new Vec2(50, 100), new Vec2(100, 0), 0.5f);
+            Assert(Math.Abs(mid.X - 50f) < 0.01f && Math.Abs(mid.Y - 50f) < 0.01f, $"Unexpected Bezier midpoint ({mid.X},{mid.Y})");
+
+            var eachCount = 0;
+            var allDone = false;
+            var fly = new FlyingRewardService();
+            fly.PlayBurst(new FlyingRewardSpec(new Vec2(0, 0), new Vec2(10, 10), ColorRgba32.White, 5, "icons/coin", () => eachCount++, () => allDone = true));
+            Assert(eachCount == 5 && allDone, "FlyingReward burst callbacks failed");
+        }
+
+        private static void YooAsset_InitProfileSelector_And_TagPreloadPauseResume()
+        {
+            Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.Editor, true).PlayMode == YooPlayModeChoice.EditorSimulate, "Editor mode");
+            Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.WeChatMiniGame, true, "https://cdn").PlayMode == YooPlayModeChoice.WebRemote, "MiniGame mode");
+            Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.Android, true, "https://cdn").PlayMode == YooPlayModeChoice.HostRemote, "Host CDN mode");
+            Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.Android, false).PlayMode == YooPlayModeChoice.OfflineBundle, "Offline mode");
+
+            var preload = new TagPreloadService(new LocalAssetService());
+            preload.Pause();
+            preload.EnqueueTags(new[] { "level1", "level2" });
+            Assert(preload.CompletedCount == 0 && preload.PendingCount == 2, "Paused preload must hold tags");
+            preload.Resume();
+            preload.DrainAsync().GetAwaiter().GetResult();
+            Assert(preload.CompletedCount == 2 && preload.PendingCount == 0, "Resumed preload must drain all tags");
+        }
+
+        private static void ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck()
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m3-cfg-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var tpl = Path.Combine(RepoRoot, "Tools/Templates/ConfigSource/JSON");
+                CopyDir(tpl, Path.Combine(tmp, "Sources/ConfigSource/JSON"));
+
+                var exp = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: false);
+                Assert(exp.Succeeded && exp.GeneratedFiles.Count == 3, "JSON export failed: " + string.Join("; ", exp.Errors));
+
+                // Verify client projection excludes server-only field 'ServerAuditWeight'
+                var itemCs = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Core/Configs/Generated/ItemConfig.g.cs"));
+                Assert(itemCs.Contains("NameKey") && !itemCs.Contains("ServerAuditWeight"), "c/s projection failed");
+
+                // Drift check passes cleanly right after export
+                Assert(ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: true).Succeeded, "--check must pass");
+
+                // Tamper generated file -> --check detects drift!
+                File.AppendAllText(Path.Combine(tmp, "Assets/Game/Core/Configs/Generated/ItemConfig.g.cs"), "// drift\n");
+                var drift = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: true);
+                Assert(!drift.Succeeded && drift.Errors.Any(e => e.Contains("drift")), "Drift check failed to catch edit");
+
+                // Break cross-table ref -> export MUST fail
+                File.WriteAllText(Path.Combine(tmp, "Sources/ConfigSource/JSON/tables/LevelConfig.json"),
+                    "[ { \"LevelId\": 1, \"TargetScore\": 100, \"RewardItemId\": \"ghost_item\", \"RewardAmount\": 10 } ]");
+                var badRef = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: false);
+                Assert(!badRef.Succeeded && badRef.Errors.Any(e => e.Contains("Cross-table ref violation")), "Cross-table ref check missed ghost_item");
+
+                // Fix ref, break localization parity -> export MUST fail
+                File.Copy(Path.Combine(tpl, "tables/LevelConfig.json"), Path.Combine(tmp, "Sources/ConfigSource/JSON/tables/LevelConfig.json"), true);
+                File.WriteAllText(Path.Combine(tmp, "Sources/ConfigSource/JSON/localization/zh-CN.json"), "{ \"item_coins\": \"金币\" }");
+                var badLoc = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: false);
+                Assert(!badLoc.Succeeded && badLoc.Errors.Any(e => e.Contains("Localization parity violation")), "Localization parity check missed missing keys");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
+        private static void ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation()
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m3-luban-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                // 1. Both JSON and Luban present -> Single-ConfigSource violation
+                var jsonDir = Path.Combine(tmp, "Sources/ConfigSource/JSON");
+                var lubanDir = Path.Combine(tmp, "Sources/ConfigSource/Luban");
+                Directory.CreateDirectory(jsonDir);
+                Directory.CreateDirectory(Path.Combine(lubanDir, "Tools"));
+                File.WriteAllText(Path.Combine(jsonDir, "schema.json"), "{}");
+                File.WriteAllText(Path.Combine(lubanDir, "luban.conf"), "{}");
+
+                var both = ConfigPipelineEngine.Export(tmp);
+                Assert(!both.Succeeded && both.Errors.Any(e => e.Contains("Single-ConfigSource")), "Expected Single-ConfigSource error");
+
+                // 2. Remove JSON, plant a mock net10.0 Luban runtimeconfig -> probe catches incompatibility!
+                Directory.Delete(jsonDir, true);
+                File.WriteAllText(Path.Combine(lubanDir, "Tools/Luban.dll"), "placeholder");
+                File.WriteAllText(Path.Combine(lubanDir, "Tools/Luban.runtimeconfig.json"), "{ \"runtimeOptions\": { \"tfm\": \"net10.0\" } }");
+                var net10 = ConfigPipelineEngine.Export(tmp);
+                Assert(!net10.Succeeded && net10.Errors.Any(e => e.Contains("net10.0")), "Expected net10.0 compatibility error");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
+        private static void Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice()
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m3-scaff-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var req = new CreateGameRequest
+                {
+                    GameId = "com.studio.orbitmerge",
+                    DisplayName = "Orbit Merge",
+                    Preset = GamePresetKind.Casual,
+                    ConfigSource = ConfigSourceKind.Json
+                };
+                var preview = GameScaffoldingEngine.PreviewCreateGame(tmp, req);
+                Assert(preview.CanApply && preview.SelectedModules.Contains("hcgf.ui") && preview.SelectedModules.Contains("hcgf.config"), "Casual preset preview mismatch");
+
+                var tplRoot = Path.Combine(RepoRoot, "Tools/Templates/ConfigSource");
+                var created = GameScaffoldingEngine.ApplyCreateGame(tmp, req, tplRoot);
+                Assert(created.Succeeded && File.Exists(Path.Combine(tmp, "ProjectSettings/HCGF/game-profile.json")), "ApplyCreateGame failed");
+                Assert(File.Exists(Path.Combine(tmp, "Sources/ConfigSource/JSON/schema.json")), "JSON template not copied");
+                Assert(!Directory.Exists(Path.Combine(tmp, "Sources/ConfigSource/Luban")), "Must not copy both config sources");
+
+                var feat = GameScaffoldingEngine.CreateFeature(tmp, "DailyBonus", withUiWindow: true);
+                Assert(feat.Succeeded && feat.CreatedFiles.Count == 3, "CreateFeature failed");
+                var pres = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusPresenter.cs"));
+                Assert(pres.Contains("[HcgfWindow(") && pres.Contains("ui/dailybonus"), "Generated presenter missing [HcgfWindow]");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
+        private sealed class StaticLoader : IConfigTableLoader
+        {
+            private readonly object _val;
+            public Type TableType { get; }
+            public StaticLoader(Type t, object v) { TableType = t; _val = v; }
+            public UniTask<object> LoadTableAsync(CancellationToken ct) => UniTask.FromResult(_val);
+        }
+
+        private sealed class TestValidator : IConfigReferenceValidator
+        {
+            private readonly bool _throw;
+            public TestValidator(bool shouldThrow) => _throw = shouldThrow;
+            public void ValidateReferences(Func<Type, object> resolveTable)
+            {
+                resolveTable(typeof(string));
+                if (_throw) throw new InvalidOperationException("broken_ref");
+            }
+        }
+
+        private sealed class StubTransport : IHttpTransport
+        {
+            private readonly Queue<HttpResponse> _queue = new Queue<HttpResponse>();
+            public List<HttpTransportRequest> Requests { get; } = new List<HttpTransportRequest>();
+            public void QueueResponse(HttpResponse r) => _queue.Enqueue(r);
+            public UniTask<HttpResponse> SendAsync(HttpTransportRequest request, CancellationToken ct)
+            {
+                Requests.Add(request);
+                return UniTask.FromResult(_queue.Count > 0 ? _queue.Dequeue() : new HttpResponse(200, "{}"));
+            }
+        }
+
+        private sealed class FakeMiniGameBridge : ISyncStorageBridge
+        {
+            private readonly Dictionary<string, string> _kv = new Dictionary<string, string>(StringComparer.Ordinal);
+            public long? RemainingBytes { get; set; }
+            public bool SimulateHostError { get; set; }
+            public SyncStorageResult GetString(string key)
+                => SimulateHostError ? new SyncStorageResult(SyncStorageStatus.HostError)
+                 : _kv.TryGetValue(key, out var v) ? new SyncStorageResult(SyncStorageStatus.Ok, v)
+                 : new SyncStorageResult(SyncStorageStatus.NotFound);
+            public SyncStorageStatus SetString(string key, string value)
+            {
+                if (SimulateHostError) return SyncStorageStatus.HostError;
+                _kv[key] = value;
+                return SyncStorageStatus.Ok;
+            }
+            public SyncStorageStatus Remove(string key) { _kv.Remove(key); return SyncStorageStatus.Ok; }
+            public long? GetRemainingBytes() => RemainingBytes;
+        }
+
+        private sealed class FakeView : IWindowView
+        {
+            public bool Visible { get; private set; }
+            public void SetVisible(bool v) => Visible = v;
+            public void DestroyView() => Visible = false;
+        }
+
+        private sealed class TestPresenter : WindowPresenterBase<FakeView, string>
+        {
+            public string LastArg { get; private set; }
+            public CancellationToken CapturedToken { get; private set; }
+            protected override UniTask OnOpenAsync(string args, CancellationToken windowCt)
+            {
+                LastArg = args;
+                CapturedToken = windowCt;
+                return UniTask.CompletedTask;
+            }
+        }
+
+        private sealed class TestClock : IClock
+        {
+            public long UtcNowMilliseconds => 1700000000000L;
+            public long MonoMs;
+            public long MonotonicMilliseconds => MonoMs;
+        }
+
+        private static string FindRepoRoot()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.framework")))
+                dir = dir.Parent;
+            return dir?.FullName ?? Directory.GetCurrentDirectory();
+        }
+
+        private static void CopyDir(string src, string dst)
+        {
+            Directory.CreateDirectory(dst);
+            foreach (var f in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(src, f);
+                var outPath = Path.Combine(dst, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+                File.Copy(f, outPath, true);
+            }
+        }
+
+        private static void Run(string name, Action test)
+        {
+            try { test(); _passed++; Console.WriteLine($"  [PASS] {name}"); }
+            catch (Exception ex) { _failed++; Console.WriteLine($"  [FAIL] {name}: {ex.Message}"); }
+        }
+
+        private static void Assert(bool cond, string msg)
+        {
+            if (!cond) throw new InvalidOperationException(msg);
+        }
+    }
+}

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HCGF.Tooling.Core;
+using HCGF.Tooling.Core.ConfigPipeline;
 using HCGF.Tooling.Core.Modules;
+using HCGF.Tooling.Core.Scaffolding;
 
 namespace HCGF.Cli
 {
@@ -27,8 +29,14 @@ namespace HCGF.Cli
                     return RunScan(projectRoot);
                 case "modules":
                     return RunModules(projectRoot, args);
+                case "config":
+                    return RunConfig(projectRoot, args);
+                case "create-game":
+                    return RunCreateGame(projectRoot, args);
+                case "create-feature":
+                    return RunCreateFeature(projectRoot, args);
                 default:
-                    Console.WriteLine("Usage: hcgf <lock --generate|--verify | ownership | scan | modules <list|install|switch-provider|deactivate|remove|recover>> [--project <path>]");
+                    Console.WriteLine("Usage: hcgf <lock | ownership | scan | modules | config | create-game | create-feature> [--project <path>]");
                     return 0;
             }
         }
@@ -140,6 +148,52 @@ namespace HCGF.Cli
                 }
                 Console.WriteLine($"[OK] Applied transaction {exec.TransactionId} ({exec.ModifiedFiles.Count} files updated).");
             }
+            return 0;
+        }
+
+        private static int RunConfig(string root, string[] args)
+        {
+            var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "check";
+            var checkOnly = sub == "check" || Array.Exists(args, a => string.Equals(a, "--check", StringComparison.OrdinalIgnoreCase));
+            var target = string.Equals(GetOptionValue(args, "--target"), "server", StringComparison.OrdinalIgnoreCase)
+                ? ConfigProjectionTarget.Server
+                : ConfigProjectionTarget.Client;
+            var res = ConfigPipelineEngine.Export(root, target, checkOnly);
+            foreach (var w in res.Warnings) Console.WriteLine("  [WARN] " + w);
+            foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
+            if (!res.Succeeded) return 1;
+            Console.WriteLine($"[OK] ConfigPipeline ({res.SourceKind}, checkOnly={checkOnly}): {res.GeneratedFiles.Count} file(s).");
+            return 0;
+        }
+
+        private static int RunCreateGame(string root, string[] args)
+        {
+            var req = new CreateGameRequest
+            {
+                GameId = args.Length > 1 ? args[1] : "com.studio.game",
+                DisplayName = args.Length > 2 ? args[2] : "New HCGF Game",
+                Preset = Enum.TryParse<GamePresetKind>(GetOptionValue(args, "--preset") ?? "Casual", true, out var p) ? p : GamePresetKind.Casual,
+                ConfigSource = Enum.TryParse<ConfigSourceKind>(GetOptionValue(args, "--config") ?? "Json", true, out var c) ? c : ConfigSourceKind.Json
+            };
+            var res = GameScaffoldingEngine.ApplyCreateGame(root, req);
+            foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
+            if (!res.Succeeded) return 1;
+            Console.WriteLine($"[OK] Created game '{req.GameId}' ({req.Preset}, config={req.ConfigSource}, files={res.CreatedFiles.Count}).");
+            return 0;
+        }
+
+        private static int RunCreateFeature(string root, string[] args)
+        {
+            if (args.Length < 2)
+            {
+                Console.WriteLine("Usage: hcgf create-feature <PascalFeatureName> [--with-ui]");
+                return 2;
+            }
+            var withUi = Array.Exists(args, a => string.Equals(a, "--with-ui", StringComparison.OrdinalIgnoreCase));
+            var res = GameScaffoldingEngine.CreateFeature(root, args[1], withUi);
+            foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
+            if (!res.Succeeded) return 1;
+            Console.WriteLine($"[OK] Created feature '{args[1]}' ({res.CreatedFiles.Count} files).");
             return 0;
         }
 

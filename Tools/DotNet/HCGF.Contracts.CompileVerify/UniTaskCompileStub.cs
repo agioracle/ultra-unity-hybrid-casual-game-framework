@@ -22,6 +22,8 @@ namespace Cysharp.Threading.Tasks
         public static UniTask<T> FromResult<T>(T value) => new UniTask<T>(Task.FromResult(value));
         public static UniTask Yield() => CompletedTask;
         public static UniTask Delay(int millisecondsDelay) => new UniTask(Task.Delay(millisecondsDelay));
+        public static UniTask Delay(TimeSpan delay, System.Threading.CancellationToken cancellationToken = default)
+            => new UniTask(Task.Delay(delay, cancellationToken));
     }
 
     [AsyncMethodBuilder(typeof(UniTaskMethodBuilder<>))]

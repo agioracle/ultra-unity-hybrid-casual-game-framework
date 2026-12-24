@@ -1,0 +1,5 @@
+[
+  { "LevelId": 1, "TargetScore": 100, "RewardItemId": "coins", "RewardAmount": 50 },
+  { "LevelId": 2, "TargetScore": 250, "RewardItemId": "coins", "RewardAmount": 80 },
+  { "LevelId": 3, "TargetScore": 500, "RewardItemId": "gems", "RewardAmount": 5 }
+]

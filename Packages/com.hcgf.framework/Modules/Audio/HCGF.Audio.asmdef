@@ -1,0 +1,19 @@
+{
+  "name": "HCGF.Audio",
+  "rootNamespace": "HCGF.Audio",
+  "references": [
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Runtime",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

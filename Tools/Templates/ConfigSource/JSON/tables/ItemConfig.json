@@ -1,0 +1,5 @@
+[
+  { "Id": "coins", "NameKey": "item_coins", "MaxStack": 999999, "ServerAuditWeight": 1 },
+  { "Id": "gems", "NameKey": "item_gems", "MaxStack": 99999, "ServerAuditWeight": 10 },
+  { "Id": "energy", "NameKey": "item_energy", "MaxStack": 100, "ServerAuditWeight": 2 }
+]

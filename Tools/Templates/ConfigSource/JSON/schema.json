@@ -1,0 +1,24 @@
+{
+  "tables": [
+    {
+      "name": "ItemConfig",
+      "key": "Id",
+      "fields": [
+        { "name": "Id", "type": "string", "group": "c,s" },
+        { "name": "NameKey", "type": "string", "group": "c" },
+        { "name": "MaxStack", "type": "int", "group": "c,s" },
+        { "name": "ServerAuditWeight", "type": "int", "group": "s" }
+      ]
+    },
+    {
+      "name": "LevelConfig",
+      "key": "LevelId",
+      "fields": [
+        { "name": "LevelId", "type": "int", "group": "c,s" },
+        { "name": "TargetScore", "type": "int", "group": "c,s" },
+        { "name": "RewardItemId", "type": "string", "group": "c,s", "ref": "ItemConfig.Id" },
+        { "name": "RewardAmount", "type": "long", "group": "c,s" }
+      ]
+    }
+  ]
+}

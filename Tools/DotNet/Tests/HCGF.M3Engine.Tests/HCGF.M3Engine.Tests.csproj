@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../HCGF.Kernel/HCGF.Kernel.csproj" />
+    <ProjectReference Include="../../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
+    <ProjectReference Include="../../HCGF.Runtime.PureVerify/HCGF.Runtime.PureVerify.csproj" />
+    <ProjectReference Include="../../HCGF.Tooling.Core/HCGF.Tooling.Core.csproj" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Config/*.cs" Link="Modules/Config/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Network/*.cs" Link="Modules/Network/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Platform/*.cs" Link="Modules/Platform/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/UI/*.cs" Link="Modules/UI/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Audio/*.cs" Link="Modules/Audio/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Feedback/*.cs" Link="Modules/Feedback/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.adapter.yooasset/Runtime/*.cs" Link="Adapters/YooAsset/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

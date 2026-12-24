@@ -76,6 +76,22 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
       -out:"$TMP_OUT/Acme.BattlePass.dll" $ACME_BP_SRCS
   fi
+
+  for mod in Config Network Platform UI Audio Feedback; do
+    MOD_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/$mod" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$MOD_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/HCGF.$mod.dll" $MOD_SRCS
+    fi
+  done
+
+  YOO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.yooasset/Runtime" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$YOO_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Adapter.YooAsset.dll" $YOO_SRCS
+  fi
   echo "  [OK] Unity netstandard2.1 assemblies compiled with 0 warnings."
 else
   echo "=== [2/5] Unity netstandard2.1 compilation skipped (M0 mode) ==="
