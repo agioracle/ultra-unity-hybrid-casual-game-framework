@@ -159,10 +159,42 @@ namespace HCGF.Tooling.Core.Doctor
         private static void Check6_AssetAddress(string root, ProjectDoctorReport r)
         {
             var yooAsm = Path.Combine(root, "Packages/com.hcgf.adapter.yooasset/Runtime/HCGF.Adapter.YooAsset.asmdef");
-            if (File.Exists(yooAsm))
-                Pass(r, "AssetAddress", "Packages/com.hcgf.adapter.yooasset", "Local & YooAsset dual-backend asset architecture ready.");
-            else
+            var invalidWindowAddrs = 0;
+            var totalWindowAddrs = 0;
+            var featDir = Path.Combine(root, "Assets/Game/Features");
+            if (Directory.Exists(featDir))
+            {
+                foreach (var cs in Directory.GetFiles(featDir, "*.cs", SearchOption.AllDirectories))
+                {
+                    var txt = File.ReadAllText(cs);
+                    foreach (Match m in WindowAddrRx.Matches(txt))
+                    {
+                        totalWindowAddrs++;
+                        var addr = m.Groups[1].Value;
+                        if (string.IsNullOrWhiteSpace(addr) || addr.Contains("..") || addr.StartsWith("/", StringComparison.Ordinal) || addr.Contains("\\"))
+                        {
+                            invalidWindowAddrs++;
+                            Add(r, "AssetAddress", DoctorSeverity.Error, FileOwnershipClassifier.GetRelativePathCompat(root, cs),
+                                $"Invalid [HcgfWindow] logical asset address '{addr}'.",
+                                "Runtime asset loading will fail on case-sensitive/MiniGame backends.",
+                                "Use normalized relative logical addresses like 'ui/shop'.");
+                        }
+                    }
+                }
+            }
+
+            var tablesDir = Path.Combine(root, "Assets/Game/Configs/Tables");
+            var exportedTables = Directory.Exists(tablesDir) ? Directory.GetFiles(tablesDir, "*.json").Length : 0;
+
+            if (!File.Exists(yooAsm))
+            {
                 Add(r, "AssetAddress", DoctorSeverity.Warning, "Packages/", "YooAsset adapter package missing.", "Cannot switch to YooAsset backend.", "Restore com.hcgf.adapter.yooasset.");
+            }
+            else if (invalidWindowAddrs == 0)
+            {
+                Pass(r, "AssetAddress", "Packages/com.hcgf.adapter.yooasset",
+                    $"Dual asset backend ready; {totalWindowAddrs} [HcgfWindow] address(es) & {exportedTables} runtime table JSON(s) verified.");
+            }
         }
 
         private static void Check7_Platform(string root, ProjectDoctorReport r)

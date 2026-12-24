@@ -1,5 +1,7 @@
 #if UNITY_EDITOR
+using System;
 using System.IO;
+using HCGF.Contracts.Debug;
 using HCGF.Tooling.Core.Doctor;
 using HCGF.Tooling.Core.Modules;
 using HCGF.Tooling.Core.Platforms;
@@ -11,7 +13,7 @@ namespace HCGF.Studio.Editor
 {
     /// <summary>
     /// Unified HCGF Studio Hub integrating Dashboard, Project Doctor (10 dimensions),
-    /// Platform Profiles & Sync, Simulation Center, Diagnostics, and Framework Upgrade.
+    /// Platform Profiles & Sync, live PlayMode Simulation Center & Diagnostics, and Framework Upgrade.
     /// Shares 100% identical HCGF.Tooling.Core source with HCGF.Cli.
     /// </summary>
     public sealed class HCGFStudioHubWindow : EditorWindow
@@ -22,6 +24,15 @@ namespace HCGF.Studio.Editor
         private ProjectDoctorReport _doctorReport;
         private string _upgradeTarget = "1.1.0";
         private string _status = string.Empty;
+
+        // Live PlayMode Simulation Center & Diagnostics state
+        private bool _simOffline;
+        private int _simLatencyMs;
+        private bool _simBff503;
+        private bool _simCloud409;
+        private bool _simWxIosDisabled;
+        private long _simClockOffsetSec;
+        private string _traceFilterOpId = string.Empty;
 
         [MenuItem("HCGF/Studio/Open HCGF Studio")]
         public static void Open()
@@ -109,11 +120,82 @@ namespace HCGF.Studio.Editor
 
         private void DrawSimulationAndDiagnostics()
         {
-            EditorGUILayout.LabelField("Simulation Center & Runtime Diagnostics", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox(
-                "Enter PlayMode with HCGF.Debug installed to inject live runtime faults (identity / network / ads / iap / storage / clock / remote_config), " +
-                "replay SimulationScenarioRunner fault scripts, inspect OperationTracer timelines by OperationId, and inspect DualLedgerInventoryModel economic trails.",
-                MessageType.Info);
+            EditorGUILayout.LabelField("Simulation Center (Live PlayMode Fault Injection)", EditorStyles.boldLabel);
+            var hasFaultBridge = HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot != null;
+            if (!Application.isPlaying || !hasFaultBridge)
+            {
+                EditorGUILayout.HelpBox(
+                    "Enter PlayMode with HCGF.Debug or OrbitMergeFlagshipRunner active to inject live faults " +
+                    "(Offline / Latency / BFF 503 / Cloud 409 / WeChat iOS Disabled / Clock Offset), " +
+                    "search OperationTracer by OperationId, and inspect DualLedgerInventoryModel trails.",
+                    MessageType.Info);
+            }
+
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                _simOffline = EditorGUILayout.Toggle("Simulate Offline (Network/Ads/Cloud)", _simOffline);
+                _simLatencyMs = EditorGUILayout.IntSlider("Artificial Latency (ms)", _simLatencyMs, 0, 5000);
+                _simBff503 = EditorGUILayout.Toggle("Force BFF 503 / Ad Unconfirmed", _simBff503);
+                _simCloud409 = EditorGUILayout.Toggle("Force Cloud Save CAS 409 Conflict", _simCloud409);
+                _simWxIosDisabled = EditorGUILayout.Toggle("WeChat iOS Direct Payment Disabled", _simWxIosDisabled);
+                _simClockOffsetSec = EditorGUILayout.LongField("Trusted Clock Offset (seconds)", _simClockOffsetSec);
+
+                EditorGUILayout.BeginHorizontal();
+                GUI.enabled = hasFaultBridge;
+                if (GUILayout.Button("Apply Live Faults"))
+                {
+                    HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot?.Invoke(new SimulationFaultSnapshot(
+                        _simOffline, _simLatencyMs, _simBff503, _simCloud409, _simWxIosDisabled, _simClockOffsetSec * 1000L));
+                    _status = "Applied live SimulationFaultSnapshot to runtime.";
+                }
+                if (GUILayout.Button("Clear All Faults"))
+                {
+                    _simOffline = false; _simLatencyMs = 0; _simBff503 = false; _simCloud409 = false; _simWxIosDisabled = false; _simClockOffsetSec = 0;
+                    HcgfLiveDiagnosticsBridge.ClearFaults?.Invoke();
+                    _status = "Cleared all live simulation faults.";
+                }
+                GUI.enabled = true;
+                EditorGUILayout.EndHorizontal();
+            }
+
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("OperationTracer Timeline Inspector", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                _traceFilterOpId = EditorGUILayout.TextField("Filter by OperationId", _traceFilterOpId);
+                if (HcgfLiveDiagnosticsBridge.QueryOperationTraces != null)
+                {
+                    var lines = HcgfLiveDiagnosticsBridge.QueryOperationTraces(_traceFilterOpId);
+                    if (lines == null || lines.Count == 0)
+                        EditorGUILayout.LabelField("(No matching trace entries yet)");
+                    else
+                        for (var i = Math.Max(0, lines.Count - 20); i < lines.Count; i++)
+                            EditorGUILayout.LabelField(lines[i], EditorStyles.miniLabel);
+                }
+                else
+                {
+                    EditorGUILayout.LabelField("(No active OperationTracer bound)");
+                }
+            }
+
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Dual-Ledger Economy Audit Trail", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                if (HcgfLiveDiagnosticsBridge.QueryEconomyLedger != null)
+                {
+                    var rows = HcgfLiveDiagnosticsBridge.QueryEconomyLedger();
+                    if (rows == null || rows.Count == 0)
+                        EditorGUILayout.LabelField("(No economy ledger transactions recorded yet)");
+                    else
+                        for (var i = Math.Max(0, rows.Count - 20); i < rows.Count; i++)
+                            EditorGUILayout.LabelField(rows[i], EditorStyles.miniLabel);
+                }
+                else
+                {
+                    EditorGUILayout.LabelField("(No active DualLedgerInventoryModel bound)");
+                }
+            }
         }
 
         private void DrawUpgrade()

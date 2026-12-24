@@ -109,6 +109,13 @@ namespace HCGF.Debug
             if (string.IsNullOrWhiteSpace(domain)) { faultKey = null; return false; }
             return _domainFaults.TryGetValue(domain.Trim(), out faultKey);
         }
+
+        public void AttachToLiveDiagnosticsBridge()
+        {
+            HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = SetSnapshot;
+            HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = () => Current;
+            HcgfLiveDiagnosticsBridge.ClearFaults = ClearAll;
+        }
     }
 
     public sealed class SimulationStep
@@ -185,7 +192,10 @@ namespace HCGF.Debug
             if (context.IsDevelopmentBuild)
             {
                 registrar.RegisterSingletonAsSelfAnd<DebugCommandRegistry, IDebugCommandRegistry>();
-                registrar.RegisterSingletonAsSelfAnd<RuntimeSimulationFaultSource, ISimulationFaultSource>();
+                var faults = new RuntimeSimulationFaultSource();
+                faults.AttachToLiveDiagnosticsBridge();
+                registrar.RegisterInstance<RuntimeSimulationFaultSource>(faults);
+                registrar.RegisterInstance<ISimulationFaultSource>(faults);
             }
             else
             {

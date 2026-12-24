@@ -74,6 +74,7 @@ namespace HCGF.Feedback
 
     public sealed class FlyingRewardService : IFlyingRewardService
     {
+        public event Action<FlyingRewardSpec> BurstRequested;
         public int TotalBurstsPlayed { get; private set; }
 
         public static Vec2 EvaluateQuadraticBezier(Vec2 p0, Vec2 control, Vec2 p2, float t)
@@ -88,6 +89,11 @@ namespace HCGF.Feedback
         public void PlayBurst(in FlyingRewardSpec request)
         {
             TotalBurstsPlayed++;
+            if (BurstRequested != null)
+            {
+                BurstRequested.Invoke(request);
+                return;
+            }
             for (var i = 0; i < request.Count; i++)
                 request.OnEachArrived?.Invoke();
             request.OnAllArrived?.Invoke();

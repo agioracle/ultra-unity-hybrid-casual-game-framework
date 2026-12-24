@@ -192,17 +192,32 @@ namespace HCGF.Tooling.Core.Scaffolding
             if (withUiWindow)
             {
                 var viewPath = Path.Combine(featureDir, featureName + "View.cs");
+                var viewBehaviourPath = Path.Combine(featureDir, featureName + "ViewBehaviour.cs");
                 var presenterPath = Path.Combine(featureDir, featureName + "Presenter.cs");
                 if (!File.Exists(viewPath))
                 {
                     File.WriteAllText(viewPath, BuildViewTemplate(featureName), Utf8NoBom);
                     res.CreatedFiles.Add($"Assets/Game/Features/{featureName}/{featureName}View.cs");
                 }
+                if (!File.Exists(viewBehaviourPath))
+                {
+                    File.WriteAllText(viewBehaviourPath, BuildViewBehaviourTemplate(featureName), Utf8NoBom);
+                    res.CreatedFiles.Add($"Assets/Game/Features/{featureName}/{featureName}ViewBehaviour.cs");
+                }
                 if (!File.Exists(presenterPath))
                 {
                     File.WriteAllText(presenterPath, BuildPresenterTemplate(featureName, uiLayer), Utf8NoBom);
                     res.CreatedFiles.Add($"Assets/Game/Features/{featureName}/{featureName}Presenter.cs");
                 }
+            }
+
+            var testDir = Path.Combine(projectRoot, "Assets", "Game", "Tests", "PlayMode");
+            Directory.CreateDirectory(testDir);
+            var testPath = Path.Combine(testDir, featureName + "PlayTests.cs");
+            if (!File.Exists(testPath))
+            {
+                File.WriteAllText(testPath, BuildFeatureTestTemplate(featureName), Utf8NoBom);
+                res.CreatedFiles.Add($"Assets/Game/Tests/PlayMode/{featureName}PlayTests.cs");
             }
 
             res.Succeeded = true;
@@ -252,6 +267,74 @@ namespace Game.Features.{name}
         void RenderTitle(string title);
     }}
 }}
+";
+        }
+
+        private static string BuildViewBehaviourTemplate(string name)
+        {
+            return $@"#if UNITY_5_3_OR_NEWER
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Game.Features.{name}
+{{
+    /// <summary>
+    /// Passive uGUI View component for {name}. Keep business logic in {name}UseCase and {name}Presenter.
+    /// </summary>
+    [RequireComponent(typeof(Canvas), typeof(CanvasGroup))]
+    public sealed class {name}ViewBehaviour : MonoBehaviour, I{name}View
+    {{
+        [SerializeField] private Text _titleText;
+        private Canvas _canvas;
+        private CanvasGroup _group;
+
+        public void RenderTitle(string title)
+        {{
+            if (_titleText != null) _titleText.text = title ?? string.Empty;
+        }}
+
+        public void SetVisible(bool visible)
+        {{
+            if (_canvas == null) _canvas = GetComponent<Canvas>();
+            if (_group == null) _group = GetComponent<CanvasGroup>();
+            if (_canvas != null) _canvas.enabled = visible;
+            if (_group != null)
+            {{
+                _group.alpha = visible ? 1f : 0f;
+                _group.interactable = visible;
+                _group.blocksRaycasts = visible;
+            }}
+        }}
+
+        public void DestroyView()
+        {{
+            if (this != null && gameObject != null) Destroy(gameObject);
+        }}
+    }}
+}}
+#endif
+";
+        }
+
+        private static string BuildFeatureTestTemplate(string name)
+        {
+            return $@"#if UNITY_INCLUDE_TESTS
+using NUnit.Framework;
+using HCGF.Kernel.Identity;
+
+namespace Game.Tests.PlayMode
+{{
+    public sealed class {name}PlayTests
+    {{
+        [Test]
+        public void {name}_OperationId_IsValid()
+        {{
+            var op = OperationId.Compose(""{name.ToLowerInvariant()}"", ""1"");
+            Assert.IsTrue(op.IsValid);
+        }}
+    }}
+}}
+#endif
 ";
         }
 

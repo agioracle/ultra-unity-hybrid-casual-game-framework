@@ -44,5 +44,11 @@ mergeInto(LibraryManager.library, {
         var buffer = _malloc(size);
         stringToUTF8(json, buffer, size);
         return buffer;
+    },
+
+    HcgfFree: function (ptr) {
+        if (ptr) {
+            _free(ptr);
+        }
     }
 });

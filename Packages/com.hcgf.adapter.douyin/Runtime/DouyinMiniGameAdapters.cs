@@ -66,12 +66,11 @@ namespace HCGF.Adapter.Douyin
             => UniTask.FromResult(OperationResult.Completed(storeTransactionToken));
     }
 
-    public sealed class DouyinJslibStorageBridge : ISyncStorageBridge
+    /// <summary>Calls HcgfSyncStorage.jslib (hostKind=1 for tt) on WebGL MiniGame with WASM heap cleanup.</summary>
+    public sealed class DouyinJslibStorageBridge : JslibSyncStorageBridge
     {
-        public SyncStorageResult GetString(string key) => new SyncStorageResult(SyncStorageStatus.Unsupported);
-        public SyncStorageStatus SetString(string key, string value) => SyncStorageStatus.Unsupported;
-        public SyncStorageStatus Remove(string key) => SyncStorageStatus.Unsupported;
-        public long? GetRemainingBytes() => null;
+        public DouyinJslibStorageBridge(Func<int, int, string, string, string> customInvoker = null)
+            : base(hostKind: 1, customInvoker: customInvoker) { }
     }
 
     [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.douyin", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.DouyinMiniGame)]

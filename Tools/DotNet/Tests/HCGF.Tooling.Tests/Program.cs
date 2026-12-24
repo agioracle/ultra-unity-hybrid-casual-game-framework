@@ -20,6 +20,7 @@ namespace HCGF.Tooling.Tests
             Run(nameof(Scanner_FindsCoreRuntimeModuleAndDefaultProviders), Scanner_FindsCoreRuntimeModuleAndDefaultProviders);
             Run(nameof(LockManifest_GenerateVerifyAndDetectManualTampering), LockManifest_GenerateVerifyAndDetectManualTampering);
             Run(nameof(M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover), M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover);
+            Run(nameof(BatchB_GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection), BatchB_GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -149,6 +150,39 @@ namespace HCGF.Tooling.Tests
                 var catRecovered = ModuleCatalogDiscovery.Discover(tmp, extra);
                 Assert(catRecovered.Modules.Any(m => m.Id == "acme.battlepass" && m.State == "Registered"), "Expected Registered state after RecoverLatest");
                 Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity broken after recover");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
+        private static void BatchB_GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection()
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-ultra-switch-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                CopyFile(RepoRoot, tmp, "Packages/manifest.json");
+                CopyFile(RepoRoot, tmp, "Assets/Game/Bootstrap/Game.Bootstrap.asmdef");
+                CopyFile(RepoRoot, tmp, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/package.json");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/HCGF.Runtime.asmdef");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/package.json");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/Runtime/HCGF.Adapter.YooAsset.asmdef");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/Runtime/YooAssetBackend.cs");
+                ProjectLockManager.GenerateAndWriteAll(tmp);
+
+                var plan = ModulePlanEngine.PlanSwitchProvider(tmp, "IAssetService", "hcgf.assets.yooasset");
+                Assert(plan.CanApply, "PlanSwitchProvider blocked: " + string.Join("; ", plan.Blockers));
+                Assert(plan.AddedAssemblyRefs.Contains("HCGF.Adapter.YooAsset"), "Expected HCGF.Adapter.YooAsset asmdef ref");
+
+                var exec = TransactionalPlanExecutor.Apply(tmp, plan, plan.PreviewToken);
+                Assert(exec.Succeeded, "SwitchProvider apply failed: " + exec.Error);
+                var compTxt = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs"));
+                Assert(compTxt.Contains("HcgfSelectProvider") && compTxt.Contains("hcgf.assets.yooasset"),
+                    "CompositionSelection.g.cs missing HcgfSelectProvider for hcgf.assets.yooasset");
+                Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity failed after SwitchProvider");
             }
             finally
             {

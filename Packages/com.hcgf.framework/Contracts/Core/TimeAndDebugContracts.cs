@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Kernel.Time;
@@ -78,5 +79,27 @@ namespace HCGF.Contracts.Debug
     {
         bool IsActive { get; }
         SimulationFaultSnapshot Current { get; }
+    }
+
+    /// <summary>
+    /// Zero-coupling live diagnostics hook connecting PlayMode runtime services (FaultSource,
+    /// OperationTracer, Economy Ledger) to HCGF Studio Hub without compile dependencies on optional modules.
+    /// </summary>
+    public static class HcgfLiveDiagnosticsBridge
+    {
+        public static Action<SimulationFaultSnapshot> ApplyFaultSnapshot;
+        public static Func<SimulationFaultSnapshot> ReadFaultSnapshot;
+        public static Action ClearFaults;
+        public static Func<string, IReadOnlyList<string>> QueryOperationTraces;
+        public static Func<IReadOnlyList<string>> QueryEconomyLedger;
+
+        public static void Reset()
+        {
+            ApplyFaultSnapshot = null;
+            ReadFaultSnapshot = null;
+            ClearFaults = null;
+            QueryOperationTraces = null;
+            QueryEconomyLedger = null;
+        }
     }
 }

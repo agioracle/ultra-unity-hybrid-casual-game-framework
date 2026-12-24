@@ -2,7 +2,9 @@ using System.Collections.Generic;
 using HCGF.Audio;
 using HCGF.Config;
 using HCGF.Contracts.Modules;
+using HCGF.Runtime.Assets;
 using HCGF.Runtime.Events;
+using HCGF.Runtime.Pooling;
 using HCGF.UI;
 using NUnit.Framework;
 using UnityEngine;
@@ -99,6 +101,54 @@ namespace HCGF.Framework.Tests
             Assert.IsFalse(audio.IsMusicActive, "Must not falsely resume BGM while still paused.");
             bus.Publish(new HCGF.Contracts.Lifecycle.AppPauseEvent(false));
             Assert.IsTrue(audio.IsMusicActive);
+            Assert.IsTrue(audio.HasUnityAudioHost, "AudioService should manage a real Unity AudioSource host.");
+            Assert.IsFalse(audio.IsUnityBgmMuted, "Unity BGM AudioSource should unmute when both flags clear.");
+
+            audio.PlaySfx("sfx/tap");
+            Assert.GreaterOrEqual(audio.UnitySfxPoolCount, 1, "AudioService should lazily allocate a Unity SFX AudioSource.");
+        }
+
+        [Test]
+        public void GameObjectPool_PrewarmAsync_And_AssetReleaseOnDestroy_WorkInUnityRuntime()
+        {
+            var prefab = new GameObject("PoolPrefab");
+            var root = new GameObject("PoolRoot");
+            var host = new GameObject("LeaseHost");
+            try
+            {
+                using var pool = new GameObjectPool(prefab, maxIdle: 8, inactiveRoot: root.transform);
+                var yields = 0;
+                var prewarmed = pool.PrewarmAsync(
+                    4,
+                    frameBudgetMs: 0.0001,
+                    yieldStep: _ => { yields++; return Cysharp.Threading.Tasks.UniTask.CompletedTask; }).GetAwaiter().GetResult();
+                Assert.AreEqual(4, prewarmed);
+                Assert.AreEqual(4, pool.IdleCount);
+                Assert.GreaterOrEqual(yields, 1, "PrewarmAsync must yield when frame budget is exceeded.");
+
+                var h = pool.Rent(Vector3.zero, Quaternion.identity);
+                Assert.AreEqual(1, pool.ActiveCount);
+                Assert.AreEqual(3, pool.IdleCount);
+                Assert.IsTrue(pool.Return(in h));
+                Assert.AreEqual(4, pool.IdleCount);
+
+                // AssetReleaseOnDestroy automatically disposes attached lease when GameObject is destroyed
+                var assets = new LocalAssetService();
+                assets.RegisterLogicalAddress("prefabs/coin", _ => Cysharp.Threading.Tasks.UniTask.FromResult<object>(new object()));
+                var lease = assets.LoadAsync<object>("prefabs/coin", "CoinWidget").GetAwaiter().GetResult();
+                Assert.AreEqual(1, assets.GetActiveLeaseDiagnostics().Count);
+
+                AssetReleaseOnDestroy.Bind(host, lease);
+                Object.DestroyImmediate(host);
+                host = null;
+                Assert.AreEqual(0, assets.GetActiveLeaseDiagnostics().Count, "Destroying GameObject must release bound AssetLease.");
+            }
+            finally
+            {
+                if (host != null) Object.DestroyImmediate(host);
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(prefab);
+            }
         }
     }
 }

@@ -7,9 +7,24 @@ using HCGF.Contracts.Lifecycle;
 
 namespace HCGF.Runtime.Assets
 {
+    public readonly struct ActiveAssetLeaseDiagnostic
+    {
+        public string Address { get; }
+        public int RefCount { get; }
+        public IReadOnlyList<string> Owners { get; }
+
+        public ActiveAssetLeaseDiagnostic(string address, int refCount, IReadOnlyList<string> owners)
+        {
+            Address = address;
+            RefCount = refCount;
+            Owners = owners ?? Array.Empty<string>();
+        }
+    }
+
     /// <summary>
     /// Lightweight zero-YooAsset IAssetService with logical address mapping,
-    /// in-flight duplicate-load coalescing, lease reference counting, and low-memory eviction.
+    /// in-flight duplicate-load coalescing, lease reference counting, owner-tag leak diagnostics,
+    /// and low-memory eviction.
     /// </summary>
     public sealed class LocalAssetService : IAssetService, IMemoryPressureResponder
     {
@@ -18,6 +33,7 @@ namespace HCGF.Runtime.Assets
             public object Asset;
             public int RefCount;
             public Action<object> Unloader;
+            public readonly List<string> Owners = new List<string>(4);
         }
 
         private readonly Dictionary<string, (Func<CancellationToken, UniTask<object>> Loader, Action<object> Unloader)> _registry =
@@ -39,7 +55,10 @@ namespace HCGF.Runtime.Assets
         public bool ContainsAddress(string address)
             => !string.IsNullOrEmpty(address) && _registry.ContainsKey(address);
 
-        public async UniTask<AssetLease<T>> LoadAsync<T>(string address, CancellationToken ct = default) where T : class
+        public UniTask<AssetLease<T>> LoadAsync<T>(string address, CancellationToken ct = default) where T : class
+            => LoadAsync<T>(address, "unspecified", ct);
+
+        public async UniTask<AssetLease<T>> LoadAsync<T>(string address, string ownerTag, CancellationToken ct = default) where T : class
         {
             ct.ThrowIfCancellationRequested();
             if (!_registry.TryGetValue(address, out var spec))
@@ -73,11 +92,25 @@ namespace HCGF.Runtime.Assets
             if (!(cached.Asset is T typed))
                 throw new InvalidCastException($"Asset at '{address}' is '{cached.Asset?.GetType().Name}', expected '{typeof(T).Name}'.");
 
+            var tag = string.IsNullOrWhiteSpace(ownerTag) ? "unspecified" : ownerTag.Trim();
             cached.RefCount++;
+            cached.Owners.Add(tag);
             return new AssetLease<T>(address, typed, () =>
             {
                 if (cached.RefCount > 0) cached.RefCount--;
+                cached.Owners.Remove(tag);
             });
+        }
+
+        public IReadOnlyList<ActiveAssetLeaseDiagnostic> GetActiveLeaseDiagnostics()
+        {
+            var list = new List<ActiveAssetLeaseDiagnostic>();
+            foreach (var kv in _cache)
+            {
+                if (kv.Value.RefCount > 0)
+                    list.Add(new ActiveAssetLeaseDiagnostic(kv.Key, kv.Value.RefCount, kv.Value.Owners.ToArray()));
+            }
+            return list;
         }
 
         public UniTask PreloadGroupAsync(string groupId, CancellationToken ct = default) => UniTask.CompletedTask;

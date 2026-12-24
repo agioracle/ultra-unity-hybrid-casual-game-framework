@@ -100,6 +100,7 @@ namespace Game.Bootstrap
             var context = new RuntimeInstallContext();
 
             HcgfGeneratedBootstrap.InstallAll(registrar, context);
+            registrar.RegisterInstance<IReadOnlyList<RegisteredWindowDescriptor>>(HcgfGeneratedBootstrap.GetRegisteredWindows());
             ConfigureGame(registrar, context);
             RegisterDynamicModules(registrar, context);
 

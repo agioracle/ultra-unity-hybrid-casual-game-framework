@@ -1,5 +1,6 @@
 #if UNITY_5_3_OR_NEWER
 using System;
+using System.Diagnostics;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Lifecycle;
@@ -48,8 +49,45 @@ namespace HCGF.Runtime.Pooling
                 },
                 onDestroy: go =>
                 {
-                    if (go != null) UnityEngine.Object.Destroy(go);
+                    if (go != null)
+                    {
+                        if (Application.isPlaying) UnityEngine.Object.Destroy(go);
+                        else UnityEngine.Object.DestroyImmediate(go);
+                    }
                 });
+        }
+
+        /// <summary>
+        /// Frame-budgeted prewarm (default 2.5ms per frame) preventing frame spikes on mobile/MiniGame.
+        /// In PlayMode yields via UniTask.Yield(PlayerLoopTiming.Update); outside PlayMode (e.g. EditMode
+        /// tools/tests) completes without blocking on an unpumped PlayerLoop unless a custom yieldStep is supplied.
+        /// </summary>
+        public async UniTask<int> PrewarmAsync(
+            int count,
+            double frameBudgetMs = 2.5,
+            CancellationToken ct = default,
+            Func<CancellationToken, UniTask> yieldStep = null)
+        {
+            if (count <= 0) return 0;
+            var budget = frameBudgetMs <= 0.0 ? 2.5 : frameBudgetMs;
+            var created = 0;
+            var sw = Stopwatch.StartNew();
+
+            while (created < count)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!_inner.PrewarmOne()) break;
+                created++;
+                if (created < count && sw.Elapsed.TotalMilliseconds >= budget)
+                {
+                    if (yieldStep != null)
+                        await yieldStep(ct);
+                    else if (Application.isPlaying)
+                        await UniTask.Yield(PlayerLoopTiming.Update, ct);
+                    sw.Restart();
+                }
+            }
+            return created;
         }
 
         public PoolHandle<GameObject> Rent(Vector3 position, Quaternion rotation, Transform parent = null)

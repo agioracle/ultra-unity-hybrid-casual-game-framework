@@ -35,17 +35,36 @@ run_platform() {
   local platform="$1"
   local results="$ISO_DIR/TestResults-${platform}.xml"
   local logfile="$ISO_DIR/Unity-${platform}.log"
-  echo "=== Running Unity Batchmode $platform Tests ==="
+  local timeout_sec="${UNITY_TEST_TIMEOUT_SEC:-300}"
+  echo "=== Running Unity Batchmode $platform Tests (timeout=${timeout_sec}s) ==="
   set +e
   "$UNITY_BIN" -batchmode -nographics -projectPath "$ISO_DIR" \
     -runTests -testPlatform "$platform" \
     -testResults "$results" \
-    -logFile "$logfile"
+    -logFile "$logfile" &
+  local unity_pid=$!
+
+  local elapsed=0
+  local timed_out=0
+  while kill -0 "$unity_pid" 2>/dev/null; do
+    if [ "$elapsed" -ge "$timeout_sec" ]; then
+      timed_out=1
+      echo "[ERROR] Unity $platform timed out after ${timeout_sec}s; terminating PID $unity_pid..." >&2
+      kill -TERM "$unity_pid" 2>/dev/null || true
+      sleep 2
+      kill -KILL "$unity_pid" 2>/dev/null || true
+      break
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+
+  wait "$unity_pid"
   local rc=$?
   set -e
 
-  if [ ! -f "$results" ]; then
-    echo "[ERROR] Unity $platform test results missing (exit=$rc). Tail of log:" >&2
+  if [ "$timed_out" -eq 1 ] || [ ! -f "$results" ]; then
+    echo "[ERROR] Unity $platform test results missing (exit=$rc, timed_out=$timed_out). Tail of log:" >&2
     tail -n 60 "$logfile" >&2 || true
     exit 1
   fi

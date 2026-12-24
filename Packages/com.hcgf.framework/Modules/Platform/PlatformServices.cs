@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Feedback;
@@ -38,6 +42,112 @@ namespace HCGF.Platform
         SyncStorageStatus SetString(string key, string value);
         SyncStorageStatus Remove(string key);
         long? GetRemainingBytes();
+    }
+
+    /// <summary>
+    /// Real WebGL P/Invoke bridge over HcgfSyncStorage.jslib (hostKind 0 = wx, 1 = tt) with
+    /// deterministic WASM heap cleanup via HcgfFree and strict JSON status parsing.
+    /// Never coerces HostError (-2) into NotFound (1) or Ok (0).
+    /// </summary>
+    public class JslibSyncStorageBridge : ISyncStorageBridge
+    {
+        private static readonly Regex StatusRx = new Regex("\"status\"\\s*:\\s*(-?\\d+)", RegexOptions.Compiled);
+        private static readonly Regex ValueRx = new Regex("\"value\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"", RegexOptions.Compiled);
+        private readonly int _hostKind;
+        private readonly Func<int, int, string, string, string> _invoker;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")]
+        private static extern IntPtr HcgfStorageCall(int hostKind, int operation, string key, string value);
+
+        [DllImport("__Internal")]
+        private static extern void HcgfFree(IntPtr ptr);
+#endif
+
+        public JslibSyncStorageBridge(int hostKind, Func<int, int, string, string, string> customInvoker = null)
+        {
+            _hostKind = hostKind;
+            _invoker = customInvoker;
+        }
+
+        public SyncStorageResult GetString(string key)
+            => ParseJslibJson(InvokeJslib(0, key ?? string.Empty, string.Empty));
+
+        public SyncStorageStatus SetString(string key, string value)
+            => ParseJslibJson(InvokeJslib(1, key ?? string.Empty, value ?? string.Empty)).Status;
+
+        public SyncStorageStatus Remove(string key)
+            => ParseJslibJson(InvokeJslib(2, key ?? string.Empty, string.Empty)).Status;
+
+        public long? GetRemainingBytes()
+        {
+            var res = ParseJslibJson(InvokeJslib(5, string.Empty, string.Empty));
+            if (res.Status != SyncStorageStatus.Ok || string.IsNullOrEmpty(res.Value)) return null;
+            return long.TryParse(res.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bytes) ? bytes : (long?)null;
+        }
+
+        public static SyncStorageResult ParseJslibJson(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return new SyncStorageResult(SyncStorageStatus.Unsupported);
+
+            var sm = StatusRx.Match(json);
+            if (!sm.Success || !int.TryParse(sm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var code))
+                return new SyncStorageResult(SyncStorageStatus.HostError);
+
+            var status = code == 0 ? SyncStorageStatus.Ok
+                : code == 1 ? SyncStorageStatus.NotFound
+                : code == -1 ? SyncStorageStatus.Unsupported
+                : SyncStorageStatus.HostError;
+
+            if (status != SyncStorageStatus.Ok)
+                return new SyncStorageResult(status);
+
+            var vm = ValueRx.Match(json);
+            if (!vm.Success) return new SyncStorageResult(SyncStorageStatus.Ok, null);
+            var unescaped = vm.Groups[1].Value
+                .Replace("\\\"", "\"")
+                .Replace("\\n", "\n")
+                .Replace("\\r", "\r")
+                .Replace("\\t", "\t")
+                .Replace("\\\\", "\\");
+            return new SyncStorageResult(SyncStorageStatus.Ok, unescaped);
+        }
+
+        private string InvokeJslib(int operation, string key, string value)
+        {
+            if (_invoker != null)
+                return _invoker(_hostKind, operation, key, value);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            var ptr = IntPtr.Zero;
+            try
+            {
+                ptr = HcgfStorageCall(_hostKind, operation, key, value);
+                return ReadUtf8NullTerminated(ptr);
+            }
+            catch
+            {
+                return "{\"status\":-2}";
+            }
+            finally
+            {
+                if (ptr != IntPtr.Zero) HcgfFree(ptr);
+            }
+#else
+            return "{\"status\":-1}";
+#endif
+        }
+
+        private static string ReadUtf8NullTerminated(IntPtr ptr)
+        {
+            if (ptr == IntPtr.Zero) return null;
+            var len = 0;
+            while (Marshal.ReadByte(ptr, len) != 0) len++;
+            if (len == 0) return string.Empty;
+            var buf = new byte[len];
+            Marshal.Copy(ptr, buf, 0, len);
+            return Encoding.UTF8.GetString(buf);
+        }
     }
 
     /// <summary>

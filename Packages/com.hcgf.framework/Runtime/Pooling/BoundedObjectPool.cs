@@ -124,6 +124,18 @@ namespace HCGF.Runtime.Pooling
             }
         }
 
+        /// <summary>Creates a single inactive instance directly into the idle stack (respecting maxIdle).</summary>
+        public bool PrewarmOne()
+        {
+            if (_idleIndices.Count >= _maxIdle) return false;
+            var item = _factory();
+            _onReturn?.Invoke(item);
+            var idx = _slots.Count;
+            _slots.Add(new Slot { Item = item, Generation = 1, InUse = false });
+            _idleIndices.Push(idx);
+            return true;
+        }
+
         public UniTask TrimMemoryAsync(int level, CancellationToken ct)
         {
             TrimIdle(level > 1 ? 0 : _maxIdle / 2);

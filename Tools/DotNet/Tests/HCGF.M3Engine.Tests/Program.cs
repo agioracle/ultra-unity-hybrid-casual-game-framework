@@ -45,7 +45,10 @@ namespace HCGF.M3Engine.Tests
             Run(nameof(Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry), Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry);
             Run(nameof(Network_UnityHttpService_HonorsLiveSimulationFaultSource), Network_UnityHttpService_HonorsLiveSimulationFaultSource);
             Run(nameof(Platform_MiniGameSyncBucketStore_RoundTripAndHostError), Platform_MiniGameSyncBucketStore_RoundTripAndHostError);
+            Run(nameof(Platform_JslibSyncStorageBridge_JsonParsing_And_HostErrorPreservation), Platform_JslibSyncStorageBridge_JsonParsing_And_HostErrorPreservation);
             Run(nameof(UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue), UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue);
+            Run(nameof(UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration), UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration);
+            Run(nameof(Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose), Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose);
             Run(nameof(Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory), Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory);
             Run(nameof(Feedback_Throttle_ToastQueue_And_BezierFlight), Feedback_Throttle_ToastQueue_And_BezierFlight);
             Run(nameof(YooAsset_InitProfileSelector_And_TagPreloadPauseResume), YooAsset_InitProfileSelector_And_TagPreloadPauseResume);
@@ -237,6 +240,79 @@ namespace HCGF.M3Engine.Tests
             bridge.SimulateHostError = true;
             Assert(store.WriteSlotBytes("x", SaveBucket.Prefs, 0, new byte[] { 1 }) == BucketWriteOutcome.Indeterminate,
                 "Host storage error must map to Indeterminate");
+        }
+
+        private static void Platform_JslibSyncStorageBridge_JsonParsing_And_HostErrorPreservation()
+        {
+            var ok = JslibSyncStorageBridge.ParseJslibJson("{\"status\":0,\"value\":\"SGVsbG8=\\n\"}");
+            Assert(ok.Status == SyncStorageStatus.Ok && ok.Value == "SGVsbG8=\n", "Jslib Ok JSON parse failed");
+            Assert(JslibSyncStorageBridge.ParseJslibJson("{\"status\":1}").Status == SyncStorageStatus.NotFound, "NotFound parse failed");
+            Assert(JslibSyncStorageBridge.ParseJslibJson("{\"status\":-1}").Status == SyncStorageStatus.Unsupported, "Unsupported parse failed");
+            Assert(JslibSyncStorageBridge.ParseJslibJson("{\"status\":-2}").Status == SyncStorageStatus.HostError, "HostError parse failed");
+
+            var storeKv = new Dictionary<string, string>(StringComparer.Ordinal);
+            var bridge = new JslibSyncStorageBridge(0, (host, op, k, v) =>
+            {
+                if (op == 1) { storeKv[k] = v; return "{\"status\":0}"; }
+                if (op == 0) return storeKv.TryGetValue(k, out var val) ? "{\"status\":0,\"value\":\"" + val + "\"}" : "{\"status\":1}";
+                if (op == 2) { storeKv.Remove(k); return "{\"status\":0}"; }
+                if (op == 5) return "{\"status\":0,\"value\":\"8192\"}";
+                return "{\"status\":-1}";
+            });
+            Assert(bridge.SetString("k1", "v1") == SyncStorageStatus.Ok, "SetString failed");
+            Assert(bridge.GetString("k1").Value == "v1" && bridge.GetRemainingBytes() == 8192, "GetString/Quota failed");
+            Assert(bridge.Remove("k1") == SyncStorageStatus.Ok && bridge.GetString("k1").Status == SyncStorageStatus.NotFound, "Remove failed");
+        }
+
+        private static void UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration()
+        {
+            var ui = new UIService();
+            var acquireCount = 0;
+            var releaseCount = 0;
+            ui.SetInputBlockerHooks(() => acquireCount++, () => releaseCount++);
+            ui.RegisterWindowDescriptors(new[]
+            {
+                new RegisteredWindowDescriptor(typeof(TestPresenter), UILayer.Hud, false, false, true, "ui/hud"),
+                new RegisteredWindowDescriptor(typeof(FullscreenTestPresenter), UILayer.Popup, false, true, true, "ui/shop")
+            });
+            Assert(ui.RegisteredDescriptorCount == 2 && ui.TryGetDescriptor(typeof(FullscreenTestPresenter), out var d) && d.Address == "ui/shop",
+                "Descriptor registration failed");
+
+            var lowerView = new FakeView();
+            var upperView = new FakeView();
+            ui.RegisterFactory(() => { var p = new TestPresenter(); p.AttachView(lowerView); return p; });
+            ui.RegisterFactory(() => { var p = new FullscreenTestPresenter(); p.AttachView(upperView); return p; });
+
+            var lower = ui.OpenAsync<TestPresenter, string>("hud").GetAwaiter().GetResult();
+            Assert(lowerView.Visible && !lower.IsCulledByFullscreen, "Lower window should be visible");
+
+            // Opening a Fullscreen window culls lower window visibility!
+            var upper = ui.OpenAsync<FullscreenTestPresenter, string>("shop").GetAwaiter().GetResult();
+            Assert(upperView.Visible && lower.IsCulledByFullscreen && !lowerView.Visible, "Fullscreen window must cull lower window");
+            Assert(acquireCount == 2 && releaseCount == 2, "InputBlocker hooks must bracket every open");
+
+            // Closing Fullscreen window restores lower window visibility!
+            Assert(ui.Close<FullscreenTestPresenter>(), "Close fullscreen failed");
+            Assert(!lower.IsCulledByFullscreen && lowerView.Visible, "Closing fullscreen must restore lower window");
+        }
+
+        private static void Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose()
+        {
+            var assets = new LocalAssetService();
+            assets.RegisterLogicalAddress("tex/hero", _ => UniTask.FromResult<object>(new object()));
+            var lease1 = assets.LoadAsync<object>("tex/hero", "ShopWindow").GetAwaiter().GetResult();
+            var lease2 = assets.LoadAsync<object>("tex/hero", "HudBar").GetAwaiter().GetResult();
+
+            var diags = assets.GetActiveLeaseDiagnostics();
+            Assert(diags.Count == 1 && diags[0].RefCount == 2 && diags[0].Owners.Contains("ShopWindow") && diags[0].Owners.Contains("HudBar"),
+                "OwnerTag leak diagnostics missing active owners");
+
+            lease1.Dispose();
+            diags = assets.GetActiveLeaseDiagnostics();
+            Assert(diags.Count == 1 && diags[0].RefCount == 1 && !diags[0].Owners.Contains("ShopWindow"), "Lease1 dispose did not drop owner");
+
+            lease2.Dispose();
+            Assert(assets.GetActiveLeaseDiagnostics().Count == 0, "All leases disposed must yield 0 active diagnostics");
         }
 
         private static void UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue()
@@ -452,9 +528,12 @@ namespace HCGF.M3Engine.Tests
                 Assert(!Directory.Exists(Path.Combine(tmp, "Sources/ConfigSource/Luban")), "Must not copy both config sources");
 
                 var feat = GameScaffoldingEngine.CreateFeature(tmp, "DailyBonus", withUiWindow: true);
-                Assert(feat.Succeeded && feat.CreatedFiles.Count == 3, "CreateFeature failed");
+                Assert(feat.Succeeded && feat.CreatedFiles.Count == 5,
+                    $"CreateFeature expected 5 files (UseCase, View, ViewBehaviour, Presenter, PlayTests), got {feat.CreatedFiles.Count}");
                 var pres = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusPresenter.cs"));
                 Assert(pres.Contains("[HcgfWindow(") && pres.Contains("ui/dailybonus"), "Generated presenter missing [HcgfWindow]");
+                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusViewBehaviour.cs")), "Missing generated ViewBehaviour");
+                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Tests/PlayMode/DailyBonusPlayTests.cs")), "Missing generated PlayTests");
             }
             finally
             {
@@ -529,6 +608,11 @@ namespace HCGF.M3Engine.Tests
                 CapturedToken = windowCt;
                 return UniTask.CompletedTask;
             }
+        }
+
+        private sealed class FullscreenTestPresenter : WindowPresenterBase<FakeView, string>
+        {
+            public override bool Fullscreen => true;
         }
 
         private sealed class TestClock : IClock

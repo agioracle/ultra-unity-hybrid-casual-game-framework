@@ -58,17 +58,11 @@ namespace HCGF.Adapter.WeChat
             => UniTask.FromResult(OperationResult.Completed(storeTransactionToken));
     }
 
-    /// <summary>Calls HcgfSyncStorage.jslib (hostKind=0 for wx) on WebGL MiniGame.</summary>
-    public sealed class WeChatJslibStorageBridge : ISyncStorageBridge
+    /// <summary>Calls HcgfSyncStorage.jslib (hostKind=0 for wx) on WebGL MiniGame with WASM heap cleanup.</summary>
+    public sealed class WeChatJslibStorageBridge : JslibSyncStorageBridge
     {
-#if UNITY_WEBGL && !UNITY_EDITOR
-        [DllImport("__Internal")]
-        private static extern IntPtr HcgfStorageCall(int hostKind, int operation, string key, string value);
-#endif
-        public SyncStorageResult GetString(string key) => new SyncStorageResult(SyncStorageStatus.Unsupported);
-        public SyncStorageStatus SetString(string key, string value) => SyncStorageStatus.Unsupported;
-        public SyncStorageStatus Remove(string key) => SyncStorageStatus.Unsupported;
-        public long? GetRemainingBytes() => null;
+        public WeChatJslibStorageBridge(Func<int, int, string, string, string> customInvoker = null)
+            : base(hostKind: 0, customInvoker: customInvoker) { }
     }
 
     [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]

@@ -11,10 +11,18 @@ using HCGF.Runtime.Lifecycle;
 namespace HCGF.UI
 {
     /// <summary>
+    /// Implemented by presenters whose view visibility can be culled when a fullscreen window opens above them.
+    /// </summary>
+    public interface IFullscreenCullable
+    {
+        void SetFullscreenCulled(bool culled);
+    }
+
+    /// <summary>
     /// Passive MVP presenter owning an explicit WindowScope: closing cancels open-scoped tasks
     /// and disposes UI subscriptions cleanly without ever cancelling commercial transactions.
     /// </summary>
-    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter where TView : class, IWindowView
+    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable where TView : class, IWindowView
     {
         protected TView View { get; private set; }
         protected WindowScope Scope { get; } = new WindowScope();
@@ -24,13 +32,22 @@ namespace HCGF.UI
         public virtual bool Fullscreen => false;
         public virtual bool CloseOnBack => true;
         public bool IsOpen { get; private set; }
+        public bool IsCulledByFullscreen { get; private set; }
 
         public void AttachView(TView view) => View = view;
+
+        public void SetFullscreenCulled(bool culled)
+        {
+            if (IsCulledByFullscreen == culled) return;
+            IsCulledByFullscreen = culled;
+            if (IsOpen) View?.SetVisible(!culled);
+        }
 
         public async UniTask OpenInternalAsync(object args, CancellationToken ct)
         {
             var typed = args is TArgs t ? t : default;
             IsOpen = true;
+            IsCulledByFullscreen = false;
             View?.SetVisible(true);
             await OnOpenAsync(typed, Scope.OpenToken);
         }
@@ -72,13 +89,54 @@ namespace HCGF.UI
         private readonly Dictionary<Type, IWindowPresenter> _cache = new Dictionary<Type, IWindowPresenter>();
         private readonly List<IWindowPresenter> _openStack = new List<IWindowPresenter>();
         private readonly Dictionary<Type, RegisteredWindowDescriptor> _descriptors = new Dictionary<Type, RegisteredWindowDescriptor>();
+        private readonly HCGF.Contracts.Assets.IAssetService _assets;
+        private Action _acquireInputBlock;
+        private Action _releaseInputBlock;
+#if UNITY_5_3_OR_NEWER
+        private UIRoot _unityRoot;
+        private readonly Dictionary<IWindowPresenter, IDisposable> _windowAssetLeases = new Dictionary<IWindowPresenter, IDisposable>();
+#endif
 
         public int OpenCount => _openStack.Count;
+        public int RegisteredDescriptorCount => _descriptors.Count;
+
+        public UIService(HCGF.Contracts.Assets.IAssetService assets = null)
+        {
+            _assets = assets;
+        }
+
+        public void SetInputBlockerHooks(Action acquire, Action release)
+        {
+            _acquireInputBlock = acquire;
+            _releaseInputBlock = release;
+        }
+
+#if UNITY_5_3_OR_NEWER
+        public void BindUnityHost(UIRoot uiRoot, InputBlocker inputBlocker = null)
+        {
+            _unityRoot = uiRoot;
+            if (inputBlocker != null)
+                SetInputBlockerHooks(inputBlocker.Acquire, inputBlocker.Release);
+        }
+#endif
 
         public void RegisterDescriptor(RegisteredWindowDescriptor descriptor)
         {
             if (descriptor.PresenterType != null)
                 _descriptors[descriptor.PresenterType] = descriptor;
+        }
+
+        public void RegisterWindowDescriptors(IEnumerable<RegisteredWindowDescriptor> descriptors)
+        {
+            if (descriptors == null) return;
+            foreach (var d in descriptors)
+                RegisterDescriptor(d);
+        }
+
+        public bool TryGetDescriptor(Type presenterType, out RegisteredWindowDescriptor descriptor)
+        {
+            if (presenterType == null) { descriptor = default; return false; }
+            return _descriptors.TryGetValue(presenterType, out descriptor);
         }
 
         public void RegisterFactory<TPresenter>(Func<TPresenter> factory) where TPresenter : class, IWindowPresenter
@@ -97,21 +155,49 @@ namespace HCGF.UI
         {
             ct.ThrowIfCancellationRequested();
             var type = typeof(TPresenter);
-
-            if (!_cache.TryGetValue(type, out var presenter))
+            _acquireInputBlock?.Invoke();
+            try
             {
-                if (!_factories.TryGetValue(type, out var factory))
-                    throw new KeyNotFoundException($"Window presenter '{type.Name}' has no registered factory.");
-                presenter = factory();
-                if (presenter.CacheOnClose)
-                    _cache[type] = presenter;
+                if (!_cache.TryGetValue(type, out var presenter))
+                {
+                    if (!_factories.TryGetValue(type, out var factory))
+                        throw new KeyNotFoundException($"Window presenter '{type.Name}' has no registered factory.");
+                    presenter = factory();
+
+#if UNITY_5_3_OR_NEWER
+                    if (_assets != null && _unityRoot != null &&
+                        _descriptors.TryGetValue(type, out var desc) &&
+                        !string.IsNullOrEmpty(desc.Address) &&
+                        _assets.ContainsAddress(desc.Address))
+                    {
+                        var lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, ct);
+                        if (lease.Asset != null)
+                        {
+                            var parent = _unityRoot.GetLayerRoot(desc.Layer);
+                            UnityEngine.Object.Instantiate(lease.Asset, parent, false);
+                            _windowAssetLeases[presenter] = lease;
+                        }
+                        else
+                        {
+                            lease.Dispose();
+                        }
+                    }
+#endif
+                    if (presenter.CacheOnClose)
+                        _cache[type] = presenter;
+                }
+
+                if (!_openStack.Contains(presenter))
+                    _openStack.Add(presenter);
+
+                await presenter.OpenInternalAsync(args, ct);
+                RefreshFullscreenCulling();
+                return (TPresenter)presenter;
             }
-
-            if (!_openStack.Contains(presenter))
-                _openStack.Add(presenter);
-
-            await presenter.OpenInternalAsync(args, ct);
-            return (TPresenter)presenter;
+            finally
+            {
+                _releaseInputBlock?.Invoke();
+            }
         }
 
         public bool Close<TPresenter>() where TPresenter : class, IWindowPresenter
@@ -123,9 +209,8 @@ namespace HCGF.UI
                 {
                     var p = _openStack[i];
                     _openStack.RemoveAt(i);
-                    p.BeginClose();
-                    p.CloseInternal();
-                    if (!p.CacheOnClose) p.Dispose();
+                    ClosePresenterInstance(p);
+                    RefreshFullscreenCulling();
                     return true;
                 }
             }
@@ -139,12 +224,41 @@ namespace HCGF.UI
                 var p = _openStack[i];
                 if (!p.CloseOnBack) continue;
                 _openStack.RemoveAt(i);
-                p.BeginClose();
-                p.CloseInternal();
-                if (!p.CacheOnClose) p.Dispose();
+                ClosePresenterInstance(p);
+                RefreshFullscreenCulling();
                 return true;
             }
             return false;
+        }
+
+        private void ClosePresenterInstance(IWindowPresenter p)
+        {
+            p.BeginClose();
+            p.CloseInternal();
+            if (!p.CacheOnClose)
+            {
+                p.Dispose();
+#if UNITY_5_3_OR_NEWER
+                if (_windowAssetLeases.TryGetValue(p, out var lease))
+                {
+                    _windowAssetLeases.Remove(p);
+                    lease.Dispose();
+                }
+#endif
+            }
+        }
+
+        private void RefreshFullscreenCulling()
+        {
+            var occluded = false;
+            for (var i = _openStack.Count - 1; i >= 0; i--)
+            {
+                var p = _openStack[i];
+                if (p is IFullscreenCullable cullable)
+                    cullable.SetFullscreenCulled(occluded);
+                if (p.Fullscreen)
+                    occluded = true;
+            }
         }
 
         public void Dispose()
@@ -155,6 +269,11 @@ namespace HCGF.UI
             foreach (var kv in _cache)
                 kv.Value.Dispose();
             _cache.Clear();
+#if UNITY_5_3_OR_NEWER
+            foreach (var kv in _windowAssetLeases)
+                kv.Value.Dispose();
+            _windowAssetLeases.Clear();
+#endif
         }
     }
 
@@ -364,7 +483,15 @@ namespace HCGF.UI
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterSingletonAsSelfAnd<UIService, IUIService>();
+            registrar.RegisterFactory<UIService>(r =>
+            {
+                r.TryResolve<HCGF.Contracts.Assets.IAssetService>(out var assets);
+                var ui = new UIService(assets);
+                if (r.TryResolve<IReadOnlyList<RegisteredWindowDescriptor>>(out var descriptors))
+                    ui.RegisterWindowDescriptors(descriptors);
+                return ui;
+            });
+            registrar.RegisterFactory<IUIService>(r => r.Resolve<UIService>());
             registrar.RegisterSingletonAsSelfAnd<RedDotService, IRedDotService>();
             registrar.RegisterSingletonAsSelfAnd<PopupQueueService, IPopupQueue>();
         }
