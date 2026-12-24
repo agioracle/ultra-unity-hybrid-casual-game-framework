@@ -1,0 +1,7 @@
+{
+  "name": "com.hcgf.kits.gameplay",
+  "version": "1.0.0",
+  "displayName": "HCGF Pure-C# Gameplay Kits",
+  "description": "Optional zero-GC pure-C# gameplay algorithm libraries (UtilityAI, Rewind, and future cross-genre proven kits) with opt-in assemblies.",
+  "unity": "2022.3"
+}

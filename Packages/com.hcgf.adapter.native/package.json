@@ -1,0 +1,7 @@
+{
+  "name": "com.hcgf.adapter.native",
+  "version": "1.0.0",
+  "displayName": "HCGF Native Platform Adapter (Android / iOS)",
+  "description": "Independent native mobile adapter for Android Google Play Billing v7 and Apple StoreKit 2.",
+  "unity": "2022.3"
+}

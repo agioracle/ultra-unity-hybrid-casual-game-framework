@@ -1,0 +1,7 @@
+{
+  "name": "com.acme.hcgf.battlepass",
+  "version": "1.0.0",
+  "displayName": "Acme Third-Party BattlePass Fixture (Scenario D)",
+  "description": "Independent third-party UPM module fixture verifying zero-modification installation via Roslyn compile-time assembly.",
+  "unity": "2022.3"
+}

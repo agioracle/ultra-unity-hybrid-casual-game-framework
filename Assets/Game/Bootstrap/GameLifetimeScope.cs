@@ -1,0 +1,153 @@
+#if UNITY_5_3_OR_NEWER
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using Game.Core.Rules;
+using Game.Features.Starter;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Save;
+using HCGF.Generated;
+using HCGF.Kernel.Identity;
+using HCGF.Runtime.Bootstrap;
+using HCGF.Runtime.DI;
+using HCGF.Runtime.Lifecycle;
+using VContainer;
+using VContainer.Unity;
+
+namespace Game.Bootstrap
+{
+    internal sealed class LocalGuestSessionBootStep : IDependentBootStep
+    {
+        private readonly PlayerSessionService _session;
+
+        public string StepId => "hcgf.session";
+        public IReadOnlyList<string> DependsOn => Array.Empty<string>();
+        public string Description => "Initialize Local Player Session";
+        public BootStage Stage => BootStage.Stage0_Blocking;
+        public int Order => 10;
+        public bool RequiresPrivacyConsent => false;
+        public bool AllowDegradedFailure => false;
+
+        public LocalGuestSessionBootStep(PlayerSessionService session) => _session = session;
+
+        public UniTask ExecuteAsync(CancellationToken ct)
+        {
+            if (!_session.Current.IsReady)
+                _session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("guest_local")), isAuthenticated: false);
+            return UniTask.CompletedTask;
+        }
+    }
+
+    internal sealed class LocalSaveBootStep : IDependentBootStep
+    {
+        private readonly ISaveService _save;
+
+        public string StepId => "hcgf.save";
+        public IReadOnlyList<string> DependsOn { get; } = new[] { "hcgf.session" };
+        public string Description => "Load Sharded Local Save";
+        public BootStage Stage => BootStage.Stage0_Blocking;
+        public int Order => 20;
+        public bool RequiresPrivacyConsent => false;
+        public bool AllowDegradedFailure => false;
+
+        public LocalSaveBootStep(ISaveService save) => _save = save;
+
+        public UniTask ExecuteAsync(CancellationToken ct)
+        {
+            _save.LoadForCurrentSession();
+            return UniTask.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// Real VContainer Async EntryPoint driving StagedBootPipeline from Boot.unity.
+    /// </summary>
+    public sealed class GameEntry : IAsyncStartable
+    {
+        private readonly StagedBootPipeline _pipeline;
+
+        public bool FirstInteractiveReached => _pipeline.FirstInteractiveReached;
+
+        public GameEntry(StagedBootPipeline pipeline)
+        {
+            _pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
+        }
+
+        public async UniTask StartAsync(CancellationToken cancellation)
+        {
+            await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, cancellation);
+            _pipeline.RunStage1BackgroundAsync(cancellation).Forget();
+        }
+    }
+
+    /// <summary>
+    /// Single composition root invoking Roslyn-generated zero-reflection HcgfGeneratedBootstrap.InstallAll.
+    /// Reserves RegisterDynamicModules(IServiceRegistrar) for optional future hot-update assembly registration.
+    /// </summary>
+    public sealed class GameLifetimeScope : LifetimeScope
+    {
+        protected override void Configure(IContainerBuilder builder)
+        {
+            var registrar = new VContainerRegistrar(builder);
+            var context = new RuntimeInstallContext();
+
+            HcgfGeneratedBootstrap.InstallAll(registrar, context);
+            ConfigureGame(registrar, context);
+            RegisterDynamicModules(registrar, context);
+
+            builder.RegisterEntryPoint<GameEntry>(Lifetime.Singleton).AsSelf();
+        }
+
+        private void ConfigureGame(IServiceRegistrar registrar, IModuleInstallContext context)
+        {
+            registrar.RegisterSingleton<StarterSessionRules>();
+            registrar.RegisterSingletonAsSelfAnd<StarterProgressModel, ISaveableModel>();
+            registrar.RegisterSingleton<StarterSessionUseCase>();
+            registrar.RegisterSingleton<LocalGuestSessionBootStep, IBootStep>();
+            registrar.RegisterSingleton<LocalSaveBootStep, IBootStep>();
+        }
+
+        private void RegisterDynamicModules(IServiceRegistrar registrar, IModuleInstallContext context)
+        {
+            // Reserved extension hook for optional future HybridCLR dynamic module registration.
+        }
+
+        private sealed class RuntimeInstallContext : IModuleInstallContext
+        {
+            public HcgfPlatforms ActivePlatform
+            {
+                get
+                {
+#if UNITY_EDITOR
+                    return HcgfPlatforms.Editor;
+#elif WECHAT_MINIGAME
+                    return HcgfPlatforms.WeChatMiniGame;
+#elif DOUYIN_MINIGAME
+                    return HcgfPlatforms.DouyinMiniGame;
+#elif UNITY_IOS
+                    return HcgfPlatforms.Ios;
+#else
+                    return HcgfPlatforms.Android;
+#endif
+                }
+            }
+
+            public bool IsDevelopmentBuild
+            {
+                get
+                {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    return true;
+#else
+                    return false;
+#endif
+                }
+            }
+
+            public TSettings GetSettingsOrDefault<TSettings>() where TSettings : class, new() => new TSettings();
+        }
+    }
+}
+#endif

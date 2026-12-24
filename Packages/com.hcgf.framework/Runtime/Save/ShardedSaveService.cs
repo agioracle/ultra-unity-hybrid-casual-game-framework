@@ -1,0 +1,403 @@
+using System;
+using System.Collections.Generic;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Save;
+using HCGF.Kernel.Results;
+
+namespace HCGF.Runtime.Save
+{
+    public readonly struct SaveBucketCommittedEvent
+    {
+        public SaveBucket Bucket { get; }
+        public long Sequence { get; }
+        public SaveBucketCommittedEvent(SaveBucket bucket, long sequence) { Bucket = bucket; Sequence = sequence; }
+    }
+
+    /// <summary>
+    /// Four-bucket transactional A/B dual-slot save engine:
+    /// - IEEE CRC32 corruption self-healing (falls back to previous valid slot)
+    /// - Module-level SchemaVersion migrations via ISaveMigrator chains
+    /// - Verbatim preservation of unknown module keys (safe module deactivation & forward compat)
+    /// - Owner + SessionEpoch fencing against cross-account writes
+    /// - True IDisposable batch rollback on exception / NotCommitted / capacity exceeded
+    /// - Indeterminate write lock + exact pending frame replay via RetryPendingRecovery
+    /// </summary>
+    public sealed class ShardedSaveService : ISaveService
+    {
+        private readonly ISaveBucketStore _store;
+        private readonly IPlayerSession _session;
+        private readonly IEventBus _bus;
+        private readonly Dictionary<SaveBucket, BucketState> _buckets = new Dictionary<SaveBucket, BucketState>();
+        private readonly Dictionary<string, ISaveableModel> _modelsByKey = new Dictionary<string, ISaveableModel>(StringComparer.Ordinal);
+        private readonly Dictionary<(string Key, int FromVersion), ISaveMigrator> _migrators = new Dictionary<(string, int), ISaveMigrator>();
+        private readonly ByteArrayBufferWriter _encodeScratch = new ByteArrayBufferWriter(4096);
+        private readonly ByteArrayBufferWriter _modelScratch = new ByteArrayBufferWriter(1024);
+
+        private PlayerSessionSnapshot _loadedOwner;
+        private ActiveBatch _activeBatch;
+
+        public bool IsLoaded { get; private set; }
+
+        public bool RecoveryRequired
+        {
+            get
+            {
+                foreach (var kv in _buckets)
+                    if (kv.Value.PendingFrame != null) return true;
+                return false;
+            }
+        }
+
+        public ShardedSaveService(
+            ISaveBucketStore store,
+            IPlayerSession session,
+            IEnumerable<ISaveableModel> models,
+            IEnumerable<ISaveMigrator> migrators = null,
+            IEventBus bus = null)
+        {
+            _store = store ?? throw new ArgumentNullException(nameof(store));
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+            _bus = bus;
+
+            foreach (SaveBucket b in Enum.GetValues(typeof(SaveBucket)))
+                _buckets[b] = new BucketState(b);
+
+            if (models != null)
+            {
+                foreach (var model in models)
+                {
+                    if (model == null || string.IsNullOrWhiteSpace(model.SaveKey))
+                        throw new ArgumentException("SaveableModel requires a non-empty SaveKey.");
+                    if (_modelsByKey.ContainsKey(model.SaveKey))
+                        throw new ArgumentException($"Duplicate SaveKey registered: {model.SaveKey}");
+
+                    _modelsByKey[model.SaveKey] = model;
+                    _buckets[model.Bucket].Models.Add(model);
+                }
+            }
+
+            if (migrators != null)
+            {
+                foreach (var m in migrators)
+                    if (m != null) _migrators[(m.SaveKey, m.FromVersion)] = m;
+            }
+        }
+
+        public void LoadForCurrentSession()
+        {
+            var owner = _session.Current;
+            if (!owner.IsReady)
+                throw new InvalidOperationException("Cannot load save before PlayerSession is ready.");
+
+            _loadedOwner = owner;
+            foreach (var kv in _buckets)
+                LoadBucket(owner.Scope.StorageId, kv.Value);
+
+            IsLoaded = true;
+        }
+
+        public long GetSequence(SaveBucket bucket) => _buckets[bucket].Sequence;
+
+        public ISaveBatch BeginBatch(SaveBucket bucket)
+        {
+            if (!IsLoaded)
+                throw new InvalidOperationException("SaveService has not loaded yet.");
+            if (_activeBatch != null)
+                throw new InvalidOperationException("Nested or concurrent SaveBatch is not supported.");
+
+            var owner = _session.Current;
+            if (!_session.IsCurrent(_loadedOwner) || !owner.Equals(_loadedOwner))
+                throw new InvalidOperationException("Loaded save owner no longer matches active PlayerSession.");
+
+            var state = _buckets[bucket];
+            if (state.PendingFrame != null)
+                throw new InvalidOperationException($"Bucket '{bucket}' has an indeterminate commit awaiting RetryPendingRecovery.");
+
+            var batch = new ActiveBatch(this, state, owner);
+            _activeBatch = batch;
+            return batch;
+        }
+
+        public SaveCommitResult Commit(ISaveBatch batch)
+        {
+            if (batch == null) throw new ArgumentNullException(nameof(batch));
+            if (!ReferenceEquals(batch, _activeBatch))
+                throw new InvalidOperationException("Batch does not belong to this active SaveService transaction.");
+
+            var active = (ActiveBatch)batch;
+            if (active.IsDisposed || active.IsCommitted)
+                throw new InvalidOperationException("Batch was already finalized.");
+
+            var state = active.BucketState;
+
+            if (!_session.IsCurrent(active.Owner) || !active.Owner.Equals(_loadedOwner))
+            {
+                active.RollbackInternal();
+                _activeBatch = null;
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.OwnerChanged, state.Sequence);
+            }
+
+            if (state.PendingFrame != null)
+            {
+                active.RollbackInternal();
+                _activeBatch = null;
+                return new SaveCommitResult(SaveCommitStatus.Indeterminate, ErrorCode.SaveRecoveryRequired, state.Sequence);
+            }
+
+            var nextSequence = state.Sequence + 1;
+            var nextSlot = state.ActiveSlot == 0 ? 1 : 0;
+            var records = CaptureBucketRecords(state);
+
+            BucketFrameCodec.Encode(_encodeScratch, state.Bucket, nextSequence, records);
+            var encodedBytes = _encodeScratch.WrittenSpan;
+
+            var remaining = _store.GetRemainingCapacityBytes();
+            if (remaining.HasValue && remaining.Value < encodedBytes.Length)
+            {
+                active.RollbackInternal();
+                _activeBatch = null;
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.StorageCapacityExceeded, state.Sequence);
+            }
+
+            var outcome = _store.WriteSlotBytes(active.Owner.Scope.StorageId, state.Bucket, nextSlot, encodedBytes);
+            if (outcome == BucketWriteOutcome.Failed)
+            {
+                active.RollbackInternal();
+                _activeBatch = null;
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.Unknown, state.Sequence);
+            }
+
+            if (outcome == BucketWriteOutcome.Indeterminate)
+            {
+                state.PendingFrame = encodedBytes.ToArray();
+                state.PendingSlot = nextSlot;
+                state.PendingSequence = nextSequence;
+                state.PendingRecords = records;
+                active.MarkFinalized();
+                _activeBatch = null;
+                return new SaveCommitResult(SaveCommitStatus.Indeterminate, ErrorCode.SaveRecoveryRequired, state.Sequence);
+            }
+
+            CommitInMemoryState(state, nextSlot, nextSequence, records);
+            active.MarkFinalized();
+            _activeBatch = null;
+            _bus?.Publish(new SaveBucketCommittedEvent(state.Bucket, nextSequence));
+            return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, nextSequence);
+        }
+
+        public SaveCommitResult RetryPendingRecovery()
+        {
+            if (!IsLoaded)
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.NotReady);
+
+            var owner = _session.Current;
+            if (!_session.IsCurrent(_loadedOwner) || !owner.Equals(_loadedOwner))
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.OwnerChanged);
+
+            long lastSeq = 0;
+            foreach (var kv in _buckets)
+            {
+                var state = kv.Value;
+                if (state.PendingFrame == null) continue;
+
+                var outcome = _store.WriteSlotBytes(owner.Scope.StorageId, state.Bucket, state.PendingSlot, state.PendingFrame);
+                if (outcome != BucketWriteOutcome.Succeeded)
+                {
+                    return new SaveCommitResult(
+                        outcome == BucketWriteOutcome.Indeterminate ? SaveCommitStatus.Indeterminate : SaveCommitStatus.NotCommitted,
+                        ErrorCode.SaveRecoveryRequired,
+                        state.Sequence);
+                }
+
+                CommitInMemoryState(state, state.PendingSlot, state.PendingSequence, state.PendingRecords);
+                lastSeq = state.Sequence;
+                state.PendingFrame = null;
+                state.PendingRecords = null;
+                _bus?.Publish(new SaveBucketCommittedEvent(state.Bucket, state.Sequence));
+            }
+
+            return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
+        }
+
+        private void LoadBucket(string scopeId, BucketState state)
+        {
+            state.Sequence = 0;
+            state.ActiveSlot = 0;
+            state.PendingFrame = null;
+            state.PendingRecords = null;
+            state.UnknownRecords.Clear();
+            state.CommittedSnapshots.Clear();
+
+            for (var i = 0; i < state.Models.Count; i++)
+                state.Models[i].ResetToDefault();
+
+            var raw0 = _store.ReadSlotBytes(scopeId, state.Bucket, 0);
+            var raw1 = _store.ReadSlotBytes(scopeId, state.Bucket, 1);
+
+            DecodedBucketFrame f0 = default;
+            DecodedBucketFrame f1 = default;
+            var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, state.Bucket, out f0);
+            var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, state.Bucket, out f1);
+
+            if (!ok0 && !ok1)
+            {
+                CaptureInitialModelSnapshots(state);
+                return;
+            }
+
+            DecodedBucketFrame winner;
+            if (ok0 && ok1)
+            {
+                if (f1.Sequence > f0.Sequence) { winner = f1; state.ActiveSlot = 1; }
+                else { winner = f0; state.ActiveSlot = 0; }
+            }
+            else if (ok0) { winner = f0; state.ActiveSlot = 0; }
+            else { winner = f1; state.ActiveSlot = 1; }
+
+            state.Sequence = winner.Sequence;
+
+            for (var i = 0; i < winner.Records.Count; i++)
+            {
+                var rec = winner.Records[i];
+                if (!_modelsByKey.TryGetValue(rec.SaveKey, out var model) || model.Bucket != state.Bucket)
+                {
+                    state.UnknownRecords[rec.SaveKey] = rec;
+                    continue;
+                }
+
+                var payload = MigratePayloadIfNeeded(rec.SaveKey, rec.SchemaVersion, model.SchemaVersion, rec.Payload);
+                model.Deserialize(payload, model.SchemaVersion);
+            }
+
+            CaptureInitialModelSnapshots(state);
+        }
+
+        private byte[] MigratePayloadIfNeeded(string saveKey, int fromVersion, int targetVersion, byte[] payload)
+        {
+            var curVer = fromVersion;
+            var curBytes = payload ?? Array.Empty<byte>();
+            while (curVer < targetVersion)
+            {
+                if (!_migrators.TryGetValue((saveKey, curVer), out var migrator))
+                    throw new InvalidOperationException($"Missing ISaveMigrator for '{saveKey}' from v{curVer} towards v{targetVersion}.");
+                curBytes = migrator.Migrate(curBytes) ?? Array.Empty<byte>();
+                curVer = migrator.ToVersion;
+            }
+            return curBytes;
+        }
+
+        private void CaptureInitialModelSnapshots(BucketState state)
+        {
+            state.CommittedSnapshots.Clear();
+            for (var i = 0; i < state.Models.Count; i++)
+            {
+                var m = state.Models[i];
+                _modelScratch.Clear();
+                m.Serialize(_modelScratch);
+                state.CommittedSnapshots[m.SaveKey] = _modelScratch.ToArray();
+            }
+        }
+
+        private List<BucketRecordFrame> CaptureBucketRecords(BucketState state)
+        {
+            var records = new List<BucketRecordFrame>(state.Models.Count + state.UnknownRecords.Count);
+            for (var i = 0; i < state.Models.Count; i++)
+            {
+                var m = state.Models[i];
+                _modelScratch.Clear();
+                m.Serialize(_modelScratch);
+                records.Add(new BucketRecordFrame(m.SaveKey, m.SchemaVersion, _modelScratch.ToArray()));
+            }
+            foreach (var kv in state.UnknownRecords)
+                records.Add(kv.Value);
+            return records;
+        }
+
+        private static void CommitInMemoryState(BucketState state, int slot, long sequence, List<BucketRecordFrame> records)
+        {
+            state.ActiveSlot = slot;
+            state.Sequence = sequence;
+            for (var i = 0; i < records.Count; i++)
+            {
+                var r = records[i];
+                if (state.CommittedSnapshots.ContainsKey(r.SaveKey))
+                    state.CommittedSnapshots[r.SaveKey] = r.Payload;
+            }
+        }
+
+        private void OnBatchDisposed(ActiveBatch batch)
+        {
+            if (ReferenceEquals(_activeBatch, batch))
+                _activeBatch = null;
+        }
+
+        private sealed class BucketState
+        {
+            public SaveBucket Bucket { get; }
+            public List<ISaveableModel> Models { get; } = new List<ISaveableModel>();
+            public Dictionary<string, byte[]> CommittedSnapshots { get; } = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            public Dictionary<string, BucketRecordFrame> UnknownRecords { get; } = new Dictionary<string, BucketRecordFrame>(StringComparer.Ordinal);
+            public long Sequence;
+            public int ActiveSlot;
+            public byte[] PendingFrame;
+            public int PendingSlot;
+            public long PendingSequence;
+            public List<BucketRecordFrame> PendingRecords;
+
+            public BucketState(SaveBucket bucket) => Bucket = bucket;
+        }
+
+        private sealed class ActiveBatch : ISaveBatch
+        {
+            private readonly ShardedSaveService _ownerService;
+            private readonly HashSet<ISaveableModel> _dirty = new HashSet<ISaveableModel>();
+
+            public BucketState BucketState { get; }
+            public PlayerSessionSnapshot Owner { get; }
+            public SaveBucket Bucket => BucketState.Bucket;
+            public bool IsCommitted { get; private set; }
+            public bool IsDisposed { get; private set; }
+
+            public ActiveBatch(ShardedSaveService ownerService, BucketState state, PlayerSessionSnapshot owner)
+            {
+                _ownerService = ownerService;
+                BucketState = state;
+                Owner = owner;
+            }
+
+            public void MarkDirty(ISaveableModel model)
+            {
+                if (IsDisposed || IsCommitted)
+                    throw new ObjectDisposedException(nameof(ActiveBatch));
+                if (model == null) throw new ArgumentNullException(nameof(model));
+                if (model.Bucket != Bucket)
+                    throw new InvalidOperationException($"Model '{model.SaveKey}' belongs to bucket '{model.Bucket}', not '{Bucket}'.");
+                _dirty.Add(model);
+            }
+
+            public void MarkFinalized() => IsCommitted = true;
+
+            public void RollbackInternal()
+            {
+                foreach (var m in _dirty)
+                {
+                    if (BucketState.CommittedSnapshots.TryGetValue(m.SaveKey, out var snap))
+                        m.Deserialize(snap, m.SchemaVersion);
+                    else
+                        m.ResetToDefault();
+                }
+                _dirty.Clear();
+                IsDisposed = true;
+            }
+
+            public void Dispose()
+            {
+                if (IsDisposed) return;
+                if (!IsCommitted)
+                    RollbackInternal();
+                IsDisposed = true;
+                _ownerService.OnBatchDisposed(this);
+            }
+        }
+    }
+}

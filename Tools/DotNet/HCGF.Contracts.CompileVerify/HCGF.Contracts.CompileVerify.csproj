@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HCGF.Kernel/HCGF.Kernel.csproj" />
+    <Compile Include="UniTaskCompileStub.cs" />
+    <Compile Include="../../../Packages/com.hcgf.framework/Contracts/**/*.cs" />
+  </ItemGroup>
+</Project>

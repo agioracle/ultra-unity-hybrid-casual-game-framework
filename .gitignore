@@ -1,0 +1,54 @@
+# Unity generated folders
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/Samples/[Ll]ibrary/
+/Samples/[Tt]emp/
+/Samples/[Oo]bj/
+/Samples/[Ll]ogs/
+/Samples/[Uu]ser[Ss]ettings/
+
+# Visual Studio / Rider / IDE
+.vs/
+.idea/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+!Tools/DotNet/**/*.csproj
+!Tools/DotNet/**/*.sln
+
+# .NET & Go build outputs
+Tools/DotNet/**/bin/
+Tools/DotNet/**/obj/
+Tools/DotNet/**/.local/
+Server/hcgf-bff/bin/
+
+# Local dev state & isolated target platform builds
+.local/
+.hcgf/
+TargetPlatforms/*/
+!TargetPlatforms/.gitkeep
+*.db
+*.db-shm
+*.db-wal
+
+# OS junk
+.DS_Store
+Thumbs.db

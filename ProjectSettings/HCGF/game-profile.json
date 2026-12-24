@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "gameId": "com.studio.ultra",
+  "displayName": "HCGF Ultra Starter",
+  "preset": "Minimal",
+  "configSource": "none",
+  "selectedModules": ["hcgf.runtime.core"]
+}

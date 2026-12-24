@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <UnityRoslynDir Condition="'$(UnityRoslynDir)' == ''">/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/DotNetSdkRoslyn</UnityRoslynDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(UnityRoslynDir)/Microsoft.CodeAnalysis.dll')">
+    <Reference Include="Microsoft.CodeAnalysis">
+      <HintPath>$(UnityRoslynDir)/Microsoft.CodeAnalysis.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp">
+      <HintPath>$(UnityRoslynDir)/Microsoft.CodeAnalysis.CSharp.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

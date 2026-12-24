@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Lifecycle;
+
+namespace HCGF.Runtime.Pooling
+{
+    public readonly struct PoolHandle<T> where T : class
+    {
+        public T Item { get; }
+        public int SlotIndex { get; }
+        public int Generation { get; }
+        public bool IsValid => Item != null && Generation > 0;
+
+        internal PoolHandle(T item, int slotIndex, int generation)
+        {
+            Item = item;
+            SlotIndex = slotIndex;
+            Generation = generation;
+        }
+    }
+
+    /// <summary>
+    /// Generation-fenced zero-allocation object pool with bounded idle capacity and low-memory trimming.
+    /// Prevents stale async callbacks from returning an already re-rented instance.
+    /// </summary>
+    public sealed class BoundedObjectPool<T> : IMemoryPressureResponder where T : class
+    {
+        private struct Slot
+        {
+            public T Item;
+            public int Generation;
+            public bool InUse;
+        }
+
+        private readonly Func<T> _factory;
+        private readonly Action<T> _onRent;
+        private readonly Action<T> _onReturn;
+        private readonly Action<T> _onDestroy;
+        private readonly int _maxIdle;
+        private readonly List<Slot> _slots;
+        private readonly Stack<int> _idleIndices;
+
+        public int Order => 30;
+        public int ActiveCount { get; private set; }
+        public int IdleCount => _idleIndices.Count;
+
+        public BoundedObjectPool(int maxIdle, Func<T> factory, Action<T> onRent = null, Action<T> onReturn = null, Action<T> onDestroy = null)
+        {
+            if (maxIdle < 0) throw new ArgumentOutOfRangeException(nameof(maxIdle));
+            _maxIdle = maxIdle;
+            _factory = factory ?? throw new ArgumentNullException(nameof(factory));
+            _onRent = onRent;
+            _onReturn = onReturn;
+            _onDestroy = onDestroy;
+            _slots = new List<Slot>(Math.Max(4, maxIdle));
+            _idleIndices = new Stack<int>(Math.Max(4, maxIdle));
+        }
+
+        public PoolHandle<T> Rent()
+        {
+            if (_idleIndices.Count > 0)
+            {
+                var idx = _idleIndices.Pop();
+                var slot = _slots[idx];
+                slot.InUse = true;
+                slot.Generation++;
+                _slots[idx] = slot;
+                ActiveCount++;
+                _onRent?.Invoke(slot.Item);
+                return new PoolHandle<T>(slot.Item, idx, slot.Generation);
+            }
+
+            var item = _factory();
+            var newIdx = _slots.Count;
+            _slots.Add(new Slot { Item = item, Generation = 1, InUse = true });
+            ActiveCount++;
+            _onRent?.Invoke(item);
+            return new PoolHandle<T>(item, newIdx, 1);
+        }
+
+        public bool Return(in PoolHandle<T> handle)
+        {
+            if (!handle.IsValid || (uint)handle.SlotIndex >= (uint)_slots.Count)
+                return false;
+
+            var slot = _slots[handle.SlotIndex];
+            if (!slot.InUse || slot.Generation != handle.Generation || !ReferenceEquals(slot.Item, handle.Item))
+                return false;
+
+            slot.InUse = false;
+            slot.Generation++;
+            ActiveCount--;
+            _onReturn?.Invoke(slot.Item);
+
+            if (_idleIndices.Count < _maxIdle)
+            {
+                _slots[handle.SlotIndex] = slot;
+                _idleIndices.Push(handle.SlotIndex);
+            }
+            else
+            {
+                var victim = slot.Item;
+                slot.Item = null;
+                _slots[handle.SlotIndex] = slot;
+                _onDestroy?.Invoke(victim);
+            }
+            return true;
+        }
+
+        public void TrimIdle(int keepIdleCount)
+        {
+            if (keepIdleCount < 0) keepIdleCount = 0;
+            while (_idleIndices.Count > keepIdleCount)
+            {
+                var idx = _idleIndices.Pop();
+                var slot = _slots[idx];
+                var victim = slot.Item;
+                slot.Item = null;
+                slot.Generation++;
+                _slots[idx] = slot;
+                if (victim != null) _onDestroy?.Invoke(victim);
+            }
+        }
+
+        public UniTask TrimMemoryAsync(int level, CancellationToken ct)
+        {
+            TrimIdle(level > 1 ? 0 : _maxIdle / 2);
+            return UniTask.CompletedTask;
+        }
+    }
+}

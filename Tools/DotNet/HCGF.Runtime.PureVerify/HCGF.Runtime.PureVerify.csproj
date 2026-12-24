@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HCGF.Kernel/HCGF.Kernel.csproj" />
+    <ProjectReference Include="../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
+    <Compile Include="../../../Packages/com.hcgf.framework/Runtime/**/*.cs" />
+  </ItemGroup>
+</Project>

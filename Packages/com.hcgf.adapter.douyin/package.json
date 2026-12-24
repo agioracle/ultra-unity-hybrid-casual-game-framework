@@ -1,0 +1,7 @@
+{
+  "name": "com.hcgf.adapter.douyin",
+  "version": "1.0.0",
+  "displayName": "HCGF Douyin MiniGame Adapter",
+  "description": "Independent Douyin MiniGame adapter (GamePay Protocol B, sidebar revisit, game recorder, storage bridge).",
+  "unity": "2022.3"
+}

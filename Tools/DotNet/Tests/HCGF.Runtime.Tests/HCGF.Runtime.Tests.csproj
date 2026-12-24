@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../HCGF.Kernel/HCGF.Kernel.csproj" />
+    <ProjectReference Include="../../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
+    <ProjectReference Include="../../HCGF.Runtime.PureVerify/HCGF.Runtime.PureVerify.csproj" />
+  </ItemGroup>
+</Project>

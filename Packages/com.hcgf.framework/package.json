@@ -1,0 +1,11 @@
+{
+  "name": "com.hcgf.framework",
+  "version": "1.0.0",
+  "displayName": "HCGF Ultra Core Framework",
+  "description": "Lean layered core framework: Kernel, Contracts, core Runtime, opt-in infrastructure Modules (UI/Audio/Feedback/Config/Network/Platform/Analytics/Debug), Roslyn 4.3 Codegen, shared Pure-C# ToolingCore, and HCGF Studio.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0"
+  }
+}

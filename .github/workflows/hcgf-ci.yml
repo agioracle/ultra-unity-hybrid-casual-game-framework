@@ -1,0 +1,25 @@
+name: HCGF Ultra CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  dotnet-and-gate:
+    name: Pure .NET L1-L4 Tests & Zero-Waiver BaselineGate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Run Pure .NET Verification Suites
+        run: |
+          for csproj in $(find Tools/DotNet/Tests -maxdepth 2 -name '*.csproj' 2>/dev/null | sort); do
+            echo "=== Running $csproj ==="
+            dotnet run --project "$csproj" -c Release
+          done
+      - name: Run Zero-Waiver Baseline & Anti-Drift Gate
+        run: dotnet run --project Tools/DotNet/HCGF.BaselineGate/HCGF.BaselineGate.csproj -c Release

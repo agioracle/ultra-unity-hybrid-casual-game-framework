@@ -1,0 +1,174 @@
+using System;
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Text;
+using HCGF.Contracts.Modules;
+using HCGF.Kernel.Identity;
+using HCGF.Kernel.Results;
+
+namespace HCGF.Contracts.Save
+{
+    public enum SaveBucket : byte
+    {
+        Prefs = 0,
+        HotProgress = 1,
+        ColdArchive = 2,
+        CommercialLedger = 3
+    }
+
+    public enum SaveCommitStatus : byte
+    {
+        Committed = 0,
+        NotCommitted = 1,
+        Indeterminate = 2
+    }
+
+    public readonly struct SaveCommitResult
+    {
+        public SaveCommitStatus Status { get; }
+        public ErrorCode Reason { get; }
+        public long Sequence { get; }
+
+        public bool Succeeded => Status == SaveCommitStatus.Committed;
+
+        public SaveCommitResult(SaveCommitStatus status, ErrorCode reason = default, long sequence = 0)
+        {
+            Status = status;
+            Reason = reason;
+            Sequence = sequence;
+        }
+
+        public OperationResult ToOperationResult(string receipt = null)
+        {
+            switch (Status)
+            {
+                case SaveCommitStatus.Committed:
+                    return OperationResult.Completed(receipt);
+                case SaveCommitStatus.Indeterminate:
+                    return OperationResult.PendingRecovery(Reason.IsEmpty ? ErrorCode.SaveRecoveryRequired : Reason, receipt);
+                default:
+                    return OperationResult.Rejected(Reason.IsEmpty ? ErrorCode.Unknown : Reason, receipt);
+            }
+        }
+    }
+
+    public interface ISaveableModel
+    {
+        string SaveKey { get; }
+        int SchemaVersion { get; }
+        SaveBucket Bucket { get; }
+        void ResetToDefault();
+        void Serialize(IBufferWriter<byte> writer);
+        void Deserialize(ReadOnlySpan<byte> payload, int schemaVersion);
+    }
+
+    public interface ISaveMigrator
+    {
+        string SaveKey { get; }
+        int FromVersion { get; }
+        int ToVersion { get; }
+        byte[] Migrate(ReadOnlySpan<byte> oldPayload);
+    }
+
+    public interface ISaveBatch : IDisposable
+    {
+        SaveBucket Bucket { get; }
+        void MarkDirty(ISaveableModel model);
+    }
+
+    public enum BucketWriteOutcome : byte
+    {
+        Succeeded = 0,
+        Failed = 1,
+        Indeterminate = 2
+    }
+
+    [HcgfCapability(ProviderCardinality.Single)]
+    public interface ISaveBucketStore
+    {
+        byte[] ReadSlotBytes(string scopeId, SaveBucket bucket, int slotIndex);
+        BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data);
+        void DeleteScope(string scopeId);
+        long? GetRemainingCapacityBytes();
+    }
+
+    public interface ISaveService
+    {
+        bool IsLoaded { get; }
+        bool RecoveryRequired { get; }
+        void LoadForCurrentSession();
+        long GetSequence(SaveBucket bucket);
+        ISaveBatch BeginBatch(SaveBucket bucket);
+        SaveCommitResult Commit(ISaveBatch batch);
+        SaveCommitResult RetryPendingRecovery();
+    }
+
+    public interface ILocalClaimLedger
+    {
+        bool HasClaimed(OperationId operationId);
+        bool TryReserveOnce(ISaveBatch hotProgressBatch, OperationId operationId);
+    }
+
+    /// <summary>
+    /// Zero-allocation BinaryPrimitives helper shared by pure-C# SaveableModels across framework and kits.
+    /// </summary>
+    public static class SaveBinaryIO
+    {
+        public static void WriteByte(IBufferWriter<byte> w, byte v) { var s = w.GetSpan(1); s[0] = v; w.Advance(1); }
+        public static void WriteBool(IBufferWriter<byte> w, bool v) => WriteByte(w, v ? (byte)1 : (byte)0);
+        public static void WriteInt32(IBufferWriter<byte> w, int v) { var s = w.GetSpan(4); BinaryPrimitives.WriteInt32LittleEndian(s, v); w.Advance(4); }
+        public static void WriteInt64(IBufferWriter<byte> w, long v) { var s = w.GetSpan(8); BinaryPrimitives.WriteInt64LittleEndian(s, v); w.Advance(8); }
+
+        public static void WriteString(IBufferWriter<byte> w, string value)
+        {
+            var bytes = Encoding.UTF8.GetBytes(value ?? string.Empty);
+            if (bytes.Length > ushort.MaxValue)
+                throw new ArgumentException("String exceeds 65535 UTF-8 bytes.", nameof(value));
+            var s = w.GetSpan(2 + bytes.Length);
+            BinaryPrimitives.WriteUInt16LittleEndian(s, (ushort)bytes.Length);
+            bytes.CopyTo(s.Slice(2));
+            w.Advance(2 + bytes.Length);
+        }
+
+        public static bool TryReadByte(ReadOnlySpan<byte> p, ref int off, out byte v)
+        {
+            if (off + 1 > p.Length) { v = 0; return false; }
+            v = p[off++];
+            return true;
+        }
+
+        public static bool TryReadBool(ReadOnlySpan<byte> p, ref int off, out bool v)
+        {
+            if (!TryReadByte(p, ref off, out var b)) { v = false; return false; }
+            v = b != 0;
+            return true;
+        }
+
+        public static bool TryReadInt32(ReadOnlySpan<byte> p, ref int off, out int v)
+        {
+            if (off + 4 > p.Length) { v = 0; return false; }
+            v = BinaryPrimitives.ReadInt32LittleEndian(p.Slice(off));
+            off += 4;
+            return true;
+        }
+
+        public static bool TryReadInt64(ReadOnlySpan<byte> p, ref int off, out long v)
+        {
+            if (off + 8 > p.Length) { v = 0; return false; }
+            v = BinaryPrimitives.ReadInt64LittleEndian(p.Slice(off));
+            off += 8;
+            return true;
+        }
+
+        public static bool TryReadString(ReadOnlySpan<byte> p, ref int off, out string v)
+        {
+            if (off + 2 > p.Length) { v = string.Empty; return false; }
+            var len = BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(off));
+            off += 2;
+            if (off + len > p.Length) { v = string.Empty; return false; }
+            v = Encoding.UTF8.GetString(p.Slice(off, len));
+            off += len;
+            return true;
+        }
+    }
+}

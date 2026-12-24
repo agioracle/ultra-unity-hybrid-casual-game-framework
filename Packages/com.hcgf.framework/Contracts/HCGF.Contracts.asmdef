@@ -1,0 +1,17 @@
+{
+  "name": "HCGF.Contracts",
+  "rootNamespace": "HCGF.Contracts",
+  "references": [
+    "HCGF.Kernel",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}
