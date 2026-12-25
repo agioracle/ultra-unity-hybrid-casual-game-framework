@@ -103,7 +103,7 @@ namespace HCGF.Commerce.Purchases
         private readonly List<PendingPurchaseOrder> _orders = new List<PendingPurchaseOrder>();
 
         public string SaveKey => Key;
-        public int SchemaVersion => 2;
+        public int SchemaVersion => 1;
         public SaveBucket Bucket => SaveBucket.CommercialLedger;
         public IReadOnlyList<PendingPurchaseOrder> Orders => _orders;
 
@@ -193,45 +193,20 @@ namespace HCGF.Commerce.Purchases
                 if (!SaveBinaryIO.TryReadBool(p, ref off, out var ver)) break;
                 if (!SaveBinaryIO.TryReadBool(p, ref off, out var ack)) break;
 
-                var state = ack ? PurchaseOrderState.Completed : (ver ? PurchaseOrderState.Fulfilled : PurchaseOrderState.IntentPersisted);
-                var storeId = string.Empty;
-                var currency = "USD";
-                var price = 0.0;
-                if (schemaVersion >= 2)
-                {
-                    if (!SaveBinaryIO.TryReadByte(p, ref off, out var stByte)) break;
-                    state = (PurchaseOrderState)stByte;
-                    if (!SaveBinaryIO.TryReadString(p, ref off, out var sid)) break;
-                    storeId = sid;
-                    if (!SaveBinaryIO.TryReadString(p, ref off, out var cur)) break;
-                    currency = string.IsNullOrEmpty(cur) ? "USD" : cur;
-                    if (!SaveBinaryIO.TryReadInt64(p, ref off, out var bits)) break;
-                    price = BitConverter.Int64BitsToDouble(bits);
-                }
+                if (!SaveBinaryIO.TryReadByte(p, ref off, out var stByte)) break;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var sid)) break;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var cur)) break;
+                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var bits)) break;
 
                 _orders.Add(new PendingPurchaseOrder
                 {
-                    OrderId = oid, ProductId = pid, StoreId = storeId, OwnerStorageId = owner,
+                    OrderId = oid, ProductId = pid, StoreId = sid, OwnerStorageId = owner,
                     ProtocolFamily = (PurchaseProtocolFamily)fam, StoreToken = tok,
-                    Verified = ver, Acknowledged = ack, State = state, PriceUsd = price, CurrencyCode = currency
+                    Verified = ver, Acknowledged = ack, State = (PurchaseOrderState)stByte,
+                    PriceUsd = BitConverter.Int64BitsToDouble(bits),
+                    CurrencyCode = string.IsNullOrEmpty(cur) ? "USD" : cur
                 });
             }
-        }
-    }
-
-    public sealed class PendingOrderV1ToV2Migrator : ISaveMigrator
-    {
-        public string SaveKey => PendingOrderLedgerModel.Key;
-        public int FromVersion => 1;
-        public int ToVersion => 2;
-
-        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
-        {
-            var tmp = new PendingOrderLedgerModel();
-            tmp.Deserialize(oldPayload, schemaVersion: 1);
-            var writer = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
-            tmp.Serialize(writer);
-            return writer.ToArray();
         }
     }
 

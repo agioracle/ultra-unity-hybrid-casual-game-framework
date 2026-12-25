@@ -20,7 +20,7 @@ namespace HCGF.Kit.CheckIn
         public long CycleStartDayIndex { get; private set; } = -1;
 
         public string SaveKey => Key;
-        public int SchemaVersion => 2;
+        public int SchemaVersion => 1;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public bool IsDayClaimed(int dayNumber)
@@ -68,28 +68,8 @@ namespace HCGF.Kit.CheckIn
             var off = 0;
             if (SaveBinaryIO.TryReadInt32(p, ref off, out var d)) ClaimedDays = d;
             if (SaveBinaryIO.TryReadInt64(p, ref off, out var i)) LastClaimDayIndex = i;
-            if (v >= 2 && SaveBinaryIO.TryReadInt64(p, ref off, out var m)) ClaimedDayMask = m;
-            else if (ClaimedDays > 0 && ClaimedDays <= 62) ClaimedDayMask = (1L << ClaimedDays) - 1L;
-            if (v >= 2 && off < p.Length && SaveBinaryIO.TryReadInt64(p, ref off, out var csd))
-                CycleStartDayIndex = csd;
-            else if (LastClaimDayIndex >= 0 && ClaimedDays > 0)
-                CycleStartDayIndex = LastClaimDayIndex - (ClaimedDays - 1);
-        }
-    }
-
-    public sealed class CheckInV1ToV2Migrator : ISaveMigrator
-    {
-        public string SaveKey => CheckInSaveModel.Key;
-        public int FromVersion => 1;
-        public int ToVersion => 2;
-
-        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
-        {
-            var tmp = new CheckInSaveModel();
-            tmp.Deserialize(oldPayload, 1);
-            var w = new SaveByteBufferWriter(32);
-            tmp.Serialize(w);
-            return w.ToArray();
+            if (SaveBinaryIO.TryReadInt64(p, ref off, out var m)) ClaimedDayMask = m;
+            if (SaveBinaryIO.TryReadInt64(p, ref off, out var csd)) CycleStartDayIndex = csd;
         }
     }
 
@@ -177,7 +157,7 @@ namespace HCGF.Kit.CheckIn
 
     [HcgfModule(Id = "hcgf.kit.checkin", DisplayName = "HCGF Check-In Kit", Order = 150, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.LiveOps)]
-    [HcgfModuleSave(CheckInSaveModel.Key, 2)]
+    [HcgfModuleSave(CheckInSaveModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IClock))]
@@ -188,7 +168,6 @@ namespace HCGF.Kit.CheckIn
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<CheckInSaveModel, ISaveableModel>();
-            registrar.RegisterSingleton<CheckInV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<CheckInService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

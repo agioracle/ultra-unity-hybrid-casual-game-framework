@@ -19,7 +19,7 @@ namespace HCGF.Kit.Offer
         private readonly Dictionary<string, long> _periodBuckets = new Dictionary<string, long>(StringComparer.Ordinal);
 
         public string SaveKey => Key;
-        public int SchemaVersion => 2;
+        public int SchemaVersion => 1;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public int GetCount(string offerId, long activePeriodBucket = 0)
@@ -65,27 +65,10 @@ namespace HCGF.Kit.Offer
             {
                 if (!SaveBinaryIO.TryReadString(p, ref off, out var k)) break;
                 if (!SaveBinaryIO.TryReadInt32(p, ref off, out var n)) break;
-                long pb = 0;
-                if (v >= 2) SaveBinaryIO.TryReadInt64(p, ref off, out pb);
+                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var pb)) break;
                 _purchaseCounts[k] = n;
                 if (pb > 0) _periodBuckets[k] = pb;
             }
-        }
-    }
-
-    public sealed class OfferV1ToV2Migrator : ISaveMigrator
-    {
-        public string SaveKey => OfferSaveModel.Key;
-        public int FromVersion => 1;
-        public int ToVersion => 2;
-
-        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
-        {
-            var tmp = new OfferSaveModel();
-            tmp.Deserialize(oldPayload, 1);
-            var w = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
-            tmp.Serialize(w);
-            return w.ToArray();
         }
     }
 
@@ -150,7 +133,7 @@ namespace HCGF.Kit.Offer
 
     [HcgfModule(Id = "hcgf.kit.offer", DisplayName = "HCGF Limited Offer Kit", Order = 160, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.LiveOps)]
-    [HcgfModuleSave(OfferSaveModel.Key, 2)]
+    [HcgfModuleSave(OfferSaveModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IClock))]
@@ -161,7 +144,6 @@ namespace HCGF.Kit.Offer
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<OfferSaveModel, ISaveableModel>();
-            registrar.RegisterSingleton<OfferV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<OfferService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

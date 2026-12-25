@@ -33,7 +33,7 @@ namespace HCGF.Kit.Quest
         private readonly Dictionary<string, QuestProgressEntry> _entries = new Dictionary<string, QuestProgressEntry>(StringComparer.Ordinal);
 
         public string SaveKey => Key;
-        public int SchemaVersion => 2;
+        public int SchemaVersion => 1;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public QuestProgressEntry GetOrDefault(string questId)
@@ -70,26 +70,9 @@ namespace HCGF.Kit.Quest
                 if (!SaveBinaryIO.TryReadString(p, ref off, out var q)) break;
                 if (!SaveBinaryIO.TryReadInt32(p, ref off, out var pr)) break;
                 if (!SaveBinaryIO.TryReadBool(p, ref off, out var cl)) break;
-                long pb = 0;
-                if (v >= 2) SaveBinaryIO.TryReadInt64(p, ref off, out pb);
+                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var pb)) break;
                 _entries[q] = new QuestProgressEntry { QuestId = q, Progress = pr, Claimed = cl, PeriodBucket = pb };
             }
-        }
-    }
-
-    public sealed class QuestV1ToV2Migrator : ISaveMigrator
-    {
-        public string SaveKey => QuestSaveModel.Key;
-        public int FromVersion => 1;
-        public int ToVersion => 2;
-
-        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
-        {
-            var tmp = new QuestSaveModel();
-            tmp.Deserialize(oldPayload, 1);
-            var w = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
-            tmp.Serialize(w);
-            return w.ToArray();
         }
     }
 
@@ -177,7 +160,7 @@ namespace HCGF.Kit.Quest
 
     [HcgfModule(Id = "hcgf.kit.quest", DisplayName = "HCGF Quest Kit", Order = 155, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.LiveOps)]
-    [HcgfModuleSave(QuestSaveModel.Key, 2)]
+    [HcgfModuleSave(QuestSaveModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfOptionalCapability(typeof(IRewardFulfillmentPort))]
@@ -188,7 +171,6 @@ namespace HCGF.Kit.Quest
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<QuestSaveModel, ISaveableModel>();
-            registrar.RegisterSingleton<QuestV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<QuestService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

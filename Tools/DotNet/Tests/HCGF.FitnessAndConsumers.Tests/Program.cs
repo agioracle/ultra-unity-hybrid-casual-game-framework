@@ -70,7 +70,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             Run(nameof(CloudSyncAuthorityModes_And_LocalGuestMigration), CloudSyncAuthorityModes_And_LocalGuestMigration);
             Run(nameof(ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults), ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults);
             Run(nameof(ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade), ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade);
-            Run(nameof(Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces), Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces);
+            Run(nameof(ReconcilerOver64_RestartCooldown_OwnerFence_PoisonPill_And_ToolingJsonBraces), ReconcilerOver64_RestartCooldown_OwnerFence_PoisonPill_And_ToolingJsonBraces);
 
             Console.WriteLine($"HCGF Fitness, Consumers & Hardening Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -696,47 +696,23 @@ namespace HCGF.FitnessAndConsumers.Tests
             }
         }
 
-        private static void Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces()
+        private static void ReconcilerOver64_RestartCooldown_OwnerFence_PoisonPill_And_ToolingJsonBraces()
         {
-            // 1. LiveOps & Commerce v1 -> v2 Save Migrators load real v1 binary frames without crashing!
             var store = new InMemoryBucketStore();
             var session = new PlayerSessionService();
-            var scope = new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("mig_p1"));
+            var scope = new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("hardening_p1"));
             session.SignIn(scope, true);
 
-            var v1Ci = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Ci, 2); SaveBinaryIO.WriteInt64(v1Ci, 100);
-            var v1Q = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Q, 1); SaveBinaryIO.WriteString(v1Q, "q1"); SaveBinaryIO.WriteInt32(v1Q, 5); SaveBinaryIO.WriteBool(v1Q, false);
-            var v1Off = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Off, 1); SaveBinaryIO.WriteString(v1Off, "pack1"); SaveBinaryIO.WriteInt32(v1Off, 1);
-            var v1Ev = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Ev, 1); SaveBinaryIO.WriteString(v1Ev, "ev1"); SaveBinaryIO.WriteInt64(v1Ev, 900);
-            var hotFrame = new ByteArrayBufferWriter(256);
-            BucketFrameCodec.Encode(hotFrame, SaveBucket.HotProgress, 1, new List<BucketRecordFrame>
-            {
-                new BucketRecordFrame(CheckInSaveModel.Key, 1, v1Ci.ToArray()),
-                new BucketRecordFrame(QuestSaveModel.Key, 1, v1Q.ToArray()),
-                new BucketRecordFrame(OfferSaveModel.Key, 1, v1Off.ToArray()),
-                new BucketRecordFrame(LimitedEventSaveModel.Key, 1, v1Ev.ToArray())
-            });
-            store.WriteSlotBytes(scope.StorageId, SaveBucket.HotProgress, 0, hotFrame.WrittenSpan);
-
-            var ciM = new CheckInSaveModel();
-            var qM = new QuestSaveModel();
-            var oM = new OfferSaveModel();
-            var evM = new LimitedEventSaveModel();
             var claims = new LocalClaimLedgerModel();
             var pending = new CommercialPendingGrantsModel();
             var inv = new DualLedgerInventoryModel();
             var polState = new AdPolicyStateModel();
             var quotes = new FrozenQuoteLedgerModel();
             var save = new ShardedSaveService(store, session,
-                new ISaveableModel[] { ciM, qM, oM, evM, claims, pending, inv, polState, quotes },
-                new ISaveMigrator[] { new CheckInV1ToV2Migrator(), new QuestV1ToV2Migrator(), new OfferV1ToV2Migrator(), new LimitedEventV1ToV2Migrator() });
+                new ISaveableModel[] { claims, pending, inv, polState, quotes });
             save.LoadForCurrentSession();
-            Assert(ciM.ClaimedDays == 2 && ciM.IsDayClaimed(2), "CheckIn v1->v2 migration failed");
-            Assert(qM.GetOrDefault("q1").Progress == 5, "Quest v1->v2 migration failed");
-            Assert(oM.GetCount("pack1") == 1, "Offer v1->v2 migration failed");
-            Assert(evM.GetScore("ev1") == 900, "LimitedEvent v1->v2 migration failed");
 
-            // 2. TwoPhaseCommercialReconciler > 64 entries must NEVER skip entries during pruning!
+            // 1. TwoPhaseCommercialReconciler > 64 entries must NEVER skip entries during pruning!
             var clock = new ManualClock(86_400_000L * 10, 1000);
             var fulfill = new EconomyFulfillmentPort(inv, clock);
             var reconciler = new TwoPhaseCommercialReconciler(save, pending, claims, fulfill);

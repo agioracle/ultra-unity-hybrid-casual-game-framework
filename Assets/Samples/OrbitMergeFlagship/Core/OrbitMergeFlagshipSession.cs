@@ -160,12 +160,7 @@ namespace HCGF.Samples.OrbitMergeFlagship
             };
             if (extraModels != null) allModels.AddRange(extraModels);
 
-            Save = new ShardedSaveService(Store, Session, allModels, new ISaveMigrator[]
-            {
-                new PendingOrderV1ToV2Migrator(),
-                new CheckInV1ToV2Migrator(),
-                new QuestV1ToV2Migrator()
-            }, EventBus, Tracer, FaultSource);
+            Save = new ShardedSaveService(Store, Session, allModels, null, EventBus, Tracer, FaultSource);
             Save.LoadForCurrentSession();
 
             var fulfill = new EconomyFulfillmentPort(Inventory, Clock);

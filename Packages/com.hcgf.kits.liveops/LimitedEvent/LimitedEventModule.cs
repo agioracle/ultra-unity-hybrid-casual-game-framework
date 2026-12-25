@@ -28,7 +28,7 @@ namespace HCGF.Kit.LimitedEvent
         private readonly HashSet<string> _claimedMilestones = new HashSet<string>(StringComparer.Ordinal);
 
         public string SaveKey => Key;
-        public int SchemaVersion => 2;
+        public int SchemaVersion => 1;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public long GetScore(string eventId) => !string.IsNullOrWhiteSpace(eventId) && _scores.TryGetValue(eventId, out var s) ? s : 0L;
@@ -71,28 +71,12 @@ namespace HCGF.Kit.LimitedEvent
             for (var i = 0; i < c; i++)
                 if (SaveBinaryIO.TryReadString(p, ref off, out var k) && SaveBinaryIO.TryReadInt64(p, ref off, out var s))
                     _scores[k] = s;
-            if (v >= 2 && SaveBinaryIO.TryReadInt32(p, ref off, out var mc))
+            if (SaveBinaryIO.TryReadInt32(p, ref off, out var mc))
             {
                 for (var i = 0; i < mc; i++)
                     if (SaveBinaryIO.TryReadString(p, ref off, out var mk))
                         _claimedMilestones.Add(mk);
             }
-        }
-    }
-
-    public sealed class LimitedEventV1ToV2Migrator : ISaveMigrator
-    {
-        public string SaveKey => LimitedEventSaveModel.Key;
-        public int FromVersion => 1;
-        public int ToVersion => 2;
-
-        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
-        {
-            var tmp = new LimitedEventSaveModel();
-            tmp.Deserialize(oldPayload, 1);
-            var w = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
-            tmp.Serialize(w);
-            return w.ToArray();
         }
     }
 
@@ -168,7 +152,7 @@ namespace HCGF.Kit.LimitedEvent
 
     [HcgfModule(Id = "hcgf.kit.limited_event", DisplayName = "HCGF Limited Event Kit", Order = 165, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.LiveOps)]
-    [HcgfModuleSave(LimitedEventSaveModel.Key, 2)]
+    [HcgfModuleSave(LimitedEventSaveModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IClock))]
@@ -179,7 +163,6 @@ namespace HCGF.Kit.LimitedEvent
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<LimitedEventSaveModel, ISaveableModel>();
-            registrar.RegisterSingleton<LimitedEventV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<LimitedEventService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

@@ -71,7 +71,7 @@ namespace HCGF.Commerce
     [HcgfModule(Id = "hcgf.commerce.iap", DisplayName = "HCGF Dual-Protocol IAP", Order = 120, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Commerce)]
     [HcgfModuleSave(EntitlementLedgerModel.Key, 1)]
-    [HcgfModuleSave(PendingOrderLedgerModel.Key, 2)]
+    [HcgfModuleSave(PendingOrderLedgerModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(IPlayerSession))]
     [HcgfRequiresCapability(typeof(IPurchaseChannel))]
@@ -83,7 +83,6 @@ namespace HCGF.Commerce
         {
             registrar.RegisterSingletonAsSelfAnd<EntitlementLedgerModel, ISaveableModel>();
             registrar.RegisterSingletonAsSelfAnd<PendingOrderLedgerModel, ISaveableModel>();
-            registrar.RegisterSingleton<PendingOrderV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<CommercialPurchaseService>(r =>
             {
                 var channel = r.Resolve<IPurchaseChannel>();
