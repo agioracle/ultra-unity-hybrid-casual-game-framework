@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using HCGF.Contracts.UI;
+
+namespace HCGF.UI
+{
+    /// <summary>
+    /// Hierarchical prefix-tree red-dot aggregator (e.g. "home/shop/daily" rolls up automatically
+    /// into "home/shop" and "home") with leak-free subscription disposal.
+    /// </summary>
+    public sealed class RedDotService : IRedDotService
+    {
+        private sealed class Node
+        {
+            public readonly string FullPath;
+            public readonly Node Parent;
+            public readonly Dictionary<string, Node> Children = new Dictionary<string, Node>(StringComparer.Ordinal);
+            public readonly List<Action<int>> Subscribers = new List<Action<int>>(2);
+            public int LeafCount;
+            public int TotalCount;
+
+            public Node(string fullPath, Node parent)
+            {
+                FullPath = fullPath;
+                Parent = parent;
+            }
+        }
+
+        private readonly Node _root = new Node(string.Empty, null);
+
+        public void SetCount(string path, int count)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var clamped = count < 0 ? 0 : count;
+            var node = GetOrCreateNode(Normalize(path));
+            var delta = clamped - node.LeafCount;
+            if (delta == 0) return;
+
+            node.LeafCount = clamped;
+            var cur = node;
+            while (cur != null && cur != _root)
+            {
+                cur.TotalCount += delta;
+                for (var i = cur.Subscribers.Count - 1; i >= 0; i--)
+                    cur.Subscribers[i](cur.TotalCount);
+                cur = cur.Parent;
+            }
+        }
+
+        public int GetCount(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return 0;
+            var node = FindNode(Normalize(path));
+            return node?.TotalCount ?? 0;
+        }
+
+        public IDisposable Subscribe(string path, Action<int> onChanged)
+        {
+            if (string.IsNullOrWhiteSpace(path) || onChanged == null) return EmptyDisposable.Instance;
+            var node = GetOrCreateNode(Normalize(path));
+            node.Subscribers.Add(onChanged);
+            onChanged(node.TotalCount);
+            return new Sub(node, onChanged);
+        }
+
+        private Node GetOrCreateNode(string normalized)
+        {
+            var segments = normalized.Split('/');
+            var cur = _root;
+            var built = string.Empty;
+            for (var i = 0; i < segments.Length; i++)
+            {
+                var seg = segments[i];
+                if (seg.Length == 0) continue;
+                built = built.Length == 0 ? seg : built + "/" + seg;
+                if (!cur.Children.TryGetValue(seg, out var next))
+                {
+                    next = new Node(built, cur);
+                    cur.Children[seg] = next;
+                }
+                cur = next;
+            }
+            return cur;
+        }
+
+        private Node FindNode(string normalized)
+        {
+            var segments = normalized.Split('/');
+            var cur = _root;
+            for (var i = 0; i < segments.Length; i++)
+            {
+                var seg = segments[i];
+                if (seg.Length == 0) continue;
+                if (!cur.Children.TryGetValue(seg, out cur)) return null;
+            }
+            return cur;
+        }
+
+        private static string Normalize(string path) => path.Trim().Trim('/');
+
+        private sealed class Sub : IDisposable
+        {
+            private Node _node;
+            private Action<int> _cb;
+            public Sub(Node node, Action<int> cb) { _node = node; _cb = cb; }
+            public void Dispose() { _node?.Subscribers.Remove(_cb); _node = null; _cb = null; }
+        }
+
+        private sealed class EmptyDisposable : IDisposable
+        {
+            public static readonly EmptyDisposable Instance = new EmptyDisposable();
+            public void Dispose() { }
+        }
+    }
+}

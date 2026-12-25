@@ -15,7 +15,7 @@
     <Compile Include="../../../../Packages/com.hcgf.commerce/Runtime/**/*.cs" Link="Commerce/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Analytics/*.cs" Link="Analytics/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Network/*.cs" Link="Network/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Debug/DebugAndSimulationServices.cs" Link="Debug/DebugAndSimulationServices.cs" />
+    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Debug/*.cs" Link="Debug/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Economy/*.cs" Link="Kits/Economy/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.kits.liveops/CheckIn/*.cs" Link="Kits/CheckIn/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Quest/*.cs" Link="Kits/Quest/%(Filename)%(Extension)" />

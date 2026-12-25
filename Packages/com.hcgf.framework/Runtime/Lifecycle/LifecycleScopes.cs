@@ -114,4 +114,20 @@ namespace HCGF.Runtime.Lifecycle
             ApplicationScope.Dispose();
         }
     }
+
+    /// <summary>
+    /// Window-scoped lifetime backed directly by ManagedLifetimeScope(LifetimeScopeKind.Window).
+    /// Closing cancels UI tasks & disposes UI subscriptions without affecting TransactionScope.
+    /// </summary>
+    public sealed class WindowScope : IDisposable
+    {
+        private readonly ManagedLifetimeScope _inner = new ManagedLifetimeScope(LifetimeScopeKind.Window);
+
+        public CancellationToken OpenToken => _inner.Token;
+        public int ActiveDisposableCount => _inner.TrackedCount;
+
+        public void Track(IDisposable disposable) => _inner.Track(disposable);
+        public void CloseAndReset() => _inner.Reset();
+        public void Dispose() => _inner.Dispose();
+    }
 }

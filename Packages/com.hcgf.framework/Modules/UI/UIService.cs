@@ -1,0 +1,400 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Analytics;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.UI;
+using HCGF.Kernel.Identity;
+using HCGF.Runtime.Lifecycle;
+
+[assembly: HcgfModuleAssembly]
+
+namespace HCGF.UI
+{
+    /// <summary>
+    /// Implemented by presenters whose view visibility can be culled when a fullscreen window opens above them.
+    /// </summary>
+    public interface IFullscreenCullable
+    {
+        void SetFullscreenCulled(bool culled);
+    }
+
+    /// <summary>
+    /// Enables UIService to attach an instantiated IWindowView from an asset prefab directly to its presenter.
+    /// </summary>
+    public interface IViewAttachablePresenter
+    {
+        bool TryAttachView(object viewInstance);
+    }
+
+    /// <summary>
+    /// Passive MVP presenter owning an explicit WindowScope: closing cancels open-scoped tasks
+    /// and disposes UI subscriptions cleanly without ever cancelling commercial transactions.
+    /// </summary>
+    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable, IViewAttachablePresenter where TView : class, IWindowView
+    {
+        protected TView View { get; private set; }
+        protected WindowScope Scope { get; } = new WindowScope();
+
+        public virtual UILayer Layer => UILayer.Popup;
+        public virtual bool CacheOnClose => false;
+        public virtual bool Fullscreen => false;
+        public virtual bool CloseOnBack => true;
+        public bool IsOpen { get; private set; }
+        public bool IsCulledByFullscreen { get; private set; }
+
+        public void AttachView(TView view) => View = view;
+
+        public bool TryAttachView(object viewInstance)
+        {
+            if (viewInstance is TView typed)
+            {
+                View = typed;
+                return true;
+            }
+            return false;
+        }
+
+        public void SetFullscreenCulled(bool culled)
+        {
+            if (IsCulledByFullscreen == culled) return;
+            IsCulledByFullscreen = culled;
+            if (IsOpen) View?.SetVisible(!culled);
+        }
+
+        public async UniTask OpenInternalAsync(object args, CancellationToken ct)
+        {
+            var typed = args is TArgs t ? t : default;
+            IsOpen = true;
+            IsCulledByFullscreen = false;
+            View?.SetVisible(true);
+            if (ct.CanBeCanceled)
+            {
+                using (var linked = CancellationTokenSource.CreateLinkedTokenSource(Scope.OpenToken, ct))
+                    await OnOpenAsync(typed, linked.Token);
+            }
+            else
+            {
+                await OnOpenAsync(typed, Scope.OpenToken);
+            }
+        }
+
+        public void BeginClose()
+        {
+            if (!IsOpen) return;
+            OnBeforeClose();
+        }
+
+        public void CloseInternal()
+        {
+            if (!IsOpen) return;
+            IsOpen = false;
+            Scope.CloseAndReset();
+            View?.SetVisible(false);
+            OnClosed();
+            if (!CacheOnClose)
+            {
+                View?.DestroyView();
+                View = null;
+            }
+        }
+
+        protected virtual UniTask OnOpenAsync(TArgs args, CancellationToken windowCt) => UniTask.CompletedTask;
+        protected virtual void OnBeforeClose() { }
+        protected virtual void OnClosed() { }
+
+        public virtual void Dispose()
+        {
+            CloseInternal();
+            Scope.Dispose();
+        }
+    }
+
+    public sealed class UIService : IUIService, IDisposable
+    {
+        private readonly Dictionary<Type, Func<IWindowPresenter>> _factories = new Dictionary<Type, Func<IWindowPresenter>>();
+        private readonly Dictionary<Type, IWindowPresenter> _cache = new Dictionary<Type, IWindowPresenter>();
+        private readonly List<IWindowPresenter> _openStack = new List<IWindowPresenter>();
+        private readonly HashSet<Type> _openingTypes = new HashSet<Type>();
+        private readonly Dictionary<Type, RegisteredWindowDescriptor> _descriptors = new Dictionary<Type, RegisteredWindowDescriptor>();
+        private readonly HCGF.Contracts.Assets.IAssetService _assets;
+        private readonly IOperationTracer _tracer;
+        private Action _acquireInputBlock;
+        private Action _releaseInputBlock;
+#if UNITY_5_3_OR_NEWER
+        private UIRoot _unityRoot;
+        private readonly Dictionary<IWindowPresenter, IDisposable> _windowAssetLeases = new Dictionary<IWindowPresenter, IDisposable>();
+        private readonly Dictionary<IWindowPresenter, UnityEngine.GameObject> _spawnedWindowObjects = new Dictionary<IWindowPresenter, UnityEngine.GameObject>();
+#endif
+
+        public int OpenCount => _openStack.Count;
+        public int RegisteredDescriptorCount => _descriptors.Count;
+
+        public UIService(HCGF.Contracts.Assets.IAssetService assets = null, IOperationTracer tracer = null)
+        {
+            _assets = assets;
+            _tracer = tracer;
+        }
+
+        public void SetInputBlockerHooks(Action acquire, Action release)
+        {
+            _acquireInputBlock = acquire;
+            _releaseInputBlock = release;
+        }
+
+#if UNITY_5_3_OR_NEWER
+        public void BindUnityHost(UIRoot uiRoot, InputBlocker inputBlocker = null)
+        {
+            _unityRoot = uiRoot;
+            if (inputBlocker != null)
+                SetInputBlockerHooks(inputBlocker.Acquire, inputBlocker.Release);
+        }
+#endif
+
+        public void RegisterDescriptor(RegisteredWindowDescriptor descriptor)
+        {
+            if (descriptor.PresenterType != null)
+                _descriptors[descriptor.PresenterType] = descriptor;
+        }
+
+        public void RegisterWindowDescriptors(IEnumerable<RegisteredWindowDescriptor> descriptors)
+        {
+            if (descriptors == null) return;
+            foreach (var d in descriptors)
+                RegisterDescriptor(d);
+        }
+
+        public bool TryGetDescriptor(Type presenterType, out RegisteredWindowDescriptor descriptor)
+        {
+            if (presenterType == null) { descriptor = default; return false; }
+            return _descriptors.TryGetValue(presenterType, out descriptor);
+        }
+
+        public void RegisterFactory<TPresenter>(Func<TPresenter> factory) where TPresenter : class, IWindowPresenter
+        {
+            if (factory == null) throw new ArgumentNullException(nameof(factory));
+            _factories[typeof(TPresenter)] = () => factory();
+        }
+
+        public UniTask<TPresenter> OpenAsync<TPresenter>(CancellationToken ct = default) where TPresenter : class, IWindowPresenter
+            => OpenInternalAsync<TPresenter>(null, ct);
+
+        public UniTask<TPresenter> OpenAsync<TPresenter, TArgs>(TArgs args, CancellationToken ct = default) where TPresenter : class, IWindowPresenter
+            => OpenInternalAsync<TPresenter>(args, ct);
+
+        private async UniTask<TPresenter> OpenInternalAsync<TPresenter>(object args, CancellationToken ct) where TPresenter : class, IWindowPresenter
+        {
+            ct.ThrowIfCancellationRequested();
+            var type = typeof(TPresenter);
+            if (!_openingTypes.Add(type))
+                throw new InvalidOperationException($"Window presenter '{type.Name}' is already opening.");
+
+            _acquireInputBlock?.Invoke();
+            IWindowPresenter createdPresenter = null;
+            IWindowPresenter presenter = null;
+            var addedToStack = false;
+            try
+            {
+                if (!_cache.TryGetValue(type, out presenter))
+                {
+                    if (!_factories.TryGetValue(type, out var factory))
+                        throw new KeyNotFoundException($"Window presenter '{type.Name}' has no registered factory.");
+                    presenter = factory();
+                    createdPresenter = presenter;
+
+#if UNITY_5_3_OR_NEWER
+                    if (_assets != null && _unityRoot != null &&
+                        _descriptors.TryGetValue(type, out var desc) &&
+                        !string.IsNullOrEmpty(desc.Address) &&
+                        _assets.ContainsAddress(desc.Address))
+                    {
+                        var lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, ct);
+                        if (lease.Asset != null)
+                        {
+                            var parent = _unityRoot.GetLayerRoot(desc.Layer);
+                            var spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
+                            _spawnedWindowObjects[presenter] = spawned;
+                            _windowAssetLeases[presenter] = lease;
+
+                            if (presenter is IViewAttachablePresenter attachable)
+                            {
+                                var viewComp = spawned.GetComponent<IWindowView>() ?? spawned.GetComponentInChildren<IWindowView>(true);
+                                if (viewComp != null)
+                                    attachable.TryAttachView(viewComp);
+                            }
+                        }
+                        else
+                        {
+                            lease.Dispose();
+                        }
+                    }
+#endif
+                }
+
+                if (!_openStack.Contains(presenter))
+                {
+                    _openStack.Add(presenter);
+                    addedToStack = true;
+                }
+
+                await presenter.OpenInternalAsync(args, ct);
+#if UNITY_5_3_OR_NEWER
+                if (_spawnedWindowObjects.TryGetValue(presenter, out var openGo) && openGo != null &&
+                    openGo.TryGetComponent<UnityEngine.CanvasGroup>(out var cg) && UnityEngine.Application.isPlaying)
+                {
+                    await FadeScaleTransition.PlayAsync(cg, openGo.transform, show: true, durationSeconds: 0.12f, ct: ct);
+                }
+#endif
+                if (createdPresenter != null && presenter.CacheOnClose)
+                    _cache[type] = presenter;
+
+                RefreshFullscreenCulling();
+                _tracer?.Record(OperationId.Compose("ui", type.Name), "ui_opened", type.Name);
+                return (TPresenter)presenter;
+            }
+            catch
+            {
+                if (addedToStack && presenter != null)
+                    _openStack.Remove(presenter);
+                if (createdPresenter != null)
+                {
+                    ClosePresenterInstance(createdPresenter);
+                    _cache.Remove(type);
+                }
+                else if (presenter != null && presenter.IsOpen)
+                {
+                    presenter.BeginClose();
+                    presenter.CloseInternal();
+                }
+                RefreshFullscreenCulling();
+                throw;
+            }
+            finally
+            {
+                _openingTypes.Remove(type);
+                _releaseInputBlock?.Invoke();
+            }
+        }
+
+        public bool Close<TPresenter>() where TPresenter : class, IWindowPresenter
+        {
+            var type = typeof(TPresenter);
+            for (var i = _openStack.Count - 1; i >= 0; i--)
+            {
+                if (_openStack[i].GetType() == type)
+                {
+                    var p = _openStack[i];
+                    _openStack.RemoveAt(i);
+                    ClosePresenterInstance(p);
+                    RefreshFullscreenCulling();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool HandleBackPressed()
+        {
+            for (var i = _openStack.Count - 1; i >= 0; i--)
+            {
+                var p = _openStack[i];
+                if (!p.CloseOnBack) continue;
+                _openStack.RemoveAt(i);
+                ClosePresenterInstance(p);
+                RefreshFullscreenCulling();
+                return true;
+            }
+            return false;
+        }
+
+        private void ClosePresenterInstance(IWindowPresenter p)
+        {
+            p.BeginClose();
+            p.CloseInternal();
+            _tracer?.Record(OperationId.Compose("ui", p.GetType().Name), "ui_closed", p.GetType().Name);
+            if (!p.CacheOnClose)
+            {
+                p.Dispose();
+#if UNITY_5_3_OR_NEWER
+                if (_spawnedWindowObjects.TryGetValue(p, out var go))
+                {
+                    _spawnedWindowObjects.Remove(p);
+                    if (go != null)
+                    {
+                        if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(go);
+                        else UnityEngine.Object.DestroyImmediate(go);
+                    }
+                }
+                if (_windowAssetLeases.TryGetValue(p, out var lease))
+                {
+                    _windowAssetLeases.Remove(p);
+                    lease.Dispose();
+                }
+#endif
+            }
+        }
+
+        private void RefreshFullscreenCulling()
+        {
+            var occluded = false;
+            for (var i = _openStack.Count - 1; i >= 0; i--)
+            {
+                var p = _openStack[i];
+                if (p is IFullscreenCullable cullable)
+                    cullable.SetFullscreenCulled(occluded);
+                if (p.Fullscreen)
+                    occluded = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            var disposed = new HashSet<IWindowPresenter>();
+            for (var i = _openStack.Count - 1; i >= 0; i--)
+                if (disposed.Add(_openStack[i])) _openStack[i].Dispose();
+            _openStack.Clear();
+            foreach (var kv in _cache)
+                if (disposed.Add(kv.Value)) kv.Value.Dispose();
+            _cache.Clear();
+#if UNITY_5_3_OR_NEWER
+            foreach (var kv in _spawnedWindowObjects)
+            {
+                if (kv.Value != null)
+                {
+                    if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(kv.Value);
+                    else UnityEngine.Object.DestroyImmediate(kv.Value);
+                }
+            }
+            _spawnedWindowObjects.Clear();
+            foreach (var kv in _windowAssetLeases)
+                kv.Value.Dispose();
+            _windowAssetLeases.Clear();
+#endif
+        }
+    }
+
+    [HcgfModule(Id = "hcgf.ui", DisplayName = "HCGF Passive MVP UI", Order = 50, Platforms = HcgfPlatforms.All)]
+    [HcgfModuleCategory(ModuleCategory.Runtime)]
+    [HcgfProvidesCapability(typeof(IUIService))]
+    [HcgfProvidesCapability(typeof(IRedDotService))]
+    [HcgfProvidesCapability(typeof(IPopupQueue))]
+    internal sealed class UIModuleInstaller : IHcgfModuleInstaller
+    {
+        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
+        {
+            registrar.RegisterFactory<UIService>(r =>
+            {
+                r.TryResolve<HCGF.Contracts.Assets.IAssetService>(out var assets);
+                r.TryResolve<IOperationTracer>(out var tracer);
+                var ui = new UIService(assets, tracer);
+                if (r.TryResolve<IReadOnlyList<RegisteredWindowDescriptor>>(out var descriptors))
+                    ui.RegisterWindowDescriptors(descriptors);
+                return ui;
+            });
+            registrar.RegisterFactory<IUIService>(r => r.Resolve<UIService>());
+            registrar.RegisterSingletonAsSelfAnd<RedDotService, IRedDotService>();
+            registrar.RegisterSingletonAsSelfAnd<PopupQueueService, IPopupQueue>();
+        }
+    }
+}
