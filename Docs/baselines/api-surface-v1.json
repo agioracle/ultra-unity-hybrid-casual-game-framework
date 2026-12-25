@@ -1,5 +1,5 @@
 {
-  "FrozenAtUtc": "2026-12-25T16:09:48.9613910\u002B00:00",
+  "FrozenAtUtc": "2026-12-25T17:00:50.4474130\u002B00:00",
   "Assemblies": {
     "HCGF.Contracts": [
       "C:HCGF.Contracts.Analytics.AnalyticsEvent(System.String,System.Collections.Generic.IReadOnlyList\u003CHCGF.Contracts.Analytics.AnalyticsProperty\u003E)",
@@ -853,7 +853,10 @@
       "M:HCGF.Kernel.Serialization.MiniJsonObject.GetDouble(System.String,System.Double):System.Double",
       "M:HCGF.Kernel.Serialization.MiniJsonObject.GetInt64(System.String,System.Int64):System.Int64",
       "M:HCGF.Kernel.Serialization.MiniJsonObject.GetObject(System.String):HCGF.Kernel.Serialization.MiniJsonObject",
+      "M:HCGF.Kernel.Serialization.MiniJsonObject.GetObjects(System.String):System.Collections.Generic.IReadOnlyList\u003CHCGF.Kernel.Serialization.MiniJsonObject\u003E",
       "M:HCGF.Kernel.Serialization.MiniJsonObject.GetString(System.String,System.String):System.String",
+      "M:HCGF.Kernel.Serialization.MiniJsonObject.GetStringMap(System.String):System.Collections.Generic.Dictionary\u003CSystem.String,System.String\u003E",
+      "M:HCGF.Kernel.Serialization.MiniJsonObject.GetStrings(System.String):System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E",
       "M:HCGF.Kernel.Serialization.MiniJsonReader.EscapeString(System.String):System.String",
       "M:HCGF.Kernel.Serialization.MiniJsonReader.ParseObject(System.String):HCGF.Kernel.Serialization.MiniJsonObject",
       "M:HCGF.Kernel.Time.ManualClock.AdvanceMilliseconds(System.Int64):System.Void",
@@ -900,6 +903,7 @@
       "P:HCGF.Kernel.Results.OperationResult\u003CT\u003E.Status:HCGF.Kernel.Results.OperationStatus",
       "P:HCGF.Kernel.Results.OperationResult\u003CT\u003E.Succeeded:System.Boolean",
       "P:HCGF.Kernel.Results.OperationResult\u003CT\u003E.Value:T",
+      "P:HCGF.Kernel.Serialization.MiniJsonObject.Keys:System.Collections.Generic.IReadOnlyCollection\u003CSystem.String\u003E",
       "P:HCGF.Kernel.Time.IClock.MonotonicMilliseconds:System.Int64",
       "P:HCGF.Kernel.Time.IClock.UtcNowMilliseconds:System.Int64",
       "P:HCGF.Kernel.Time.ManualClock.MonotonicMilliseconds:System.Int64",

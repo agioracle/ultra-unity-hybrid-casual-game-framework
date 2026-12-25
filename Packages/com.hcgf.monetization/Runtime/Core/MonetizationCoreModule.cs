@@ -4,6 +4,7 @@ using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Network;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Monetization.Core.Entitlements;
@@ -52,7 +53,12 @@ namespace HCGF.Monetization.Core
                 var pending = r.Resolve<PendingFulfillmentLedgerModel>();
                 var claims = r.Resolve<ILocalClaimLedger>();
                 r.TryResolve<IRewardFulfillmentPort>(out var localFulfill);
-                r.TryResolve<IRemoteRewardFulfillmentPort>(out var remoteFulfill);
+                if (!r.TryResolve<IRemoteRewardFulfillmentPort>(out var remoteFulfill) &&
+                    r.TryResolve<IBffHttpClient>(out var bff) &&
+                    r.TryResolve<IPlayerSession>(out var session))
+                {
+                    remoteFulfill = new HttpRemoteRewardFulfillmentPort(bff, session);
+                }
                 return new MonetizationFulfillmentService(save, pending, claims, localFulfill, remoteFulfill);
             });
 

@@ -38,9 +38,9 @@ func mapStoreErr(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, store.ErrNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, store.ErrDuplicateReceipt), errors.Is(err, store.ErrGuestMigrated), errors.Is(err, store.ErrVersionConflict):
+	case errors.Is(err, store.ErrDuplicateReceipt), errors.Is(err, store.ErrGuestMigrated), errors.Is(err, store.ErrVersionConflict), errors.Is(err, store.ErrAlreadyOwned), errors.Is(err, store.ErrOperationConflict):
 		return http.StatusConflict
-	case errors.Is(err, store.ErrCrossPlatform), errors.Is(err, store.ErrVerificationFailed):
+	case errors.Is(err, store.ErrCrossPlatform), errors.Is(err, store.ErrVerificationFailed), errors.Is(err, store.ErrSkuMismatch):
 		return http.StatusForbidden
 	case errors.Is(err, store.ErrVerifierNotConfigured):
 		return http.StatusNotImplemented
@@ -169,12 +169,53 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 	r.PUT("/v1/save", putSaveHandler)
 	r.POST("/v1/save", putSaveHandler)
 
-	r.GET("/v1/account/entitlements", func(c *gin.Context) {
+	r.GET("/v1/monetization/catalog", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"products": st.ListClientCatalog()})
+	})
+
+	entitlementStateHandler := func(c *gin.Context) {
 		scope, ok := auth(c)
 		if !ok {
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"scopeId": scope, "entitlements": st.ListEntitlements(scope)})
+		c.JSON(http.StatusOK, gin.H{
+			"scopeId":      scope,
+			"entitlements": st.ListEntitlements(scope),
+			"revocations":  st.ListRevocations(scope),
+		})
+	}
+	r.GET("/v1/account/entitlements", entitlementStateHandler)
+	r.GET("/v1/monetization/state", entitlementStateHandler)
+
+	r.POST("/v1/monetization/rewards/fulfill", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
+		var req struct {
+			OperationID       string              `json:"operationId"`
+			Source            string              `json:"source"`
+			VerificationProof string              `json:"verificationProof"`
+			Grants            []store.RewardGrant `json:"grants"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		rec, newlyGranted, err := st.FulfillAuthoritativeReward(scope, req.OperationID, req.Source, req.VerificationProof, req.Grants)
+		if err != nil {
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"operationId":  rec.OperationID,
+			"scopeId":      rec.ScopeID,
+			"source":       rec.Source,
+			"grants":       rec.Grants,
+			"newlyGranted": newlyGranted,
+			"createdAtMs":  rec.CreatedAtMs,
+		})
 	})
 
 	r.GET("/v1/wallet/:itemId", func(c *gin.Context) {
@@ -247,14 +288,19 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
-			StoreID   string `json:"storeId"`
-			ProductID string `json:"productId"`
+			StoreID        string `json:"storeId"`
+			ProductID      string `json:"productId"`
+			IdempotencyKey string `json:"idempotencyKey"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
 			return
 		}
-		ord, err := st.PrecreateOrderFamilyB(scope, req.StoreID, req.ProductID)
+		idemKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+		if idemKey == "" {
+			idemKey = strings.TrimSpace(req.IdempotencyKey)
+		}
+		ord, err := st.PrecreateOrderFamilyB(scope, req.StoreID, req.ProductID, idemKey)
 		if err != nil {
 			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return

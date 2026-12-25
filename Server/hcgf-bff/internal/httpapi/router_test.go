@@ -401,3 +401,129 @@ func TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachi
 		t.Fatalf("GET /v1/account/entitlements failed: %d %s", entRes.Code, entRes.Body.String())
 	}
 }
+
+func TestMonetizationV2_Catalog_MultiGrant_SkuGuard_PrecreateIdempotency_RevocationSync_And_AuthoritativeRewards(t *testing.T) {
+	st := store.NewMemoryStore()
+	defer func() { _ = st.Close() }()
+
+	// 1. Load external single-source ProductConfig.json table & verify redacted /v1/monetization/catalog
+	flatTable := `[
+		{"ProductId":"no_ads_pack","Kind":"NonConsumable","AppleSku":"ios.no_ads","WeChatSku":"180","FallbackPriceUsd":2.99,"CurrencyCode":"USD","ServerGrantItemId":"gems","ServerGrantAmount":100,"ServerEntitlementId":"no_ads"},
+		{"ProductId":"mega_bundle","Kind":"Consumable","AppleSku":"ios.mega","WeChatSku":"600","FallbackPriceUsd":9.99,"CurrencyCode":"USD","grants":[{"itemId":"gems","amount":500,"origin":"Paid","authority":"Local"},{"itemId":"coins","amount":5000,"origin":"Paid","authority":"Local"}]}
+	]`
+	parsedItems, err := store.ParseCatalogJSON([]byte(flatTable))
+	if err != nil {
+		t.Fatalf("ParseCatalogJSON failed: %v", err)
+	}
+	if err := st.SetCatalog(parsedItems); err != nil {
+		t.Fatalf("SetCatalog failed: %v", err)
+	}
+
+	r := NewRouter(st, "v2_secret")
+	catRes := doJSON(t, r, "GET", "/v1/monetization/catalog", "", nil)
+	if catRes.Code != http.StatusOK {
+		t.Fatalf("GET /v1/monetization/catalog failed: %d %s", catRes.Code, catRes.Body.String())
+	}
+	if bytes.Contains(catRes.Body.Bytes(), []byte("ServerGrant")) || bytes.Contains(catRes.Body.Bytes(), []byte("entitlementId")) || bytes.Contains(catRes.Body.Bytes(), []byte(`"grants"`)) {
+		t.Fatalf("catalog leaked server-only grant/entitlement fields: %s", catRes.Body.String())
+	}
+	if !bytes.Contains(catRes.Body.Bytes(), []byte("ios.no_ads")) || !bytes.Contains(catRes.Body.Bytes(), []byte("mega_bundle")) {
+		t.Fatalf("catalog missing expected SKUs/products: %s", catRes.Body.String())
+	}
+
+	scope := "com.studio.ultra__app__v2_player"
+	tok := issueToken(t, r, scope)
+
+	// 2. Anti-SKU-substitution guard + real paid EUR currency/amount persistence
+	st.SetReceiptVerifier(func(storeID, productID, receiptToken string) (store.ReceiptVerificationResult, error) {
+		if receiptToken == "forged_cheap_sku" {
+			return store.ReceiptVerificationResult{VerifiedStoreSku: "ios.cheap_099", PaidAmount: 0.99, Currency: "USD"}, nil
+		}
+		return store.ReceiptVerificationResult{VerifiedStoreSku: "ios.mega", PaidAmount: 10.99, Currency: "EUR"}, nil
+	})
+
+	subAttempt := doJSON(t, r, "POST", "/v1/iap/verify-receipt", tok, map[string]any{
+		"storeId": "apple", "productId": "mega_bundle", "receiptToken": "forged_cheap_sku",
+	})
+	if subAttempt.Code != http.StatusForbidden {
+		t.Fatalf("SKU substitution MUST return 403, got %d %s", subAttempt.Code, subAttempt.Body.String())
+	}
+
+	okBundle := doJSON(t, r, "POST", "/v1/iap/verify-receipt", tok, map[string]any{
+		"storeId": "apple", "productId": "mega_bundle", "receiptToken": "real_mega_rcpt",
+	})
+	if okBundle.Code != http.StatusOK {
+		t.Fatalf("valid mega_bundle verify failed: %d %s", okBundle.Code, okBundle.Body.String())
+	}
+	var bundleOrd store.OrderRecord
+	_ = json.Unmarshal(okBundle.Body.Bytes(), &bundleOrd)
+	if len(bundleOrd.Grants) != 2 || bundleOrd.Currency != "EUR" || bundleOrd.PriceUsd != 10.99 {
+		t.Fatalf("expected 2 grants + real EUR 10.99, got %+v", bundleOrd)
+	}
+	if st.GetWalletBalance(scope, "gems") != 500 || st.GetWalletBalance(scope, "coins") != 5000 {
+		t.Fatalf("multi-item wallet credit failed: gems=%d coins=%d", st.GetWalletBalance(scope, "gems"), st.GetWalletBalance(scope, "coins"))
+	}
+
+	// Refund multi-item bundle -> claws back BOTH Paid items & exposes revocation in /v1/monetization/state
+	refBundle := doJSON(t, r, "POST", "/v1/iap/refund", tok, map[string]any{
+		"orderId": bundleOrd.OrderID, "revocationId": "rev_bundle_1",
+	}, [2]string{"X-Webhook-Secret", "v2_secret"})
+	if refBundle.Code != http.StatusOK || st.GetWalletBalance(scope, "gems") != 0 || st.GetWalletBalance(scope, "coins") != 0 {
+		t.Fatalf("multi-item refund clawback failed: code=%d gems=%d coins=%d", refBundle.Code, st.GetWalletBalance(scope, "gems"), st.GetWalletBalance(scope, "coins"))
+	}
+	stateRes := doJSON(t, r, "GET", "/v1/monetization/state", tok, nil)
+	if stateRes.Code != http.StatusOK || !bytes.Contains(stateRes.Body.Bytes(), []byte("rev_bundle_1")) {
+		t.Fatalf("GET /v1/monetization/state missing rev_bundle_1: %d %s", stateRes.Code, stateRes.Body.String())
+	}
+
+	// 3. Family B Idempotency-Key deduplication + NonConsumable already_owned 409 guard
+	pre1 := doJSON(t, r, "POST", "/v1/iap/precreate", tok, map[string]any{
+		"storeId": "wechat_midas", "productId": "no_ads_pack",
+	}, [2]string{"Idempotency-Key", "idem_noads_1"})
+	pre2 := doJSON(t, r, "POST", "/v1/iap/precreate", tok, map[string]any{
+		"storeId": "wechat_midas", "productId": "no_ads_pack",
+	}, [2]string{"Idempotency-Key", "idem_noads_1"})
+	var o1, o2 store.OrderRecord
+	_ = json.Unmarshal(pre1.Body.Bytes(), &o1)
+	_ = json.Unmarshal(pre2.Body.Bytes(), &o2)
+	if pre1.Code != http.StatusOK || pre2.Code != http.StatusOK || o1.OrderID != o2.OrderID {
+		t.Fatalf("Idempotency-Key failed to deduplicate precreate: %s vs %s", o1.OrderID, o2.OrderID)
+	}
+	pushRes := doJSON(t, r, "POST", "/v1/iap/webhook/push", "", map[string]any{"orderId": o1.OrderID}, [2]string{"X-Webhook-Secret", "v2_secret"})
+	if pushRes.Code != http.StatusOK {
+		t.Fatalf("push failed: %d", pushRes.Code)
+	}
+	dupNonConsumable := doJSON(t, r, "POST", "/v1/iap/precreate", tok, map[string]any{
+		"storeId": "wechat_midas", "productId": "no_ads_pack",
+	}, [2]string{"Idempotency-Key", "idem_noads_2"})
+	if dupNonConsumable.Code != http.StatusConflict || !bytes.Contains(dupNonConsumable.Body.Bytes(), []byte("already_owned")) {
+		t.Fatalf("NonConsumable duplicate precreate must return 409 already_owned, got %d %s", dupNonConsumable.Code, dupNonConsumable.Body.String())
+	}
+
+	// 4. Authoritative remote reward fulfillment (/v1/monetization/rewards/fulfill): idempotent + cross-owner 409 + SSV verifier
+	rew1 := doJSON(t, r, "POST", "/v1/monetization/rewards/fulfill", tok, map[string]any{
+		"operationId": "rv:ssv_1",
+		"source":      "rewarded_ad:revive",
+		"grants":      []map[string]any{{"itemId": "vip_gems", "amount": 25, "origin": "Free", "authority": "Authoritative"}},
+	})
+	rew2 := doJSON(t, r, "POST", "/v1/monetization/rewards/fulfill", tok, map[string]any{
+		"operationId": "rv:ssv_1",
+		"source":      "rewarded_ad:revive",
+		"grants":      []map[string]any{{"itemId": "vip_gems", "amount": 25, "origin": "Free", "authority": "Authoritative"}},
+	})
+	if rew1.Code != http.StatusOK || !bytes.Contains(rew1.Body.Bytes(), []byte(`"newlyGranted":true`)) {
+		t.Fatalf("authoritative reward grant failed: %d %s", rew1.Code, rew1.Body.String())
+	}
+	if rew2.Code != http.StatusOK || !bytes.Contains(rew2.Body.Bytes(), []byte(`"newlyGranted":false`)) || st.GetWalletBalance(scope, "vip_gems") != 25 {
+		t.Fatalf("authoritative reward replay was not idempotent: %d %s wallet=%d", rew2.Code, rew2.Body.String(), st.GetWalletBalance(scope, "vip_gems"))
+	}
+	otherTok := issueToken(t, r, "com.studio.ultra__app__other")
+	hijackRew := doJSON(t, r, "POST", "/v1/monetization/rewards/fulfill", otherTok, map[string]any{
+		"operationId": "rv:ssv_1",
+		"source":      "rewarded_ad:revive",
+		"grants":      []map[string]any{{"itemId": "vip_gems", "amount": 25}},
+	})
+	if hijackRew.Code != http.StatusConflict {
+		t.Fatalf("cross-owner operationId replay MUST return 409, got %d", hijackRew.Code)
+	}
+}

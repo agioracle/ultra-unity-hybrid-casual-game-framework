@@ -181,6 +181,14 @@ namespace HCGF.Kernel.Tests
             Assert(remote.GetInt64("version") == 42, "Nested remote.version must NOT collide with root version");
             Assert(remote.GetString("payloadBase64") == "a\"b\\c中", "Nested string unescape failed: " + remote.GetString("payloadBase64"));
 
+            var arrRoot = MiniJsonReader.ParseObject("{\"tags\":[\"a\",\"b\"],\"skus\":{\"apple\":\"ios.1\",\"wechat\":\"180\"},\"items\":[{\"id\":\"coins\",\"amt\":10},{\"id\":\"gems\",\"amt\":5}]}");
+            var tags = arrRoot.GetStrings("tags");
+            var skus = arrRoot.GetStringMap("skus");
+            var items = arrRoot.GetObjects("items");
+            Assert(tags.Count == 2 && tags[1] == "b", "GetStrings failed");
+            Assert(skus.Count == 2 && skus["apple"] == "ios.1" && skus["wechat"] == "180", "GetStringMap failed");
+            Assert(items.Count == 2 && items[0].GetString("id") == "coins" && items[1].GetInt64("amt") == 5, "GetObjects failed");
+
             var escaped = MiniJsonReader.EscapeString("a\"b\\c\n\t");
             Assert(escaped == "a\\\"b\\\\c\\n\\t", "EscapeString failed: " + escaped);
 

@@ -18,6 +18,7 @@ func main() {
 	}
 	secret := os.Getenv("HCGF_WEBHOOK_SECRET")
 	sqlitePath := os.Getenv("HCGF_SQLITE_PATH")
+	catalogPath := strings.TrimSpace(os.Getenv("HCGF_CATALOG_PATH"))
 	allowDevAuth := strings.EqualFold(os.Getenv("HCGF_ALLOW_INSECURE_DEV_AUTH"), "true")
 
 	if secret == "" {
@@ -41,6 +42,17 @@ func main() {
 		defer func() { _ = memStore.Close() }()
 		repo = memStore
 		log.Printf("HCGF Standard Go+Gin BFF using in-memory SQLite store (set HCGF_SQLITE_PATH for durable file)")
+	}
+
+	if catalogPath != "" {
+		items, err := store.LoadCatalogFromFile(catalogPath)
+		if err != nil {
+			log.Fatalf("failed to load product catalog from %q: %v", catalogPath, err)
+		}
+		if err := repo.SetCatalog(items); err != nil {
+			log.Fatalf("failed to apply product catalog from %q: %v", catalogPath, err)
+		}
+		log.Printf("HCGF BFF loaded %d catalog product(s) from %s", len(items), catalogPath)
 	}
 
 	router := httpapi.NewRouterWithConfig(repo, httpapi.RouterConfig{

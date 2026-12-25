@@ -1244,11 +1244,77 @@ namespace HCGF.Monetization.Tests
                 var putComm = cloudTransport.PutBucketCasAsync(scope, SaveBucket.CommercialLedger, 0, "Q09NTQ==", null, CancellationToken.None).GetAwaiter().GetResult();
                 Assert(!putComm.Succeeded, "Real BFF MUST reject client overwrite of CommercialLedger (403)");
 
-                // 3. Family A IAP verify over real HTTP via decoupled HttpPurchaseVerificationGateway
+                // 3. Family A IAP verify over real HTTP via decoupled HttpPurchaseVerificationGateway (including multi-item starter_pack bundle!)
                 var fa = iapGateway.VerifyReceiptAsync(scope, "loc_loop_1", "no_ads_pack", "apple", "rcpt_loop_1", CancellationToken.None).GetAwaiter().GetResult();
                 Assert(fa.Succeeded && fa.Value.EntitlementId == "no_ads" &&
                        fa.Value.Rewards.Items[0].Amount == 100 && fa.Value.Rewards.Items[0].Origin == CurrencyOrigin.Paid,
                     "Real BFF Family A verify failed");
+
+                var bundle = iapGateway.VerifyReceiptAsync(scope, "loc_loop_bundle", "starter_pack", "apple", "rcpt_loop_bundle", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(bundle.Succeeded && bundle.Value.Rewards != null && bundle.Value.Rewards.Items.Count == 2 &&
+                       bundle.Value.Rewards.Items[0].ItemId == "coins" && bundle.Value.Rewards.Items[0].Amount == 2000 &&
+                       bundle.Value.Rewards.Items[1].ItemId == "gems" && bundle.Value.Rewards.Items[1].Amount == 50,
+                    "Real BFF multi-item bundle grants parse failed");
+
+                // 3b. Dynamic redacted catalog via BffProductCatalogSource -> ProductCatalog
+                var bffCatalog = new ProductCatalog(
+                    requireRegisteredProducts: true,
+                    sources: new IProductCatalogSource[] { new BffProductCatalogSource(unityHttp) },
+                    storeId: "apple");
+                Assert(bffCatalog.SyncFromSourcesAsync().GetAwaiter().GetResult().Succeeded &&
+                       bffCatalog.TryGetProduct("starter_pack", out var spDef) &&
+                       spDef.Kind == ProductKind.NonConsumable &&
+                       spDef.ResolveStoreSku("apple") == "com.studio.orbitmerge.starter.ios",
+                    "Real BFF /v1/monetization/catalog sync failed");
+
+                // 3c. Family B Idempotency-Key deduplication + NonConsumable already_owned rejection
+                var pre1 = iapGateway.PrecreateOrderAsync(scope, "gems_500", "wechat_midas", "idem_loop_500", CancellationToken.None).GetAwaiter().GetResult();
+                var pre2 = iapGateway.PrecreateOrderAsync(scope, "gems_500", "wechat_midas", "idem_loop_500", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(pre1.Succeeded && pre2.Succeeded && pre1.Value == pre2.Value, "Real BFF Idempotency-Key precreate failed");
+                var dupOwned = iapGateway.PrecreateOrderAsync(scope, "no_ads_pack", "wechat_midas", "idem_loop_owned", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(dupOwned.Status == OperationStatus.Rejected, "Real BFF must reject NonConsumable precreate when already owned");
+
+                // 3d. Server refund -> BffRevocationSyncService syncs offline refund and revokes local no_ads entitlement!
+                var scopeObj = new PlatformScope("com.studio.ultra", "wx", PlayerId.Parse("loop_u2"));
+                var loopSess2 = new PlayerSessionService();
+                loopSess2.SignIn(scopeObj, true);
+                var loopStore = new InMemoryBucketStore();
+                var loopClaims = new LocalClaimLedgerModel();
+                var loopPending = new PendingFulfillmentLedgerModel();
+                var loopOrders = new PendingOrderLedgerModel();
+                var loopEnts = new EntitlementLedgerModel();
+                var loopInv = new DualLedgerInventoryModel();
+                var loopSave = new ShardedSaveService(loopStore, loopSess2, new ISaveableModel[] { loopClaims, loopPending, loopOrders, loopEnts, loopInv });
+                loopSave.LoadForCurrentSession();
+                var loopEntSvc = new EntitlementService(loopSave, loopEnts);
+                Assert(loopEntSvc.Grant("no_ads").Succeeded && loopEnts.HasEntitlement("no_ads"), "Local no_ads seed failed");
+                var loopFulfill = new MonetizationFulfillmentService(loopSave, loopPending, loopClaims, new EconomyFulfillmentPort(loopInv));
+                var loopChan = new FakePurchaseChannel("apple", PurchaseProtocolFamily.ReceiptPull);
+                var loopProc = new PurchaseOrderProcessor(loopChan, iapGateway, loopSave, loopOrders, loopEntSvc, loopFulfill);
+                var loopIap = new PurchaseService(loopChan, iapGateway, loopSess2, loopSave, loopOrders, loopProc, loopEntSvc, loopFulfill);
+
+                var fa2 = iapGateway.VerifyReceiptAsync(scopeObj.StorageId, "loc_loop_2", "no_ads_pack", "apple", "rcpt_loop_2", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(fa2.Succeeded, "Scope2 Family A failed");
+                using (var refReq2 = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/v1/iap/refund"))
+                {
+                    refReq2.Headers.TryAddWithoutValidation("X-Webhook-Secret", "loopback_secret");
+                    refReq2.Content = new StringContent($"{{\"scopeId\":\"{scopeObj.StorageId}\",\"orderId\":\"{fa2.Value.OrderId}\",\"revocationId\":\"srv_rev_loop_2\"}}", Encoding.UTF8, "application/json");
+                    Assert(httpClient.SendAsync(refReq2).GetAwaiter().GetResult().IsSuccessStatusCode, "Scope2 refund failed");
+                }
+                var revSync2 = new BffRevocationSyncService(bffSession, loopSess2, loopIap);
+                var synced = revSync2.SyncServerRevocationsAsync().GetAwaiter().GetResult();
+                Assert(synced.Succeeded && synced.Value >= 1 && !loopEnts.HasEntitlement("no_ads"),
+                    $"BffRevocationSyncService did not revoke local no_ads: status={synced.Status}, count={synced.Value}, hasNoAds={loopEnts.HasEntitlement("no_ads")}");
+
+                // 3e. Authoritative remote reward fulfillment over real HTTP via HttpRemoteRewardFulfillmentPort
+                var remotePort = new HttpRemoteRewardFulfillmentPort(bffSession, loopSess2);
+                var authOp = OperationId.Compose("rv_loop", "1");
+                var authSpec = new RewardSpec(new ItemAmount("vip_gems", 30, AssetAuthority.Authoritative, CurrencyOrigin.Free));
+                Assert(remotePort.FulfillAuthoritativeAsync(authSpec, "rewarded_ad:bonus", authOp).GetAwaiter().GetResult().Succeeded, "Authoritative remote fulfillment failed");
+                Assert(remotePort.FulfillAuthoritativeAsync(authSpec, "rewarded_ad:bonus", authOp).GetAwaiter().GetResult().Succeeded, "Authoritative remote replay failed");
+                var wResp = bffSession.GetAuthenticatedAsync(scopeObj.StorageId, "/v1/wallet/vip_gems").GetAwaiter().GetResult();
+                Assert(wResp.IsSuccess && HCGF.Kernel.Serialization.MiniJsonReader.ParseObject(wResp.Body).GetInt64("balance") == 30,
+                    "Authoritative remote reward wallet balance mismatch: " + wResp.Body);
 
                 // 4. Authenticated guest migration (with fromGuestToken proof!)
                 var guestScope = "com.studio.ultra|wx|loop_guest";

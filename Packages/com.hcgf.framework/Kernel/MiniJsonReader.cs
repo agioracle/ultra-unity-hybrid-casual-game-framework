@@ -63,6 +63,47 @@ namespace HCGF.Kernel.Serialization
                 return null;
             return val as MiniJsonObject;
         }
+
+        public IReadOnlyCollection<string> Keys => _fields.Keys;
+
+        public IReadOnlyList<MiniJsonObject> GetObjects(string key)
+        {
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var val) || !(val is List<object> raw))
+                return Array.Empty<MiniJsonObject>();
+            var list = new List<MiniJsonObject>(raw.Count);
+            for (var i = 0; i < raw.Count; i++)
+            {
+                if (raw[i] is MiniJsonObject obj)
+                    list.Add(obj);
+            }
+            return list;
+        }
+
+        public IReadOnlyList<string> GetStrings(string key)
+        {
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var val) || !(val is List<object> raw))
+                return Array.Empty<string>();
+            var list = new List<string>(raw.Count);
+            for (var i = 0; i < raw.Count; i++)
+            {
+                if (raw[i] is string s)
+                    list.Add(s);
+            }
+            return list;
+        }
+
+        public Dictionary<string, string> GetStringMap(string key)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var obj = GetObject(key);
+            if (obj == null) return map;
+            foreach (var kv in obj._fields)
+            {
+                if (kv.Value is string s)
+                    map[kv.Key] = s;
+            }
+            return map;
+        }
     }
 
     public static class MiniJsonReader

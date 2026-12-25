@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Economy;
@@ -32,11 +33,27 @@ namespace HCGF.Monetization.Purchases.Gateways
             _defaultStoreId = string.IsNullOrWhiteSpace(defaultStoreId) ? "apple" : defaultStoreId.Trim();
         }
 
-        public async UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, CancellationToken ct)
+        public UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, CancellationToken ct)
+            => PrecreateOrderAsync(ownerStorageId, productId, storeId, idempotencyKey: null, ct);
+
+        public async UniTask<OperationResult<string>> PrecreateOrderAsync(
+            string ownerStorageId,
+            string productId,
+            string storeId,
+            string idempotencyKey,
+            CancellationToken ct)
         {
             var effStore = string.IsNullOrWhiteSpace(storeId) ? _defaultStoreId : storeId;
             var body = $"{{\"storeId\":\"{MiniJsonReader.EscapeString(effStore)}\",\"productId\":\"{MiniJsonReader.EscapeString(productId)}\"}}";
-            var resp = await _bff.PostAuthenticatedAsync(ownerStorageId, "/v1/iap/precreate", body, allowRetry: false, ct: ct);
+            Dictionary<string, string> extraHeaders = null;
+            if (!string.IsNullOrWhiteSpace(idempotencyKey))
+            {
+                extraHeaders = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["Idempotency-Key"] = idempotencyKey.Trim()
+                };
+            }
+            var resp = await _bff.PostAuthenticatedAsync(ownerStorageId, "/v1/iap/precreate", body, allowRetry: !string.IsNullOrWhiteSpace(idempotencyKey), extraHeaders: extraHeaders, ct: ct);
             if (IsTerminalClientRejection(resp.StatusCode))
                 return OperationResult<string>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess)
@@ -93,16 +110,44 @@ namespace HCGF.Monetization.Purchases.Gateways
             }
 
             var ent = obj.GetString("entitlementId");
-            var item = obj.GetString("grantItemId");
-            var amt = obj.GetInt64("grantAmount");
             var price = obj.GetDouble("priceUsd");
             var cur = obj.GetString("currency", "USD");
+
+            RewardSpec rewards = null;
+            var grantObjs = obj.GetObjects("grants");
+            if (grantObjs.Count > 0)
+            {
+                var items = new List<ItemAmount>(grantObjs.Count);
+                for (var i = 0; i < grantObjs.Count; i++)
+                {
+                    var g = grantObjs[i];
+                    var gItem = g.GetString("itemId");
+                    var gAmt = g.GetInt64("amount");
+                    if (string.IsNullOrEmpty(gItem) || gAmt <= 0) continue;
+                    var origin = string.Equals(g.GetString("origin"), "Free", StringComparison.OrdinalIgnoreCase)
+                        ? CurrencyOrigin.Free
+                        : CurrencyOrigin.Paid;
+                    var auth = string.Equals(g.GetString("authority"), "Authoritative", StringComparison.OrdinalIgnoreCase)
+                        ? AssetAuthority.Authoritative
+                        : AssetAuthority.Local;
+                    items.Add(new ItemAmount(gItem, gAmt, auth, origin));
+                }
+                if (items.Count > 0)
+                    rewards = new RewardSpec(items.ToArray());
+            }
+            else
+            {
+                var item = obj.GetString("grantItemId");
+                var amt = obj.GetInt64("grantAmount");
+                if (!string.IsNullOrEmpty(item) && amt > 0)
+                    rewards = RewardSpec.PaidLocal(item, amt);
+            }
 
             var grant = new VerifiedOrderGrant
             {
                 OrderId = oid,
                 EntitlementId = ent,
-                Rewards = !string.IsNullOrEmpty(item) && amt > 0 ? RewardSpec.PaidLocal(item, amt) : null,
+                Rewards = rewards,
                 IsPendingServerPush = string.Equals(status, "PENDING", StringComparison.OrdinalIgnoreCase),
                 PriceUsd = price,
                 CurrencyCode = string.IsNullOrEmpty(cur) ? "USD" : cur

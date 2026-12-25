@@ -5,12 +5,14 @@ using HCGF.Contracts.Debug;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Network;
 using HCGF.Contracts.Save;
 using HCGF.Monetization.Core.Entitlements;
 using HCGF.Monetization.Core.Fencing;
 using HCGF.Monetization.Core.Fulfillment;
 using HCGF.Monetization.Core.Revenue;
 using HCGF.Monetization.Purchases.Catalog;
+using HCGF.Monetization.Purchases.Gateways;
 using HCGF.Monetization.Purchases.Ledger;
 using HCGF.Monetization.Purchases.Pipeline;
 using HCGF.Monetization.Purchases.Services;
@@ -39,7 +41,20 @@ namespace HCGF.Monetization.Purchases
             var catSettings = context.GetSettingsOrDefault<ProductCatalogSettings>();
             registrar.RegisterFactory<ProductCatalog>(r =>
             {
-                r.TryResolve<IEnumerable<IProductCatalogSource>>(out var sources);
+                var allSources = new List<IProductCatalogSource>();
+                var hasBffSource = false;
+                if (r.TryResolve<IEnumerable<IProductCatalogSource>>(out var registeredSources) && registeredSources != null)
+                {
+                    foreach (var s in registeredSources)
+                    {
+                        if (s == null) continue;
+                        allSources.Add(s);
+                        if (s is BffProductCatalogSource) hasBffSource = true;
+                    }
+                }
+                if (!hasBffSource && r.TryResolve<IHttpService>(out var http))
+                    allSources.Add(new BffProductCatalogSource(http));
+
                 r.TryResolve<IStoreProductMetadataProvider>(out var metaProvider);
                 r.TryResolve<IPurchaseChannel>(out var channel);
                 if (metaProvider == null)
@@ -47,12 +62,19 @@ namespace HCGF.Monetization.Purchases
                 return new ProductCatalog(
                     catSettings.Products,
                     catSettings.RequireRegisteredProducts,
-                    sources,
+                    allSources,
                     metaProvider,
                     channel?.StoreId);
             });
             registrar.RegisterFactory<IProductCatalog>(r => r.Resolve<ProductCatalog>());
             registrar.RegisterFactory<IBootStep>(r => new ProductCatalogBootStep(r.Resolve<IProductCatalog>()));
+            registrar.RegisterFactory<IBootStep>(r =>
+            {
+                BffRevocationSyncService sync = null;
+                if (r.TryResolve<IBffHttpClient>(out var bff))
+                    sync = new BffRevocationSyncService(bff, r.Resolve<IPlayerSession>(), r.Resolve<IPurchaseService>());
+                return new BffRevocationSyncBootStep(sync);
+            });
 
             registrar.RegisterSingletonAsSelfAnd<PendingOrderLedgerModel, ISaveableModel, IPurchaseOrderQuery>();
 

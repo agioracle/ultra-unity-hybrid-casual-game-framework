@@ -1,6 +1,6 @@
 {
-  "FrozenAtUtc": "2026-12-25T16:09:48.9473510\u002B00:00",
-  "Count": 331,
+  "FrozenAtUtc": "2026-12-25T17:00:50.4332570\u002B00:00",
+  "Count": 333,
   "GuidsByPath": {
     "Assets/Art.meta": "63d5a40f7fc1c46fb9a6f44ced187b45",
     "Assets/Art/Audio.meta": "2ecdad26e45754767bde75597161b302",
@@ -287,6 +287,7 @@
     "Packages/com.hcgf.monetization/Runtime/Core/Fencing.meta": "44503bd10fb24aae81c1cfbbfee04f95",
     "Packages/com.hcgf.monetization/Runtime/Core/Fencing/MonetizationTransactionGuard.cs.meta": "c71443ea29504a07ab2a9de0511b68ba",
     "Packages/com.hcgf.monetization/Runtime/Core/Fulfillment.meta": "24ca6fbccf684eb6b7f9aa249818764e",
+    "Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/HttpRemoteRewardFulfillmentPort.cs.meta": "180d57fb3b2d467da9744a0715b2dbb1",
     "Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs.meta": "a8f357baa87e45c0bfa0fb7f1b42affa",
     "Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/PendingFulfillmentLedgerModel.cs.meta": "b17d8271e4ed4922900afad46ad883ae",
     "Packages/com.hcgf.monetization/Runtime/Core/HCGF.Monetization.Core.asmdef.meta": "a4f87686aeaa41c69a45c9efdd901575",
@@ -303,6 +304,7 @@
     "Packages/com.hcgf.monetization/Runtime/Purchases/Catalog/ProductCatalog.cs.meta": "4c309bd8206e448580c7b174775ae7d6",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Catalog/ProductCatalogBootStep.cs.meta": "25531dff0f50457a88fecb81f37d9c96",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Gateways.meta": "a1a4efe40d3b4f0e942ccd9a9e95b7a4",
+    "Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs.meta": "e5f71f6d59ad4d94ac40ad64bf2025c9",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs.meta": "f4b6106902c24a9391fe5ba4ed1ce326",
     "Packages/com.hcgf.monetization/Runtime/Purchases/HCGF.Monetization.Purchases.asmdef.meta": "1bd8f3175f9343648b0c54542c2e6a9d",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Ledger.meta": "09d6e200ddf64da8bf862a7d516808ac",
