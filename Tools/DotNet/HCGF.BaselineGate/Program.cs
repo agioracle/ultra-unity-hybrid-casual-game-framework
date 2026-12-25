@@ -30,7 +30,7 @@ namespace HCGF.BaselineGate
     ///      Game.Features contract whitelist, all optional Modules & Kits autoReferenced:false, 0 kit-to-kit coupling).
     ///   3. Anti-Stub & Anti-Bypass discipline (0 OnGUI/manual new in Features, 0 Production throw NotSupportedException,
     ///      0 disconnected fault-simulator JSON files).
-    ///   4. Meta GUID uniqueness + freeze drift check (once Docs/baselines/meta-guids-m1.json exists).
+    ///   4. Meta GUID uniqueness + freeze drift check (once Docs/baselines/meta-guids-v1.json exists).
     ///   5. Public API surface compatibility check (when --api-dir is supplied or frozen baseline exists).
     ///   6. Docs/RTM_IDEAL_FRAMEWORK.md structural validity & live scorecard.
     /// </summary>
@@ -94,8 +94,8 @@ namespace HCGF.BaselineGate
             var baselinesDir = Path.Combine(RepoRoot, "Docs", "baselines");
             Directory.CreateDirectory(baselinesDir);
 
-            var guidBaselinePath = Path.Combine(baselinesDir, "meta-guids-m1.json");
-            var apiBaselinePath = Path.Combine(baselinesDir, "api-surface-m1.json");
+            var guidBaselinePath = Path.Combine(baselinesDir, "meta-guids-v1.json");
+            var apiBaselinePath = Path.Combine(baselinesDir, "api-surface-v1.json");
 
             if (freeze)
             {
@@ -355,7 +355,7 @@ namespace HCGF.BaselineGate
 
             if (!File.Exists(baselinePath))
             {
-                Console.WriteLine($"  [OK] Meta GUIDs scanned: {currentByPath.Count} (duplicates={duplicates.Count}; baseline not frozen yet — will freeze at M1 exit).");
+                Console.WriteLine($"  [OK] Meta GUIDs scanned: {currentByPath.Count} (duplicates={duplicates.Count}; baseline not frozen yet).");
                 return;
             }
 
@@ -392,14 +392,14 @@ namespace HCGF.BaselineGate
         {
             if (string.IsNullOrWhiteSpace(apiDir))
             {
-                Console.WriteLine("  [OK] Public API surface check skipped (no --api-dir provided yet; activated in M1).");
+                Console.WriteLine("  [OK] Public API surface check skipped (no --api-dir provided).");
                 return;
             }
 
             var current = CollectPublicApiSurface(apiDir, errors);
             if (!File.Exists(baselinePath))
             {
-                Console.WriteLine($"  [OK] Public API inspected: {string.Join(", ", current.Select(k => $"{k.Key}={k.Value.Count}"))} (baseline pending M1 freeze).");
+                Console.WriteLine($"  [OK] Public API inspected: {string.Join(", ", current.Select(k => $"{k.Key}={k.Value.Count}"))} (baseline pending freeze).");
                 return;
             }
 

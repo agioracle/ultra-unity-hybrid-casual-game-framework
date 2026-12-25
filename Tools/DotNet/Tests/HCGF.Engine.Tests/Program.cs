@@ -28,7 +28,7 @@ using HCGF.Tooling.Core.ConfigPipeline;
 using HCGF.Tooling.Core.Scaffolding;
 using HCGF.UI;
 
-namespace HCGF.M3Engine.Tests
+namespace HCGF.Engine.Tests
 {
     internal static class Program
     {
@@ -56,7 +56,7 @@ namespace HCGF.M3Engine.Tests
             Run(nameof(ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation), ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation);
             Run(nameof(Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice), Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice);
 
-            Console.WriteLine($"HCGF Ultra M3 Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
+            Console.WriteLine($"HCGF Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
         }
 
@@ -438,7 +438,7 @@ namespace HCGF.M3Engine.Tests
 
         private static void ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck()
         {
-            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m3-cfg-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-cfg-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var tpl = Path.Combine(RepoRoot, "Tools/Templates/ConfigSource/JSON");
@@ -488,7 +488,7 @@ namespace HCGF.M3Engine.Tests
 
         private static void ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation()
         {
-            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m3-luban-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-luban-" + Guid.NewGuid().ToString("N"));
             try
             {
                 // 1. Both JSON and Luban present -> Single-ConfigSource violation
@@ -517,7 +517,7 @@ namespace HCGF.M3Engine.Tests
 
         private static void Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice()
         {
-            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m3-scaff-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-scaff-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var req = new CreateGameRequest

@@ -49,7 +49,7 @@ using HCGF.Tooling.Core.Modules;
 using HCGF.Tooling.Core.Upgrade;
 using HCGF.Verification.Consumers;
 
-namespace HCGF.M6FitnessAndConsumers.Tests
+namespace HCGF.FitnessAndConsumers.Tests
 {
     internal static class Program
     {
@@ -65,14 +65,14 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             Run(nameof(ScenarioC_FiveGenreConsumers_ReuseSameFrameworkZeroModifications), ScenarioC_FiveGenreConsumers_ReuseSameFrameworkZeroModifications);
             Run(nameof(FlagshipSample_OrbitMerge_All13CapabilitiesEndToEnd), FlagshipSample_OrbitMerge_All13CapabilitiesEndToEnd);
             Run(nameof(Performance_ShardedSaveP95P99_RealDiskFileBucketStore), Performance_ShardedSaveP95P99_RealDiskFileBucketStore);
-            Run(nameof(ProductionHardening_WindowCloseDoesNotCancelCommercialTransaction), ProductionHardening_WindowCloseDoesNotCancelCommercialTransaction);
-            Run(nameof(ProductionHardening_PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants), ProductionHardening_PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants);
-            Run(nameof(ProductionHardening_CloudSyncAuthorityModes_And_LocalGuestMigration), ProductionHardening_CloudSyncAuthorityModes_And_LocalGuestMigration);
-            Run(nameof(ProductionHardening_ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults), ProductionHardening_ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults);
-            Run(nameof(ProductionHardening_ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade), ProductionHardening_ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade);
-            Run(nameof(P0_FinalConvergence_Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces), P0_FinalConvergence_Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces);
+            Run(nameof(WindowCloseDoesNotCancelCommercialTransaction), WindowCloseDoesNotCancelCommercialTransaction);
+            Run(nameof(PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants), PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants);
+            Run(nameof(CloudSyncAuthorityModes_And_LocalGuestMigration), CloudSyncAuthorityModes_And_LocalGuestMigration);
+            Run(nameof(ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults), ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults);
+            Run(nameof(ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade), ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade);
+            Run(nameof(Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces), Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces);
 
-            Console.WriteLine($"HCGF Ultra M6 + Production Hardening Verification: {_passed} passed, {_failed} failed.");
+            Console.WriteLine($"HCGF Fitness, Consumers & Hardening Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
         }
 
@@ -445,7 +445,7 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             }
         }
 
-        private static void ProductionHardening_WindowCloseDoesNotCancelCommercialTransaction()
+        private static void WindowCloseDoesNotCancelCommercialTransaction()
         {
             var clock = new ManualClock(100_000, 1000);
             var store = new InMemoryBucketStore();
@@ -480,7 +480,7 @@ namespace HCGF.M6FitnessAndConsumers.Tests
                 "Closing UI Window mid-purchase must NOT cancel commercial IAP settlement!");
         }
 
-        private static void ProductionHardening_PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants()
+        private static void PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants()
         {
             var clock = new ManualClock(100_000, 1000);
             var store = new InMemoryBucketStore();
@@ -513,7 +513,7 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             Assert(flakyAckChannel.AckCalls == 2, "Expected second ack attempt to succeed");
         }
 
-        private static void ProductionHardening_CloudSyncAuthorityModes_And_LocalGuestMigration()
+        private static void CloudSyncAuthorityModes_And_LocalGuestMigration()
         {
             var store = new InMemoryBucketStore();
             var session = new PlayerSessionService();
@@ -557,7 +557,7 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             Assert(store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 0) == null, "Guest local storage must be tombstoned after migration");
         }
 
-        private static void ProductionHardening_ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults()
+        private static void ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults()
         {
             var tmp = Path.Combine(Path.GetTempPath(), "hcgf-cfg-hard-" + Guid.NewGuid().ToString("N"));
             try
@@ -627,7 +627,7 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             }
         }
 
-        private static void ProductionHardening_ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade()
+        private static void ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade()
         {
             var tmp = Path.Combine(Path.GetTempPath(), "hcgf-tool-hard-" + Guid.NewGuid().ToString("N"));
             try
@@ -696,7 +696,7 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             }
         }
 
-        private static void P0_FinalConvergence_Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces()
+        private static void Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces()
         {
             // 1. LiveOps & Commerce v1 -> v2 Save Migrators load real v1 binary frames without crashing!
             var store = new InMemoryBucketStore();

@@ -40,7 +40,7 @@
 | `REQ-05.3` | 5.3 程序集表达真实依赖 | 接入广告/支付/云存档后，`Game.Core` 仅引用 `HCGF.Kernel`，`Game.Features` 依赖不变 | M1/M4 | `Verified` | `HCGF.BaselineGate` + 场景 B 回归 | L1/L4 | `GATE-M1-ASMDEF` |
 | `REQ-06.1` | 6.1 可独立选择玩法工具库 | `com.hcgf.kits.gameplay` 提供独立零 GC 纯 C# 玩法库（`UtilityAI`/`Rewind` 起步，后续按两品类复证演进） | M6 | `Verified` | `Packages/com.hcgf.kits.gameplay` | L1/L4 | `GATE-M6-GAMEPLAY-KITS` |
 | `REQ-06.2` | 6.2 纯 C# 核心玩法 | 核心玩法不依赖 Unity/UI/存档/广告/支付/DI，不强迫普通规则类套接口 | M1 | `Verified` | `Assets/Game/Core/Rules` | L1 | `GATE-GAMECORE-PURE` |
-| `REQ-06.3` | 6.3 高频热路径零 GC 与小游戏兼容 | 支持连续数组/结构体/预分配缓冲/零分配热路径，不强制走事件总线/Command/R3，兼容 WebGL 单线程 | M1/M6 | `Verified` | `HCGF.M6FitnessAndConsumers.Tests` + 0 B/frame 实测 | L1/L7 | `GATE-HOTPATH-0GC` |
+| `REQ-06.3` | 6.3 高频热路径零 GC 与小游戏兼容 | 支持连续数组/结构体/预分配缓冲/零分配热路径，不强制走事件总线/Command/R3，兼容 WebGL 单线程 | M1/M6 | `Verified` | `HCGF.FitnessAndConsumers.Tests` + 0 B/frame 实测 | L1/L7 | `GATE-HOTPATH-0GC` |
 | `REQ-07.1` | 7 分层 API（L1/L2/L3） | L1 极简业务用例、L2 事务与策略编排、L3 底层能力契约与契约测试；禁止全局 ServiceLocator | M3 | `Verified` | `Contracts` + `Game.Features` 用例门面 | L2/L5 | `GATE-M3-LAYERED-API` |
 | `REQ-08.1` | 8 显式生命周期作用域 | 覆盖 Application/Player/GameSession/Run/Scene/Window/Transaction 七类所有权；关窗不取消商业交易；切号不串档 | M1/M4 | `Verified` | `Runtime/Lifecycle` + `WindowScope` + 100 次开关窗 PlayMode 测试 | L2/L5 | `GATE-M4-LIFECYCLE` |
 | `REQ-08.2` | 8 依赖门控启动流程 | `StagedBootPipeline` 支持三阶段门控 + `IDependentBootStep` 同阶段依赖拓扑与环检测；隐私门控优先，非关键在线服务后台降级 | M1 | `Verified` | `Contracts/` + `Runtime/Bootstrap` | L2/L5 | `GATE-M1-BOOT` |
@@ -76,7 +76,7 @@
 | `REQ-18.1` | 18 真生效 Simulation Center + 故障剧本自动断言 | 运行时读取 `ISimulationFaultSource` 控制身份/网络/广告/支付/存储/时间/远端配置；支持保存回放多步故障剧本并自动断言 | M5 | `Verified` | `Modules/Debug` + `Studio` | L5/L6 | `GATE-M5-SIMULATOR` |
 | `REQ-19.1` | 19.1–19.2 多平台隔离同步与统一业务代码 | 主工程与 `TargetPlatforms/<Game>_{Android,iOS,WeChat,Douyin}` 隔离同步，保护平台 SDK/签名/渠道配置；业务 0 平台 `#if` | M5 | `Verified` | `ToolingCore` + `com.hcgf.adapter.*` | L4/L5 | `GATE-M5-PLATFORMS` |
 | `REQ-19.2` | 19.3 Platform Profile 与发布校验门禁 | 四端独立 Profile（支持能力/SDK/线程模型/存储/资源限制/内存预算/构建设置/发布校验），开发期提前暴露小游戏约束 | M5 | `Verified` | `Assets/Settings/Platforms` + `ToolingCore` | L4/L5 | `GATE-M5-PLATFORM-PROFILE` |
-| `REQ-20.1` | 20 性能原则与模块成本报告 | 空闲 0 GC、高频无分配、缓存有界淘汰；量化输出 `Module Cost Report`（启动/内存/包体/帧耗时/存档 P95-P99/编译/安装时间） | M5/M6 | `In Progress` | `HCGF.M6FitnessAndConsumers.Tests` + `Docs/REPORTS`（自动化 0 GC/磁盘 P95 已证，待真机/小游戏包体内存采数） | L5/L7 | `GATE-M6-PERF-REPORT` |
+| `REQ-20.1` | 20 性能原则与模块成本报告 | 空闲 0 GC、高频无分配、缓存有界淘汰；量化输出 `Module Cost Report`（启动/内存/包体/帧耗时/存档 P95-P99/编译/安装时间） | M5/M6 | `In Progress` | `HCGF.FitnessAndConsumers.Tests` + `Docs/REPORTS`（自动化 0 GC/磁盘 P95 已证，待真机/小游戏包体内存采数） | L5/L7 | `GATE-M6-PERF-REPORT` |
 | `REQ-21.1` | 21.1–21.2 文件所有权与工程锁定清单 | 8 类文件所有权（`.g.cs` 与 Starter/Game 代码分离）；生成并校验 `ProjectSettings/HCGF/{game-profile,game-platforms,hcgf-lock}.json` | M1 | `Verified` | `ToolingCore` + `ProjectSettings/HCGF` | L4 | `GATE-M1-OWNERSHIP` |
 | `REQ-21.2` | 21.3 可预览可恢复跨版本升级体系 | 差异分析→迁移计划→业务冲突检测→独立副本执行→代码与数据迁移→验证→升级报告 | M5 | `Verified` | `ToolingCore` + `HCGF.Cli` | L4/L6 | `GATE-M5-UPGRADE` |
 | `REQ-22.1` | 22.1 完整可玩旗舰商业 Sample | 1 个独立完整参考工程覆盖 13 项产品能力（主界面/关卡/成长/经济/签到/任务/激励/插屏/内购/权益/云进度/配置多语言/商业恢复/调试工具） | M6 | `Verified` | `Samples/OrbitMergeFlagship` | L5/L6 | `GATE-M6-SAMPLE` |

@@ -19,8 +19,8 @@ namespace HCGF.Tooling.Tests
             Run(nameof(Ownership_CurrentRepoGeneratedFilesPassAudit), Ownership_CurrentRepoGeneratedFilesPassAudit);
             Run(nameof(Scanner_FindsCoreRuntimeModuleAndDefaultProviders), Scanner_FindsCoreRuntimeModuleAndDefaultProviders);
             Run(nameof(LockManifest_GenerateVerifyAndDetectManualTampering), LockManifest_GenerateVerifyAndDetectManualTampering);
-            Run(nameof(M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover), M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover);
-            Run(nameof(BatchB_GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection), BatchB_GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection);
+            Run(nameof(GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover), GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover);
+            Run(nameof(GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection), GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -85,9 +85,9 @@ namespace HCGF.Tooling.Tests
             }
         }
 
-        private static void M2_GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover()
+        private static void GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover()
         {
-            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-ultra-m2-eng-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-tooling-eng-" + Guid.NewGuid().ToString("N"));
             var extBattlePass = Path.Combine(RepoRoot, "Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass");
             try
             {
@@ -157,7 +157,7 @@ namespace HCGF.Tooling.Tests
             }
         }
 
-        private static void BatchB_GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection()
+        private static void GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection()
         {
             var tmp = Path.Combine(Path.GetTempPath(), "hcgf-ultra-switch-" + Guid.NewGuid().ToString("N"));
             try

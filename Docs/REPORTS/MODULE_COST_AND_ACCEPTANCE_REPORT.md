@@ -9,10 +9,10 @@
 |---|---:|---:|:---:|---|
 | 1,001 文件 Roslyn 4.3 Stage A 增量编译 | **~5.2 ms** | < 150 ms | PASS | `HCGF.Codegen.Tests` |
 | 运行时稳态 1,000 帧（EventBus / Pool / FSM）GC 分配 | **0 bytes** | 0 B/frame | PASS | `HCGF.Runtime.Tests` |
-| `HCGF.Kit.UtilityAI` 1,000 次稳态决策 GC 分配 | **0 bytes** | 0 B/tick | PASS | `HCGF.M6FitnessAndConsumers.Tests` |
-| `HCGF.Kit.Rewind` 1,000 次录制/回溯 GC 分配 | **0 bytes** | 0 B/op | PASS | `HCGF.M6FitnessAndConsumers.Tests` |
-| 6 个新增 Gameplay Kit（`Grid`/`Simulation`/`Timeline`/`SpatialQuery`/`SpawnSystem`/`Attributes`）× 1,000 热循环 GC | **0 bytes** | 0 B/tick | PASS | `HCGF.M6FitnessAndConsumers.Tests` |
-| **真实磁盘 `FileBucketStore`（`fsync` + 原子 `File.Replace`）** `HotProgress` A/B CRC32 落盘 | **P95=5.19 ms / P99=5.77 ms** | 真机落盘安全区间 | PASS | `HCGF.M6FitnessAndConsumers.Tests` |
+| `HCGF.Kit.UtilityAI` 1,000 次稳态决策 GC 分配 | **0 bytes** | 0 B/tick | PASS | `HCGF.FitnessAndConsumers.Tests` |
+| `HCGF.Kit.Rewind` 1,000 次录制/回溯 GC 分配 | **0 bytes** | 0 B/op | PASS | `HCGF.FitnessAndConsumers.Tests` |
+| 6 个新增 Gameplay Kit（`Grid`/`Simulation`/`Timeline`/`SpatialQuery`/`SpawnSystem`/`Attributes`）× 1,000 热循环 GC | **0 bytes** | 0 B/tick | PASS | `HCGF.FitnessAndConsumers.Tests` |
+| **真实磁盘 `FileBucketStore`（`fsync` + 原子 `File.Replace`）** `HotProgress` A/B CRC32 落盘 | **P95=5.19 ms / P99=5.77 ms** | 真机落盘安全区间 | PASS | `HCGF.FitnessAndConsumers.Tests` |
 | 全量 5 阶段离线门禁（`verify_all.sh`） | **~39 s** | < 60 s | PASS | `Tools/Scripts/verify_all.sh` |
 | 隔离 Unity 2022.3 Batchmode EditMode + PlayMode | **EditMode 7/7 (0.066s) / PlayMode 3/3 (0.250s)** | 0 Errors | PASS | `Tools/Scripts/run_unity_tests.sh` |
 
@@ -21,7 +21,7 @@
 | 组合预设 | 激活模块 / 领域包 | 引用程序集数（含核心） | 可选包体/编译税 | 实测验证 |
 |---|---|---:|---|---|
 | **Minimal (纯离线)** | `hcgf.runtime.core` | 3 (`Kernel`, `Contracts`, `Runtime`) | **0**（零 UI/Audio/Commerce/Kit/Cloud 符号引用） | `L4_MinimalOfflineZeroTax` |
-| **Casual (休闲基线)** | `+ Config, UI, Audio, Feedback` | 7 | 按需 opt-in，零商业/云端税 | `HCGF.M3Engine.Tests` |
+| **Casual (休闲基线)** | `+ Config, UI, Audio, Feedback` | 7 | 按需 opt-in，零商业/云端税 | `HCGF.Engine.Tests` |
 | **IAA (广告变现)** | `+ com.hcgf.commerce (Ads)` | 8 | IAP/Cloud 可安全停用，零游戏规则代码改动 | `M4_ScenarioB_IaaToHybrid` |
 | **Hybrid (混合变现)** | `+ IAP, Cloud, Economy, 10 LiveOps Kits, Analytics, BFF` | 按需组合 | `Game.Core` 与 `Game.Features` 依赖不变 | `M4_ScenarioB` + `FlagshipSample` |
 | **Scenario D (第三方扩展)** | `+ com.acme.hcgf.battlepass` | +1 | 框架与工具 0 行代码修改，安全停用保留历史存档 | `M2_ScenarioD` |
@@ -31,9 +31,9 @@
 | 层级 | 覆盖内容 | 自动化用例数 | 状态 |
 |---|---|---:|:---:|
 | **L1 纯核与玩法规则** | `HCGF.Kernel.Tests` (11) + 全部 8 个 Gameplay Kit 零 GC 实测 (3) + 5 大品类独立 Consumer（`Merge`/`Idle`/`Runner`/`Puzzle`/`Action`）(1) | 15 | PASS |
-| **L2 核心服务与商业契约** | `HCGF.Runtime.Tests` (18) + `HCGF.M3Engine.Tests` (17) + `HCGF.M4Commerce.Tests` (13) + 全部 10 个 LiveOps Kit & 商业抗取消/防重发/权威模式/配置管线加固测试 (6) | 54 | PASS |
+| **L2 核心服务与商业契约** | `HCGF.Runtime.Tests` (18) + `HCGF.Engine.Tests` (17) + `HCGF.Commerce.Tests` (13) + 全部 10 个 LiveOps Kit & 商业抗取消/防重发/权威模式/配置管线加固测试 (6) | 54 | PASS |
 | **L3 行为契约与多端适配** | `FileBucketStore`/`InMemoryBucketStore` 双实现契约、`DelegateSyncStorageBridge` 宿主机异常隔离、Native（真 `Screen.safeArea`/`Application.targetFrameRate`）/WeChat（官方 `WeChatWASM.WX` 桥）/Douyin（官方 `TTSDK.TT` 桥）零 `.jslib` 适配、1:N 扇出隔离 | 已含 L2/M5 | PASS |
-| **L4 编译期架构/零税/工具引擎** | `HCGF.Codegen.Tests` (23，含 DevSim Release `HCGF003/006` 拦截) + `HCGF.Tooling.Tests` (6) + `HCGF.M5StudioPlatform.Tests` (5) + ToolingCore 保留 profile/条件编译/升级回归 (1) + `BaselineGate` (0 违规, API breaking=0) + 10 维 Doctor (0 error / 0 warning) | 36+ | PASS |
+| **L4 编译期架构/零税/工具引擎** | `HCGF.Codegen.Tests` (23，含 DevSim Release `HCGF003/006` 拦截) + `HCGF.Tooling.Tests` (6) + `HCGF.PlatformStudio.Tests` (5) + ToolingCore 保留 profile/条件编译/升级回归 (1) + `BaselineGate` (0 违规, API breaking=0) + 10 维 Doctor (0 error / 0 warning) | 36+ | PASS |
 | **L5 Unity 真实引擎 EditMode + PlayMode** | `HCGF.Framework.EditorTests` (7) + `Game.Tests.PlayMode` (`StarterPlayTests` + 生成的 `GeneratedModuleChecksTests`) + `OrbitMergeFlagshipPlayTests`（通过真 VContainer `OrbitMergeFlagshipLifetimeScope` + Passive MVP `UIService` + `ConfigService` + `Grid2D` 启动的 13 能力闭环）+ 真实 `Boot.unity` 与 `OrbitMergeFlagship.unity` | 10 | PASS |
 | **L6 故障恢复与 Go+Gin+SQLite BFF 集成** | 双槽损坏自愈、`Indeterminate` 锁定恢复、两阶段崩溃收敛、关窗不取消商业交易、Ack 失败重试零重复验单/发放、Ch 18 多步故障剧本、`HttpBffClient` 协议闭环、Go Gin+SQLite BFF（含 `__`/`|` 双分隔符跨端拦截、24h 会话过期、恒定时间 Webhook 鉴权、服务端钱包入账与退款扣回、游客迁移墓碑化 + 订单转移） | 5 Go + 10 .NET | PASS |
 | **L7 真机/小游戏导出预检** | 4 端完整 `PlatformProfile`（含 `supportedCapabilities`/`sdkRequirements`/`buildSettings`/`releaseValidators`）+ `TargetPlatforms/` 隔离同步与删文件清理 | 4 Profile 门禁 | READY (见 §5) |

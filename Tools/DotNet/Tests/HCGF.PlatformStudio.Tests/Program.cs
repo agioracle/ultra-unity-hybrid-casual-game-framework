@@ -15,7 +15,7 @@ using HCGF.Tooling.Core.Modules;
 using HCGF.Tooling.Core.Platforms;
 using HCGF.Tooling.Core.Upgrade;
 
-namespace HCGF.M5StudioPlatform.Tests
+namespace HCGF.PlatformStudio.Tests
 {
     internal static class Program
     {
@@ -31,7 +31,7 @@ namespace HCGF.M5StudioPlatform.Tests
             Run(nameof(Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects), Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects);
             Run(nameof(Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback), Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback);
 
-            Console.WriteLine($"HCGF Ultra M5 Multi-Platform, Simulation, Doctor & Upgrade Verification: {_passed} passed, {_failed} failed.");
+            Console.WriteLine($"HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
         }
 
@@ -152,7 +152,7 @@ namespace HCGF.M5StudioPlatform.Tests
             var errs = TargetPlatformSyncEngine.ValidateProfiles(RepoRoot);
             Assert(errs.Count == 0, "Ultra repo Platform Profiles invalid: " + string.Join("; ", errs));
 
-            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m5-sync-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-sync-" + Guid.NewGuid().ToString("N"));
             try
             {
                 CopyFile(RepoRoot, tmp, "Assets/Settings/Platforms/WeChatMiniGame.profile.json");
@@ -182,7 +182,7 @@ namespace HCGF.M5StudioPlatform.Tests
                 string.Join("\n", rep.Findings.Where(f => f.Severity != DoctorSeverity.Ok).Select(f => $"{f.Dimension}: {f.Cause}")));
 
             // Inject duplicate [HcgfWindow] Address in a temp workspace -> UIRegistration catches it!
-            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m5-doc-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-doc-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var d = Path.Combine(tmp, "Assets/Game/Features/Dup");
@@ -201,7 +201,7 @@ namespace HCGF.M5StudioPlatform.Tests
 
         private static void Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback()
         {
-            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-m5-upg-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-upg-" + Guid.NewGuid().ToString("N"));
             try
             {
                 CopyFile(RepoRoot, tmp, "Assets/Game/Core/Game.Core.asmdef");

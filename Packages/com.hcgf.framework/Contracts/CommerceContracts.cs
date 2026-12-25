@@ -99,7 +99,7 @@ namespace HCGF.Contracts.Commerce
         void HideBanner();
     }
 
-    /// <summary>Extended commercial ad contract exposing FrozenQuote, Banner, Recovery, and LastTrace without breaking M1 IAdService.</summary>
+    /// <summary>Extended commercial ad contract exposing FrozenQuote, Banner, Recovery, and LastTrace without breaking v1 IAdService.</summary>
     public interface ICommercialAdService : IAdService
     {
         bool IsBannerVisible { get; }

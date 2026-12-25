@@ -40,14 +40,14 @@ namespace HCGF.Codegen.Tests
             Run(nameof(HCGF012_ModuleMissingParameterlessCtorForbidden), HCGF012_ModuleMissingParameterlessCtorForbidden);
             Run(nameof(Benchmark_1001Files_IncrementalStageA_Under150ms), Benchmark_1001Files_IncrementalStageA_Under150ms);
             Run(nameof(L4_MinimalOfflineZeroTax_RealRuntimeStageAB_And_ZeroOptionalLeaks), L4_MinimalOfflineZeroTax_RealRuntimeStageAB_And_ZeroOptionalLeaks);
-            Run(nameof(M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006), M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006);
-            Run(nameof(M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004), M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004);
-            Run(nameof(M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling), M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling);
-            Run(nameof(M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges), M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges);
-            Run(nameof(BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked), BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked);
-            Run(nameof(P0_AndroidDevelopmentBuild_MatchesDevSimProvider), P0_AndroidDevelopmentBuild_MatchesDevSimProvider);
-            Run(nameof(P0_SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection), P0_SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection);
-            Run(nameof(P0_GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught), P0_GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught);
+            Run(nameof(DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006), DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006);
+            Run(nameof(MultipleCardinalityProvider_InstallsAllWithoutHCGF004), MultipleCardinalityProvider_InstallsAllWithoutHCGF004);
+            Run(nameof(ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling), ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling);
+            Run(nameof(ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges), ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges);
+            Run(nameof(DevSimulationProviders_EditorReady_And_ReleaseBlocked), DevSimulationProviders_EditorReady_And_ReleaseBlocked);
+            Run(nameof(AndroidDevelopmentBuild_MatchesDevSimProvider), AndroidDevelopmentBuild_MatchesDevSimProvider);
+            Run(nameof(SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection), SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection);
+            Run(nameof(GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught), GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -437,7 +437,7 @@ namespace Minimal.Bootstrap
             }
         }
 
-        private static void M2_DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006()
+        private static void DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006()
         {
             var modAsm = CompileWithStageA("Test.Deact", @"
 using HCGF.Contracts.Modules;
@@ -474,7 +474,7 @@ using HCGF.Contracts.Modules;
             AssertHasDiag(badDiags, "HCGF006");
         }
 
-        private static void M2_MultipleCardinalityProvider_InstallsAllWithoutHCGF004()
+        private static void MultipleCardinalityProvider_InstallsAllWithoutHCGF004()
         {
             var multiAsm = CompileWithStageA("Test.MultiAnalytics", @"
 using HCGF.Contracts.Modules;
@@ -497,7 +497,7 @@ using HCGF.Contracts.Modules;
             Assert(genSrc.Contains("InstallProvider_sink_b("), "Expected sink.b");
         }
 
-        private static void M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling()
+        private static void ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.framework/Runtime")))
@@ -532,7 +532,7 @@ using HCGF.Contracts.Modules;
             Assert(idxCore > 0 && idxBp > idxCore, $"Expected hcgf.runtime.core installed before acme.battlepass:\n{genSrc}");
         }
 
-        private static void M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges()
+        private static void ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.commerce/Runtime")))
@@ -614,7 +614,7 @@ using HCGF.Contracts.Modules;
             Assert(hybSrc.Contains("InstallModule_hcgf_kit_economy("), "Hybrid missing economy");
         }
 
-        private static void BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked()
+        private static void DevSimulationProviders_EditorReady_And_ReleaseBlocked()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.commerce/Runtime")))
@@ -663,7 +663,7 @@ using HCGF.Contracts.Modules;
             Assert(!relSrc.Contains("hcgf.ads.sim"), "Release must NEVER wire DevSim providers");
         }
 
-        private static void P0_AndroidDevelopmentBuild_MatchesDevSimProvider()
+        private static void AndroidDevelopmentBuild_MatchesDevSimProvider()
         {
             var simAsm = CompileWithStageA("Test.DevSim", @"
 using HCGF.Contracts.Modules;
@@ -682,7 +682,7 @@ using HCGF.Contracts.Modules;
             Assert(devSrc.Contains("InstallProvider_sim_ads("), "Android DEVELOPMENT_BUILD must include DevelopmentBuild platform flag:\n" + devSrc);
         }
 
-        private static void P0_SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection()
+        private static void SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection()
         {
             var provAsm = CompileWithStageA("Test.DualProviders", @"
 using HCGF.Contracts.Modules;
@@ -707,7 +707,7 @@ using HCGF.Contracts.Platform;
                 "Priority -10 switch-provider must beat priority 0 default selection:\n" + src);
         }
 
-        private static void P0_GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught()
+        private static void GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught()
         {
             var reflDiags = RunAnalyzer("Game.Features", @"
 using System;

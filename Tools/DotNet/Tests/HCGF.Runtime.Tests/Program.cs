@@ -46,10 +46,10 @@ namespace HCGF.Runtime.Tests
             Run(nameof(LocalAssetService_CoalescingLeaseAndEviction), LocalAssetService_CoalescingLeaseAndEviction);
             Run(nameof(OperationTracer_CorrelatesByIdAndBoundsCapacity), OperationTracer_CorrelatesByIdAndBoundsCapacity);
             Run(nameof(SteadyState_ZeroGcAllocationAcross1000Frames), SteadyState_ZeroGcAllocationAcross1000Frames);
-            Run(nameof(M2_CapabilityReadiness_FivePlusOneStates_And_Gate), M2_CapabilityReadiness_FivePlusOneStates_And_Gate);
-            Run(nameof(M2_MultiProviderFanout_FaultIsolationSyncAndAsync), M2_MultiProviderFanout_FaultIsolationSyncAndAsync);
-            Run(nameof(M2_L3_BehavioralContracts_BucketStores_AssetAndScene), M2_L3_BehavioralContracts_BucketStores_AssetAndScene);
-            Run(nameof(M2_ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve), M2_ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve);
+            Run(nameof(CapabilityReadiness_FivePlusOneStates_And_Gate), CapabilityReadiness_FivePlusOneStates_And_Gate);
+            Run(nameof(MultiProviderFanout_FaultIsolationSyncAndAsync), MultiProviderFanout_FaultIsolationSyncAndAsync);
+            Run(nameof(L3_BehavioralContracts_BucketStores_AssetAndScene), L3_BehavioralContracts_BucketStores_AssetAndScene);
+            Run(nameof(ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve), ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -511,7 +511,7 @@ namespace HCGF.Runtime.Tests
             public void Deserialize(ReadOnlySpan<byte> p, int v) { }
         }
 
-        private static void M2_CapabilityReadiness_FivePlusOneStates_And_Gate()
+        private static void CapabilityReadiness_FivePlusOneStates_And_Gate()
         {
             var svc = new CapabilityReadinessService();
             Assert(svc.GetModuleState("unseen.mod") == ModuleLifecycleState.Available, "Expected Available");
@@ -549,7 +549,7 @@ namespace HCGF.Runtime.Tests
             Assert(deactStatus.State == ModuleLifecycleState.Deactivated && !deactStatus.IsOperational, "Expected Deactivated status");
         }
 
-        private static void M2_MultiProviderFanout_FaultIsolationSyncAndAsync()
+        private static void MultiProviderFanout_FaultIsolationSyncAndAsync()
         {
             var called = new List<string>();
             var errors = new List<string>();
@@ -573,7 +573,7 @@ namespace HCGF.Runtime.Tests
             Assert(asyncOk == 2 && called.Count == 2 && errors.Count == 1, "Async fanout must isolate p2 failure");
         }
 
-        private static void M2_L3_BehavioralContracts_BucketStores_AssetAndScene()
+        private static void L3_BehavioralContracts_BucketStores_AssetAndScene()
         {
             // Verify identical L3 contract across BOTH InMemoryBucketStore AND FileBucketStore
             VerifyBucketStoreContract(new InMemoryBucketStore());
@@ -622,7 +622,7 @@ namespace HCGF.Runtime.Tests
             Assert(store.ReadSlotBytes(owner, SaveBucket.HotProgress, 0) == null, "DeleteScope must clear slots");
         }
 
-        private static void M2_ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve()
+        private static void ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve()
         {
             var store = new InMemoryBucketStore();
             var session = CreateSignedInSession("bp_player");

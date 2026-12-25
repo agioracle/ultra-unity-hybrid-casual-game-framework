@@ -35,7 +35,7 @@ using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
 using HCGF.Runtime.Time;
 
-namespace HCGF.M4Commerce.Tests
+namespace HCGF.Commerce.Tests
 {
     internal static class Program
     {
@@ -52,13 +52,13 @@ namespace HCGF.M4Commerce.Tests
             Run(nameof(Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation), Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation);
             Run(nameof(Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen), Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen);
             Run(nameof(LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy), LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy);
-            Run(nameof(BatchA_TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset), BatchA_TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset);
-            Run(nameof(BatchA_LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset), BatchA_LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset);
-            Run(nameof(BatchA_Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults), BatchA_Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults);
-            Run(nameof(BatchA_Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce), BatchA_Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce);
-            Run(nameof(BatchA_HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB), BatchA_HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB);
+            Run(nameof(TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset), TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset);
+            Run(nameof(LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset), LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset);
+            Run(nameof(Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults), Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults);
+            Run(nameof(Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce), Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce);
+            Run(nameof(HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB), HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB);
 
-            Console.WriteLine($"HCGF Ultra M4 Commerce, Economy, LiveOps & Analytics Verification: {_passed} passed, {_failed} failed.");
+            Console.WriteLine($"HCGF Commerce, Economy, LiveOps & Analytics Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
         }
 
@@ -351,7 +351,7 @@ namespace HCGF.M4Commerce.Tests
             Assert(inv.GetTotal("coins") == 700, $"Expected 50+200+150+300=700 coins, got {inv.GetTotal("coins")}");
         }
 
-        private static void BatchA_TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset()
+        private static void TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset()
         {
             var rawClock = new FakeClock { UtcMs = 1_700_000_500_000L, MonoMs = 10_000L };
             var faults = new RuntimeSimulationFaultSource();
@@ -376,7 +376,7 @@ namespace HCGF.M4Commerce.Tests
             Assert(trusted.UtcNowMilliseconds == 1_700_087_405_000L, "ClockOffsetMs did not shift trusted UTC");
         }
 
-        private static void BatchA_LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset()
+        private static void LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset()
         {
             using var reg = new LifecycleScopeRegistry();
             var runDisposed = 0;
@@ -399,7 +399,7 @@ namespace HCGF.M4Commerce.Tests
                 "BeginNewRun must cancel & dispose prior RunScope");
         }
 
-        private static void BatchA_Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults()
+        private static void Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults()
         {
             var clock = new FakeClock { UtcMs = 1_700_000_000_000L, MonoMs = 10_000L };
             var faults = new RuntimeSimulationFaultSource();
@@ -449,7 +449,7 @@ namespace HCGF.M4Commerce.Tests
                 "Live ISimulationFaultSource.SimulateOffline did not block interstitial");
         }
 
-        private static void BatchA_Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce()
+        private static void Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce()
         {
             // Original Ch 18 Fault Playbook:
             // Purchase -> Server fulfills -> Client response lost -> Crash/Reload -> Switch to Player B -> Switch back to Player A -> RecoverPendingAsync
@@ -519,7 +519,7 @@ namespace HCGF.M4Commerce.Tests
             Assert(report.Succeeded, "Ch 18 Fault Playbook failed: " + string.Join("; ", report.FailureMessages));
         }
 
-        private static void BatchA_HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB()
+        private static void HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB()
         {
             var transport = new GoBffProtocolTransport();
             var http = new UnityHttpService("https://bff.hcgf.local", transport, maxGetRetries: 1,

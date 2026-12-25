@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace HCGF.Framework.Tests
 {
-    public sealed class M3UnityEngineEditModeTests
+    public sealed class UnityEngineEditModeTests
     {
         private sealed class SampleView : ViewBase { }
 

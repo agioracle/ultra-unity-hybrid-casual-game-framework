@@ -21,4 +21,4 @@ This flagship sample exercises all 13 commercial hybrid-casual product capabilit
 3. Run **Unity PlayMode Tests** (`OrbitMergeFlagshipPlayTests`) or `./Tools/Scripts/run_unity_tests.sh play`.
 
 ## Pure .NET Headless Harness
-- `Samples/OrbitMergeFlagship/OrbitMergeFlagshipSession.cs` runs headless in `Tools/DotNet/Tests/HCGF.M6FitnessAndConsumers.Tests`.
+- `Assets/Samples/OrbitMergeFlagship/Core/OrbitMergeFlagshipSession.cs` runs headless in `Tools/DotNet/Tests/HCGF.FitnessAndConsumers.Tests`.

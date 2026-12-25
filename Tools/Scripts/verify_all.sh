@@ -29,7 +29,7 @@ if [ -n "$CODEGEN_SRCS" ]; then
     -out:"$ANALYZER_DLL" \
     $CODEGEN_SRCS
 else
-  echo "=== [1/5] Roslyn HCGF.Codegen not present yet (M0 mode) ==="
+  echo "=== [1/5] Roslyn HCGF.Codegen sources not found; skipping ==="
 fi
 
 API_DIR_ARG=""
@@ -128,7 +128,7 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
   fi
   echo "  [OK] Unity netstandard2.1 assemblies compiled with 0 warnings."
 else
-  echo "=== [2/5] Unity netstandard2.1 compilation skipped (M0 mode) ==="
+  echo "=== [2/5] Unity netstandard2.1 compilation skipped (Kernel or Codegen missing) ==="
 fi
 
 echo "=== [3/5] Run Pure .NET Verification Suites ==="
@@ -143,7 +143,7 @@ if [ -n "$TEST_PROJS" ]; then
     dotnet "$proj_dir/bin/Debug/net9.0/$proj_name.dll"
   done
 else
-  echo "  (No pure .NET test suites present yet in M0)"
+  echo "  (No pure .NET test suites found)"
 fi
 
 echo "=== [4/5] Run Zero-Waiver Baseline, Lock & Anti-Drift Gate ==="
@@ -167,7 +167,7 @@ if [ -f "$REPO_ROOT/Server/hcgf-bff/go.mod" ]; then
   echo "=== [5/5] Run Go + Gin BFF Tests ==="
   (cd "$REPO_ROOT/Server/hcgf-bff" && go test -v ./...)
 else
-  echo "=== [5/5] Go BFF not implemented yet (scheduled for M4) ==="
+  echo "=== [5/5] Go BFF not present; skipping ==="
 fi
 
 echo "=== ALL HCGF ULTRA VERIFICATION GATES PASSED ==="

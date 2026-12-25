@@ -41,7 +41,7 @@ namespace HCGF.Contracts.Debug
     /// </summary>
     public readonly struct SimulationFaultSnapshot
     {
-        // Core 6 fields (preserved for M1 binary/source compatibility)
+        // Core 6 fields (preserved for v1 binary/source compatibility)
         public bool SimulateOffline { get; }
         public int ArtificialLatencyMs { get; }
         public bool ForceBff503 { get; }
