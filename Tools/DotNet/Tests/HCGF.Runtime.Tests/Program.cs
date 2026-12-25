@@ -11,6 +11,7 @@ using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
+using HCGF.Contracts.Time;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
@@ -22,6 +23,7 @@ using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Pooling;
 using HCGF.Runtime.Save;
 using HCGF.Runtime.StateMachine;
+using HCGF.Runtime.Time;
 
 namespace HCGF.Runtime.Tests
 {
@@ -50,6 +52,10 @@ namespace HCGF.Runtime.Tests
             Run(nameof(MultiProviderFanout_FaultIsolationSyncAndAsync), MultiProviderFanout_FaultIsolationSyncAndAsync);
             Run(nameof(L3_BehavioralContracts_BucketStores_AssetAndScene), L3_BehavioralContracts_BucketStores_AssetAndScene);
             Run(nameof(ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve), ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve);
+            Run(nameof(ShutdownCoordinator_PriorityOrder_FaultIsolation_And_Idempotence), ShutdownCoordinator_PriorityOrder_FaultIsolation_And_Idempotence);
+            Run(nameof(SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel), SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel);
+            Run(nameof(TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc), TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc);
+            Run(nameof(BootProgressEvent_MainThreadGuard_And_HcgfLog), BootProgressEvent_MainThreadGuard_And_HcgfLog);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -678,6 +684,164 @@ namespace HCGF.Runtime.Tests
             var bpAfter = new BattlePassService(bpRe, sRe, claimsRe);
             Assert(bpAfter.SeasonId == 4 && bpAfter.CurrentXp == 220 && bpAfter.IsTierClaimed(1) && bpAfter.IsTierClaimed(2) && walletRe.Value == 999,
                 "Deactivated third-party BattlePass save data was not preserved verbatim!");
+        }
+
+        private static void ShutdownCoordinator_PriorityOrder_FaultIsolation_And_Idempotence()
+        {
+            var coord = new ShutdownCoordinator();
+            var order = new List<string>();
+            coord.Register(20, "scenes", _ => { order.Add("scenes"); return UniTask.CompletedTask; });
+            coord.Register(10, "save_flush", _ => { order.Add("save_flush"); return UniTask.CompletedTask; });
+            coord.Register(15, "faulty_sdk", _ => throw new InvalidOperationException("sdk_boom"));
+            coord.Register(20, "analytics", _ => { order.Add("analytics"); return UniTask.CompletedTask; });
+
+            coord.ShutdownAsync().AsTask().GetAwaiter().GetResult();
+            coord.ShutdownAsync().AsTask().GetAwaiter().GetResult(); // idempotent second call
+
+            Assert(coord.IsShuttingDown && coord.IsCompleted, "ShutdownCoordinator did not complete.");
+            Assert(order.Count == 3 && order[0] == "save_flush" && order[1] == "scenes" && order[2] == "analytics",
+                $"Unexpected shutdown order: [{string.Join(", ", order)}]");
+            Assert(coord.Errors.Count == 1 && coord.Errors[0].StepName == "faulty_sdk", "Fault isolation failed.");
+            Assert(coord.ExecutedSteps.Count == 4, "Expected all 4 steps accounted for.");
+        }
+
+        private static void SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel()
+        {
+            using var queue = new SerialAsyncQueue();
+            var log = new List<string>();
+            var failures = 0;
+            queue.StepFailed += _ => failures++;
+
+            queue.Enqueue(async ct => { await UniTask.Delay(10); log.Add("first"); });
+            queue.Enqueue(_ => throw new InvalidOperationException("step2_boom"));
+            queue.Enqueue(_ => { log.Add("third"); return UniTask.CompletedTask; });
+
+            queue.WaitIdleAsync().AsTask().GetAwaiter().GetResult();
+            Assert(log.Count == 2 && log[0] == "first" && log[1] == "third" && failures == 1,
+                $"SerialAsyncQueue FIFO/fault isolation mismatch: log=[{string.Join(",", log)}], failures={failures}");
+
+            var cancelledRan = false;
+            var gate = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            queue.Enqueue(async ct =>
+            {
+                using (ct.Register(() => gate.TrySetCanceled(ct)))
+                {
+                    await gate.Task;
+                }
+            });
+            queue.Enqueue(_ => { cancelledRan = true; return UniTask.CompletedTask; });
+            queue.Cancel();
+            queue.WaitIdleAsync().AsTask().GetAwaiter().GetResult();
+            Assert(!cancelledRan && queue.PendingCount == 0 && !queue.IsRunning, "Cancel must clear queued steps.");
+        }
+
+        private static void TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc()
+        {
+            var timers = new TimerService(8);
+            var scaledHits = 0;
+            var unscaledHits = 0;
+            var repeatHits = 0;
+
+            var hScaled = timers.Schedule(1.0f, () => scaledHits++, unscaled: false);
+            var hUnscaled = timers.Schedule(0.5f, () => unscaledHits++, unscaled: true);
+            var hRepeat = timers.ScheduleRepeating(0.5f, () => repeatHits++, initialDelaySeconds: 0.5f, unscaled: false);
+
+            Assert(timers.ActiveCount == 3 && timers.IsActive(hScaled), "Timer activation failed.");
+
+            // Pause repeating timer for first 0.5s tick; time scale = 0, unscaled = 0.6s
+            Assert(timers.Pause(hRepeat), "Pause failed.");
+            timers.Tick(scaledDeltaSeconds: 0f, unscaledDeltaSeconds: 0.6f);
+            Assert(unscaledHits == 1 && scaledHits == 0 && repeatHits == 0, "Unscaled vs scaled tick mismatch.");
+            Assert(!timers.IsActive(hUnscaled) && !timers.Cancel(hUnscaled), "Completed handle must reject stale Cancel.");
+
+            Assert(timers.Resume(hRepeat), "Resume failed.");
+            timers.Tick(0.5f, 0.5f);
+            Assert(repeatHits == 1 && scaledHits == 0, "Repeating timer first tick failed.");
+            timers.Tick(0.5f, 0.5f);
+            Assert(repeatHits == 2 && scaledHits == 1, "Scaled one-shot or second repeat failed.");
+
+            Assert(timers.Cancel(hRepeat) && !timers.Cancel(hRepeat), "Repeat cancel idempotency failed.");
+            timers.Tick(1.0f, 1.0f);
+            Assert(repeatHits == 2 && timers.ActiveCount == 0, "Cancelled timer fired.");
+
+            // Steady-state 0 GC verification across 1,000 schedule+tick cycles
+            Action noop = () => { };
+            for (var i = 0; i < 16; i++)
+            {
+                timers.Schedule(0.1f, noop);
+                timers.Tick(0.2f, 0.2f);
+            }
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++)
+            {
+                timers.Schedule(0.1f, noop);
+                timers.Tick(0.2f, 0.2f);
+            }
+            var alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert(alloc == 0 && timers.ActiveCount == 0, $"TimerService allocated {alloc} bytes in steady state!");
+        }
+
+        private static void BootProgressEvent_MainThreadGuard_And_HcgfLog()
+        {
+            // 1. BootProgressEvent
+            var bus = new StructEventBus();
+            var events = new List<BootProgressEvent>();
+            using var sub = bus.Subscribe<BootProgressEvent>(e => events.Add(e));
+            var steps = new IBootStep[]
+            {
+                new TestDepStep("s1", "Step 1", BootStage.Stage0_Blocking, 1, Array.Empty<string>(), false, false, () => { }),
+                new TestDepStep("s2", "Step 2", BootStage.Stage0_Blocking, 2, new[] { "s1" }, false, false, () => { })
+            };
+            var pipe = new StagedBootPipeline(steps, null, bus);
+            pipe.RunStage0Async(_ => UniTask.CompletedTask).AsTask().GetAwaiter().GetResult();
+            Assert(events.Count == 2 && events[0].CompletedSteps == 1 && events[0].TotalSteps == 2 &&
+                   Math.Abs(events[0].Progress - 0.5f) < 0.001f && events[1].CompletedSteps == 2 &&
+                   Math.Abs(events[1].Progress - 1.0f) < 0.001f && events[1].StepDescription == "Step 2",
+                $"BootProgressEvent sequence mismatch: count={events.Count}");
+
+            // 2. MainThreadGuard
+            MainThreadGuard.Initialize();
+            try
+            {
+                Assert(MainThreadGuard.IsInitialized && MainThreadGuard.IsMainThread, "MainThreadGuard should match main thread.");
+                MainThreadGuard.AssertMainThread("MainCheck");
+
+                var bgThrew = false;
+                var bgIsMain = true;
+                var thread = new Thread(() =>
+                {
+                    bgIsMain = MainThreadGuard.IsMainThread;
+                    try { MainThreadGuard.AssertMainThread("BgCheck"); }
+                    catch (InvalidOperationException) { bgThrew = true; }
+                });
+                thread.Start();
+                thread.Join();
+                Assert(!bgIsMain && bgThrew, "MainThreadGuard failed to reject background thread.");
+            }
+            finally
+            {
+                MainThreadGuard.ResetForTest();
+            }
+
+            // 3. HcgfLog filtering & sink
+            var logged = new List<(HcgfLogLevel Level, string Cat, string Msg)>();
+            var prevLevel = HcgfLog.GetMinLevel();
+            try
+            {
+                HcgfLog.SetSink((lvl, cat, msg, _) => logged.Add((lvl, cat, msg)));
+                HcgfLog.SetMinLevel(HcgfLogLevel.Warning);
+                HcgfLog.Verbose("Boot", "v");
+                HcgfLog.Info("Boot", "i");
+                HcgfLog.Warning("Boot", "w");
+                HcgfLog.Error("Boot", "e");
+                Assert(logged.Count == 2 && logged[0].Level == HcgfLogLevel.Warning && logged[1].Level == HcgfLogLevel.Error,
+                    $"HcgfLog filter mismatch: count={logged.Count}");
+            }
+            finally
+            {
+                HcgfLog.SetSink(null);
+                HcgfLog.SetMinLevel(prevLevel);
+            }
         }
 
         private static void Run(string name, Action test)

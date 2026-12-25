@@ -1,10 +1,13 @@
 #if HCGF_HAS_YOOASSET
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Assets;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Runtime.Lifecycle;
+using UnityEngine.SceneManagement;
 
 [assembly: HcgfProviderAssembly]
 
@@ -77,6 +80,97 @@ namespace HCGF.Adapter.YooAsset
         public UniTask TrimMemoryAsync(int level, CancellationToken ct) => UnloadUnusedAsync(ct);
     }
 
+    /// <summary>
+    /// YooAsset-backed ISceneService provider supporting serial transitions, duplicate additive guards,
+    /// LifecycleScopeRegistry.SceneScope invalidation on Single loads, and clean scene unloading.
+    /// </summary>
+    public sealed class YooSceneService : ISceneService
+    {
+        private readonly string _packageName;
+        private readonly LifecycleScopeRegistry _scopes;
+        private readonly Dictionary<string, global::YooAsset.SceneHandle> _loadedHandles =
+            new Dictionary<string, global::YooAsset.SceneHandle>(StringComparer.Ordinal);
+        private bool _shuttingDown;
+        private bool _isTransitioning;
+
+        public YooSceneService(LifecycleScopeRegistry scopes = null, string packageName = "DefaultPackage")
+        {
+            _scopes = scopes;
+            _packageName = string.IsNullOrWhiteSpace(packageName) ? "DefaultPackage" : packageName;
+        }
+
+        public async UniTask LoadSceneAsync(
+            string location,
+            SceneLoadMode mode = SceneLoadMode.Single,
+            IProgress<float> progress = null,
+            CancellationToken ct = default)
+        {
+            if (_shuttingDown) throw new InvalidOperationException("YooSceneService is shutting down.");
+            if (_isTransitioning) throw new InvalidOperationException("A scene transition is already in progress.");
+            if (string.IsNullOrWhiteSpace(location)) throw new ArgumentException("Scene location required.", nameof(location));
+            ct.ThrowIfCancellationRequested();
+
+            if (mode == SceneLoadMode.Additive && _loadedHandles.ContainsKey(location))
+                throw new InvalidOperationException($"Scene '{location}' is already loaded.");
+
+            _isTransitioning = true;
+            try
+            {
+                if (mode == SceneLoadMode.Single)
+                {
+                    _scopes?.BeginSceneTransition();
+                    _loadedHandles.Clear();
+                }
+
+                var pkg = global::YooAsset.YooAssets.GetPackage(_packageName);
+                var unityMode = mode == SceneLoadMode.Additive ? LoadSceneMode.Additive : LoadSceneMode.Single;
+                var handle = pkg.LoadSceneAsync(location, unityMode, suspendLoad: false);
+                while (!handle.IsDone)
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        handle.UnloadAsync();
+                        ct.ThrowIfCancellationRequested();
+                    }
+                    progress?.Report(handle.Progress);
+                    await UniTask.Yield();
+                }
+
+                if (handle.Status != global::YooAsset.EOperationStatus.Succeed)
+                    throw new InvalidOperationException($"YooAsset scene load failed for '{location}': {handle.LastError}");
+
+                _loadedHandles[location] = handle;
+                progress?.Report(1f);
+            }
+            finally
+            {
+                _isTransitioning = false;
+            }
+        }
+
+        public async UniTask UnloadSceneAsync(string location, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(location)) return;
+            if (!_loadedHandles.TryGetValue(location, out var handle)) return;
+            _loadedHandles.Remove(location);
+
+            var op = handle.UnloadAsync();
+            while (!op.IsDone)
+            {
+                ct.ThrowIfCancellationRequested();
+                await UniTask.Yield();
+            }
+        }
+
+        public UniTask ShutdownAsync(CancellationToken ct = default)
+        {
+            _shuttingDown = true;
+            _scopes?.BeginSceneTransition();
+            _loadedHandles.Clear();
+            return UniTask.CompletedTask;
+        }
+    }
+
     [HcgfProvider(Contract = typeof(IAssetService), Id = "hcgf.assets.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
     internal sealed class YooAssetProviderInstaller : IHcgfProviderInstaller
     {
@@ -84,6 +178,20 @@ namespace HCGF.Adapter.YooAsset
         {
             registrar.RegisterSingletonAsSelfAnd<YooAssetService, IAssetService, IMemoryPressureResponder>();
             registrar.RegisterSingleton<TagPreloadService, IPreloadService>();
+        }
+    }
+
+    [HcgfProvider(Contract = typeof(ISceneService), Id = "hcgf.scenes.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
+    internal sealed class YooSceneProviderInstaller : IHcgfProviderInstaller
+    {
+        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
+        {
+            registrar.RegisterFactory<YooSceneService>(r =>
+            {
+                r.TryResolve<LifecycleScopeRegistry>(out var scopes);
+                return new YooSceneService(scopes);
+            });
+            registrar.RegisterFactory<ISceneService>(r => r.Resolve<YooSceneService>());
         }
     }
 }

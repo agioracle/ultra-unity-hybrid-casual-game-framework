@@ -96,6 +96,8 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(IOperationTracer))]
     [HcgfProvidesCapability(typeof(IModuleReadinessRegistry))]
     [HcgfProvidesCapability(typeof(ITrustedClock))]
+    [HcgfProvidesCapability(typeof(ITimerService))]
+    [HcgfProvidesCapability(typeof(IShutdownCoordinator))]
     [HcgfProvidesCapability(typeof(LifecycleScopeRegistry))]
     internal sealed class CoreRuntimeModule : IHcgfModuleInstaller
     {
@@ -110,6 +112,9 @@ namespace HCGF.Runtime.Providers
             });
             registrar.RegisterSingleton<LifecycleScopeRegistry>();
             registrar.RegisterSingletonAsSelfAnd<StructEventBus, IEventBus>();
+            registrar.RegisterSingletonAsSelfAnd<ShutdownCoordinator, IShutdownCoordinator>();
+            registrar.RegisterFactory<TimerService>(_ => new TimerService());
+            registrar.RegisterFactory<ITimerService>(resolver => resolver.Resolve<TimerService>());
             registrar.RegisterFactory<PlayerSessionService>(resolver =>
             {
                 resolver.TryResolve<LifecycleScopeRegistry>(out var scopes);
@@ -158,7 +163,8 @@ namespace HCGF.Runtime.Providers
             {
                 resolver.TryResolve<IEnumerable<IBootStep>>(out var steps);
                 resolver.TryResolve<IConsentService>(out var consent);
-                return new StagedBootPipeline(steps, consent);
+                resolver.TryResolve<IEventBus>(out var bus);
+                return new StagedBootPipeline(steps, consent, bus);
             });
         }
     }

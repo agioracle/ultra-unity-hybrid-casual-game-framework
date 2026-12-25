@@ -142,4 +142,33 @@ namespace HCGF.Contracts.Lifecycle
         public string LanguageCode { get; }
         public LanguageChangedEvent(string languageCode) => LanguageCode = languageCode ?? string.Empty;
     }
+
+    public readonly struct AppQuitEvent
+    {
+    }
+
+    public readonly struct BootProgressEvent
+    {
+        public BootStage Stage { get; }
+        public int CompletedSteps { get; }
+        public int TotalSteps { get; }
+        public float Progress { get; }
+        public string StepDescription { get; }
+
+        public BootProgressEvent(BootStage stage, int completedSteps, int totalSteps, float progress, string stepDescription)
+        {
+            Stage = stage;
+            CompletedSteps = completedSteps;
+            TotalSteps = totalSteps;
+            Progress = progress;
+            StepDescription = stepDescription ?? string.Empty;
+        }
+    }
+
+    public interface IShutdownCoordinator
+    {
+        bool IsShuttingDown { get; }
+        void Register(int priority, string name, Func<CancellationToken, UniTask> step);
+        UniTask ShutdownAsync(CancellationToken ct = default);
+    }
 }

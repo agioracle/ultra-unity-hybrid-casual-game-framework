@@ -3,8 +3,9 @@ using System;
 namespace HCGF.Kit.Rewind
 {
     /// <summary>
-    /// Zero-GC unmanaged ring-buffer timeline for puzzle undo, replay preview, and branch-on-record.
-    /// Guarantees 0 heap allocations during Record, Preview, CommitPreview, CancelPreview, and Undo.
+    /// Zero-GC unmanaged ring-buffer timeline for puzzle undo, replay preview, random-access Seek,
+    /// and branch-on-record with monotonic Branch revision tracking.
+    /// Guarantees 0 heap allocations during Record, Seek, Preview, CommitPreview, CancelPreview, and Undo.
     /// </summary>
     public sealed class RewindBuffer<TState> where TState : unmanaged
     {
@@ -12,10 +13,13 @@ namespace HCGF.Kit.Rewind
         private int _head;        // index of oldest element
         private int _count;       // number of committed frames
         private int _previewOffset = -1; // -1 = not previewing; 0.._count-1 = steps back from latest
+        private int _branch;
 
         public int Capacity => _ring.Length;
         public int Count => _count;
         public bool IsPreviewing => _previewOffset >= 0;
+        public int PreviewStepsBack => _previewOffset < 0 ? 0 : _previewOffset;
+        public int Branch => _branch;
 
         public RewindBuffer(int capacity)
         {
@@ -25,6 +29,8 @@ namespace HCGF.Kit.Rewind
 
         public void Clear()
         {
+            if (_count > 0 || _previewOffset >= 0)
+                _branch++;
             _head = 0;
             _count = 0;
             _previewOffset = -1;
@@ -32,7 +38,7 @@ namespace HCGF.Kit.Rewind
 
         /// <summary>
         /// Records a new state. If currently previewing an earlier point, automatically branches
-        /// the timeline by discarding future frames beyond the preview cursor.
+        /// the timeline by discarding future frames beyond the preview cursor and incrementing Branch.
         /// </summary>
         public void Record(in TState state)
         {
@@ -40,6 +46,7 @@ namespace HCGF.Kit.Rewind
             {
                 _count -= _previewOffset;
                 _previewOffset = -1;
+                _branch++;
             }
             else if (_previewOffset == 0)
             {
@@ -66,6 +73,22 @@ namespace HCGF.Kit.Rewind
             return true;
         }
 
+        /// <summary>
+        /// Random-access preview seek to an arbitrary number of steps back from latest (0 = latest, Count-1 = oldest).
+        /// </summary>
+        public bool Seek(int stepsBack, out TState state)
+        {
+            if (_count == 0 || stepsBack < 0 || stepsBack >= _count)
+            {
+                state = default;
+                return false;
+            }
+
+            _previewOffset = stepsBack;
+            state = _ring[(_head + _count - 1 - _previewOffset) % _ring.Length];
+            return true;
+        }
+
         public bool TryStepBackPreview(out TState state)
         {
             if (_count == 0) { state = default; return false; }
@@ -79,7 +102,11 @@ namespace HCGF.Kit.Rewind
         public bool CommitPreview(out TState committedState)
         {
             if (_previewOffset < 0 || _count == 0) { committedState = default; return false; }
-            _count -= _previewOffset;
+            if (_previewOffset > 0)
+            {
+                _count -= _previewOffset;
+                _branch++;
+            }
             _previewOffset = -1;
             committedState = _ring[(_head + _count - 1) % _ring.Length];
             return true;
@@ -96,6 +123,7 @@ namespace HCGF.Kit.Rewind
             _previewOffset = -1;
             if (_count <= 1) { previousState = default; return false; }
             _count--;
+            _branch++;
             previousState = _ring[(_head + _count - 1) % _ring.Length];
             return true;
         }

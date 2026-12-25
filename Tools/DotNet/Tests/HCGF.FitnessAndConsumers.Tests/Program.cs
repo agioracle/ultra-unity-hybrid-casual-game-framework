@@ -60,6 +60,7 @@ namespace HCGF.FitnessAndConsumers.Tests
         {
             Run(nameof(GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks), GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks);
             Run(nameof(GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles), GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles);
+            Run(nameof(GameplayKit_RewindSeekBranch_And_UndoRedoHistory), GameplayKit_RewindSeekBranch_And_UndoRedoHistory);
             Run(nameof(GameplayKits_All6NewKits_Functional_And_ZeroGcHotLoops), GameplayKits_All6NewKits_Functional_And_ZeroGcHotLoops);
             Run(nameof(LiveOpsKits_All10Kits_EndToEnd_And_AntiReplay), LiveOpsKits_All10Kits_EndToEnd_And_AntiReplay);
             Run(nameof(ScenarioC_FiveGenreConsumers_ReuseSameFrameworkZeroModifications), ScenarioC_FiveGenreConsumers_ReuseSameFrameworkZeroModifications);
@@ -159,6 +160,81 @@ namespace HCGF.FitnessAndConsumers.Tests
             var alloc = GC.GetAllocatedBytesForCurrentThread() - before;
             Console.WriteLine($"    [BENCH] RewindBuffer 1,000 record/undo cycles allocated: {alloc} bytes");
             Assert(alloc == 0, $"RewindBuffer allocated {alloc} bytes!");
+        }
+
+        private sealed class BoardCellCommand : IUndoableCommand
+        {
+            private readonly int[] _board;
+            private readonly int _index;
+            private readonly int _prev;
+            private readonly int _next;
+
+            public BoardCellCommand(int[] board, int index, int next)
+            {
+                _board = board;
+                _index = index;
+                _prev = board[index];
+                _next = next;
+            }
+
+            public void Execute() => _board[_index] = _next;
+            public void Undo() => _board[_index] = _prev;
+        }
+
+        private static void GameplayKit_RewindSeekBranch_And_UndoRedoHistory()
+        {
+            // 1. RewindBuffer.Seek + Branch + 0 GC
+            var buf = new RewindBuffer<RewindState>(8);
+            for (var i = 1; i <= 5; i++)
+                buf.Record(new RewindState { Tick = i, X = i * 10 });
+
+            var branch0 = buf.Branch;
+            Assert(buf.Seek(3, out var s3) && s3.Tick == 2 && buf.IsPreviewing && buf.PreviewStepsBack == 3, "Seek(3) failed");
+            Assert(!buf.Seek(5, out _) && !buf.Seek(-1, out _), "Out-of-range Seek must return false");
+
+            // Branch-on-record from Seek position increments Branch and truncates future frames
+            buf.Record(new RewindState { Tick = 99, X = 990 });
+            Assert(buf.Branch == branch0 + 1 && buf.Count == 3 && buf.TryPeekLatest(out var tip) && tip.Tick == 99,
+                $"Branch-on-record after Seek failed: branch={buf.Branch}, count={buf.Count}");
+
+            // CommitPreview from Seek increments Branch
+            Assert(buf.Seek(1, out var s1) && s1.Tick == 2, "Seek(1) failed");
+            Assert(buf.CommitPreview(out var committed) && committed.Tick == 2 && buf.Branch == branch0 + 2, "CommitPreview branch failed");
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++)
+            {
+                var st = new RewindState { Tick = i, X = i };
+                buf.Record(in st);
+                buf.Seek(0, out _);
+                buf.CancelPreview(out _);
+            }
+            var alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert(alloc == 0, $"RewindBuffer.Seek allocated {alloc} bytes!");
+
+            // 2. UndoRedoHistory bounded ring + branch-on-execute + Changed event
+            var board = new int[4];
+            var history = new UndoRedoHistory(capacity: 3);
+            var changes = 0;
+            history.Changed += () => changes++;
+
+            history.Execute(new BoardCellCommand(board, 0, 10));
+            history.Execute(new BoardCellCommand(board, 1, 20));
+            history.Execute(new BoardCellCommand(board, 2, 30));
+            history.Execute(new BoardCellCommand(board, 3, 40)); // evicts oldest (cell 0)
+            Assert(history.UndoCount == 3 && !history.CanRedo && board[3] == 40, "Bounded UndoRedoHistory capacity failed");
+
+            Assert(history.Undo() && board[3] == 0 && history.CanRedo && history.RedoCount == 1, "Undo failed");
+            Assert(history.Redo() && board[3] == 40 && !history.CanRedo, "Redo failed");
+
+            var histBranch = history.Branch;
+            Assert(history.Undo() && history.Undo() && board[2] == 0 && history.RedoCount == 2, "Double undo failed");
+            history.Execute(new BoardCellCommand(board, 2, 77)); // branches timeline, clears redo stack
+            Assert(!history.CanRedo && history.Branch == histBranch + 1 && board[2] == 77 && changes > 0,
+                "UndoRedoHistory branch-on-execute failed");
+
+            history.Clear();
+            Assert(!history.CanUndo && !history.CanRedo, "Clear failed");
         }
 
         private sealed class TickCounter : IFixedTickable

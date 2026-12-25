@@ -1,12 +1,18 @@
 using System.Collections.Generic;
+using System.IO;
 using HCGF.Audio;
 using HCGF.Config;
+using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.UI;
 using HCGF.Runtime.Assets;
 using HCGF.Runtime.Events;
+using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Pooling;
+using HCGF.Studio.Editor;
 using HCGF.UI;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -148,6 +154,163 @@ namespace HCGF.Framework.Tests
                 if (host != null) Object.DestroyImmediate(host);
                 Object.DestroyImmediate(root);
                 Object.DestroyImmediate(prefab);
+            }
+        }
+
+        private sealed class FakeBackUIService : IUIService
+        {
+            public bool BackHandledResult;
+            public int BackCalls;
+            public int OpenCount => 0;
+            public Cysharp.Threading.Tasks.UniTask<TPresenter> OpenAsync<TPresenter>(System.Threading.CancellationToken ct = default) where TPresenter : class, IWindowPresenter => throw new System.NotImplementedException();
+            public Cysharp.Threading.Tasks.UniTask<TPresenter> OpenAsync<TPresenter, TArgs>(TArgs args, System.Threading.CancellationToken ct = default) where TPresenter : class, IWindowPresenter => throw new System.NotImplementedException();
+            public bool Close<TPresenter>() where TPresenter : class, IWindowPresenter => false;
+            public bool HandleBackPressed() { BackCalls++; return BackHandledResult; }
+        }
+
+        [Test]
+        public void RedDotBadgeView_And_UIBackButtonHandler_WorkInUnityRuntime()
+        {
+            var hostGo = new GameObject("RedDotHost");
+            var dotGo = new GameObject("RedDotVisual");
+            var labelGo = new GameObject("RedDotLabel", typeof(Text));
+            var backGo = new GameObject("BackHandler");
+            try
+            {
+                var redDots = new RedDotService();
+                var badge = hostGo.AddComponent<RedDotBadgeView>();
+                var label = labelGo.GetComponent<Text>();
+                badge.Configure(dotGo, countText: label, maxDisplayCount: 99, showCountText: true);
+                badge.Bind(redDots, "home");
+
+                Assert.IsFalse(dotGo.activeSelf);
+                Assert.AreEqual(string.Empty, label.text);
+
+                redDots.SetCount("home/shop/daily", 5);
+                Assert.IsTrue(dotGo.activeSelf);
+                Assert.AreEqual("5", label.text);
+
+                redDots.SetCount("home/mail", 120);
+                Assert.AreEqual("99+", label.text);
+
+                redDots.SetCount("home/shop/daily", 0);
+                redDots.SetCount("home/mail", 0);
+                Assert.IsFalse(dotGo.activeSelf);
+
+                var fakeUi = new FakeBackUIService { BackHandledResult = true };
+                var fallbackCount = 0;
+                var backHandler = backGo.AddComponent<UIBackButtonHandler>();
+                backHandler.Bind(fakeUi, () => fallbackCount++);
+
+                Assert.IsTrue(backHandler.DispatchBack());
+                Assert.AreEqual(1, fakeUi.BackCalls);
+                Assert.AreEqual(0, fallbackCount);
+
+                fakeUi.BackHandledResult = false;
+                Assert.IsFalse(backHandler.DispatchBack());
+                Assert.AreEqual(1, fallbackCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(backGo);
+                Object.DestroyImmediate(labelGo);
+                Object.DestroyImmediate(dotGo);
+                Object.DestroyImmediate(hostGo);
+            }
+        }
+
+        [Test]
+        public void ApplicationLifecycleBridge_And_PrefabPoolRegistry_WorkInUnityRuntime()
+        {
+            var bridgeGo = new GameObject("LifecycleBridge");
+            var prefabA = new GameObject("PrefabA");
+            var prefabB = new GameObject("PrefabB");
+            var rootGo = new GameObject("PoolRegistryRoot");
+            try
+            {
+                var bus = new StructEventBus();
+                var shutdown = new ShutdownCoordinator();
+                var pauseStates = new List<bool>();
+                var quitEvents = 0;
+                var shutdownRan = false;
+
+                using var pSub = bus.Subscribe<AppPauseEvent>(e => pauseStates.Add(e.IsPaused));
+                using var qSub = bus.Subscribe<AppQuitEvent>(_ => quitEvents++);
+                shutdown.Register(10, "flush", _ => { shutdownRan = true; return Cysharp.Threading.Tasks.UniTask.CompletedTask; });
+
+                var bridge = bridgeGo.AddComponent<ApplicationLifecycleBridge>();
+                bridge.Bind(bus, shutdown);
+
+                bridge.TriggerPause(true);
+                bridge.TriggerPause(true); // deduplicated
+                bridge.TriggerPause(false);
+                Assert.AreEqual(2, pauseStates.Count);
+                Assert.IsTrue(pauseStates[0]);
+                Assert.IsFalse(pauseStates[1]);
+
+                bridge.TriggerQuit();
+                bridge.TriggerQuit(); // idempotent
+                Assert.AreEqual(1, quitEvents);
+                Assert.IsTrue(shutdownRan);
+
+                using var registry = new PrefabPoolRegistry(defaultMaxIdle: 8, inactiveRoot: rootGo.transform);
+                var preA = registry.PrewarmAsync(prefabA, 2).GetAwaiter().GetResult();
+                var preB = registry.PrewarmAsync(prefabB, 3).GetAwaiter().GetResult();
+                Assert.AreEqual(2, preA);
+                Assert.AreEqual(3, preB);
+                Assert.AreEqual(2, registry.PoolCount);
+
+                var hA = registry.Rent(prefabA, Vector3.one, Quaternion.identity);
+                var hB = registry.Rent(prefabB, Vector3.zero, Quaternion.identity);
+                Assert.IsTrue(registry.Return(prefabA, in hA));
+                Assert.IsTrue(registry.Return(prefabB, in hB));
+
+                registry.TrimMemoryAsync(2, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                Assert.AreEqual(0, registry.GetOrCreatePool(prefabA).IdleCount);
+                Assert.AreEqual(0, registry.GetOrCreatePool(prefabB).IdleCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(prefabB);
+                Object.DestroyImmediate(prefabA);
+                Object.DestroyImmediate(bridgeGo);
+            }
+        }
+
+        [Test]
+        public void BuildProcessors_ValidateBuild_And_IosInfoPlistPatch_WorkCleanly()
+        {
+            var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            var preflight = HcgfBuildPreprocessor.ValidateBuild(projectRoot, BuildTarget.WebGL, releaseMode: true);
+            Assert.IsTrue(preflight.Passed, $"Release WebGL preflight failed: {string.Join("; ", preflight.Errors)}");
+
+            var tmpPlist = Path.Combine(Path.GetTempPath(), $"hcgf_test_info_{System.Guid.NewGuid():N}.plist");
+            try
+            {
+                File.WriteAllText(tmpPlist,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                    "<plist version=\"1.0\">\n" +
+                    "<dict>\n" +
+                    "  <key>CFBundleName</key>\n" +
+                    "  <string>TestGame</string>\n" +
+                    "</dict>\n" +
+                    "</plist>\n");
+
+                var ids = new[] { "cstr6suwn9.skadnetwork", "4fzdc2evr5.skadnetwork" };
+                Assert.IsTrue(IosPackageBuildProcessor.ApplyInfoPlistPatch(tmpPlist, "Custom ATT", ids));
+                // Idempotent second run makes no duplicate changes
+                Assert.IsFalse(IosPackageBuildProcessor.ApplyInfoPlistPatch(tmpPlist, "Custom ATT", ids));
+
+                var content = File.ReadAllText(tmpPlist);
+                StringAssert.Contains("NSUserTrackingUsageDescription", content);
+                StringAssert.Contains("Custom ATT", content);
+                StringAssert.Contains("cstr6suwn9.skadnetwork", content);
+                StringAssert.Contains("4fzdc2evr5.skadnetwork", content);
+            }
+            finally
+            {
+                if (File.Exists(tmpPlist)) File.Delete(tmpPlist);
             }
         }
     }

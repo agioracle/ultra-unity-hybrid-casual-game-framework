@@ -12,6 +12,7 @@
     "HCGF.Network",
     "HCGF.Platform",
     "HCGF.Tooling.Core",
+    "HCGF.Studio.Editor",
     "UniTask",
     "UnityEngine.UI",
     "Unity.TextMeshPro",

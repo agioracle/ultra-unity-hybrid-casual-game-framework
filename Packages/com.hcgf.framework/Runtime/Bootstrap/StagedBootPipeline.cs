@@ -37,7 +37,14 @@ namespace HCGF.Runtime.Bootstrap
         private readonly IReadOnlyList<IReadOnlyList<IBootStep>> _stage0Waves;
         private readonly IReadOnlyList<IReadOnlyList<IBootStep>> _stage1Waves;
         private readonly IReadOnlyList<IReadOnlyList<IBootStep>> _stage2Waves;
+        private readonly int _stage0Total;
+        private readonly int _stage1Total;
+        private readonly int _stage2Total;
+        private int _stage0Completed;
+        private int _stage1Completed;
+        private int _stage2Completed;
         private readonly IConsentService _consent;
+        private readonly IEventBus _eventBus;
         private readonly List<BootStepOutcome> _outcomes = new List<BootStepOutcome>();
         private readonly HashSet<IBootStep> _completedSteps = new HashSet<IBootStep>();
         private readonly HashSet<string> _completedStepIds = new HashSet<string>(StringComparer.Ordinal);
@@ -48,12 +55,16 @@ namespace HCGF.Runtime.Bootstrap
         public bool CommercialReadyReached { get; private set; }
         public IReadOnlyList<BootStepOutcome> Outcomes => _outcomes;
 
-        public StagedBootPipeline(IEnumerable<IBootStep> steps, IConsentService consent = null)
+        public StagedBootPipeline(IEnumerable<IBootStep> steps, IConsentService consent = null, IEventBus eventBus = null)
         {
             var all = (steps ?? Array.Empty<IBootStep>()).Where(s => s != null).ToArray();
             var stage0Steps = all.Where(s => s.Stage == BootStage.Stage0_Blocking).ToList();
             var stage1Steps = all.Where(s => s.Stage == BootStage.Stage1_Background).ToList();
             var stage2Steps = all.Where(s => s.Stage == BootStage.Stage2_CommercialReady).ToList();
+
+            _stage0Total = stage0Steps.Count;
+            _stage1Total = stage1Steps.Count;
+            _stage2Total = stage2Steps.Count;
 
             var priorIds = new HashSet<string>(StringComparer.Ordinal);
             _stage0Waves = BuildTopologicalWaves(stage0Steps, BootStage.Stage0_Blocking, priorIds);
@@ -62,6 +73,7 @@ namespace HCGF.Runtime.Bootstrap
             AddStepIds(stage1Steps, priorIds);
             _stage2Waves = BuildTopologicalWaves(stage2Steps, BootStage.Stage2_CommercialReady, priorIds);
             _consent = consent;
+            _eventBus = eventBus;
         }
 
         public async UniTask RunStage0Async(Func<CancellationToken, UniTask> onFirstInteractive, CancellationToken ct = default)
@@ -173,6 +185,7 @@ namespace HCGF.Runtime.Bootstrap
                     _skippedStepIds.Remove(ds.StepId);
                 }
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false));
+                PublishProgress(step.Stage, step.Description);
             }
             catch (OperationCanceledException)
             {
@@ -184,7 +197,34 @@ namespace HCGF.Runtime.Bootstrap
                 if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
                     _completedStepIds.Add(ds.StepId);
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false, degradedError: ex));
+                PublishProgress(step.Stage, step.Description);
             }
+        }
+
+        private void PublishProgress(BootStage stage, string description)
+        {
+            int completed;
+            int total;
+            switch (stage)
+            {
+                case BootStage.Stage0_Blocking:
+                    completed = ++_stage0Completed;
+                    total = _stage0Total;
+                    break;
+                case BootStage.Stage1_Background:
+                    completed = ++_stage1Completed;
+                    total = _stage1Total;
+                    break;
+                default:
+                    completed = ++_stage2Completed;
+                    total = _stage2Total;
+                    break;
+            }
+
+            if (_eventBus == null) return;
+            var progress = total > 0 ? Math.Min(1f, (float)completed / total) : 1f;
+            var evt = new BootProgressEvent(stage, completed, total, progress, description);
+            _eventBus.Publish(in evt);
         }
 
         // Strict fail-closed privacy gate: missing IConsentService NEVER authorizes consent-gated 3rd-party SDKs!
