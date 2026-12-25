@@ -24,7 +24,7 @@
 
 | 分组 | UPM 包名 | 内部结构与 `.asmdef` 原则 | 安装策略 |
 |---|---|---|---|
-| **核心框架（1 包）** | `Packages/com.hcgf.framework` | • `Kernel/`（`HCGF.Kernel`，纯 `.NET`，0 依赖）<br>• `Contracts/{Core,Engine,Commerce}/`（`HCGF.Contracts`，零引擎/零 DI）<br>• `Runtime/`（`HCGF.Runtime`，极简必装运行底座）<br>• `Modules/{UI,Audio,Feedback,Config,Network,Platform,Analytics,Debug}/`（全部 **`autoReferenced: false`**）<br>• `Tools/{Analyzers,ToolingCore,Editor}/`（单一纯 C# 源码供 Editor 与 CLI 共用）<br>• `Tests/{Editor,PlayMode}/` | 所有游戏必装（仅 ~12 个精炼 `.asmdef`，零外部重 SDK 依赖） |
+| **核心框架（1 包）** | `Packages/com.hcgf.framework` | • `Kernel/`（`HCGF.Kernel`，纯 `.NET`，0 依赖）<br>• `Contracts/`（`HCGF.Contracts`，15 个单域 `*Contracts.cs` 平铺，零引擎/零 DI）<br>• `Runtime/`（`HCGF.Runtime`，极简必装运行底座）<br>• `Modules/{UI,Audio,Feedback,Config,Network,Platform,Analytics,Debug}/`（全部 **`autoReferenced: false`**）<br>• `Tools/{Analyzers,ToolingCore,Editor}/`（单一纯 C# 源码供 Editor 与 CLI 共用）<br>• `Tests/{Editor,PlayMode}/` | 所有游戏必装（仅 ~12 个精炼 `.asmdef`，零外部重 SDK 依赖） |
 | **可选领域包（3 包）** | `Packages/com.hcgf.commerce` | `Runtime/{Consent,Clock,Opportunities,Ads,Purchases,Entitlements,Cloud,Network}/`（全部 **`autoReferenced: false`**） | 纯离线原型不安装（0 编译、0 `.csproj`、0 包体负担）；进入 IAA/Hybrid 按需安装 |
 | | `Packages/com.hcgf.kits.liveops` | `{Rules,Economy,CheckIn,Quest,Offer,BattlePass,LimitedEvent}/`（全纯 C# `noEngineReferences: true`、各自独立 **`autoReferenced: false`**、Kit 间 0 编译互依） | 需要经济或运营活动时按需安装与勾选 |
 | | `Packages/com.hcgf.kits.gameplay` | `{UtilityAI,Rewind}/`（全纯 C# 零 GC、`noEngineReferences: true`、**`autoReferenced: false`**；后续新玩法库须经两品类复证后按需新增） | 需要通用玩法算法库时按需安装 |
