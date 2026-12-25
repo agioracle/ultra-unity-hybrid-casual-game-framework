@@ -257,7 +257,7 @@ namespace HCGF.Tooling.Core.Modules
             var preservedUsings = new SortedSet<string>(StringComparer.Ordinal) { "using HCGF.Contracts.Modules;" };
             var preservedConditionalBlocks = new List<string>();
             var existingDeactivated = new SortedSet<string>(StringComparer.Ordinal);
-            // Key by ShortTypeName so replacing IAdMediationProvider with global::HCGF.Contracts.Commerce.IAdMediationProvider never duplicates!
+            // Key by ShortTypeName so replacing IAdMediationProvider with global::HCGF.Contracts.Monetization.IAdMediationProvider never duplicates!
             var topLevelSelections = new SortedDictionary<string, (string FullType, string ProviderId, int Priority)>(StringComparer.Ordinal);
 
             if (File.Exists(path))

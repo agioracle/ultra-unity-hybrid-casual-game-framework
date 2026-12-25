@@ -36,6 +36,7 @@ namespace HCGF.Tooling.Core.Modules
         public bool IsExternalPackage { get; set; }
         public string Platforms { get; set; } = "All";
         public string SourcePath { get; set; }
+        public List<string> Requires { get; set; } = new List<string>();
     }
 
     public sealed class ModuleCatalogSnapshot
@@ -138,7 +139,8 @@ namespace HCGF.Tooling.Core.Modules
                         PackageRoot = pkgRoot ?? string.Empty,
                         IsExternalPackage = isExternal,
                         Platforms = p.Platforms,
-                        SourcePath = relPath
+                        SourcePath = relPath,
+                        Requires = new List<string>(p.Requires)
                     });
                 }
             }

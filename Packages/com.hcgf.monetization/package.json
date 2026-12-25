@@ -1,0 +1,7 @@
+{
+  "name": "com.hcgf.monetization",
+  "version": "1.0.0",
+  "displayName": "HCGF Game Monetization Suite",
+  "description": "First-principles modular game monetization package: durable entitlements, crash-safe two-phase fulfillment, composable explainable ad policy & multi-item frozen quotes, catalog-driven dual-protocol IAP, strategy-based monetization opportunities, and dev-only simulation providers.",
+  "unity": "2022.3"
+}

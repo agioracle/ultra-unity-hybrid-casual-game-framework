@@ -168,6 +168,9 @@ namespace HCGF.Tooling.Core.Modules
                             AddUnique(plan.AddedAssemblyRefs, prov.AssemblyName);
                         if (prov.Kind == "DevelopmentSimulation")
                             plan.Warnings.Add($"Provider '{prov.ProviderId}' for '{reqCap}' is a DevelopmentSimulation provider (blocked in Release builds by HCGF003).");
+
+                        // Resolve transitive capabilities required by the pulled provider (e.g. IBffHttpClient -> IHttpService)
+                        PullTransitiveProviderRequires(catalog, prov, plan);
                     }
                     else if (providerCandidates.Count > 1)
                     {
@@ -407,6 +410,34 @@ namespace HCGF.Tooling.Core.Modules
             if (catalog.LockedSaveKeysByModule.TryGetValue(target.Id, out var locked))
                 foreach (var k in locked)
                     AddUnique(dest, k);
+        }
+
+        private static void PullTransitiveProviderRequires(ModuleCatalogSnapshot catalog, CatalogProviderEntry rootProvider, ModuleMutationPlan plan)
+        {
+            var seenCaps = new HashSet<string>(StringComparer.Ordinal);
+            var queue = new Queue<CatalogProviderEntry>();
+            queue.Enqueue(rootProvider);
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                if (cur.Requires == null) continue;
+                foreach (var reqCap in cur.Requires.Select(ModuleCatalogDiscovery.ShortTypeName))
+                {
+                    if (!seenCaps.Add(reqCap)) continue;
+                    var candidates = catalog.Providers.Where(p => string.Equals(p.ContractName, reqCap, StringComparison.Ordinal)).ToList();
+                    if (candidates.Count == 1)
+                    {
+                        var nextProv = candidates[0];
+                        if (!string.IsNullOrEmpty(nextProv.AssemblyName) && !catalog.BootstrapAssemblyRefs.Contains(nextProv.AssemblyName))
+                            AddUnique(plan.AddedAssemblyRefs, nextProv.AssemblyName);
+                        queue.Enqueue(nextProv);
+                    }
+                    else if (candidates.Count == 0 && !catalog.Modules.Any(m => m.Provides.Any(p => string.Equals(ModuleCatalogDiscovery.ShortTypeName(p), reqCap, StringComparison.Ordinal))))
+                    {
+                        plan.Blockers.Add($"Provider '{cur.ProviderId}' requires capability '{reqCap}' with no discovered provider or module supplier.");
+                    }
+                }
+            }
         }
 
         private static void AddUnique(List<string> list, string val)

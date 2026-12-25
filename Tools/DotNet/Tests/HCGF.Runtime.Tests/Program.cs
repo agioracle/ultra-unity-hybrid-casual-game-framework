@@ -6,10 +6,10 @@ using System.Threading;
 using Acme.BattlePass;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Assets;
-using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.Time;
 using HCGF.Kernel.Identity;
@@ -43,7 +43,6 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Save_OwnerSwitchFencesStaleBatch), Save_OwnerSwitchFencesStaleBatch);
             Run(nameof(Save_IndeterminateLockAndExactRetryRecovery), Save_IndeterminateLockAndExactRetryRecovery);
             Run(nameof(Save_FileBucketStoreRoundTripOnDisk), Save_FileBucketStoreRoundTripOnDisk);
-            Run(nameof(TwoPhaseReconciler_CrashBetween1And2_And_2And3_ZeroDuplicate), TwoPhaseReconciler_CrashBetween1And2_And_2And3_ZeroDuplicate);
             Run(nameof(StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate), StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate);
             Run(nameof(WindowScope_100CyclesZeroSubscriptionLeak), WindowScope_100CyclesZeroSubscriptionLeak);
             Run(nameof(ObjectPool_GenerationFencingAndLowMemoryTrim), ObjectPool_GenerationFencingAndLowMemoryTrim);
@@ -351,45 +350,6 @@ namespace HCGF.Runtime.Tests
             }
         }
 
-        private static void TwoPhaseReconciler_CrashBetween1And2_And_2And3_ZeroDuplicate()
-        {
-            var store = new InMemoryBucketStore();
-            var session = CreateSignedInSession("buyer");
-            var claims = new LocalClaimLedgerModel();
-            var pending = new CommercialPendingGrantsModel();
-            var wallet = new CounterModel("wallet.coins", SaveBucket.HotProgress, 1);
-            var fulfill = new CounterFulfillmentPort(wallet);
-
-            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, pending, wallet });
-            save.LoadForCurrentSession();
-            var rec = new TwoPhaseCommercialReconciler(save, pending, claims, fulfill);
-
-            // Crash between Step 1 & Step 2 (reconcile on restart)
-            var op1 = OperationId.Compose("iap", "order_1");
-            Assert(rec.StageVerifiedLocalRewards(op1, "iap", RewardSpec.Local("coins", 500)).Succeeded, "Stage 1 failed");
-            Assert(rec.ReconcileAllPending().Succeeded && wallet.Value == 500, "Step 1-2 recovery failed");
-
-            // Crash between Step 2 & Step 3 (simulate by throwing inside hook, then restarting fresh ShardedSaveService)
-            var op2 = OperationId.Compose("iap", "order_2");
-            Assert(rec.StageVerifiedLocalRewards(op2, "iap", RewardSpec.Local("coins", 300)).Succeeded, "Stage 2 failed");
-            var crashed = false;
-            try
-            {
-                rec.ReconcileAllPending(afterStep2BeforeStep3Hook: () => throw new IOException("simulated_crash"));
-            }
-            catch (IOException) { crashed = true; }
-            Assert(crashed && wallet.Value == 800, "Step 2 should have committed 800 before crash");
-
-            // Restart cleanly from store: Step 2 MUST NOT double-grant!
-            var claims2 = new LocalClaimLedgerModel();
-            var pending2 = new CommercialPendingGrantsModel();
-            var wallet2 = new CounterModel("wallet.coins", SaveBucket.HotProgress, 1);
-            var save2 = new ShardedSaveService(store, session, new ISaveableModel[] { claims2, pending2, wallet2 });
-            save2.LoadForCurrentSession();
-            var rec2 = new TwoPhaseCommercialReconciler(save2, pending2, claims2, new CounterFulfillmentPort(wallet2));
-            Assert(rec2.ReconcileAllPending().Succeeded && wallet2.Value == 800, $"Duplicate grant on crash recovery! wallet={wallet2.Value}");
-        }
-
         private static void StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate()
         {
             var log = new List<string>();
@@ -622,6 +582,7 @@ namespace HCGF.Runtime.Tests
         {
             public ConsentState CurrentState => ConsentState.Denied;
             public bool AllowsThirdPartySdks => false;
+            public void ApplyDecision(ConsentState state) { }
             public UniTask<ConsentState> EnsureConsentAsync(CancellationToken ct = default) => UniTask.FromResult(ConsentState.Denied);
         }
 
@@ -1027,8 +988,8 @@ namespace HCGF.Runtime.Tests
             var session = new PlayerSessionService();
             session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("reset_p1")), true);
             var claims = new LocalClaimLedgerModel();
-            var pending = new CommercialPendingGrantsModel();
-            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, pending });
+            var commLedger = new CounterModel("test.commercial.ledger", SaveBucket.CommercialLedger, 1);
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, commLedger });
             save.LoadForCurrentSession();
 
             using (var hb = save.BeginBatch(SaveBucket.HotProgress))
@@ -1038,12 +999,12 @@ namespace HCGF.Runtime.Tests
             }
             using (var cb = save.BeginBatch(SaveBucket.CommercialLedger))
             {
-                pending.Stage(cb, OperationId.Compose("iap", "o1"), "iap:pack", HCGF.Contracts.Economy.RewardSpec.Local("gems", 10));
+                commLedger.Set(cb, 10);
                 Assert(save.Commit(cb).Succeeded, "CommercialLedger commit failed");
             }
             Assert(save.ResetProgress(preserveCommercialLedger: true).Succeeded, "ResetProgress failed");
             Assert(!claims.HasClaimed(OperationId.Compose("lv", "1")), "HotProgress was not cleared by ResetProgress");
-            Assert(pending.Entries.Count == 1, "CommercialLedger was unexpectedly wiped by ResetProgress!");
+            Assert(commLedger.Value == 10, "CommercialLedger was unexpectedly wiped by ResetProgress!");
 
             // 3. RollbackPendingRecovery unlocks Indeterminate bucket cleanly
             store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;

@@ -36,11 +36,13 @@ namespace HCGF.Contracts.Modules
     {
         Core = 0,
         Runtime = 1,
-        Commerce = 2,
+        Monetization = 2,
         LiveOps = 3,
         Gameplay = 4,
         Platform = 5,
-        Debug = 6
+        Debug = 6,
+        Economy = 7,
+        Online = 8
     }
 
     public enum ModuleLifecycleState : byte
@@ -157,14 +159,22 @@ namespace HCGF.Contracts.Modules
         public ProviderKind Kind { get; }
         public HcgfPlatforms Platforms { get; }
         public int Order { get; }
+        public Type[] RequiredCapabilities { get; }
 
-        public HcgfProviderDescriptorAttribute(Type contract, string id, ProviderKind kind, HcgfPlatforms platforms, int order)
+        public HcgfProviderDescriptorAttribute(
+            Type contract,
+            string id,
+            ProviderKind kind,
+            HcgfPlatforms platforms,
+            int order,
+            Type[] requiredCapabilities = null)
         {
             Contract = contract;
             Id = id;
             Kind = kind;
             Platforms = platforms;
             Order = order;
+            RequiredCapabilities = requiredCapabilities ?? Array.Empty<Type>();
         }
     }
 

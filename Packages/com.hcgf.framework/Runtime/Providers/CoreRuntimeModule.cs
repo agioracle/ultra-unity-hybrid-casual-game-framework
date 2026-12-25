@@ -3,10 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Assets;
-using HCGF.Contracts.Commerce;
-using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.Time;
 using HCGF.Contracts.Debug;
@@ -16,6 +15,7 @@ using HCGF.Runtime.Bootstrap;
 using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Events;
 using HCGF.Runtime.Lifecycle;
+using HCGF.Runtime.Privacy;
 using HCGF.Runtime.Save;
 using HCGF.Runtime.Time;
 
@@ -104,13 +104,14 @@ namespace HCGF.Runtime.Providers
     [HcgfModule(Id = "hcgf.runtime.core", DisplayName = "HCGF Core Runtime", Order = 10, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Core)]
     [HcgfModuleSave(LocalClaimLedgerModel.Key, 1)]
-    [HcgfModuleSave(CommercialPendingGrantsModel.Key, 1)]
+    [HcgfModuleSave(ConsentPrefsModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveBucketStore))]
     [HcgfProvidesCapability(typeof(IClock))]
     [HcgfProvidesCapability(typeof(IEventBus))]
     [HcgfProvidesCapability(typeof(IPlayerSession))]
     [HcgfProvidesCapability(typeof(ISaveService))]
     [HcgfProvidesCapability(typeof(ILocalClaimLedger))]
+    [HcgfProvidesCapability(typeof(IConsentService))]
     [HcgfProvidesCapability(typeof(IMemoryPressureService))]
     [HcgfProvidesCapability(typeof(IOperationTracer))]
     [HcgfProvidesCapability(typeof(IModuleReadinessRegistry))]
@@ -142,7 +143,14 @@ namespace HCGF.Runtime.Providers
             registrar.RegisterFactory<IPlayerSession>(resolver => resolver.Resolve<PlayerSessionService>());
             registrar.RegisterSingletonAsSelfAnd<CapabilityReadinessService, IModuleReadinessRegistry>();
             registrar.RegisterSingletonAsSelfAnd<LocalClaimLedgerModel, ISaveableModel, ILocalClaimLedger>();
-            registrar.RegisterSingletonAsSelfAnd<CommercialPendingGrantsModel, ISaveableModel>();
+            registrar.RegisterSingletonAsSelfAnd<ConsentPrefsModel, ISaveableModel>();
+            registrar.RegisterFactory<LocalConsentService>(resolver =>
+            {
+                var model = resolver.Resolve<ConsentPrefsModel>();
+                resolver.TryResolve<ISaveService>(out var save);
+                return new LocalConsentService(model, save);
+            });
+            registrar.RegisterFactory<IConsentService>(resolver => resolver.Resolve<LocalConsentService>());
 
             registrar.RegisterFactory<IOperationTracer>(resolver =>
             {
@@ -182,16 +190,6 @@ namespace HCGF.Runtime.Providers
                 resolver.TryResolve<IOperationTracer>(out var tracer);
                 resolver.TryResolve<ISimulationFaultSource>(out var faults);
                 return new ShardedSaveService(store, session, models, migrators, bus, tracer, faults);
-            });
-
-            registrar.RegisterFactory<TwoPhaseCommercialReconciler>(resolver =>
-            {
-                var save = resolver.Resolve<ISaveService>();
-                var pending = resolver.Resolve<CommercialPendingGrantsModel>();
-                var claims = resolver.Resolve<ILocalClaimLedger>();
-                resolver.TryResolve<IRewardFulfillmentPort>(out var localFulfill);
-                resolver.TryResolve<IRemoteRewardFulfillmentPort>(out var remoteFulfill);
-                return new TwoPhaseCommercialReconciler(save, pending, claims, localFulfill, remoteFulfill);
             });
 
             registrar.RegisterFactory<StagedBootPipeline>(resolver =>

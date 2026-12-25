@@ -5,7 +5,7 @@
 ## 1. 唯一真相源
 
 - 目录结构与 8 包边界：[Docs/DIRECTORY_STRUCTURE.md](Docs/DIRECTORY_STRUCTURE.md)
-- 核心架构决议：[Docs/ADR/ADR-001-Contracts-Save-Codec-Abstraction.md](Docs/ADR/ADR-001-Contracts-Save-Codec-Abstraction.md) · [Docs/ADR/ADR-002-Eight-Package-Topology-Roslyn-And-Pure-CSharp-Tooling.md](Docs/ADR/ADR-002-Eight-Package-Topology-Roslyn-And-Pure-CSharp-Tooling.md)
+- 核心架构决议：[Docs/ADR/ADR-001-Contracts-Save-Codec-Abstraction.md](Docs/ADR/ADR-001-Contracts-Save-Codec-Abstraction.md) · [Docs/ADR/ADR-002-Eight-Package-Topology-Roslyn-And-Pure-CSharp-Tooling.md](Docs/ADR/ADR-002-Eight-Package-Topology-Roslyn-And-Pure-CSharp-Tooling.md) · [Docs/ADR/ADR-003-Monetization-Online-Economy-Privacy-Boundary.md](Docs/ADR/ADR-003-Monetization-Online-Economy-Privacy-Boundary.md)
 - 27 章全量需求追溯矩阵（62 条）：[Docs/RTM_IDEAL_FRAMEWORK.md](Docs/RTM_IDEAL_FRAMEWORK.md)
 - 参考项目 14 大能力迁移与避坑矩阵：[Docs/REFERENCE_MIGRATION_MATRIX.md](Docs/REFERENCE_MIGRATION_MATRIX.md)
 - 质量门禁、反 Stub 铁律与 M0–M6 路线图：[Docs/GOVERNANCE.md](Docs/GOVERNANCE.md)
@@ -17,8 +17,8 @@
 2. **零 Python 门槛**：所有工程生成、模块管理、Luban/JSON 导表编排、Project Doctor、多平台同步与升级工具一律归入单一源码纯 C# `HCGF.Tooling.Core`（`Packages/com.hcgf.framework/Tools/ToolingCore/`），由 `HCGF.Studio.Editor` 与 `Tools/DotNet/HCGF.Cli` 共享。
 3. **8 包黄金拓扑 + 零强制税**：
    - 核心包 `com.hcgf.framework` 绝不强绑定 `YooAsset`、`R3`、`PrimeTween` 等重型外部依赖；
-   - `com.hcgf.framework/Modules/*` 及可选领域包（`com.hcgf.commerce`、`com.hcgf.kits.liveops`、`com.hcgf.kits.gameplay`）内所有 `.asmdef` 强制 **`"autoReferenced": false`**；
-   - Kit 之间 **0 直接编译耦合**，统一经 `HCGF.Contracts` 通信。
+   - `com.hcgf.framework/Modules/*` 及可选领域包（`com.hcgf.monetization`、`com.hcgf.online`、`com.hcgf.algorithms`）内所有 `.asmdef` 强制 **`"autoReferenced": false`**；
+   - `com.hcgf.monetization` 内 `Ads`、`Purchases`、`Opportunities` 程序集间 **0 直接编译耦合**，统一经 `HCGF.Contracts` 通信。
 4. **业务程序集收敛与垂直切片**：游戏工程默认仅 3 个程序集（`Game.Core` `noEngineReferences: true`、`Game.Features` 仅引用 `Game.Core + HCGF.Kernel + HCGF.Contracts + 可选 HCGF.UI + UniTask`、`Game.Bootstrap` 唯一组合根）；功能专属 Prefab 与功能代码同目录存放，跨功能共享资产统一归 `Assets/Art/`。
 5. **四条反 Stub / 反假闭环零容忍**：
    - 禁止在 `Assets/Game/Features/` 中使用 `OnGUI()` 或绕开 `GameLifetimeScope` 手动 `new` 框架服务；

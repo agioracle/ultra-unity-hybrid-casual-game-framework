@@ -5,18 +5,15 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using Game.Core.Configs.Generated;
 using Game.Features.OrbitMerge;
-using HCGF.Commerce.Ads;
-using HCGF.Commerce.Cloud;
-using HCGF.Commerce.Consent;
-using HCGF.Commerce.Economy;
-using HCGF.Commerce.Purchases;
 using HCGF.Config;
-using HCGF.Contracts.Commerce;
+using HCGF.Contracts.CloudSave;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
 using HCGF.Generated;
@@ -24,7 +21,6 @@ using HCGF.Kernel.Identity;
 using HCGF.Runtime.Bootstrap;
 using HCGF.Runtime.DI;
 using HCGF.Runtime.Lifecycle;
-using HCGF.Runtime.Save;
 using HCGF.Runtime.Settings;
 using HCGF.UI;
 using UnityEngine;
@@ -33,10 +29,16 @@ using VContainer.Unity;
 
 namespace Game.Bootstrap
 {
+    internal sealed class FlagshipAdContextProvider : IAdContextProvider
+    {
+        public int PlayerLevel => 5;
+        public bool TutorialCompleted => true;
+    }
+
     /// <summary>
     /// Single VContainer Composition Root for the standalone OrbitMergeFlagship project.
     /// 100% wired via Roslyn-generated HcgfGeneratedBootstrap.InstallAll + StagedBootPipeline + FileBucketStore
-    /// with ZERO manual service construction bypasses.
+    /// with ZERO manual service construction bypasses or concrete Monetization/Online/Economy downcasts.
     /// </summary>
     public sealed class OrbitMergeLifetimeScope : LifetimeScope
     {
@@ -50,13 +52,14 @@ namespace Game.Bootstrap
             var registrar = new VContainerRegistrar(builder);
             var ctx = new RuntimeModuleInstallContext(HcgfPlatforms.Editor, isDevelopmentBuild: true, new RuntimeSettingsRegistry());
 
-            // 1. Install all active framework, commerce, and LiveOps modules via Roslyn source generator
-            //    (automatically wires FileBucketStore via hcgf.save.file, ShardedSaveService, CommercialAdService,
-            //     CommercialPurchaseService, LocalConsentService, EconomyService, UIService, ConfigService, etc.)
+            // 1. Register pull-based gameplay ad context provider before module installation
+            registrar.RegisterInstance<IAdContextProvider>(new FlagshipAdContextProvider());
+
+            // 2. Install all active framework, economy, online, and monetization modules via Roslyn source generator
             HcgfGeneratedBootstrap.InstallAll(registrar, ctx);
             registrar.RegisterInstance<IReadOnlyList<RegisteredWindowDescriptor>>(HcgfGeneratedBootstrap.GetRegisteredWindows());
 
-            // 2. Register real exported JSON config tables (ZERO regex parsing!)
+            // 3. Register real exported JSON config tables
             var tablesDir = Path.Combine(Application.dataPath, "Game", "Configs", "Tables");
             registrar.RegisterFactory<IConfigTableLoader>(_ => JsonConfigTableLoader<ItemConfigTable>.FromFile(
                 Path.Combine(tablesDir, "ItemConfig.json"), ItemConfigTable.ParseJson));
@@ -64,30 +67,24 @@ namespace Game.Bootstrap
                 Path.Combine(tablesDir, "LevelConfig.json"), LevelConfigTable.ParseJson,
                 (tbl, resolve) => tbl.ValidateReferences(resolve)));
 
-            // 4. Register game-specific SaveableModel, L1 UseCase, and Passive MVP Presenter
+            // 4. Register game-specific SaveableModel, L1 UseCase, and Passive MVP Presenter (100% contract-driven!)
             registrar.RegisterSingletonAsSelfAnd<OrbitMergeSaveModel, ISaveableModel>();
             registrar.RegisterFactory<OrbitMergeUseCase>(r =>
             {
-                var inv = r.Resolve<DualLedgerInventoryModel>();
-                var ents = r.Resolve<EntitlementLedgerModel>();
-                var localConsent = r.Resolve<LocalConsentService>();
-                var cloud = r.Resolve<CloudSyncService>();
                 r.TryResolve<IDebugCommandRegistry>(out var gm);
                 return new OrbitMergeUseCase(
                     r.Resolve<OrbitMergeSaveModel>(),
                     r.Resolve<ISaveService>(),
                     r.Resolve<ILocalClaimLedger>(),
                     r.Resolve<IRewardFulfillmentPort>(),
-                    id => inv.GetTotal(id),
-                    id => inv.GetBalance(id).Paid,
-                    id => ents.HasEntitlement(id),
-                    st => localConsent.ApplyDecision(st),
+                    r.Resolve<IEconomyQueryPort>(),
+                    r.Resolve<IEntitlementQuery>(),
                     r.Resolve<IConfigService>(),
                     r.Resolve<ILocalizationService>(),
                     r.Resolve<IConsentService>(),
-                    r.Resolve<ICommercialAdService>(),
+                    r.Resolve<IAdService>(),
                     r.Resolve<IPurchaseService>(),
-                    (payload, ct) => cloud.PushWithCasAsync(payload, CloudConflictStrategy.PreferLocalOverwrite, ct),
+                    r.Resolve<ICloudSaveService>(),
                     r.Resolve<IRedDotService>(),
                     msg => Debug.Log($"[Toast] {msg}"),
                     gm);
@@ -107,7 +104,6 @@ namespace Game.Bootstrap
         private readonly ISaveService _save;
         private readonly IConfigService _config;
         private readonly ILocalizationService _loc;
-        private readonly IAdService _ads;
         private readonly UIService _ui;
         private readonly OrbitMergeUseCase _useCase;
         private readonly OrbitMergeHudPresenter _hudPresenter;
@@ -124,7 +120,6 @@ namespace Game.Bootstrap
             ISaveService save,
             IConfigService config,
             ILocalizationService loc,
-            IAdService ads,
             UIService ui,
             OrbitMergeUseCase useCase,
             OrbitMergeHudPresenter hudPresenter,
@@ -136,7 +131,6 @@ namespace Game.Bootstrap
             _save = save;
             _config = config;
             _loc = loc;
-            _ads = ads;
             _ui = ui;
             _useCase = useCase;
             _hudPresenter = hudPresenter;
@@ -164,12 +158,6 @@ namespace Game.Bootstrap
             _save.LoadForCurrentSession();
 
             await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, ct);
-
-            if (_ads is CommercialAdService adSvc)
-            {
-                adSvc.TutorialCompleted = true;
-                adSvc.CurrentPlayerLevel = 5;
-            }
 
             if (_uiRoot != null) _ui.BindUnityHost(_uiRoot);
             if (_hudView != null) _hudPresenter.AttachView(_hudView);

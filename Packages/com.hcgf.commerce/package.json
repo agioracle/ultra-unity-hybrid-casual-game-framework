@@ -1,7 +1,0 @@
-{
-  "name": "com.hcgf.commerce",
-  "version": "1.0.0",
-  "displayName": "HCGF Commerce & Cloud Suite",
-  "description": "Optional monetization & online package: privacy consent, trusted clock, 7-step explainable ads & frozen quotes, dual-protocol IAP, durable entitlements, account/cloud CAS sync, and BFF client.",
-  "unity": "2022.3"
-}

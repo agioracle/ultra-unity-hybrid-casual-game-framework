@@ -14,7 +14,7 @@
 | `HCGF.Kit.Rewind` 1,000 次录制/回溯/Seek GC 分配 | **0 bytes** | 0 B/op | PASS | `HCGF.FitnessAndConsumers.Tests` |
 | **真实磁盘 `FileBucketStore`（`fsync` + 原子 `File.Replace`）** `HotProgress` A/B CRC32 落盘 | **P95 ~5.3 ms / P99 ~5.5 ms** | 真机落盘安全区间 | PASS | `HCGF.FitnessAndConsumers.Tests` |
 | 真实 `.NET 8.0` Luban 4.12.0 Excel 导表 + 真实 `--check` 漂移检测 | **~110 ms** | < 3 s | PASS | `HCGF.Engine.Tests` |
-| 真实 Go+Gin+SQLite BFF 子进程 HTTP Loopback（`/v1/time` + 分桶云存档 + IAP + 游客迁移） | **PASS (`-race`)** | 0 竞态/0 失败 | PASS | `HCGF.Commerce.Tests` + `go test -race` |
+| 真实 Go+Gin+SQLite BFF 子进程 HTTP Loopback（`/v1/time` + 分桶云存档 + IAP + 游客迁移） | **PASS (`-race`)** | 0 竞态/0 失败 | PASS | `HCGF.Monetization.Tests` + `go test -race` |
 
 ## 2. 模块组合成本对比（Module Cost Report）
 
@@ -22,7 +22,7 @@
 |---|---|---:|---|---|
 | **Minimal (纯离线)** | `hcgf.runtime.core` | 3 (`Kernel`, `Contracts`, `Runtime`) | **0**（零 UI/Audio/Commerce/Kit/Cloud 符号引用） | `L4_MinimalOfflineZeroTax` |
 | **Casual (休闲基线)** | `+ Config, UI, Audio, Feedback` | 7 | 按需 opt-in，零商业/云端税 | `HCGF.Engine.Tests` |
-| **IAA (广告变现)** | `+ com.hcgf.commerce (Ads)` | 8 | IAP/Cloud 动态停用，零游戏规则代码改动 | `ScenarioB_IaaToHybrid` |
+| **IAA (广告变现)** | `+ com.hcgf.monetization (Core + Ads)` | 8 | IAP/Online 物理不编译，零游戏规则代码改动 | `ScenarioB_IaaToHybrid` |
 | **Hybrid (混合变现)** | `+ IAP, Cloud, Economy, 5 LiveOps Kits, Analytics, BFF` | 按需组合 | `Game.Core` 与 `Game.Features` 依赖不变 | `ScenarioB` + `Samples/OrbitMergeFlagship` |
 | **Scenario D (第三方扩展)** | `+ com.acme.hcgf.battlepass` | +1 | 框架与工具 0 行代码修改，安全停用保留历史存档 | `ScenarioD` + `HCGF.FitnessAndConsumers.Tests` |
 

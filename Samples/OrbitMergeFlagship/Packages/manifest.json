@@ -1,7 +1,8 @@
 {
   "dependencies": {
     "com.hcgf.framework": "file:../../../Packages/com.hcgf.framework",
-    "com.hcgf.commerce": "file:../../../Packages/com.hcgf.commerce",
+    "com.hcgf.monetization": "file:../../../Packages/com.hcgf.monetization",
+    "com.hcgf.online": "file:../../../Packages/com.hcgf.online",
     "com.hcgf.algorithms": "file:../../../Packages/com.hcgf.algorithms",
     "com.hcgf.adapter.native": "file:../../../Packages/com.hcgf.adapter.native",
     "com.hcgf.adapter.wechat": "file:../../../Packages/com.hcgf.adapter.wechat",

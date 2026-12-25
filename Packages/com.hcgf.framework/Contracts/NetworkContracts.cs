@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Modules;
+using HCGF.Kernel.Results;
 
 namespace HCGF.Contracts.Network
 {
@@ -35,5 +36,25 @@ namespace HCGF.Contracts.Network
     public interface IPerRequestHeaderHttpService : IHttpService
     {
         UniTask<HttpResponse> GetAsync(string urlOrPath, IReadOnlyDictionary<string, string> headers, bool allowRetry = true, CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// Authenticated per-scope BFF HTTP session transport (Bearer token cache + 401 refresh + server clock anchor).
+    /// Consumed by CloudSave transports and Monetization IAP verification gateways without cross-domain coupling.
+    /// </summary>
+    [HcgfCapability(ProviderCardinality.Single)]
+    public interface IBffHttpClient
+    {
+        UniTask<OperationResult> AuthenticateScopeAsync(string scopeId, string credential = null, CancellationToken ct = default);
+        UniTask<string> EnsureScopeTokenAsync(string scopeId, CancellationToken ct = default);
+        UniTask<long?> FetchServerTimeUtcMsAsync(CancellationToken ct = default);
+        UniTask<HttpResponse> GetAuthenticatedAsync(string scopeId, string path, bool allowRetry = true, CancellationToken ct = default);
+        UniTask<HttpResponse> PostAuthenticatedAsync(
+            string scopeId,
+            string path,
+            string jsonBody,
+            bool allowRetry = false,
+            IReadOnlyDictionary<string, string> extraHeaders = null,
+            CancellationToken ct = default);
     }
 }

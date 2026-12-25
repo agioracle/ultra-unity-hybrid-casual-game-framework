@@ -1,0 +1,20 @@
+{
+  "name": "HCGF.Online.Simulation",
+  "rootNamespace": "HCGF.Online.Simulation",
+  "references": [
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_EDITOR || DEVELOPMENT_BUILD"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

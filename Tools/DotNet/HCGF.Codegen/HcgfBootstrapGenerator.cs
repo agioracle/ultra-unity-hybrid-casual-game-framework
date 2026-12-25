@@ -92,15 +92,18 @@ namespace HCGF.Codegen
                         if ((platforms & activePlatformMask) != 0)
                             modules.Add(new ModuleInfo(id, order, manifestFullName, reqs, provs));
                     }
-                    else if (name == ProviderDescAttr && attr.ConstructorArguments.Length == 5)
+                    else if (name == ProviderDescAttr && attr.ConstructorArguments.Length >= 5)
                     {
                         var contract = attr.ConstructorArguments[0].Value as INamedTypeSymbol;
                         var id = attr.ConstructorArguments[1].Value as string ?? string.Empty;
                         var kind = Convert.ToInt32(attr.ConstructorArguments[2].Value);
                         var platforms = Convert.ToInt32(attr.ConstructorArguments[3].Value);
                         var order = Convert.ToInt32(attr.ConstructorArguments[4].Value);
+                        var reqs = attr.ConstructorArguments.Length >= 6
+                            ? ExtractTypeList(attr.ConstructorArguments[5])
+                            : new List<INamedTypeSymbol>();
                         if (contract != null)
-                            providers.Add(new ProviderInfo(contract, id, kind, platforms, order, manifestFullName));
+                            providers.Add(new ProviderInfo(contract, id, kind, platforms, order, manifestFullName, reqs));
                     }
                 }
             }
@@ -274,7 +277,7 @@ namespace HCGF.Codegen
                 }
             }
 
-            // 4. Verify required capabilities (HCGF006)
+            // 4. Verify required capabilities for both active modules AND winning providers (HCGF006)
             foreach (var m in modules)
             {
                 foreach (var req in m.RequiredCapabilities)
@@ -286,6 +289,23 @@ namespace HCGF.Codegen
                             DiagnosticDescriptors.MissingRequiredCapability,
                             Location.None,
                             m.Id,
+                            req.ToDisplayString(),
+                            platformName));
+                    }
+                }
+            }
+
+            foreach (var p in winningProviders)
+            {
+                foreach (var req in p.RequiredCapabilities)
+                {
+                    var reqKey = req.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    if (!satisfiedCapabilities.Contains(reqKey))
+                    {
+                        spc.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.MissingRequiredCapability,
+                            Location.None,
+                            p.Id,
                             req.ToDisplayString(),
                             platformName));
                     }
@@ -546,8 +566,9 @@ namespace HCGF.Codegen
             public int Platforms { get; }
             public int Order { get; }
             public string ManifestType { get; }
+            public List<INamedTypeSymbol> RequiredCapabilities { get; }
 
-            public ProviderInfo(INamedTypeSymbol contract, string id, int kind, int platforms, int order, string manifestType)
+            public ProviderInfo(INamedTypeSymbol contract, string id, int kind, int platforms, int order, string manifestType, List<INamedTypeSymbol> reqs = null)
             {
                 Contract = contract;
                 Id = id;
@@ -555,6 +576,7 @@ namespace HCGF.Codegen
                 Platforms = platforms;
                 Order = order;
                 ManifestType = manifestType;
+                RequiredCapabilities = reqs ?? new List<INamedTypeSymbol>();
             }
         }
     }

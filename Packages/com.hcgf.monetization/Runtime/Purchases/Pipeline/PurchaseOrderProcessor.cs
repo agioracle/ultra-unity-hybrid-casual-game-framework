@@ -1,0 +1,144 @@
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Analytics;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Save;
+using HCGF.Kernel.Identity;
+using HCGF.Kernel.Results;
+using HCGF.Monetization.Core.Entitlements;
+using HCGF.Monetization.Core.Fencing;
+using HCGF.Monetization.Core.Fulfillment;
+using HCGF.Monetization.Core.Revenue;
+using HCGF.Monetization.Purchases.Ledger;
+
+namespace HCGF.Monetization.Purchases.Pipeline
+{
+    /// <summary>
+    /// Focused post-checkout order verification, fulfillment, confirm-only acknowledgement, and attribution processor:
+    ///   StorePending -> Verified -> Fulfilled -> Confirmed -> Completed
+    /// Enforces confirm-only retries: once Verified &amp; Fulfilled are persisted, retries NEVER re-verify or re-grant.
+    /// </summary>
+    public sealed class PurchaseOrderProcessor
+    {
+        private readonly IPurchaseChannel _channel;
+        private readonly IPurchaseVerificationGateway _gateway;
+        private readonly ISaveService _save;
+        private readonly PendingOrderLedgerModel _orders;
+        private readonly EntitlementService _entitlements;
+        private readonly MonetizationFulfillmentService _fulfillment;
+        private readonly MonetizationTransactionGuard _guard;
+        private readonly RevenueAttributionBridge _revenueBridge;
+        private readonly IOperationTracer _tracer;
+
+        public PurchaseOrderProcessor(
+            IPurchaseChannel channel,
+            IPurchaseVerificationGateway gateway,
+            ISaveService save,
+            PendingOrderLedgerModel orders,
+            EntitlementService entitlements,
+            MonetizationFulfillmentService fulfillment,
+            MonetizationTransactionGuard guard = null,
+            RevenueAttributionBridge revenueBridge = null,
+            IOperationTracer tracer = null)
+        {
+            _channel = channel ?? throw new ArgumentNullException(nameof(channel));
+            _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+            _save = save ?? throw new ArgumentNullException(nameof(save));
+            _orders = orders ?? throw new ArgumentNullException(nameof(orders));
+            _entitlements = entitlements ?? throw new ArgumentNullException(nameof(entitlements));
+            _fulfillment = fulfillment ?? throw new ArgumentNullException(nameof(fulfillment));
+            _guard = guard ?? new MonetizationTransactionGuard();
+            _revenueBridge = revenueBridge;
+            _tracer = tracer;
+        }
+
+        public async UniTask<OperationResult> ProcessAsync(PendingPurchaseOrder order, PlayerSessionSnapshot ownerSnapshot, CancellationToken txCt)
+        {
+            var opId = OperationId.Compose("iap", order.OrderId);
+
+            // Confirm-only retry barrier: if already verified & fulfilled, skip directly to store acknowledge!
+            if (!order.Verified && order.State < PurchaseOrderState.Fulfilled)
+            {
+                var verifyRes = order.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll
+                    ? await _gateway.PollOrderStatusAsync(order.OwnerStorageId, order.OrderId, txCt)
+                    : await _gateway.VerifyReceiptAsync(order.OwnerStorageId, order.OrderId, order.ProductId, order.StoreId, order.StoreToken, txCt);
+
+                if (!verifyRes.Succeeded)
+                {
+                    if (verifyRes.Status == OperationStatus.Rejected && _guard.IsOwnerStillCurrent(in ownerSnapshot))
+                    {
+                        var receiptTag = verifyRes.Receipt;
+                        order.State = string.Equals(receiptTag, "order_refunded", StringComparison.OrdinalIgnoreCase)
+                            ? PurchaseOrderState.Refunded
+                            : PurchaseOrderState.Cancelled;
+                        order.Acknowledged = true;
+                        PersistOrder(order);
+                        _tracer?.Record(opId, "order_terminated", verifyRes.Reason.ToString());
+                    }
+                    return verifyRes.WithoutValue();
+                }
+
+                if (!_guard.IsOwnerStillCurrent(in ownerSnapshot))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
+
+                var grant = verifyRes.Value;
+                if (grant.IsPendingServerPush)
+                    return OperationResult.PendingRecovery(ErrorCode.NotReady, order.OrderId);
+
+                order.State = PurchaseOrderState.Verified;
+                order.PriceUsd = grant.PriceUsd;
+                order.CurrencyCode = string.IsNullOrEmpty(grant.CurrencyCode) ? "USD" : grant.CurrencyCode;
+                _tracer?.Record(opId, "verified", order.ProductId);
+
+                if (!string.IsNullOrWhiteSpace(grant.EntitlementId))
+                {
+                    var entRes = _entitlements.Grant(grant.EntitlementId);
+                    if (!entRes.Succeeded) return entRes;
+                }
+
+                if (grant.Rewards != null && grant.Rewards.Items.Count > 0)
+                {
+                    var fulfillRes = await _fulfillment.FulfillRewardAsync(opId, "iap:" + order.ProductId, grant.Rewards, txCt);
+                    if (!fulfillRes.Succeeded) return fulfillRes;
+                    if (!_guard.IsOwnerStillCurrent(in ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
+                }
+
+                // Persist Fulfilled & Verified BEFORE AcknowledgeOrConsumeAsync so retries stay confirm-only
+                order.Verified = true;
+                order.State = PurchaseOrderState.Fulfilled;
+                var fulfilledCommit = PersistOrder(order);
+                if (!fulfilledCommit.Succeeded) return fulfilledCommit.ToOperationResult(order.OrderId);
+                _tracer?.Record(opId, "fulfilled", order.ProductId);
+            }
+
+            if (!string.IsNullOrEmpty(order.StoreToken))
+            {
+                var ack = await _channel.AcknowledgeOrConsumeAsync(order.StoreToken, txCt);
+                if (!ack.Succeeded) return ack;
+                if (!_guard.IsOwnerStillCurrent(in ownerSnapshot))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
+            }
+
+            order.State = PurchaseOrderState.Confirmed;
+            _tracer?.Record(opId, "confirmed", order.OrderId);
+
+            order.Acknowledged = true;
+            order.State = PurchaseOrderState.Completed;
+            PersistOrder(order);
+
+            _revenueBridge?.ReportPurchaseRevenue(order.ProductId, order.PriceUsd, order.CurrencyCode ?? "USD", order.OrderId);
+            _tracer?.Record(opId, "order_completed", order.ProductId);
+            return OperationResult.Completed(order.OrderId);
+        }
+
+        public SaveCommitResult PersistOrder(PendingPurchaseOrder order)
+        {
+            using var batch = _save.BeginBatch(SaveBucket.CommercialLedger);
+            _orders.Upsert(batch, order);
+            return _save.Commit(batch);
+        }
+    }
+}

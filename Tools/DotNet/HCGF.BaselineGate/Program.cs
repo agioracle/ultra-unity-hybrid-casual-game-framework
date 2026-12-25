@@ -46,7 +46,8 @@ namespace HCGF.BaselineGate
         private static readonly string[] ExpectedPackages =
         {
             "com.hcgf.framework",
-            "com.hcgf.commerce",
+            "com.hcgf.monetization",
+            "com.hcgf.online",
             "com.hcgf.algorithms",
             "com.hcgf.adapter.native",
             "com.hcgf.adapter.wechat",
@@ -208,7 +209,9 @@ namespace HCGF.BaselineGate
                 // All optional packages and framework Modules/* MUST be autoReferenced: false
                 var isOptional =
                     rel.StartsWith("Packages/com.hcgf.framework/Modules/", StringComparison.Ordinal) ||
-                    rel.StartsWith("Packages/com.hcgf.commerce/", StringComparison.Ordinal) ||
+                    rel.StartsWith("Packages/com.hcgf.monetization/", StringComparison.Ordinal) ||
+                    rel.StartsWith("Packages/com.hcgf.online/", StringComparison.Ordinal) ||
+                    rel.StartsWith("Packages/com.hcgf.algorithms/", StringComparison.Ordinal) ||
                     rel.StartsWith("Packages/com.hcgf.kits.", StringComparison.Ordinal) ||
                     rel.StartsWith("Packages/com.hcgf.adapter.", StringComparison.Ordinal);
 
@@ -217,6 +220,27 @@ namespace HCGF.BaselineGate
                 if (isOptional && !isTest && autoRef && !RequiredCoreAssemblies.Contains(name, StringComparer.Ordinal))
                 {
                     errors.Add($"Optional assembly '{name}' ({rel}) MUST set \"autoReferenced\": false.");
+                }
+
+                // Monetization sub-domain physical isolation: Ads, Purchases, Opportunities must NEVER cross-reference each other!
+                if (rel.StartsWith("Packages/com.hcgf.monetization/", StringComparison.Ordinal) && !isTest)
+                {
+                    if (!noEngine)
+                        errors.Add($"Monetization assembly '{name}' ({rel}) must set \"noEngineReferences\": true.");
+                    if (name == "HCGF.Monetization.Ads" && (refs.Contains("HCGF.Monetization.Purchases") || refs.Contains("HCGF.Monetization.Opportunities")))
+                        errors.Add($"HCGF.Monetization.Ads must not reference Purchases or Opportunities ({rel}).");
+                    if (name == "HCGF.Monetization.Purchases" && (refs.Contains("HCGF.Monetization.Ads") || refs.Contains("HCGF.Monetization.Opportunities")))
+                        errors.Add($"HCGF.Monetization.Purchases must not reference Ads or Opportunities ({rel}).");
+                    if (name == "HCGF.Monetization.Opportunities" && (refs.Contains("HCGF.Monetization.Core") || refs.Contains("HCGF.Monetization.Ads") || refs.Contains("HCGF.Monetization.Purchases")))
+                        errors.Add($"HCGF.Monetization.Opportunities must depend strictly on HCGF.Contracts ({rel}).");
+                }
+
+                if (rel.StartsWith("Packages/com.hcgf.online/", StringComparison.Ordinal) && !isTest)
+                {
+                    if (!noEngine)
+                        errors.Add($"Online assembly '{name}' ({rel}) must set \"noEngineReferences\": true.");
+                    if (refs.Any(r => r.StartsWith("HCGF.Monetization", StringComparison.Ordinal)))
+                        errors.Add($"Online assembly '{name}' ({rel}) must not reference Monetization assemblies.");
                 }
 
                 // All Kits MUST be pure C# and have 0 kit-to-kit compile coupling
@@ -248,7 +272,7 @@ namespace HCGF.BaselineGate
                     var text = File.ReadAllText(cs);
                     if (Regex.IsMatch(text, @"\bvoid\s+OnGUI\s*\("))
                         errors.Add($"OnGUI() is forbidden in feature script '{rel}' (must use uGUI Passive MVP).");
-                    if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|CommercialAdService|CommercialPurchaseService|AdService|PurchaseService|FileBucketStore)\s*\("))
+                    if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|InterstitialAdService|RewardedAdService|PurchaseService|AdService|FileBucketStore)\s*\("))
                         errors.Add($"Composition root bypass (manual 'new' of framework service) in '{rel}'.");
                 }
             }
@@ -266,7 +290,7 @@ namespace HCGF.BaselineGate
                     if (norm.EndsWith("LifetimeScope.cs", StringComparison.OrdinalIgnoreCase)) continue;
                     var rel = ToRepoRelative(cs);
                     var text = File.ReadAllText(cs);
-                    if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|CommercialAdService|CommercialPurchaseService|FileBucketStore)\s*\("))
+                    if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|InterstitialAdService|RewardedAdService|PurchaseService|FileBucketStore)\s*\("))
                         errors.Add($"Composition root bypass in sample script '{rel}' (wire services via HcgfGeneratedBootstrap + LifetimeScope).");
                 }
             }

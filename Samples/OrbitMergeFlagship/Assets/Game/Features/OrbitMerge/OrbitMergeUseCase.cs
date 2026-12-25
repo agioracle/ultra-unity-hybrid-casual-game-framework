@@ -4,10 +4,12 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using Game.Core;
 using Game.Core.Configs.Generated;
-using HCGF.Contracts.Commerce;
+using HCGF.Contracts.CloudSave;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
+using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
 using HCGF.Kernel.Identity;
@@ -97,7 +99,7 @@ namespace Game.Features.OrbitMerge
     }
 
     /// <summary>
-    /// L1 Flagship UseCase depending strictly on Game.Core + HCGF.Contracts (zero Runtime/VContainer/Commerce concrete types).
+    /// L1 Flagship UseCase depending strictly on Game.Core + HCGF.Contracts (zero Runtime/VContainer/Monetization/Online concrete types).
     /// Exposes an R3 ReadOnlyReactiveProperty&lt;OrbitMergeHudState&gt; for Passive MVP UI projection.
     /// </summary>
     public sealed class OrbitMergeUseCase : IDisposable
@@ -107,16 +109,14 @@ namespace Game.Features.OrbitMerge
         private readonly ISaveService _save;
         private readonly ILocalClaimLedger _claims;
         private readonly IRewardFulfillmentPort _fulfillment;
-        private readonly Func<string, long> _getCoins;
-        private readonly Func<string, long> _getPaidGems;
-        private readonly Func<string, bool> _hasEntitlement;
-        private readonly Action<ConsentState> _applyConsent;
+        private readonly IEconomyQueryPort _economy;
+        private readonly IEntitlementQuery _entitlements;
         private readonly IConfigService _config;
         private readonly ILocalizationService _loc;
         private readonly IConsentService _consent;
-        private readonly ICommercialAdService _ads;
+        private readonly IAdService _ads;
         private readonly IPurchaseService _purchases;
-        private readonly Func<string, CancellationToken, UniTask<OperationResult<long>>> _pushCloudCas;
+        private readonly ICloudSaveService _cloud;
         private readonly IRedDotService _redDots;
         private readonly Action<string> _showToast;
         private readonly IDisposable _gmReg;
@@ -131,16 +131,14 @@ namespace Game.Features.OrbitMerge
             ISaveService save,
             ILocalClaimLedger claims,
             IRewardFulfillmentPort fulfillment,
-            Func<string, long> getCoins,
-            Func<string, long> getPaidGems,
-            Func<string, bool> hasEntitlement,
-            Action<ConsentState> applyConsent,
+            IEconomyQueryPort economy,
+            IEntitlementQuery entitlements,
             IConfigService config,
             ILocalizationService loc,
             IConsentService consent,
-            ICommercialAdService ads,
+            IAdService ads,
             IPurchaseService purchases,
-            Func<string, CancellationToken, UniTask<OperationResult<long>>> pushCloudCas,
+            ICloudSaveService cloud,
             IRedDotService redDots,
             Action<string> showToast = null,
             IDebugCommandRegistry debugCommands = null)
@@ -149,16 +147,14 @@ namespace Game.Features.OrbitMerge
             _save = save ?? throw new ArgumentNullException(nameof(save));
             _claims = claims ?? throw new ArgumentNullException(nameof(claims));
             _fulfillment = fulfillment;
-            _getCoins = getCoins;
-            _getPaidGems = getPaidGems;
-            _hasEntitlement = hasEntitlement;
-            _applyConsent = applyConsent;
+            _economy = economy;
+            _entitlements = entitlements;
             _config = config;
             _loc = loc;
             _consent = consent;
             _ads = ads;
             _purchases = purchases;
-            _pushCloudCas = pushCloudCas;
+            _cloud = cloud;
             _redDots = redDots;
             _showToast = showToast;
 
@@ -216,21 +212,23 @@ namespace Game.Features.OrbitMerge
 
         public void GrantPrivacyConsent(bool personalized)
         {
-            _applyConsent?.Invoke(personalized ? ConsentState.GrantedPersonalized : ConsentState.GrantedNonPersonalized);
+            _consent?.ApplyDecision(personalized ? ConsentState.GrantedPersonalized : ConsentState.GrantedNonPersonalized);
             PublishState(personalized ? "Consent: Personalized" : "Consent: Non-Personalized");
         }
 
         public async UniTask<OperationResult> WatchRewardedDoubleCoinsAsync(CancellationToken ct = default)
         {
             var opId = OperationId.Compose("rv", Guid.NewGuid().ToString("N"));
-            var res = await _ads.ShowQuotedRewardedAsync("rv_bonus", opId, "coins", 100, multiplierPercent: 200, extraAmount: 0, ct: ct);
+            var req = RewardedAdRequest.Single("rv_bonus", opId, "coins", 100, multiplierPercent: 200, extraAmount: 0);
+            var res = await _ads.Rewarded.ShowQuotedAsync(req, ct);
             PublishState(res.Succeeded ? "Rewarded Ad +200 Coins!" : $"Rewarded Ad: {res.Status} ({res.Reason})");
             return res;
         }
 
         public async UniTask<OperationResult> TryInterstitialAsync(CancellationToken ct = default)
         {
-            var res = await _ads.TryShowInterstitialAsync("level_end", "inter_end", ct);
+            var ctx = new AdPlacementContext("level_end", "inter_end");
+            var res = await _ads.Interstitial.TryShowAsync(ctx, ct);
             PublishState(res.Succeeded ? "Interstitial shown" : $"Interstitial suppressed: {res.Reason}");
             return res;
         }
@@ -245,8 +243,8 @@ namespace Game.Features.OrbitMerge
         public async UniTask<OperationResult<long>> SyncCloudAsync(CancellationToken ct = default)
         {
             var payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"score={_board.Score};merges={_board.TotalMerges}"));
-            var res = _pushCloudCas != null
-                ? await _pushCloudCas(payload, ct)
+            var res = _cloud != null
+                ? await _cloud.PushWithCasAsync(payload, CloudConflictStrategy.PreferLocalOverwrite, ct)
                 : OperationResult<long>.Unavailable(ErrorCode.NotReady);
             PublishState(res.Succeeded ? $"Cloud synced v{res.Value}" : $"Cloud sync: {res.Reason}");
             return res;
@@ -296,9 +294,9 @@ namespace Game.Features.OrbitMerge
                 title: "Orbit Merge — " + title,
                 score: _board.Score,
                 targetScore: targetScore,
-                coins: _getCoins != null ? _getCoins("coins") : 0,
-                paidGems: _getPaidGems != null ? _getPaidGems("gems") : 0,
-                hasNoAds: _hasEntitlement != null && _hasEntitlement("no_ads"),
+                coins: _economy != null ? _economy.GetTotal("coins") : 0,
+                paidGems: _economy != null ? _economy.GetBalance("gems").Paid : 0,
+                hasNoAds: _entitlements != null && _entitlements.HasEntitlement("no_ads"),
                 consentGranted: _consent != null && _consent.AllowsThirdPartySdks,
                 canUndo: _board.CanUndo,
                 language: _loc?.CurrentLanguage ?? "en",

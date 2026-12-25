@@ -32,6 +32,7 @@ namespace HCGF.Tooling.Core
         public string Kind { get; }
         public string Platforms { get; }
         public string SourcePath { get; }
+        public List<string> Requires { get; } = new List<string>();
 
         public ScannedProviderInfo(string contractName, string providerId, string kind, string sourcePath, string contractFullName = null, string platforms = "All")
         {
@@ -153,7 +154,16 @@ namespace HCGF.Tooling.Core
                     if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(contract) && seen.Add(contract + "|" + id))
                     {
                         var full = ResolveFullTypeName(contract, fileUsings, fileNamespaces, typeIndex);
-                        results.Add(new ScannedProviderInfo(contract, id, kind, rel, full, plats));
+                        var info = new ScannedProviderInfo(contract, id, kind, rel, full, plats);
+
+                        var blockStart = Math.Max(text.LastIndexOf('{', hit.Index), text.LastIndexOf('}', hit.Index));
+                        blockStart = blockStart >= 0 ? blockStart + 1 : 0;
+                        var classIdx = text.IndexOf(" class ", hit.EndIndex, StringComparison.Ordinal);
+                        var blockEnd = classIdx > hit.EndIndex ? classIdx : Math.Min(text.Length, hit.EndIndex + 1200);
+                        var slice = text.Substring(blockStart, blockEnd - blockStart);
+                        foreach (Match r in ReqRegex.Matches(slice)) info.Requires.Add(r.Groups[1].Value.Trim());
+
+                        results.Add(info);
                     }
                 }
             }

@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Privacy;
 
 namespace HCGF.Runtime.Bootstrap
 {

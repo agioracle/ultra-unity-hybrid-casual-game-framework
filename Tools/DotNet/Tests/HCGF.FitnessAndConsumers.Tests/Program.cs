@@ -6,34 +6,43 @@ using System.Threading;
 using Acme.BattlePass;
 using Cysharp.Threading.Tasks;
 using Game.Core;
-using HCGF.Commerce.Ads;
-using HCGF.Commerce.Cloud;
-using HCGF.Commerce.Consent;
-using HCGF.Commerce.Opportunities;
-using HCGF.Commerce.Purchases;
 using HCGF.Config;
-using HCGF.Contracts.Commerce;
+using HCGF.Contracts.CloudSave;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Privacy;
 using Game.Features.BattlePass;
 using Game.Features.CheckIn;
 using Game.Features.LimitedEvent;
 using Game.Features.Offer;
 using Game.Features.Quest;
 using HCGF.Algorithms.UtilityAI;
-using HCGF.Commerce.Economy;
 using HCGF.Contracts.Save;
 using HCGF.Debug;
+using HCGF.Economy;
 using HCGF.Kernel.Collections;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
+using HCGF.Monetization.Ads.Formats;
+using HCGF.Monetization.Ads.Ledger;
+using HCGF.Monetization.Ads.Policy;
+using HCGF.Monetization.Ads.Presentation;
+using HCGF.Monetization.Core.Entitlements;
+using HCGF.Monetization.Core.Fencing;
+using HCGF.Monetization.Core.Fulfillment;
+using HCGF.Monetization.Purchases.Ledger;
+using HCGF.Monetization.Purchases.Pipeline;
+using HCGF.Monetization.Purchases.Services;
+using HCGF.Online.CloudSave;
 using HCGF.Runtime.Bootstrap;
 using HCGF.Runtime.Commands;
 using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Lifecycle;
+using HCGF.Runtime.Privacy;
 using HCGF.Runtime.Save;
 using HCGF.Tooling.Core;
 using HCGF.Tooling.Core.ConfigPipeline;
@@ -320,7 +329,7 @@ namespace HCGF.FitnessAndConsumers.Tests
 
                 var consentPrefs = new ConsentPrefsModel();
                 var claims = new LocalClaimLedgerModel();
-                var pending = new CommercialPendingGrantsModel();
+                var pending = new PendingFulfillmentLedgerModel();
                 var quotes = new FrozenQuoteLedgerModel();
                 var orders = new PendingOrderLedgerModel();
                 var ents = new EntitlementLedgerModel();
@@ -333,16 +342,23 @@ namespace HCGF.FitnessAndConsumers.Tests
                 var consent = new LocalConsentService(consentPrefs, save);
                 consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
                 var fulfill = new EconomyFulfillmentPort(inv, clock);
-                var reconciler = new TwoPhaseCommercialReconciler(save, pending, claims, fulfill);
-                var ads = new CommercialAdService(new SampleAdProvider(), save, claims, quotes, ents, consent: consent, clock: clock, fulfillment: fulfill);
-                var iap = new CommercialPurchaseService(new SamplePurchaseChannel(), new SampleBffClient(), session, save, orders, ents, reconciler);
+                var monFulfill = new MonetizationFulfillmentService(save, pending, claims, fulfill);
+                var entSvc = new EntitlementService(save, ents);
+                var adPres = new AdPresentationCoordinator(new SampleAdProvider(), consent);
+                var adFreq = new AdFrequencyTracker(save, null, clock, session);
+                var rvSvc = new RewardedAdService(adPres, save, claims, quotes, monFulfill, adFreq);
+                var chan = new SamplePurchaseChannel();
+                var gw = new SampleVerificationGateway();
+                var proc = new PurchaseOrderProcessor(chan, gw, save, orders, entSvc, monFulfill);
+                var iap = new PurchaseService(chan, gw, session, save, orders, proc, entSvc, monFulfill);
                 var checkIn = new CheckInService(ciM, save, claims, clock, fulfill);
                 var quest = new QuestService(qM, save, claims, fulfill, clock);
 
-                // Shared LiveOps + Genre Loop + Shared Commerce
+                // Shared LiveOps + Genre Loop + Shared Monetization
                 Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 50), OperationId.Compose("ci", genreId)).Succeeded, genreId + " checkin failed");
                 playGenreLoop(save, claims, fulfill, quest);
-                Assert(ads.ShowQuotedRewardedAsync("rv_double", OperationId.Compose("rv", genreId), "coins", 100).GetAwaiter().GetResult().Succeeded, genreId + " rv failed");
+                var rvReq = RewardedAdRequest.Single("rv_double", OperationId.Compose("rv", genreId), "coins", 100);
+                Assert(rvSvc.ShowQuotedAsync(rvReq).GetAwaiter().GetResult().Succeeded, genreId + " rv failed");
                 Assert(iap.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().Succeeded, genreId + " iap failed");
 
                 return (inv.GetTotal("coins"), inv.GetBalance("gems").Paid, ents.HasEntitlement("no_ads"));
@@ -466,7 +482,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("tx_p1")), true);
             var claims = new LocalClaimLedgerModel();
             var quotes = new FrozenQuoteLedgerModel();
-            var pendingGrants = new CommercialPendingGrantsModel();
+            var pendingGrants = new PendingFulfillmentLedgerModel();
             var orders = new PendingOrderLedgerModel();
             var ents = new EntitlementLedgerModel();
             var inv = new DualLedgerInventoryModel();
@@ -477,19 +493,26 @@ namespace HCGF.FitnessAndConsumers.Tests
             var consent = new LocalConsentService(consentPrefs, save);
             consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
             var fulfill = new EconomyFulfillmentPort(inv, clock);
-            var reconciler = new TwoPhaseCommercialReconciler(save, pendingGrants, claims, fulfill);
+            var monFulfill = new MonetizationFulfillmentService(save, pendingGrants, claims, fulfill);
+            var entSvc = new EntitlementService(save, ents);
+            var guard = new MonetizationTransactionGuard(scopes, session);
 
             // Simulate UI Window closing mid-async ad AND mid-async purchase!
             var uiCts = new CancellationTokenSource();
             var delayedAd = new MidFlightCancellingAdProvider(uiCts);
-            var ads = new CommercialAdService(delayedAd, save, claims, quotes, ents, consent: consent, clock: clock, fulfillment: fulfill, scopes: scopes);
-            var adRes = ads.ShowQuotedRewardedAsync("rv_mid", OperationId.Compose("rv", "mid1"), "coins", 200, 100, 0, uiCts.Token).GetAwaiter().GetResult();
+            var adPres = new AdPresentationCoordinator(delayedAd, consent, guard: guard);
+            var adFreq = new AdFrequencyTracker(save, null, clock, session);
+            var rvSvc = new RewardedAdService(adPres, save, claims, quotes, monFulfill, adFreq);
+            var rvReq = RewardedAdRequest.Single("rv_mid", OperationId.Compose("rv", "mid1"), "coins", 200);
+            var adRes = rvSvc.ShowQuotedAsync(rvReq, uiCts.Token).GetAwaiter().GetResult();
             Assert(uiCts.IsCancellationRequested && adRes.Succeeded && inv.GetTotal("coins") == 200,
                 "Closing UI Window mid-ad must NOT cancel commercial rewarded fulfillment!");
 
             var uiCts2 = new CancellationTokenSource();
             var delayedIap = new MidFlightCancellingPurchaseChannel(uiCts2);
-            var purchases = new CommercialPurchaseService(delayedIap, new SampleBffClient(), session, save, orders, ents, reconciler, scopes: scopes);
+            var gw = new SampleVerificationGateway();
+            var proc = new PurchaseOrderProcessor(delayedIap, gw, save, orders, entSvc, monFulfill, guard);
+            var purchases = new PurchaseService(delayedIap, gw, session, save, orders, proc, entSvc, monFulfill, guard);
             var iapRes = purchases.PurchaseAsync("no_ads_pack", uiCts2.Token).GetAwaiter().GetResult();
             Assert(uiCts2.IsCancellationRequested && iapRes.Succeeded && ents.HasEntitlement("no_ads") && inv.GetBalance("gems").Paid == 100,
                 "Closing UI Window mid-purchase must NOT cancel commercial IAP settlement!");
@@ -502,7 +525,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             var session = new PlayerSessionService();
             session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("ack_p1")), true);
             var claims = new LocalClaimLedgerModel();
-            var pendingGrants = new CommercialPendingGrantsModel();
+            var pendingGrants = new PendingFulfillmentLedgerModel();
             var orders = new PendingOrderLedgerModel();
             var ents = new EntitlementLedgerModel();
             var inv = new DualLedgerInventoryModel();
@@ -510,20 +533,22 @@ namespace HCGF.FitnessAndConsumers.Tests
             save.LoadForCurrentSession();
 
             var fulfill = new EconomyFulfillmentPort(inv, clock);
-            var reconciler = new TwoPhaseCommercialReconciler(save, pendingGrants, claims, fulfill);
+            var monFulfill = new MonetizationFulfillmentService(save, pendingGrants, claims, fulfill);
+            var entSvc = new EntitlementService(save, ents);
             var flakyAckChannel = new FailFirstAckChannel();
-            var countingBff = new CountingBffClient();
+            var countingGw = new CountingVerificationGateway();
+            var proc = new PurchaseOrderProcessor(flakyAckChannel, countingGw, save, orders, entSvc, monFulfill);
 
-            var svc = new CommercialPurchaseService(flakyAckChannel, countingBff, session, save, orders, ents, reconciler);
+            var svc = new PurchaseService(flakyAckChannel, countingGw, session, save, orders, proc, entSvc, monFulfill);
             var r1 = svc.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult();
             Assert(r1.IsPendingRecovery, "First purchase with failed ack must return PendingRecovery");
-            Assert(countingBff.VerifyCalls == 1 && inv.GetBalance("gems").Paid == 100 && ents.HasEntitlement("no_ads"),
+            Assert(countingGw.VerifyCalls == 1 && inv.GetBalance("gems").Paid == 100 && ents.HasEntitlement("no_ads"),
                 "Reward/entitlement should already be persisted after verify before ack");
 
             // RecoverPendingAsync retries ONLY AcknowledgeOrConsumeAsync -> MUST NOT re-verify or double-grant!
             var rec = svc.RecoverPendingAsync().GetAwaiter().GetResult();
             Assert(rec.Succeeded, "Ack recovery failed");
-            Assert(countingBff.VerifyCalls == 1, $"Expected exactly 1 BFF verify call across ack retry, got {countingBff.VerifyCalls}!");
+            Assert(countingGw.VerifyCalls == 1, $"Expected exactly 1 BFF verify call across ack retry, got {countingGw.VerifyCalls}!");
             Assert(inv.GetBalance("gems").Paid == 100, $"Expected 100 paid gems (no double grant), got {inv.GetBalance("gems").Paid}!");
             Assert(flakyAckChannel.AckCalls == 2, "Expected second ack attempt to succeed");
         }
@@ -546,7 +571,8 @@ namespace HCGF.FitnessAndConsumers.Tests
             }
 
             var transport = new SampleCloudTransport();
-            var cloud = new CloudSyncService(transport, session, localStore: store);
+            var cloud = new CloudSaveSyncService(transport, session);
+            var migration = new GuestAccountMigrationService(transport, session, localStore: store);
 
             // Mode C blocks client overwrite of CommercialLedger
             cloud.Mode = DataAuthorityMode.ModeC_HybridAuthoritative;
@@ -562,7 +588,7 @@ namespace HCGF.FitnessAndConsumers.Tests
 
             // Same-platform Guest -> Authenticated migration migrates local ISaveBucketStore buckets AND tombstones guest!
             session.SignIn(authScope, isAuthenticated: true);
-            var mig = cloud.MigrateGuestAccountAsync(guestScope, authScope, OperationId.Compose("mig", "local77")).GetAwaiter().GetResult();
+            var mig = migration.MigrateGuestAccountAsync(guestScope, authScope, OperationId.Compose("mig", "local77")).GetAwaiter().GetResult();
             Assert(mig.Succeeded, "Same-platform migration failed");
 
             var invAuth = new DualLedgerInventoryModel();
@@ -651,18 +677,18 @@ namespace HCGF.FitnessAndConsumers.Tests
                 Directory.CreateDirectory(Path.Combine(tmp, "Assets/Game/Core"));
                 Directory.CreateDirectory(Path.Combine(tmp, "Assets/Game/Tests/PlayMode"));
                 Directory.CreateDirectory(Path.Combine(tmp, "Packages/com.hcgf.framework/Runtime"));
-                Directory.CreateDirectory(Path.Combine(tmp, "Packages/com.hcgf.commerce/Runtime"));
+                Directory.CreateDirectory(Path.Combine(tmp, "Packages/com.hcgf.monetization/Runtime/Ads"));
 
                 File.WriteAllText(Path.Combine(tmp, "Packages/manifest.json"), "{ \"dependencies\": { \"com.hcgf.framework\": \"1.0.0\" } }");
                 File.WriteAllText(Path.Combine(tmp, "Assets/Game/Core/Game.Core.asmdef"), "{ \"name\": \"Game.Core\", \"noEngineReferences\": true }");
                 File.WriteAllText(Path.Combine(tmp, "Assets/Game/Bootstrap/Game.Bootstrap.asmdef"),
-                    "{ \"name\": \"Game.Bootstrap\", \"references\": [\"HCGF.Runtime\", \"HCGF.Commerce\"] }");
+                    "{ \"name\": \"Game.Bootstrap\", \"references\": [\"HCGF.Runtime\", \"HCGF.Monetization.Ads\"] }");
                 File.WriteAllText(Path.Combine(tmp, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs"),
                     "// <auto-generated by HCGF.Tooling.Core - DO NOT EDIT MANUALLY />\n" +
                     "using HCGF.Contracts.Modules;\n\n" +
                     "[assembly: HcgfBootstrapAssembly]\n\n" +
                     "#if WECHAT_MINIGAME\n[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Platform.IPlatformService), \"hcgf.platform.wechat\")]\n#endif\n");
-                File.WriteAllText(Path.Combine(tmp, "Packages/com.hcgf.commerce/Runtime/Prov.cs"),
+                File.WriteAllText(Path.Combine(tmp, "Packages/com.hcgf.monetization/Runtime/Ads/Prov.cs"),
                     "namespace Demo.Contracts { public interface IDemoAds {} }\n" +
                     "namespace Demo.Providers { using Demo.Contracts; [HcgfProvider(Contract = typeof(IDemoAds), Id = \"demo.ads\", Kind = ProviderKind.Production)] public sealed class P {} }\n");
 
@@ -719,7 +745,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             session.SignIn(scope, true);
 
             var claims = new LocalClaimLedgerModel();
-            var pending = new CommercialPendingGrantsModel();
+            var pending = new PendingFulfillmentLedgerModel();
             var inv = new DualLedgerInventoryModel();
             var polState = new AdPolicyStateModel();
             var quotes = new FrozenQuoteLedgerModel();
@@ -727,32 +753,37 @@ namespace HCGF.FitnessAndConsumers.Tests
                 new ISaveableModel[] { claims, pending, inv, polState, quotes });
             save.LoadForCurrentSession();
 
-            // 1. TwoPhaseCommercialReconciler > 64 entries must NEVER skip entries during pruning!
+            // 1. MonetizationFulfillmentService > 64 entries must NEVER skip entries during pruning!
             var clock = new ManualClock(86_400_000L * 10, 1000);
             var fulfill = new EconomyFulfillmentPort(inv, clock);
-            var reconciler = new TwoPhaseCommercialReconciler(save, pending, claims, fulfill);
+            var reconciler = new MonetizationFulfillmentService(save, pending, claims, fulfill);
             for (var i = 0; i < 70; i++)
-                Assert(reconciler.StageVerifiedLocalRewards(OperationId.Compose("iap", "bulk_" + i), "iap:bulk", RewardSpec.Local("gems", 1)).Succeeded, "Stage failed");
+                Assert(reconciler.StageLocalRewards(OperationId.Compose("iap", "bulk_" + i), "iap:bulk", RewardSpec.PaidLocal("gems", 1)).Succeeded, "Stage failed");
             Assert(reconciler.ReconcileAllPending().Succeeded, "ReconcileAllPending >64 failed");
             Assert(inv.GetBalance("gems").Paid == 70, $"Reconciler skipped entries past prune cap! Expected 70 paid gems, got {inv.GetBalance("gems").Paid}");
 
-            // 3. AdService restart UTC cooldown hydration!
+            // 3. InterstitialAdService restart UTC cooldown hydration!
             var consentPrefs = new ConsentPrefsModel();
             var saveForAd = new ShardedSaveService(store, session, new ISaveableModel[] { consentPrefs, claims, quotes, polState, inv });
             saveForAd.LoadForCurrentSession();
             var adConsent = new LocalConsentService(consentPrefs, saveForAd);
             adConsent.ApplyDecision(ConsentState.GrantedNonPersonalized);
             var adProv = new SampleAdProvider();
-            var ads1 = new CommercialAdService(adProv, saveForAd, claims, quotes, consent: adConsent, clock: clock, fulfillment: fulfill, policyState: polState, session: session);
-            ads1.TutorialCompleted = true;
-            ads1.CurrentPlayerLevel = 10;
-            Assert(ads1.TryShowInterstitialAsync("end", "inter_1").GetAwaiter().GetResult().Succeeded, "Initial interstitial failed");
+            var settings = new AdPolicySettings();
+            var freq1 = new AdFrequencyTracker(saveForAd, polState, clock, session);
+            var pres1 = new AdPresentationCoordinator(adProv, adConsent);
+            var pipe1 = new AdPolicyPipeline(settings, AdPolicyPipeline.CreateDefaultInterstitialRules(settings, freq1, adProv, consent: adConsent), clock: clock);
+            var ads1 = new InterstitialAdService(pipe1, pres1, freq1);
+            var ctx = new AdPlacementContext("end", "inter_1", playerLevel: 10, tutorialCompleted: true);
+            Assert(ads1.TryShowAsync(ctx).GetAwaiter().GetResult().Succeeded, "Initial interstitial failed");
+
             // Cold restart with fresh monotonic clock (0ms) but same UTC clock (+10s < 60s cooldown) -> MUST remain suppressed!
             var restartedClock = new ManualClock(clock.UtcNowMilliseconds + 10_000L, 0L);
-            var ads2 = new CommercialAdService(adProv, saveForAd, claims, quotes, consent: adConsent, clock: restartedClock, fulfillment: fulfill, policyState: polState, session: session);
-            ads2.TutorialCompleted = true;
-            ads2.CurrentPlayerLevel = 10;
-            Assert(!ads2.EvaluateInterstitial("end", "inter_1").Allowed, "Interstitial cooldown did not survive cold restart!");
+            var freq2 = new AdFrequencyTracker(saveForAd, polState, restartedClock, session);
+            var pres2 = new AdPresentationCoordinator(adProv, adConsent);
+            var pipe2 = new AdPolicyPipeline(settings, AdPolicyPipeline.CreateDefaultInterstitialRules(settings, freq2, adProv, consent: adConsent), clock: restartedClock);
+            var ads2 = new InterstitialAdService(pipe2, pres2, freq2);
+            Assert(!ads2.Evaluate(in ctx).Allowed, "Interstitial cooldown did not survive cold restart!");
 
             // 4. ConfigPipelineEngine with "{0}" braces inside JSON strings (ToolingJson!)
             var tmp = Path.Combine(Path.GetTempPath(), "hcgf-json-braces-" + Guid.NewGuid().ToString("N"));
@@ -826,17 +857,17 @@ namespace HCGF.FitnessAndConsumers.Tests
             }
         }
 
-        private sealed class CountingBffClient : IBffPurchaseClient
+        private sealed class CountingVerificationGateway : IPurchaseVerificationGateway
         {
             public int VerifyCalls { get; private set; }
             public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<string>.Completed("ord_1"));
-            public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string tok, CancellationToken ct)
+            public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string storeId, string tok, CancellationToken ct)
             {
                 VerifyCalls++;
                 return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant
                 {
-                    OrderId = oid, EntitlementId = "no_ads", LocalRewards = RewardSpec.Local("gems", 100), PriceUsd = 2.99, CurrencyCode = "USD"
+                    OrderId = oid, EntitlementId = "no_ads", Rewards = RewardSpec.PaidLocal("gems", 100), PriceUsd = 2.99, CurrencyCode = "USD"
                 }));
             }
             public UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string o, string oid, CancellationToken ct)
@@ -862,14 +893,14 @@ namespace HCGF.FitnessAndConsumers.Tests
             public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string tok, CancellationToken ct = default) => UniTask.FromResult(OperationResult.Completed());
         }
 
-        private sealed class SampleBffClient : IBffPurchaseClient
+        private sealed class SampleVerificationGateway : IPurchaseVerificationGateway
         {
             public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<string>.Completed("ord_1"));
-            public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string tok, CancellationToken ct)
+            public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string storeId, string tok, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant
                 {
-                    OrderId = oid, EntitlementId = "no_ads", LocalRewards = RewardSpec.Local("gems", 100), PriceUsd = 2.99, CurrencyCode = "USD"
+                    OrderId = oid, EntitlementId = "no_ads", Rewards = RewardSpec.PaidLocal("gems", 100), PriceUsd = 2.99, CurrencyCode = "USD"
                 }));
             public UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string o, string oid, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant { OrderId = oid }));

@@ -5,10 +5,11 @@ using System.Reflection;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Assets;
 using HCGF.Contracts.Audio;
-using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Network;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Collections;
@@ -16,6 +17,7 @@ using HCGF.Kernel.Identity;
 using HCGF.Kernel.Math;
 using HCGF.Kernel.Random;
 using HCGF.Kernel.Results;
+using HCGF.Kernel.Serialization;
 using HCGF.Kernel.Time;
 using OperationStatus = HCGF.Kernel.Results.OperationStatus;
 
@@ -37,6 +39,7 @@ namespace HCGF.Kernel.Tests
             Run(nameof(BoundedRingBuffer_WrapAroundAndDrops), BoundedRingBuffer_WrapAroundAndDrops);
             Run(nameof(AssetLease_IdempotentDisposeAndGuard), AssetLease_IdempotentDisposeAndGuard);
             Run(nameof(SaveBinaryIO_RoundTripAndTruncationGuard), SaveBinaryIO_RoundTripAndTruncationGuard);
+            Run(nameof(MiniJsonReader_NestedObjects_Escapes_Numbers_And_Malformed), MiniJsonReader_NestedObjects_Escapes_Numbers_And_Malformed);
             Run(nameof(Contracts_CapabilityCardinalityAndMetadata), Contracts_CapabilityCardinalityAndMetadata);
             Run(nameof(Contracts_ZeroUnityEngineAndZeroVContainerReferences), Contracts_ZeroUnityEngineAndZeroVContainerReferences);
 
@@ -162,6 +165,31 @@ namespace HCGF.Kernel.Tests
 
             var badOff = 0;
             Assert(!SaveBinaryIO.TryReadInt64(span.Slice(0, 3), ref badOff, out _), "Truncated span must return false");
+        }
+
+        private static void MiniJsonReader_NestedObjects_Escapes_Numbers_And_Malformed()
+        {
+            var json = "{\"error\":\"version_conflict\",\"version\":99,\"remote\":{\"version\":42,\"payloadBase64\":\"a\\\"b\\\\c\\u4e2d\"},\"ok\":true,\"ratio\":1.5,\"arr\":[1,{\"x\":\"y\"}]}";
+            var root = MiniJsonReader.ParseObject(json);
+            Assert(root.GetString("error") == "version_conflict", "Root string failed");
+            Assert(root.GetInt64("version") == 99, "Root int64 failed");
+            Assert(root.GetBool("ok"), "Root bool failed");
+            Assert(System.Math.Abs(root.GetDouble("ratio") - 1.5) < 0.0001, "Root double failed");
+
+            var remote = root.GetObject("remote");
+            Assert(remote != null, "Nested remote object missing");
+            Assert(remote.GetInt64("version") == 42, "Nested remote.version must NOT collide with root version");
+            Assert(remote.GetString("payloadBase64") == "a\"b\\c中", "Nested string unescape failed: " + remote.GetString("payloadBase64"));
+
+            var escaped = MiniJsonReader.EscapeString("a\"b\\c\n\t");
+            Assert(escaped == "a\\\"b\\\\c\\n\\t", "EscapeString failed: " + escaped);
+
+            // Malformed inputs fail gracefully without throwing or hanging
+            foreach (var bad in new[] { "", "not json", "{bad", "{\"a\": [1, 2", new string('{', 60) })
+            {
+                var obj = MiniJsonReader.ParseObject(bad);
+                Assert(obj != null && obj.GetString("a") == null, "Malformed input should return empty MiniJsonObject");
+            }
         }
 
         private static void Contracts_CapabilityCardinalityAndMetadata()

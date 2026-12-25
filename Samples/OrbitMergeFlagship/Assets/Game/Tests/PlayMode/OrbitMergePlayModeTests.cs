@@ -2,10 +2,10 @@ using System.Collections;
 using System.IO;
 using Game.Bootstrap;
 using Game.Features.OrbitMerge;
-using HCGF.Commerce.Economy;
-using HCGF.Commerce.Purchases;
-using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Config;
+using HCGF.Contracts.Economy;
+using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Privacy;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -46,8 +46,8 @@ namespace Game.Tests.PlayMode
             while (!boot.FirstInteractiveReached && frames++ < 120) yield return null;
             Assert.IsTrue(boot.FirstInteractiveReached, "Boot did not reach FirstInteractive");
 
-            var inv = scope.Container.Resolve<DualLedgerInventoryModel>();
-            var ents = scope.Container.Resolve<EntitlementLedgerModel>();
+            var inv = scope.Container.Resolve<IEconomyQueryPort>();
+            var ents = scope.Container.Resolve<IEntitlementQuery>();
             var consent = scope.Container.Resolve<IConsentService>();
             var loc = scope.Container.Resolve<ILocalizationService>();
 

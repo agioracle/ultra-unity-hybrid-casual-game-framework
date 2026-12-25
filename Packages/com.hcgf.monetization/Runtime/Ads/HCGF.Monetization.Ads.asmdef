@@ -1,0 +1,20 @@
+{
+  "name": "HCGF.Monetization.Ads",
+  "rootNamespace": "HCGF.Monetization.Ads",
+  "references": [
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Runtime",
+    "HCGF.Monetization.Core",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

@@ -146,8 +146,8 @@ namespace Game.Bootstrap
             for (var i = 0; i < registered.Count; i++)
             {
                 var id = registered[i];
-                var isCommerce = id.StartsWith("hcgf.commerce", StringComparison.Ordinal);
-                if (isCommerce != isCommercialStage) continue;
+                var isMonetization = id.StartsWith("hcgf.monetization", StringComparison.Ordinal);
+                if (isMonetization != isCommercialStage) continue;
                 if (_readiness.GetModuleState(id) == ModuleLifecycleState.Registered)
                     _readiness.SetModuleState(id, ModuleLifecycleState.Ready);
             }

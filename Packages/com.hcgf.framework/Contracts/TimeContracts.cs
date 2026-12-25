@@ -12,7 +12,12 @@ namespace HCGF.Contracts.Time
         RollbackDetected = 2
     }
 
-    public interface ITrustedClock : IClock
+    public interface IServerTimeSyncSink
+    {
+        void ApplyServerAnchor(long serverUtcMs);
+    }
+
+    public interface ITrustedClock : IClock, IServerTimeSyncSink
     {
         ClockTrustState TrustState { get; }
         long LastServerAnchorUtcMs { get; }

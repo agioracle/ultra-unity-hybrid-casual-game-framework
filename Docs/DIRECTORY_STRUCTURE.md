@@ -24,10 +24,10 @@
 
 | 分组 | UPM 包名 | 内部结构与 `.asmdef` 原则 | 安装策略 |
 |---|---|---|---|
-| **核心框架（1 包）** | `Packages/com.hcgf.framework` | • `Kernel/`（`HCGF.Kernel`，纯 `.NET`，0 依赖）<br>• `Contracts/`（`HCGF.Contracts`，15 个单域 `*Contracts.cs` 平铺，零引擎/零 DI）<br>• `Runtime/`（`HCGF.Runtime`，极简必装运行底座）<br>• `Modules/{UI,Audio,Feedback,Config,Network,Platform,Analytics,Debug}/`（全部 **`autoReferenced: false`**）<br>• `Tools/{Analyzers,ToolingCore,Editor}/`（单一纯 C# 源码供 Editor 与 CLI 共用）<br>• `Tests/{Editor,PlayMode}/` | 所有游戏必装（仅 ~12 个精炼 `.asmdef`，零外部重 SDK 依赖） |
-| **可选领域包（3 包）** | `Packages/com.hcgf.commerce` | `Runtime/{Ads,Cloud,Network,Opportunities,Purchases,Simulation}/` + `CommerceModules.cs`（全部 **`autoReferenced: false`**） | 纯离线原型不安装（0 编译、0 `.csproj`、0 包体负担）；进入 IAA/Hybrid 按需安装 |
-| | `Packages/com.hcgf.kits.liveops` | `{Economy,CheckIn,Quest,Offer,BattlePass,LimitedEvent}/`（6 个经验证核心 Kit；全纯 C# `noEngineReferences: true`、各自独立 **`autoReferenced: false`**、Kit 间 0 编译互依；通用时间/安全数学沉淀于 `HCGF.Kernel`） | 需要经济或运营活动时按需安装与勾选 |
-| | `Packages/com.hcgf.kits.gameplay` | `{UtilityAI,Rewind}/`（2 个经验证零 GC 纯 C# 玩法库，`noEngineReferences: true`、**`autoReferenced: false`**；严格遵循 Ch 26 两品类复证克制原则） | 需要通用玩法算法库时按需安装 |
+| **核心框架（1 包）** | `Packages/com.hcgf.framework` | • `Kernel/`（`HCGF.Kernel`，纯 `.NET`，0 依赖）<br>• `Contracts/`（`HCGF.Contracts`，按域平铺 `*Contracts.cs`，含 `Privacy`/`Monetization`/`Economy`/`CloudSave`/`Network` 等，零引擎/零 DI）<br>• `Runtime/`（`HCGF.Runtime`，极简必装运行底座，含 Fail-Closed `Privacy/LocalConsentService`）<br>• `Modules/{UI,Audio,Config,Network,Platform,Analytics,Debug,Economy}/`（全部 **`autoReferenced: false`**）<br>• `Tools/{Analyzers,ToolingCore,Editor}/`（单一纯 C# 源码供 Editor 与 CLI 共用）<br>• `Tests/{Editor,PlayMode}/` | 所有游戏必装（零外部重 SDK 依赖） |
+| **可选领域包（3 包）** | `Packages/com.hcgf.monetization` | 5 个纯 C# `.asmdef`：`Runtime/{Core,Ads,Purchases,Opportunities,Simulation}/`（全部 **`noEngineReferences: true`**、**`autoReferenced: false`**；`Ads`/`Purchases`/`Opportunities` 间 0 编译互依；`Simulation` 仅限 Editor/DevBuild） | 纯离线原型不安装；纯 IAA 仅启用 `core + ads`；Hybrid 按需启用 `iap + opportunities` |
+| | `Packages/com.hcgf.online` | `Runtime/{Bff,CloudSave,Simulation}/`（`HCGF.Online` + dev-only `HCGF.Online.Simulation`，全部 **`noEngineReferences: true`**、**`autoReferenced: false`**）：BFF 鉴权/校时、4 模式云存档 CAS、同平台游客迁移 | 仅需联网后端/云存档/服务端验单时安装，与 `com.hcgf.monetization` 0 编译互依 |
+| | `Packages/com.hcgf.algorithms` | `Runtime/UtilityAI/`（经验证零 GC 纯 C# 玩法算法库，`noEngineReferences: true`、**`autoReferenced: false`**） | 需要通用玩法算法库时按需安装 |
 | **平台/SDK 适配器（4 包）** | `Packages/com.hcgf.adapter.native`<br>`Packages/com.hcgf.adapter.wechat`<br>`Packages/com.hcgf.adapter.douyin`<br>`Packages/com.hcgf.adapter.yooasset` | 纯 C# Core + 可选条件编译 `Runtime/Bridge/` 直连官方 SDK（微信 `WeChatWASM` / 抖音 `TTSDK` / `YooAsset`，零 `.jslib`） | 按目标发行平台与资源方案安装 |
 
 ---

@@ -58,7 +58,7 @@ namespace HCGF.Contracts.Analytics
     [HcgfCapability(ProviderCardinality.Multiple)]
     public interface IAttributionProvider
     {
-        void ReportAdRevenue(in Commerce.AdRevenueInfo revenue);
+        void ReportAdRevenue(in Monetization.AdRevenueInfo revenue);
         void ReportPurchaseRevenue(string productId, double amountUsd, string currencyCode, string transactionId);
     }
 

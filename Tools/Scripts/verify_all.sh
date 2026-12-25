@@ -83,7 +83,7 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/Acme.BattlePass.dll" $ACME_BP_SRCS
   fi
 
-  for mod in Config Network Platform UI Audio Analytics Debug; do
+  for mod in Config Network Platform UI Audio Analytics Debug Economy; do
     MOD_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/$mod" -name '*.cs' 2>/dev/null || true)
     if [ -n "$MOD_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
@@ -101,11 +101,53 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
     fi
   done
 
-  COMM_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.commerce/Runtime" -name '*.cs' 2>/dev/null || true)
-  if [ -n "$COMM_SRCS" ]; then
+  ONLINE_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.online/Runtime" -maxdepth 2 -name '*.cs' -not -path '*/Simulation/*' 2>/dev/null || true)
+  if [ -n "$ONLINE_SRCS" ]; then
     dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
       -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
-      -out:"$TMP_OUT/HCGF.Commerce.dll" $COMM_SRCS
+      -out:"$TMP_OUT/HCGF.Online.dll" $ONLINE_SRCS
+  fi
+
+  ONLINE_SIM_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.online/Runtime/Simulation" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$ONLINE_SIM_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Online.Simulation.dll" $ONLINE_SIM_SRCS
+  fi
+
+  MON_CORE_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.monetization/Runtime/Core" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$MON_CORE_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Monetization.Core.dll" $MON_CORE_SRCS
+  fi
+
+  MON_ADS_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.monetization/Runtime/Ads" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$MON_ADS_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -r:"$TMP_OUT/HCGF.Monetization.Core.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Monetization.Ads.dll" $MON_ADS_SRCS
+  fi
+
+  MON_IAP_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.monetization/Runtime/Purchases" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$MON_IAP_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -r:"$TMP_OUT/HCGF.Monetization.Core.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Monetization.Purchases.dll" $MON_IAP_SRCS
+  fi
+
+  MON_OPP_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.monetization/Runtime/Opportunities" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$MON_OPP_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Monetization.Opportunities.dll" $MON_OPP_SRCS
+  fi
+
+  MON_SIM_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.monetization/Runtime/Simulation" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$MON_SIM_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Monetization.Simulation.dll" $MON_SIM_SRCS
   fi
 
   ALGO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.algorithms/Runtime" -name '*.cs' 2>/dev/null || true)

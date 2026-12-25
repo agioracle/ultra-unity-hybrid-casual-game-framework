@@ -20,7 +20,8 @@
   - 轻量基础设施模块：`Modules/{UI,Audio,Feedback,Config,Network,Platform,Analytics,Debug}/`（全部强制 **`"autoReferenced": false`**）。
   - 工具层：`Tools/ToolingCore/`（纯 C# 共享工具内核）与 `Tools/Editor/`（Unity `HCGF.Studio.Editor`）。
 - **3 个高内聚可选业务领域包**（离线原型不安装，零编译与 `.csproj` 污染）：
-  - `Packages/com.hcgf.commerce`（隐私门控、校时、商业机会与广告决策/冻结报价、双协议 IAP、永久权益、云存档 CAS、BFF Client）。
+  - `Packages/com.hcgf.monetization`（5 程序集商业化套件：Core 权益/履约/归因/护栏、Ads 策略/频控/多道具冻结报价、Purchases 商品目录/双协议 IAP、Opportunities 策略编排、Dev-only Simulation；详见 [ADR-003](ADR-003-Monetization-Online-Economy-Privacy-Boundary.md)）。
+  - `Packages/com.hcgf.online`（BFF 鉴权与校时、4 模式云存档 CAS、同平台游客迁移；详见 [ADR-003](ADR-003-Monetization-Online-Economy-Privacy-Boundary.md)）。
   - `Packages/com.hcgf.kits.liveops`（`Rules`、`Economy`、`CheckIn`、`Quest`、`Offer`、`BattlePass`、`LimitedEvent`——各自独立 `noEngineReferences: true` + `autoReferenced: false` `.asmdef`，Kit 间 0 编译互依）。
   - `Packages/com.hcgf.kits.gameplay`（纯 C# 零 GC 玩法算法库：`UtilityAI`、`Rewind`，后续新库须经两品类复证后按需新增）。
 - **4 个独立平台与重型 SDK 适配器包**：`com.hcgf.adapter.{native,wechat,douyin,yooasset}`。

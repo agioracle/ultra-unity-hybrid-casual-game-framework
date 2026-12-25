@@ -1,0 +1,7 @@
+{
+  "name": "com.hcgf.online",
+  "version": "1.0.0",
+  "displayName": "HCGF Online Services (BFF Auth, Cloud Save & Account Migration)",
+  "description": "Optional online backend services: authenticated per-scope BFF HTTP session client, server clock sync, 4-mode CAS bucketed cloud save synchronization, and same-platform guest account migration.",
+  "unity": "2022.3"
+}

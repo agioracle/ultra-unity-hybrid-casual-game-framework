@@ -100,7 +100,7 @@ namespace HCGF.Tooling.Tests
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/HCGF.Runtime.asmdef");
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs");
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Save/LocalClaimLedgerModel.cs");
-                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Save/TwoPhaseCommercialReconciler.cs");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs");
                 ProjectLockManager.GenerateAndWriteAll(tmp);
 
                 var extra = new[] { extBattlePass };

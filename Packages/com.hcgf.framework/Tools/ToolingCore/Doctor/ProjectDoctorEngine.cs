@@ -132,7 +132,12 @@ namespace HCGF.Tooling.Core.Doctor
             if (File.Exists(featAsm))
             {
                 var featRefs = ToolingJson.GetStringArray(ToolingJson.ParseObject(File.ReadAllText(featAsm)), "references");
-                foreach (var forbidden in new[] { "VContainer", "HCGF.Runtime", "HCGF.Commerce" })
+                foreach (var forbidden in new[]
+                {
+                    "VContainer", "HCGF.Runtime", "HCGF.Economy", "HCGF.Online",
+                    "HCGF.Monetization.Core", "HCGF.Monetization.Ads", "HCGF.Monetization.Purchases",
+                    "HCGF.Monetization.Opportunities", "HCGF.Monetization.Simulation"
+                })
                 {
                     if (featRefs.Contains(forbidden))
                     {

@@ -1,0 +1,18 @@
+{
+  "name": "HCGF.Monetization.Opportunities",
+  "rootNamespace": "HCGF.Monetization.Opportunities",
+  "references": [
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

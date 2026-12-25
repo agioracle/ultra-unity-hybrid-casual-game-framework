@@ -64,10 +64,10 @@ namespace HCGF.Tooling.Core.Scaffolding
                     mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics" });
                     break;
                 case GamePresetKind.Iaa:
-                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.commerce.ads" });
+                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.economy", "hcgf.monetization.core", "hcgf.monetization.ads" });
                     break;
                 case GamePresetKind.Hybrid:
-                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.commerce.ads", "hcgf.commerce.iap", "hcgf.commerce.cloud", "hcgf.commerce.economy" });
+                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.economy", "hcgf.online.cloud", "hcgf.monetization.core", "hcgf.monetization.ads", "hcgf.monetization.iap", "hcgf.monetization.opportunities" });
                     break;
                 case GamePresetKind.Custom:
                     if (customModules != null)
@@ -197,6 +197,9 @@ namespace HCGF.Tooling.Core.Scaffolding
                     if (entry != null && !string.IsNullOrEmpty(entry.AssemblyName) && !asmRefs.Contains(entry.AssemblyName))
                         asmRefs.Add(entry.AssemblyName);
                 }
+                // Include transitive provider assemblies (e.g. HCGF.Network for IHttpService when Hybrid selects Online/IAP)
+                if (req.Preset == GamePresetKind.Hybrid && !asmRefs.Contains("HCGF.Network"))
+                    asmRefs.Add("HCGF.Network");
                 if (asmRefs.Count > 0)
                 {
                     Modules.TransactionalPlanExecutor.UpdateBootstrapAsmdef(projectRoot, asmRefs, new List<string>());

@@ -23,7 +23,7 @@
 | Req ID | 文档章节 / 来源 | 核心设计要求 | 目标里程碑 | 状态 | v2 目标归属（包 / 模块 / 工具） | 验收层级 | 目标验收 ID |
 |---|---|---|---|---|---|---|---|
 | `REQ-01.1` | 1.2 场景 A | 新人仅实现棋盘/规则/UI/关卡即可获得完整存档、资源、音频、广告能力 | M3 | `Verified` | `Assets/Game` + `com.hcgf.framework` | L5 | `GATE-SCENARIO-A` |
-| `REQ-01.2` | 1.2 场景 B | 纯 IAA 上线后增装免广告、钻石、账号与云存档，原有玩法代码改动 = 0 | M4 | `Verified` | `+ com.hcgf.commerce` + `kits.liveops/Economy` + `Server/hcgf-bff` | L5/L6 | `GATE-SCENARIO-B` |
+| `REQ-01.2` | 1.2 场景 B | 纯 IAA 上线后增装免广告、钻石、账号与云存档，原有玩法代码改动 = 0 | M4 | `Verified` | `+ com.hcgf.monetization` + `com.hcgf.online` + `Modules/Economy` + `Server/hcgf-bff` | L5/L6 | `GATE-SCENARIO-B` |
 | `REQ-01.3` | 1.2 场景 C | 合成切换至放置等不同品类，商业/经济/运营模块直接复用，框架零改动 | M6 | `Verified` | `HCGF.FitnessAndConsumers.Tests` (`ScenarioC_RealMergeAndIdleGenres`) | L4/L5 | `GATE-SCENARIO-C` |
 | `REQ-01.4` | 1.2 场景 D | 第三方独立开发、测试、发布通行证 UPM 包，游戏零改框架与工具直接安装 | M2 | `Verified` | `Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass` | L2/L4 | `GATE-SCENARIO-D` |
 | `REQ-02.1` | 2 整体架构 | 严格依赖拓扑：`Game.Core -> Kernel`、`Game.Features -> Core+Contracts(+UI)`、`Game.Bootstrap` 唯一组合根 | M1 | `Verified` | `Assets/Game/{Core,Features,Bootstrap}` + `HCGF.BaselineGate` | L1/L4 | `GATE-M1-ASMDEF` |
@@ -45,14 +45,14 @@
 | `REQ-08.1` | 8 显式生命周期作用域 | 覆盖 Application/Player/GameSession/Run/Scene/Window/Transaction 七类所有权；关窗不取消商业交易；切号不串档 | M1/M4 | `Verified` | `Runtime/Lifecycle` + `WindowScope` + 100 次开关窗 PlayMode 测试 | L2/L5 | `GATE-M4-LIFECYCLE` |
 | `REQ-08.2` | 8 依赖门控启动流程 | `StagedBootPipeline` 支持三阶段门控 + `IDependentBootStep` 同阶段依赖拓扑与环检测；隐私门控优先，非关键在线服务后台降级 | M1 | `Verified` | `Contracts/` + `Runtime/Bootstrap` | L2/L5 | `GATE-M1-BOOT` |
 | `REQ-09.1` | 9.1 六类数据归属与四桶分片存储 | `Prefs`/`HotProgress`/`ColdArchive`/`CommercialLedger` 四桶 A/B 双槽 + IEEE CRC32，避免单体 JSON 全量覆盖 | M1 | `Verified` | `Runtime/Save` | L2 | `GATE-SAVE-SHARDED` |
-| `REQ-09.2` | 9.2 四种数据模式（A/B/C/D） | 支持纯离线（A）、本地优先+云进度（B）、混合权威（C）、服务端权威（D）平滑切换 | M4 | `Verified` | `com.hcgf.commerce/Runtime/Cloud` | L2/L6 | `GATE-M4-DATA-MODES` |
+| `REQ-09.2` | 9.2 四种数据模式（A/B/C/D） | 支持纯离线（A）、本地优先+云进度（B）、混合权威（C）、服务端权威（D）平滑切换 | M4 | `Verified` | `com.hcgf.online/Runtime/CloudSave` | L2/L6 | `GATE-M4-DATA-MODES` |
 | `REQ-09.3` | 9.3 事务语义与跨桶两阶段收敛 | 单桶原子提交（读己写、异常回滚、Committed/NotCommitted/Indeterminate 三态）+ 跨桶两阶段幂等收敛 | M1 | `Verified` | `Runtime/Save/ShardedSaveService` + `TwoPhaseCommercialReconciler` | L2/L6 | `GATE-SAVE-TX` |
 | `REQ-09.4` | 9.4 模块级数据迁移与未知键保留 | 每个 `ISaveableModel` 独立 `SchemaVersion` 与 `ISaveMigrator` 链；未知 `SaveKey` 原样透传保留 | M1 | `Verified` | `Runtime/Save/ShardedSaveService` | L2 | `GATE-SAVE-MIGRATION` |
-| `REQ-10.1` | 10.1 商业化七职责解耦 | 拆分 Opportunities / Eligibility / Policies / Decision / Providers / Fulfillment / Recovery（支持复活多选项等通用机会评估） | M4 | `Verified` | `com.hcgf.commerce/Runtime/Opportunities` | L2/L5 | `GATE-M4-MONETIZATION` |
-| `REQ-10.2` | 10.2 广告分层、竞态防护与可解释决策 | Rewarded / Interstitial / Banner、频控（FrequencyCap）、冷却、免广告抑制、`ShowGuardedAsync` 音频中断复查、实时可读决策原因栈 | M4 | `Verified` | `com.hcgf.commerce/Runtime/Ads` | L2/L5 | `GATE-M4-ADS` |
-| `REQ-10.3` | 10.3 商业奖励冻结承诺（FrozenQuote） | 派发广告前持久化报价（`OperationId/BaseReward/Multiplier/ExtraReward/PolicyVersion`），播完按原承诺履约；诚实标记无凭证丢失态 `Unconfirmed` | M4 | `Verified` | `com.hcgf.commerce/Runtime/Ads` | L2/L6 | `GATE-M4-FROZEN-QUOTE` |
-| `REQ-10.4` | 10.4 独立 IAP 订单生命周期与标准 Go BFF | 双协议族（Apple/Google 拉取 A + 微信米大师/抖音预下单回调 B）、切号隔离、退款撤销、标准 Go + Gin BFF（SQLite 单机参考实现 + 可替换 `Repository` 接口 + 真实进程 HTTP Loopback 实测） | M4 | `Verified` | `com.hcgf.commerce/Runtime/Purchases` + `Server/hcgf-bff` | L2/L6 | `GATE-M4-IAP` |
-| `REQ-11.1` | 11 IAA→Hybrid 四阶段演进 | 原型→IAA→免广告 IAP→付费货币与 LiveOps 四阶段无痛增装；保持 App/微信/抖音平台内账号隔离与游客迁移 | M4 | `Verified` | `com.hcgf.commerce` + 场景 B 端到端测试 | L4/L5/L6 | `GATE-SCENARIO-B` |
+| `REQ-10.1` | 10.1 商业化七职责解耦 | 拆分 Opportunities / Eligibility / Policies / Decision / Providers / Fulfillment / Recovery（支持复活多选项等通用机会评估） | M4 | `Verified` | `com.hcgf.monetization/Runtime/Opportunities` | L2/L5 | `GATE-M4-MONETIZATION` |
+| `REQ-10.2` | 10.2 广告分层、竞态防护与可解释决策 | Rewarded / Interstitial / Banner、频控（FrequencyCap）、冷却、免广告抑制、`ShowGuardedAsync` 音频中断复查、实时可读决策原因栈 | M4 | `Verified` | `com.hcgf.monetization/Runtime/Ads` | L2/L5 | `GATE-M4-ADS` |
+| `REQ-10.3` | 10.3 商业奖励冻结承诺（FrozenQuote） | 派发广告前持久化报价（`OperationId/BaseReward/Multiplier/ExtraReward/PolicyVersion`），播完按原承诺履约；诚实标记无凭证丢失态 `Unconfirmed` | M4 | `Verified` | `com.hcgf.monetization/Runtime/Ads` | L2/L6 | `GATE-M4-FROZEN-QUOTE` |
+| `REQ-10.4` | 10.4 独立 IAP 订单生命周期与标准 Go BFF | 双协议族（Apple/Google 拉取 A + 微信米大师/抖音预下单回调 B）、切号隔离、退款撤销、标准 Go + Gin BFF（SQLite 单机参考实现 + 可替换 `Repository` 接口 + 真实进程 HTTP Loopback 实测） | M4 | `Verified` | `com.hcgf.monetization/Runtime/Purchases` + `Server/hcgf-bff` | L2/L6 | `GATE-M4-IAP` |
+| `REQ-11.1` | 11 IAA→Hybrid 四阶段演进 | 原型→IAA→免广告 IAP→付费货币与 LiveOps 四阶段无痛增装；保持 App/微信/抖音平台内账号隔离与游客迁移 | M4 | `Verified` | `com.hcgf.monetization` + `com.hcgf.online` + 场景 B 端到端测试 | L4/L5/L6 | `GATE-SCENARIO-B` |
 | `REQ-12.1` | 12.1 完整双账本经济与背包恢复 | 多货币、普通/可堆叠/唯一实例/限时道具、原子组合扣费、动态容量上限与溢出、离线资源/体力恢复、双子账本（`free/paid`） | M4 | `Verified` | `com.hcgf.kits.liveops/Economy` | L1/L2 | `GATE-M4-ECONOMY` |
 | `REQ-12.2` | 12.2 经济与运营模块解耦 | CheckIn/Quest/Offer/BattlePass 仅通过可选 `IRewardFulfillmentPort` 交互，0 Kit 编译互依，无金币游戏可独立使用 | M1/M2 | `Verified` | `Contracts/` + `com.hcgf.kits.liveops` | L1/L4 | `GATE-M1-KIT-ISOLATION` |
 | `REQ-12.3` | 12.3 经济流水与数值模拟诊断 | 每笔资产变动携带 `(Source, OperationId, PolicyVersion, Timestamp)`，提供编辑器经济流水查看与经济模型模拟 | M4/M5 | `Verified` | `kits.liveops/Economy` + `Studio/Diagnostics` | L5 | `GATE-M5-ECON-DIAG` |

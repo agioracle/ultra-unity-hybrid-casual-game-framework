@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Analytics;
+using HCGF.Contracts.Config;
+using HCGF.Contracts.Debug;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Save;
+using HCGF.Kernel.Identity;
+using HCGF.Kernel.Results;
+using HCGF.Monetization.Core.Entitlements;
+using HCGF.Monetization.Core.Fencing;
+using HCGF.Monetization.Core.Fulfillment;
+using HCGF.Monetization.Purchases.Catalog;
+using HCGF.Monetization.Purchases.Ledger;
+using HCGF.Monetization.Purchases.Pipeline;
+
+namespace HCGF.Monetization.Purchases.Services
+{
+    /// <summary>
+    /// Focused Dual-Protocol IAP checkout &amp; recovery coordinator:
+    /// - Resolves store SKUs via IProductCatalog
+    /// - Drives Family A (ReceiptPull) &amp; Family B (OrderPrecreatePushPoll) checkout lifecycle
+    /// - Enforces strict owner fencing with mid-checkout receipt token stashing
+    /// - Permits RecoverPendingAsync even when RemoteConfig "kill_iap" blocks new sales
+    /// - Delegates verification, fulfillment, confirm-only ack, and attribution to PurchaseOrderProcessor
+    /// </summary>
+    public sealed class PurchaseService : IPurchaseService
+    {
+        private readonly IPurchaseChannel _channel;
+        private readonly IPurchaseVerificationGateway _gateway;
+        private readonly IPlayerSession _session;
+        private readonly ISaveService _save;
+        private readonly PendingOrderLedgerModel _orders;
+        private readonly PurchaseOrderProcessor _processor;
+        private readonly EntitlementService _entitlements;
+        private readonly MonetizationFulfillmentService _fulfillment;
+        private readonly MonetizationTransactionGuard _guard;
+        private readonly IProductCatalog _catalog;
+        private readonly IRemoteConfigService _remoteConfig;
+        private readonly ISimulationFaultSource _faults;
+        private readonly IOperationTracer _tracer;
+
+        private readonly Dictionary<(string OwnerId, string OrderId), string> _stashedOwnerTokens =
+            new Dictionary<(string, string), string>();
+        private bool _transactionBusy;
+        private string _activeCheckoutOrderId;
+
+        public StorePaymentCapability PaymentCapability =>
+            _faults != null && _faults.IsActive && _faults.Current.WeChatIosPaymentDisabled
+                ? StorePaymentCapability.Disabled
+                : _channel.PaymentCapability;
+
+        public PurchaseService(
+            IPurchaseChannel channel,
+            IPurchaseVerificationGateway gateway,
+            IPlayerSession session,
+            ISaveService save,
+            PendingOrderLedgerModel orders,
+            PurchaseOrderProcessor processor,
+            EntitlementService entitlements,
+            MonetizationFulfillmentService fulfillment = null,
+            MonetizationTransactionGuard guard = null,
+            IProductCatalog catalog = null,
+            IRemoteConfigService remoteConfig = null,
+            ISimulationFaultSource faults = null,
+            IOperationTracer tracer = null)
+        {
+            _channel = channel ?? throw new ArgumentNullException(nameof(channel));
+            _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+            _save = save ?? throw new ArgumentNullException(nameof(save));
+            _orders = orders ?? throw new ArgumentNullException(nameof(orders));
+            _processor = processor ?? throw new ArgumentNullException(nameof(processor));
+            _entitlements = entitlements ?? throw new ArgumentNullException(nameof(entitlements));
+            _fulfillment = fulfillment;
+            _guard = guard ?? new MonetizationTransactionGuard(null, session);
+            _catalog = catalog ?? new ProductCatalog();
+            _remoteConfig = remoteConfig;
+            _faults = faults;
+            _tracer = tracer;
+        }
+
+        public CapabilityReadiness CheckReadiness(string operation = null)
+        {
+            if (!_session.Current.IsReady)
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Initializing, ErrorCode.NotReady);
+            if (_remoteConfig != null && _remoteConfig.IsEmergencyStopped("kill_iap") &&
+                !string.Equals(operation, "recover", StringComparison.OrdinalIgnoreCase))
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.Disabled);
+            if (PaymentCapability == StorePaymentCapability.Disabled)
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.PlatformUnsupported);
+            if (_transactionBusy)
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Busy, ErrorCode.Busy);
+            return _channel.CheckReadiness(operation);
+        }
+
+        public async UniTask<OperationResult> PurchaseAsync(string productId, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(productId))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_catalog.RequireRegisteredProducts && !_catalog.TryGetProduct(productId, out _))
+                return OperationResult.Rejected(new ErrorCode("unknown_product"));
+            if (_transactionBusy)
+                return OperationResult.Unavailable(ErrorCode.Busy);
+
+            var ready = CheckReadiness("purchase");
+            if (!ready.IsReady) return OperationResult.Unavailable(ready.Reason);
+
+            _transactionBusy = true;
+            try
+            {
+                var txCt = _guard.TransactionToken;
+                var ownerSnapshot = _session.Current;
+                var ownerId = ownerSnapshot.Scope.StorageId;
+                var storeSku = _catalog.TryGetProduct(productId, out var def)
+                    ? def.ResolveStoreSku(_channel.StoreId)
+                    : productId;
+
+                string orderId;
+                if (_channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
+                {
+                    var pre = await _gateway.PrecreateOrderAsync(ownerId, productId, _channel.StoreId, txCt);
+                    if (!pre.Succeeded) return pre.WithoutValue();
+                    if (!_session.IsCurrent(ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, pre.Value);
+                    orderId = pre.Value;
+                }
+                else
+                {
+                    orderId = "ord_" + Guid.NewGuid().ToString("N");
+                }
+
+                _activeCheckoutOrderId = orderId;
+                var opId = OperationId.Compose("iap", orderId);
+                _tracer?.Record(opId, "order_created", $"{_channel.ProtocolFamily}:{productId}:{storeSku}");
+
+                var pending = new PendingPurchaseOrder
+                {
+                    OrderId = orderId,
+                    ProductId = productId,
+                    StoreId = _channel.StoreId,
+                    OwnerStorageId = ownerId,
+                    ProtocolFamily = _channel.ProtocolFamily,
+                    State = PurchaseOrderState.IntentPersisted
+                };
+                var intentCommit = _processor.PersistOrder(pending);
+                if (!intentCommit.Succeeded) return intentCommit.ToOperationResult(orderId);
+                _tracer?.Record(opId, "intent_persisted", orderId);
+
+                pending.State = PurchaseOrderState.Dispatched;
+                var dispCommit = _processor.PersistOrder(pending);
+                if (!dispCommit.Succeeded) return dispCommit.ToOperationResult(orderId);
+                _tracer?.Record(opId, "dispatched", _channel.StoreId);
+
+                var checkout = await _channel.ExecuteStoreCheckoutAsync(productId, storeSku, orderId, txCt);
+                if (checkout.IsPendingRecovery)
+                {
+                    pending.State = PurchaseOrderState.StorePending;
+                    if (_session.IsCurrent(ownerSnapshot)) _processor.PersistOrder(pending);
+                    _tracer?.Record(opId, "store_pending", orderId);
+                    return checkout.WithoutValue();
+                }
+                if (!checkout.Succeeded)
+                {
+                    pending.State = PurchaseOrderState.Cancelled;
+                    pending.Acknowledged = true;
+                    if (_session.IsCurrent(ownerSnapshot)) _processor.PersistOrder(pending);
+                    _tracer?.Record(opId, "order_cancelled", checkout.Reason.ToString());
+                    return checkout.WithoutValue();
+                }
+
+                // Strict owner fencing: stash token under original owner if account switched mid-checkout
+                if (!_session.IsCurrent(ownerSnapshot))
+                {
+                    if (!string.IsNullOrEmpty(checkout.Value))
+                        _stashedOwnerTokens[(ownerId, orderId)] = checkout.Value;
+                    pending.StoreToken = checkout.Value;
+                    pending.State = PurchaseOrderState.StorePending;
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
+                }
+
+                pending.StoreToken = checkout.Value;
+                pending.State = PurchaseOrderState.StorePending;
+                var tokCommit = _processor.PersistOrder(pending);
+                if (!tokCommit.Succeeded) return tokCommit.ToOperationResult(orderId);
+
+                return await _processor.ProcessAsync(pending, ownerSnapshot, txCt);
+            }
+            finally
+            {
+                _activeCheckoutOrderId = null;
+                _transactionBusy = false;
+            }
+        }
+
+        public async UniTask<OperationResult> RecoverPendingAsync(CancellationToken ct = default)
+        {
+            var ownerSnapshot = _session.Current;
+            if (!ownerSnapshot.IsReady) return OperationResult.Unavailable(ErrorCode.NotReady);
+            if (_transactionBusy) return OperationResult.Unavailable(ErrorCode.Busy);
+
+            // Intentionally runs even when "kill_iap" blocks new sales
+            _transactionBusy = true;
+            try
+            {
+                var txCt = _guard.TransactionToken;
+                var candidateIds = new List<string>();
+                for (var i = 0; i < _orders.Orders.Count; i++)
+                {
+                    var o = _orders.Orders[i];
+                    if (PendingOrderLedgerModel.IsTerminal(o)) continue;
+                    if (string.Equals(o.OrderId, _activeCheckoutOrderId, StringComparison.Ordinal)) continue;
+                    if (!string.Equals(o.OwnerStorageId, ownerSnapshot.Scope.StorageId, StringComparison.Ordinal)) continue;
+                    candidateIds.Add(o.OrderId);
+                }
+
+                OperationResult? firstFailure = null;
+                for (var i = 0; i < candidateIds.Count; i++)
+                {
+                    if (!_session.IsCurrent(ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+
+                    var order = _orders.Find(candidateIds[i]);
+                    if (order == null || order.Acknowledged) continue;
+
+                    var stashKey = (ownerSnapshot.Scope.StorageId, order.OrderId);
+                    if (string.IsNullOrEmpty(order.StoreToken) && _stashedOwnerTokens.TryGetValue(stashKey, out var stashedToken))
+                    {
+                        order.StoreToken = stashedToken;
+                        order.State = PurchaseOrderState.StorePending;
+                        _processor.PersistOrder(order);
+                    }
+
+                    // Protocol Family A orders without a receipt token (crashed before store returned) cannot be verified
+                    if (order.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull &&
+                        !order.Verified && string.IsNullOrEmpty(order.StoreToken))
+                        continue;
+
+                    var r = await _processor.ProcessAsync(order, ownerSnapshot, txCt);
+                    if (r.Succeeded)
+                        _stashedOwnerTokens.Remove(stashKey);
+                    else if (!r.IsPendingRecovery && !firstFailure.HasValue)
+                        firstFailure = r; // Isolate poison-pill orders
+                }
+
+                if (!_session.IsCurrent(ownerSnapshot))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+
+                var reconcileRes = _fulfillment != null ? _fulfillment.ReconcileAllPending() : OperationResult.Completed();
+                if (!reconcileRes.Succeeded) return reconcileRes;
+                return firstFailure ?? OperationResult.Completed();
+            }
+            finally
+            {
+                _transactionBusy = false;
+            }
+        }
+
+        public async UniTask<OperationResult> ProcessRefundAsync(EntitlementRevocationContext revocation, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(revocation.EntitlementId) && string.IsNullOrWhiteSpace(revocation.OrderId))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!revocation.RevocationId.IsValid)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+
+            var ownerSnapshot = _session.Current;
+            if (!ownerSnapshot.IsReady)
+                return OperationResult.Unavailable(ErrorCode.NotReady);
+            if (_transactionBusy)
+                return OperationResult.Unavailable(ErrorCode.Busy);
+
+            _transactionBusy = true;
+            try
+            {
+                bool newlyRevoked;
+                using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
+                {
+                    newlyRevoked = _entitlements.RevokeInBatch(batch, revocation);
+                    if (!string.IsNullOrWhiteSpace(revocation.OrderId))
+                    {
+                        var ord = _orders.Find(revocation.OrderId);
+                        if (ord != null && ord.State != PurchaseOrderState.Refunded)
+                        {
+                            ord.State = PurchaseOrderState.Refunded;
+                            ord.Acknowledged = true;
+                            _orders.Upsert(batch, ord);
+                            newlyRevoked = true;
+                        }
+                    }
+
+                    if (newlyRevoked)
+                    {
+                        var commit = _save.Commit(batch);
+                        if (!commit.Succeeded)
+                            return commit.ToOperationResult(revocation.RevocationId.Value);
+                    }
+                }
+
+                if (newlyRevoked && _session.IsCurrent(ownerSnapshot))
+                    await _entitlements.DispatchRevocationSideEffectsAsync(revocation, _guard.TransactionToken);
+
+                return OperationResult.Completed(revocation.RevocationId.Value);
+            }
+            finally
+            {
+                _transactionBusy = false;
+            }
+        }
+    }
+}

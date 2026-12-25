@@ -1,9 +1,9 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.UI;
 using HCGF.Kernel.Results;

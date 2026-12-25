@@ -1,0 +1,474 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Economy;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Modules;
+using HCGF.Kernel.Identity;
+using HCGF.Kernel.Results;
+
+namespace HCGF.Contracts.Monetization
+{
+    // ── Entitlements ────────────────────────────────────────────────────────
+
+    /// <summary>Read-only entitlement query contract decoupling Ads, UI, and Gameplay from Purchase ledgers.</summary>
+    public interface IEntitlementQuery
+    {
+        bool HasEntitlement(string entitlementId);
+        IReadOnlyCollection<string> ActiveEntitlements { get; }
+        event Action<string, bool> EntitlementChanged;
+        event Action EntitlementsReloaded;
+    }
+
+    public readonly struct EntitlementRevocationContext
+    {
+        public string EntitlementId { get; }
+        public string OrderId { get; }
+        public OperationId RevocationId { get; }
+
+        public EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId = null)
+        {
+            EntitlementId = entitlementId ?? string.Empty;
+            RevocationId = revocationId;
+            OrderId = orderId ?? string.Empty;
+        }
+    }
+
+    public interface IEntitlementRevocationHandler
+    {
+        UniTask HandleRevocationAsync(EntitlementRevocationContext context, CancellationToken ct = default);
+    }
+
+    // ── Advertising (IAA) ───────────────────────────────────────────────────
+
+    public readonly struct AdRevenueInfo
+    {
+        public string MediationNetwork { get; }
+        public string AdUnitId { get; }
+        public string Placement { get; }
+        public string Format { get; }
+        public double RevenueUsd { get; }
+        public string Precision { get; }
+
+        public AdRevenueInfo(string mediationNetwork, string adUnitId, string placement, string format, double revenueUsd, string precision)
+        {
+            MediationNetwork = mediationNetwork ?? string.Empty;
+            AdUnitId = adUnitId ?? string.Empty;
+            Placement = placement ?? string.Empty;
+            Format = format ?? string.Empty;
+            RevenueUsd = revenueUsd;
+            Precision = precision ?? string.Empty;
+        }
+    }
+
+    public readonly struct AdDecisionStep
+    {
+        public string RuleName { get; }
+        public bool Passed { get; }
+        public string Detail { get; }
+
+        public AdDecisionStep(string ruleName, bool passed, string detail)
+        {
+            RuleName = ruleName ?? string.Empty;
+            Passed = passed;
+            Detail = detail ?? string.Empty;
+        }
+    }
+
+    public sealed class AdDecisionTrace
+    {
+        public string Opportunity { get; }
+        public string Placement { get; }
+        public string PolicyVersion { get; }
+        public bool Allowed { get; }
+        public IReadOnlyList<AdDecisionStep> Steps { get; }
+
+        public AdDecisionTrace(string opportunity, string placement, string policyVersion, bool allowed, IReadOnlyList<AdDecisionStep> steps)
+        {
+            Opportunity = opportunity ?? string.Empty;
+            Placement = placement ?? string.Empty;
+            PolicyVersion = policyVersion ?? string.Empty;
+            Allowed = allowed;
+            Steps = steps ?? Array.Empty<AdDecisionStep>();
+        }
+    }
+
+    public readonly struct AdPlacementContext
+    {
+        public string Opportunity { get; }
+        public string Placement { get; }
+        public int? PlayerLevel { get; }
+        public bool? TutorialCompleted { get; }
+
+        public AdPlacementContext(string opportunity, string placement, int? playerLevel = null, bool? tutorialCompleted = null)
+        {
+            Opportunity = opportunity ?? string.Empty;
+            Placement = placement ?? string.Empty;
+            PlayerLevel = playerLevel;
+            TutorialCompleted = tutorialCompleted;
+        }
+    }
+
+    /// <summary>Pull-based gameplay progression context for ad policy evaluation (replaces mutable fields on AdService).</summary>
+    public interface IAdContextProvider
+    {
+        int PlayerLevel { get; }
+        bool TutorialCompleted { get; }
+    }
+
+    public readonly struct AdPolicyEvaluationInput
+    {
+        public AdPlacementContext Placement { get; }
+        public string PolicyVersion { get; }
+        public int PlayerLevel { get; }
+        public bool TutorialCompleted { get; }
+        public bool IsShowingAd { get; }
+        public long MonotonicNowMs { get; }
+        public long UtcNowMs { get; }
+
+        public AdPolicyEvaluationInput(
+            AdPlacementContext placement,
+            string policyVersion,
+            int playerLevel,
+            bool tutorialCompleted,
+            bool isShowingAd,
+            long monotonicNowMs,
+            long utcNowMs)
+        {
+            Placement = placement;
+            PolicyVersion = policyVersion ?? "policy-v1";
+            PlayerLevel = playerLevel;
+            TutorialCompleted = tutorialCompleted;
+            IsShowingAd = isShowingAd;
+            MonotonicNowMs = monotonicNowMs;
+            UtcNowMs = utcNowMs;
+        }
+    }
+
+    public interface IAdPolicyRule
+    {
+        string RuleName { get; }
+        int Order { get; }
+        AdDecisionStep Evaluate(in AdPolicyEvaluationInput input);
+    }
+
+    public readonly struct RewardedAdRequest
+    {
+        public string Placement { get; }
+        public OperationId OperationId { get; }
+        public RewardSpec BaseReward { get; }
+        public int MultiplierPercent { get; }
+        public RewardSpec BonusReward { get; }
+
+        public RewardedAdRequest(
+            string placement,
+            OperationId operationId,
+            RewardSpec baseReward,
+            int multiplierPercent = 100,
+            RewardSpec bonusReward = null)
+        {
+            Placement = placement ?? string.Empty;
+            OperationId = operationId;
+            BaseReward = baseReward;
+            MultiplierPercent = multiplierPercent <= 0 ? 100 : multiplierPercent;
+            BonusReward = bonusReward;
+        }
+
+        public static RewardedAdRequest Single(
+            string placement,
+            OperationId operationId,
+            string itemId,
+            long baseAmount,
+            int multiplierPercent = 100,
+            long extraAmount = 0)
+        {
+            var baseReward = !string.IsNullOrWhiteSpace(itemId) && baseAmount > 0
+                ? RewardSpec.Local(itemId, baseAmount)
+                : null;
+            var bonusReward = !string.IsNullOrWhiteSpace(itemId) && extraAmount > 0
+                ? RewardSpec.Local(itemId, extraAmount)
+                : null;
+            return new RewardedAdRequest(placement, operationId, baseReward, multiplierPercent, bonusReward);
+        }
+    }
+
+    [HcgfCapability(ProviderCardinality.Single)]
+    public interface IAdMediationProvider : ICapabilityReadiness
+    {
+        event Action<AdRevenueInfo> RevenueObserved;
+        UniTask<OperationResult> ShowInterstitialAsync(string placement, CancellationToken ct = default);
+        UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, CancellationToken ct = default);
+    }
+
+    /// <summary>Optional banner hook implemented by ad mediation providers supporting banner ads.</summary>
+    public interface IBannerAdProvider
+    {
+        bool ShowBanner(string placement);
+        void HideBanner();
+    }
+
+    public interface IInterstitialAdService : ICapabilityReadiness
+    {
+        AdDecisionTrace LastDecisionTrace { get; }
+        AdDecisionTrace Evaluate(in AdPlacementContext context);
+        UniTask<OperationResult> TryShowAsync(AdPlacementContext context, CancellationToken ct = default);
+    }
+
+    public interface IRewardedAdService : ICapabilityReadiness
+    {
+        UniTask<OperationResult> ShowQuotedAsync(RewardedAdRequest request, CancellationToken ct = default);
+        int RecoverPendingQuotes();
+    }
+
+    public interface IBannerAdService
+    {
+        bool IsVisible { get; }
+        bool TryShow(string placement = "banner_default");
+        void Hide();
+    }
+
+    /// <summary>Unified thin ad facade delegating to Interstitial, Rewarded, and Banner services.</summary>
+    public interface IAdService : ICapabilityReadiness
+    {
+        IInterstitialAdService Interstitial { get; }
+        IRewardedAdService Rewarded { get; }
+        IBannerAdService Banner { get; }
+    }
+
+    // ── Purchases (IAP) ─────────────────────────────────────────────────────
+
+    public enum PurchaseProtocolFamily : byte
+    {
+        ReceiptPull = 0,
+        OrderPrecreatePushPoll = 1
+    }
+
+    public enum StorePaymentCapability : byte
+    {
+        DirectIap = 0,
+        CustomerServiceRedirect = 1,
+        Disabled = 2
+    }
+
+    public enum ProductKind : byte
+    {
+        Consumable = 0,
+        NonConsumable = 1,
+        Subscription = 2
+    }
+
+    public enum PurchaseOrderState : byte
+    {
+        Created = 0,
+        IntentPersisted = 1,
+        Dispatched = 2,
+        StorePending = 3,
+        Verified = 4,
+        Fulfilled = 5,
+        Confirmed = 6,
+        Completed = 7,
+        Cancelled = 8,
+        Refunded = 9
+    }
+
+    public sealed class ProductDefinition
+    {
+        public string ProductId { get; }
+        public ProductKind Kind { get; }
+        public IReadOnlyDictionary<string, string> StoreSkus { get; }
+        public double FallbackPriceUsd { get; }
+        public string CurrencyCode { get; }
+
+        public ProductDefinition(
+            string productId,
+            ProductKind kind = ProductKind.Consumable,
+            IReadOnlyDictionary<string, string> storeSkus = null,
+            double fallbackPriceUsd = 0.0,
+            string currencyCode = "USD")
+        {
+            ProductId = productId ?? string.Empty;
+            Kind = kind;
+            StoreSkus = storeSkus ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            FallbackPriceUsd = fallbackPriceUsd;
+            CurrencyCode = string.IsNullOrWhiteSpace(currencyCode) ? "USD" : currencyCode;
+        }
+
+        public string ResolveStoreSku(string storeId)
+        {
+            if (!string.IsNullOrWhiteSpace(storeId) &&
+                StoreSkus != null &&
+                StoreSkus.TryGetValue(storeId, out var sku) &&
+                !string.IsNullOrWhiteSpace(sku))
+            {
+                return sku;
+            }
+            return ProductId;
+        }
+    }
+
+    public interface IProductCatalog
+    {
+        bool RequireRegisteredProducts { get; }
+        bool TryGetProduct(string productId, out ProductDefinition definition);
+        IReadOnlyCollection<ProductDefinition> AllProducts { get; }
+    }
+
+    public sealed class VerifiedOrderGrant
+    {
+        public string OrderId { get; set; }
+        public string EntitlementId { get; set; }
+        public RewardSpec Rewards { get; set; }
+        public bool IsPendingServerPush { get; set; }
+        public double PriceUsd { get; set; }
+        public string CurrencyCode { get; set; } = "USD";
+    }
+
+    [HcgfCapability(ProviderCardinality.Single)]
+    public interface IPurchaseChannel : ICapabilityReadiness
+    {
+        string StoreId { get; }
+        PurchaseProtocolFamily ProtocolFamily { get; }
+        StorePaymentCapability PaymentCapability { get; }
+        UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default);
+        UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default);
+    }
+
+    [HcgfCapability(ProviderCardinality.Single)]
+    public interface IPurchaseVerificationGateway
+    {
+        UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, CancellationToken ct);
+        UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string ownerStorageId, string orderId, string productId, string storeId, string storeToken, CancellationToken ct);
+        UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string ownerStorageId, string orderId, CancellationToken ct);
+    }
+
+    public readonly struct PurchaseOrderSnapshot
+    {
+        public string OrderId { get; }
+        public string ProductId { get; }
+        public string StoreId { get; }
+        public PurchaseOrderState State { get; }
+        public bool Verified { get; }
+        public bool Acknowledged { get; }
+
+        public PurchaseOrderSnapshot(string orderId, string productId, string storeId, PurchaseOrderState state, bool verified, bool acknowledged)
+        {
+            OrderId = orderId ?? string.Empty;
+            ProductId = productId ?? string.Empty;
+            StoreId = storeId ?? string.Empty;
+            State = state;
+            Verified = verified;
+            Acknowledged = acknowledged;
+        }
+    }
+
+    public interface IPurchaseOrderQuery
+    {
+        bool TryGetOrder(string orderId, out PurchaseOrderSnapshot snapshot);
+        IReadOnlyList<PurchaseOrderSnapshot> GetPendingOrders();
+    }
+
+    public interface IPurchaseService : ICapabilityReadiness
+    {
+        StorePaymentCapability PaymentCapability { get; }
+        UniTask<OperationResult> PurchaseAsync(string productId, CancellationToken ct = default);
+        UniTask<OperationResult> RecoverPendingAsync(CancellationToken ct = default);
+        UniTask<OperationResult> ProcessRefundAsync(EntitlementRevocationContext revocation, CancellationToken ct = default);
+    }
+
+    // ── Monetization Opportunities ──────────────────────────────────────────
+
+    public enum OfferOptionKind : byte
+    {
+        Free = 0,
+        RewardedAd = 1,
+        SoftCurrency = 2,
+        HardCurrency = 3,
+        IapProduct = 4
+    }
+
+    public sealed class OpportunityOption
+    {
+        public string OptionId { get; }
+        public OfferOptionKind Kind { get; }
+        public string PlacementOrProductId { get; }
+        public string CostItemId { get; }
+        public long CostAmount { get; }
+        public SpendOrder CostSpendOrder { get; }
+        public RewardSpec Reward { get; }
+
+        public OpportunityOption(
+            string optionId,
+            OfferOptionKind kind,
+            string placementOrProductId,
+            RewardSpec reward = null,
+            string costItemId = null,
+            long costAmount = 0,
+            SpendOrder costSpendOrder = SpendOrder.FreeFirst)
+        {
+            OptionId = optionId ?? string.Empty;
+            Kind = kind;
+            PlacementOrProductId = placementOrProductId ?? string.Empty;
+            Reward = reward;
+            CostItemId = costItemId ?? string.Empty;
+            CostAmount = costAmount;
+            CostSpendOrder = costSpendOrder;
+        }
+    }
+
+    public readonly struct OpportunityRequest
+    {
+        public string OpportunityId { get; }
+        public int PlayerLevel { get; }
+
+        public OpportunityRequest(string opportunityId, int playerLevel = 1)
+        {
+            OpportunityId = opportunityId ?? string.Empty;
+            PlayerLevel = playerLevel;
+        }
+    }
+
+    public sealed class OpportunityContext
+    {
+        public string OpportunityId { get; set; }
+        public int PlayerLevel { get; set; }
+        public bool HasNoAdsEntitlement { get; set; }
+        public bool AdReady { get; set; }
+        public bool IapReady { get; set; }
+        public Func<string, long> GetBalance { get; set; }
+        public Func<string, DualBalance> GetDualBalance { get; set; }
+    }
+
+    public readonly struct EvaluatedOption
+    {
+        public OpportunityOption Option { get; }
+        public bool Eligible { get; }
+        public string Reason { get; }
+
+        public EvaluatedOption(OpportunityOption option, bool eligible, string reason)
+        {
+            Option = option;
+            Eligible = eligible;
+            Reason = reason ?? string.Empty;
+        }
+    }
+
+    public interface IOpportunityEligibilityRule
+    {
+        string RuleName { get; }
+        bool IsEligible(OpportunityContext ctx, OpportunityOption option, out string reason);
+    }
+
+    public interface IOpportunityExecutionStrategy
+    {
+        OfferOptionKind SupportedKind { get; }
+        UniTask<OperationResult> ExecuteAsync(OpportunityOption option, OperationId operationId, CancellationToken ct = default);
+    }
+
+    public interface IMonetizationOpportunityService
+    {
+        IReadOnlyList<EvaluatedOption> Evaluate(OpportunityRequest request, IReadOnlyList<OpportunityOption> candidates);
+        IReadOnlyList<EvaluatedOption> Evaluate(OpportunityContext context, IReadOnlyList<OpportunityOption> candidates);
+        UniTask<OperationResult> ExecuteAsync(OpportunityOption option, OperationId operationId, CancellationToken ct = default);
+    }
+}

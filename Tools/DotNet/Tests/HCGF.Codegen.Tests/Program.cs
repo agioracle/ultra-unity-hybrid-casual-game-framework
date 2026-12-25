@@ -49,6 +49,7 @@ namespace HCGF.Codegen.Tests
             Run(nameof(SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection), SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection);
             Run(nameof(GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught), GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught);
             Run(nameof(HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures), HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures);
+            Run(nameof(ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses), ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -431,8 +432,8 @@ namespace Minimal.Bootstrap
             Assert(genSrc.Contains("InstallProvider_hcgf_scenes_local("), "Missing hcgf.scenes.local in minimal bootstrap");
             Assert(genSrc.Contains("InstallProvider_hcgf_save_file("), "Missing hcgf.save.file in minimal bootstrap");
 
-            // Zero-Tax assertion: ZERO optional module/commerce/kit/cloud tokens leaked into Minimal Offline bootstrap
-            foreach (var forbidden in new[] { "HCGF.UI", "HCGF.Audio", "HCGF.Feedback", "HCGF.Commerce", "HCGF.Kit.", "HCGF.Cloud", "HCGF.Network" })
+            // Zero-Tax assertion: ZERO optional module/monetization/online/economy tokens leaked into Minimal Offline bootstrap
+            foreach (var forbidden in new[] { "HCGF.UI", "HCGF.Audio", "HCGF.Monetization", "HCGF.Online", "HCGF.Economy", "HCGF.Network" })
             {
                 Assert(!genSrc.Contains(forbidden), $"Minimal Offline zero-tax violation: generated bootstrap referenced '{forbidden}'");
             }
@@ -533,40 +534,44 @@ using HCGF.Contracts.Modules;
             Assert(idxCore > 0 && idxBp > idxCore, $"Expected hcgf.runtime.core installed before acme.battlepass:\n{genSrc}");
         }
 
+        private static MetadataReference CompileDirWithStageA(string asmName, string dirPath, IEnumerable<MetadataReference> extraRefs, string excludeSubdir = null)
+        {
+            var files = Directory.GetFiles(dirPath, "*.cs", SearchOption.AllDirectories)
+                .Where(f => string.IsNullOrEmpty(excludeSubdir) || f.Replace('\\', '/').IndexOf("/" + excludeSubdir + "/", StringComparison.OrdinalIgnoreCase) < 0)
+                .ToArray();
+            var comp = CSharpCompilation.Create(asmName,
+                files.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
+                BaseRefs().Concat(extraRefs ?? Array.Empty<MetadataReference>()),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(comp, out var outComp, out var diags);
+            AssertNoErrors(diags);
+            using var ms = new MemoryStream();
+            var emit = outComp.Emit(ms);
+            Assert(emit.Success, $"{asmName} emit failed:\n" + string.Join("\n", emit.Diagnostics));
+            return MetadataReference.CreateFromImage(ms.ToArray());
+        }
+
         private static void ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.commerce/Runtime")))
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.monetization/Runtime")))
                 dir = dir.Parent;
             Assert(dir != null, "Could not locate repo root");
             var repoRoot = dir.FullName;
 
-            // Compile real HCGF.Runtime and HCGF.Commerce (which includes Dual-Ledger Economy foundation) via Stage A
-            var rtFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), "*.cs", SearchOption.AllDirectories);
-            var rtComp = CSharpCompilation.Create("HCGF.Runtime",
-                rtFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
-                BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(rtComp, out var rtOut, out var rtDiags);
-            AssertNoErrors(rtDiags);
-            using var rtMs = new MemoryStream();
-            Assert(rtOut.Emit(rtMs).Success, "HCGF.Runtime emit failed");
-            var rtRef = MetadataReference.CreateFromImage(rtMs.ToArray());
+            var rtRef = CompileDirWithStageA("HCGF.Runtime", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), null);
+            var netRef = CompileDirWithStageA("HCGF.Network", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Network"), null);
+            var ecoRef = CompileDirWithStageA("HCGF.Economy", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Economy"), new[] { rtRef });
+            var onlineRef = CompileDirWithStageA("HCGF.Online", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime"), new[] { rtRef }, excludeSubdir: "Simulation");
+            var monCoreRef = CompileDirWithStageA("HCGF.Monetization.Core", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Core"), new[] { rtRef });
+            var monAdsRef = CompileDirWithStageA("HCGF.Monetization.Ads", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Ads"), new[] { rtRef, monCoreRef });
+            var monIapRef = CompileDirWithStageA("HCGF.Monetization.Purchases", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Purchases"), new[] { rtRef, monCoreRef });
+            var monOppRef = CompileDirWithStageA("HCGF.Monetization.Opportunities", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Opportunities"), null);
 
-            var commFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.commerce/Runtime"), "*.cs", SearchOption.AllDirectories);
-            var commComp = CSharpCompilation.Create("HCGF.Commerce",
-                commFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
-                BaseRefs().Concat(new[] { rtRef }), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(commComp, out var commOut, out var commDiags);
-            AssertNoErrors(commDiags);
-            using var commMs = new MemoryStream();
-            var commEmit = commOut.Emit(commMs);
-            Assert(commEmit.Success, "HCGF.Commerce emit failed:\n" + string.Join("\n", commEmit.Diagnostics));
-            var commRef = MetadataReference.CreateFromImage(commMs.ToArray());
-
-            // Production ad + IAP providers (BFF HTTP & Cloud HTTP are built-in production providers in HCGF.Commerce!)
+            // Production ad + IAP providers (BFF HTTP, Cloud HTTP, & IAP HTTP Gateway are built-in production providers!)
             var prodAdapters = CompileWithStageA("Test.ProdAdapters", @"
 using HCGF.Contracts.Modules;
-using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Monetization;
 [assembly: HcgfProviderAssembly]
 namespace Test.ProdAdapters
 {
@@ -574,89 +579,79 @@ namespace Test.ProdAdapters
     internal sealed class AdsP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
     [HcgfProvider(Contract = typeof(IPurchaseChannel), Id = ""prod.iap"", Kind = ProviderKind.Production)]
     internal sealed class IapP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
-}", new[] { rtRef, commRef });
+}", new[] { rtRef });
 
-            // 1. IAA Composition (deactivate IAP, Cloud, & Economy; keep Ads + Runtime)
+            // 1. Pure IAA Composition (ONLY Runtime + Monetization.Core + Monetization.Ads — zero Online, zero IAP, zero Economy required!)
             var (iaaSrc, iaaDiags) = RunStageB("Game.Bootstrap", @"
 using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
-[assembly: HcgfDeactivateModule(""hcgf.commerce.iap"")]
-[assembly: HcgfDeactivateModule(""hcgf.commerce.cloud"")]
-[assembly: HcgfDeactivateModule(""hcgf.commerce.economy"")]
-", new[] { rtRef, commRef, prodAdapters }, new[] { "UNITY_ANDROID" });
+", new[] { rtRef, monCoreRef, monAdsRef, prodAdapters }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(iaaDiags);
-            Assert(iaaSrc.Contains("InstallModule_hcgf_commerce_ads("), "IAA missing ads module");
-            Assert(!iaaSrc.Contains("InstallModule_hcgf_commerce_iap("), "IAA must not install IAP");
-            Assert(!iaaSrc.Contains("InstallModule_hcgf_commerce_economy("), "IAA must not install Economy");
+            Assert(iaaSrc.Contains("InstallModule_hcgf_monetization_core("), "IAA missing monetization core");
+            Assert(iaaSrc.Contains("InstallModule_hcgf_monetization_ads("), "IAA missing ads module");
+            Assert(!iaaSrc.Contains("InstallModule_hcgf_monetization_iap("), "IAA must not install IAP");
+            Assert(!iaaSrc.Contains("InstallModule_hcgf_online_cloud("), "IAA must not install Online Cloud");
 
-            // 2. Hybrid Composition (enable IAP, Cloud, & Economy -> ZERO Game.Core / Game.Features changes!)
+            // 2. Hybrid Composition (add Economy + Network + Online + IAP + Opportunities -> ZERO Game.Core / Game.Features changes!)
             var (hybSrc, hybDiags) = RunStageB("Game.Bootstrap", @"
 using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
-", new[] { rtRef, commRef, prodAdapters }, new[] { "UNITY_ANDROID" });
+", new[] { rtRef, netRef, ecoRef, onlineRef, monCoreRef, monAdsRef, monIapRef, monOppRef, prodAdapters }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(hybDiags);
-            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_ads("), "Hybrid missing ads");
-            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_iap("), "Hybrid missing iap");
-            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_cloud("), "Hybrid missing cloud");
-            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_economy("), "Hybrid missing economy");
-            Assert(hybSrc.Contains("InstallProvider_hcgf_bff_http("), "Hybrid missing built-in production hcgf.bff.http");
-            Assert(hybSrc.Contains("InstallProvider_hcgf_cloud_http("), "Hybrid missing built-in production hcgf.cloud.http");
+            Assert(hybSrc.Contains("InstallModule_hcgf_economy("), "Hybrid missing economy");
+            Assert(hybSrc.Contains("InstallModule_hcgf_online_cloud("), "Hybrid missing online cloud");
+            Assert(hybSrc.Contains("InstallModule_hcgf_monetization_core("), "Hybrid missing monetization core");
+            Assert(hybSrc.Contains("InstallModule_hcgf_monetization_ads("), "Hybrid missing ads");
+            Assert(hybSrc.Contains("InstallModule_hcgf_monetization_iap("), "Hybrid missing iap");
+            Assert(hybSrc.Contains("InstallModule_hcgf_monetization_opportunities("), "Hybrid missing opportunities");
+            Assert(hybSrc.Contains("InstallProvider_hcgf_online_bff_http("), "Hybrid missing built-in production hcgf.online.bff.http");
+            Assert(hybSrc.Contains("InstallProvider_hcgf_online_cloud_http("), "Hybrid missing built-in production hcgf.online.cloud.http");
+            Assert(hybSrc.Contains("InstallProvider_hcgf_monetization_iap_http("), "Hybrid missing built-in production hcgf.monetization.iap.http");
         }
 
         private static void DevSimulationProviders_EditorReady_And_ReleaseBlocked()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.commerce/Runtime")))
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.monetization/Runtime")))
                 dir = dir.Parent;
             Assert(dir != null, "Could not locate repo root");
             var repoRoot = dir.FullName;
 
-            var rtFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), "*.cs", SearchOption.AllDirectories);
-            var rtComp = CSharpCompilation.Create("HCGF.Runtime",
-                rtFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
-                BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(rtComp, out var rtOut, out var rtDiags);
-            AssertNoErrors(rtDiags);
-            using var rtMs = new MemoryStream();
-            Assert(rtOut.Emit(rtMs).Success, "HCGF.Runtime emit failed");
-            var rtRef = MetadataReference.CreateFromImage(rtMs.ToArray());
+            var rtRef = CompileDirWithStageA("HCGF.Runtime", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), null);
+            var onlineRef = CompileDirWithStageA("HCGF.Online", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime"), new[] { rtRef }, excludeSubdir: "Simulation");
+            var onlineSimRef = CompileDirWithStageA("HCGF.Online.Simulation", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime/Simulation"), null);
+            var monCoreRef = CompileDirWithStageA("HCGF.Monetization.Core", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Core"), new[] { rtRef });
+            var monAdsRef = CompileDirWithStageA("HCGF.Monetization.Ads", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Ads"), new[] { rtRef, monCoreRef });
+            var monIapRef = CompileDirWithStageA("HCGF.Monetization.Purchases", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Purchases"), new[] { rtRef, monCoreRef });
+            var monSimRef = CompileDirWithStageA("HCGF.Monetization.Simulation", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Simulation"), null);
 
-            var commFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.commerce/Runtime"), "*.cs", SearchOption.AllDirectories);
-            var commComp = CSharpCompilation.Create("HCGF.Commerce",
-                commFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
-                BaseRefs().Concat(new[] { rtRef }), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(commComp, out var commOut, out var commDiags);
-            AssertNoErrors(commDiags);
-            using var commMs = new MemoryStream();
-            var commEmit = commOut.Emit(commMs);
-            Assert(commEmit.Success, "HCGF.Commerce emit failed:\n" + string.Join("\n", commEmit.Diagnostics));
-            var commRef = MetadataReference.CreateFromImage(commMs.ToArray());
+            var allRefs = new[] { rtRef, onlineRef, onlineSimRef, monCoreRef, monAdsRef, monIapRef, monSimRef };
 
             // 1. In UNITY_EDITOR with zero external SDKs, DevSim providers auto-satisfy Ads/IAP/Cloud!
             var (edSrc, edDiags) = RunStageB("Game.Bootstrap", @"
 using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
-", new[] { rtRef, commRef }, new[] { "UNITY_EDITOR" });
+", allRefs, new[] { "UNITY_EDITOR" });
             AssertNoErrors(edDiags);
-            Assert(edSrc.Contains("InstallProvider_hcgf_ads_sim("), "Editor missing hcgf.ads.sim");
-            Assert(edSrc.Contains("InstallProvider_hcgf_iap_sim("), "Editor missing hcgf.iap.sim");
-            Assert(edSrc.Contains("InstallProvider_hcgf_bff_sim("), "Editor missing hcgf.bff.sim");
-            Assert(edSrc.Contains("InstallProvider_hcgf_cloud_sim("), "Editor missing hcgf.cloud.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_monetization_ads_sim("), "Editor missing hcgf.monetization.ads.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_monetization_iap_channel_sim("), "Editor missing hcgf.monetization.iap.channel.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_monetization_iap_gateway_sim("), "Editor missing hcgf.monetization.iap.gateway.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_online_cloud_sim("), "Editor missing hcgf.online.cloud.sim");
 
             // 2. In Android Release (no UNITY_EDITOR / DEVELOPMENT_BUILD), DevSim providers CANNOT ship -> fails with HCGF006!
             var (relSrc, relDiags) = RunStageB("Game.Bootstrap", @"
 using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
-", new[] { rtRef, commRef }, new[] { "UNITY_ANDROID" });
+", allRefs, new[] { "UNITY_ANDROID" });
             AssertHasDiag(relDiags, "HCGF006");
-            Assert(!relSrc.Contains("hcgf.ads.sim"), "Release must NEVER wire DevSim providers");
+            Assert(!relSrc.Contains("hcgf.monetization.ads.sim"), "Release must NEVER wire DevSim providers");
         }
 
         private static void AndroidDevelopmentBuild_MatchesDevSimProvider()
         {
             var simAsm = CompileWithStageA("Test.DevSim", @"
 using HCGF.Contracts.Modules;
-using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Monetization;
 [assembly: HcgfProviderAssembly]
 namespace Test.DevSim
 {
@@ -786,6 +781,47 @@ namespace Demo { public sealed class Bad { public R3.ReactiveProperty<int> X = n
             AssertHasDiag(RunAnalyzer("OrbitMerge.Core", src), "HCGF014");
             AssertHasDiag(RunAnalyzer("HCGF.Kit.UtilityAI", src), "HCGF014");
             AssertNoErrors(RunAnalyzer("Game.Features", src));
+        }
+
+        private static void ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Packages/com.hcgf.monetization/Runtime")))
+                dir = dir.Parent;
+            Assert(dir != null, "Could not locate repo root");
+            var repoRoot = dir.FullName;
+
+            var rtRef = CompileDirWithStageA("HCGF.Runtime", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), null);
+            var netRef = CompileDirWithStageA("HCGF.Network", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Network"), null);
+            var onlineRef = CompileDirWithStageA("HCGF.Online", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime"), new[] { rtRef }, excludeSubdir: "Simulation");
+            var monCoreRef = CompileDirWithStageA("HCGF.Monetization.Core", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Core"), new[] { rtRef });
+            var monIapRef = CompileDirWithStageA("HCGF.Monetization.Purchases", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Purchases"), new[] { rtRef, monCoreRef });
+            var iapChan = CompileWithStageA("Test.IapChan", @"
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Monetization;
+[assembly: HcgfProviderAssembly]
+namespace Test.IapChan
+{
+    [HcgfProvider(Contract = typeof(IPurchaseChannel), Id = ""prod.iap"", Kind = ProviderKind.Production)]
+    internal sealed class Chan : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+}", new[] { rtRef });
+
+            // Case 1: Purchases in Android Release WITHOUT HCGF.Online -> winning provider hcgf.monetization.iap.http requires IBffHttpClient -> HCGF006!
+            var (_, missingOnlineDiags) = RunStageB("Game.Bootstrap", "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]",
+                new[] { rtRef, monCoreRef, monIapRef, iapChan }, new[] { "UNITY_ANDROID" });
+            AssertHasDiag(missingOnlineDiags, "HCGF006");
+
+            // Case 2: Purchases + Online WITHOUT HCGF.Network -> winning provider hcgf.online.bff.http requires IHttpService -> HCGF006!
+            var (_, missingNetDiags) = RunStageB("Game.Bootstrap", "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]",
+                new[] { rtRef, onlineRef, monCoreRef, monIapRef, iapChan }, new[] { "UNITY_ANDROID" });
+            AssertHasDiag(missingNetDiags, "HCGF006");
+
+            // Case 3: Purchases + Online + Network -> all transitive provider capabilities satisfied -> 0 errors!
+            var (okSrc, okDiags) = RunStageB("Game.Bootstrap", "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]",
+                new[] { rtRef, netRef, onlineRef, monCoreRef, monIapRef, iapChan }, new[] { "UNITY_ANDROID" });
+            AssertNoErrors(okDiags);
+            Assert(okSrc.Contains("InstallProvider_hcgf_online_bff_http("), "Expected hcgf.online.bff.http");
+            Assert(okSrc.Contains("InstallProvider_hcgf_monetization_iap_http("), "Expected hcgf.monetization.iap.http");
         }
 
         private static void AssertNoErrors(ImmutableArray<Diagnostic> diags)

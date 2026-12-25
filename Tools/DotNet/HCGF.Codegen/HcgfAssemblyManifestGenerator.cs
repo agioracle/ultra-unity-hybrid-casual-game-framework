@@ -106,6 +106,17 @@ namespace HCGF.Codegen
                     if (string.IsNullOrEmpty(contract))
                         continue;
 
+                    var reqs = new List<string>();
+                    foreach (var other in attrs)
+                    {
+                        var otherName = other.AttributeClass?.ToDisplayString();
+                        if (otherName == RequiresAttr && other.ConstructorArguments.Length == 1 &&
+                            other.ConstructorArguments[0].Value is INamedTypeSymbol reqType)
+                        {
+                            reqs.Add(reqType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                        }
+                    }
+
                     builder.Add(new CandidateEntry(
                         kind: CandidateKind.Provider,
                         typeName: fullType,
@@ -114,7 +125,7 @@ namespace HCGF.Codegen
                         platforms: platforms,
                         contractType: contract,
                         providerKind: pKind,
-                        requiredCapabilities: string.Empty,
+                        requiredCapabilities: string.Join("|", reqs),
                         providedCapabilities: string.Empty,
                         windowLayer: 0,
                         windowCache: false,
@@ -185,7 +196,8 @@ namespace HCGF.Codegen
 
             foreach (var p in providers)
             {
-                sb.AppendLine($"    [HcgfProviderDescriptor(typeof({p.ContractType}), \"{Escape(p.Id)}\", (ProviderKind){p.ProviderKind}, (HcgfPlatforms){p.Platforms}, {p.Order})]");
+                var reqExpr = FormatTypeArray(p.RequiredCapabilities);
+                sb.AppendLine($"    [HcgfProviderDescriptor(typeof({p.ContractType}), \"{Escape(p.Id)}\", (ProviderKind){p.ProviderKind}, (HcgfPlatforms){p.Platforms}, {p.Order}, {reqExpr})]");
             }
 
             sb.AppendLine("    public sealed class __HcgfAssemblyManifest : IHcgfAssemblyManifest");

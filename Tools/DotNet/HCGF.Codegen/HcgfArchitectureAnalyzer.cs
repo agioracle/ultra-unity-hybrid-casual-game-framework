@@ -53,7 +53,9 @@ namespace HCGF.Codegen
                     asmName.Contains(".Tooling.");
                 var isGameCore = !isEditorOrToolOrTest &&
                                  (asmName == "Game.Core" || asmName.EndsWith(".Core", StringComparison.Ordinal)) &&
-                                 !asmName.StartsWith("HCGF.", StringComparison.Ordinal);
+                                 !asmName.StartsWith("HCGF.", StringComparison.Ordinal) &&
+                                 !asmName.StartsWith("Unity.", StringComparison.Ordinal) &&
+                                 !asmName.StartsWith("UnityEngine", StringComparison.Ordinal);
                 var isPure = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || isGameCore ||
                              asmName == "HCGF.Tooling.Core" || asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal);
                 var isFeatures = !isEditorOrToolOrTest &&

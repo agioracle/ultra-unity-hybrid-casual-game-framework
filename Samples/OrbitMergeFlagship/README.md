@@ -9,7 +9,7 @@ This flagship sample exercises all 13 commercial hybrid-casual product capabilit
 6. Quests (`HCGF.Kit.Quest`)
 7. Rewarded Ads with persisted `FrozenRewardQuote`
 8. Interstitial Ads with `PostRewardedCooldown` and explainable `AdDecisionTrace`
-9. Dual-Protocol IAP (`HCGF.Commerce`)
+9. Dual-Protocol IAP (`com.hcgf.monetization`) & Cloud Save (`com.hcgf.online`)
 10. Permanent `no_ads` Entitlement suppressing Banner & Interstitials
 11. Cloud Save CAS & Guest Migration (`CloudSyncService`)
 12. Multi-Language `LocalizationService` (EN / zh-CN)

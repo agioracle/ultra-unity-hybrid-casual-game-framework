@@ -13,6 +13,6 @@
   ],
   "saveSchemas": [
     { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.runtime.local_claim_ledger", "schemaVersion": 1 },
-    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.runtime.commercial_pending_grants", "schemaVersion": 1 }
+    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.privacy.consent", "schemaVersion": 1 }
   ]
 }
