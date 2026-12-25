@@ -3,7 +3,7 @@ using System;
 namespace HCGF.Kit.SpatialQuery
 {
     /// <summary>
-    /// Preallocated zero-GC uniform 2D spatial hash grid for Action / Runner / Survivors collision & radius queries.
+    /// Preallocated zero-GC uniform 2D spatial hash grid with O(1) cell verification (eliminating O(k^2) dedup scans).
     /// </summary>
     public sealed class SpatialHashGrid2D
     {
@@ -13,6 +13,8 @@ namespace HCGF.Kit.SpatialQuery
         private readonly int[] _entryIds;
         private readonly float[] _entryX;
         private readonly float[] _entryY;
+        private readonly int[] _entryCellX;
+        private readonly int[] _entryCellY;
         private readonly int[] _entryNext;
         private int _count;
 
@@ -21,7 +23,7 @@ namespace HCGF.Kit.SpatialQuery
 
         public SpatialHashGrid2D(float cellSize, int maxEntities = 1024, int bucketCount = 512)
         {
-            if (cellSize <= 0f) throw new ArgumentOutOfRangeException(nameof(cellSize));
+            if (!(cellSize > 0f) || float.IsInfinity(cellSize)) throw new ArgumentOutOfRangeException(nameof(cellSize));
             if (maxEntities <= 0) throw new ArgumentOutOfRangeException(nameof(maxEntities));
             if (bucketCount <= 0) throw new ArgumentOutOfRangeException(nameof(bucketCount));
 
@@ -31,6 +33,8 @@ namespace HCGF.Kit.SpatialQuery
             _entryIds = new int[maxEntities];
             _entryX = new float[maxEntities];
             _entryY = new float[maxEntities];
+            _entryCellX = new int[maxEntities];
+            _entryCellY = new int[maxEntities];
             _entryNext = new int[maxEntities];
             Clear();
         }
@@ -43,7 +47,7 @@ namespace HCGF.Kit.SpatialQuery
 
         public bool Insert(int entityId, float x, float y)
         {
-            if (_count >= _entryIds.Length) return false;
+            if (_count >= _entryIds.Length || !IsFinite(x) || !IsFinite(y)) return false;
             var cx = FloorToInt(x * _invCellSize);
             var cy = FloorToInt(y * _invCellSize);
             var bucket = HashCell(cx, cy);
@@ -52,6 +56,8 @@ namespace HCGF.Kit.SpatialQuery
             _entryIds[idx] = entityId;
             _entryX[idx] = x;
             _entryY[idx] = y;
+            _entryCellX[idx] = cx;
+            _entryCellY[idx] = cy;
             _entryNext[idx] = _bucketHeads[bucket];
             _bucketHeads[bucket] = idx;
             return true;
@@ -59,7 +65,9 @@ namespace HCGF.Kit.SpatialQuery
 
         public int QueryRadius(float x, float y, float radius, Span<int> outEntityIds)
         {
-            if (radius < 0f || outEntityIds.Length == 0 || _count == 0) return 0;
+            if (!IsFinite(x) || !IsFinite(y) || !IsFinite(radius) || radius < 0f || outEntityIds.Length == 0 || _count == 0)
+                return 0;
+
             var rSq = radius * radius;
             var minCx = FloorToInt((x - radius) * _invCellSize);
             var maxCx = FloorToInt((x + radius) * _invCellSize);
@@ -74,15 +82,14 @@ namespace HCGF.Kit.SpatialQuery
                     var idx = _bucketHeads[HashCell(cx, cy)];
                     while (idx >= 0)
                     {
-                        var dx = _entryX[idx] - x;
-                        var dy = _entryY[idx] - y;
-                        if ((dx * dx + dy * dy) <= rSq)
+                        // O(1) exact cell check prevents hash-collision duplicates across overlapping cells
+                        if (_entryCellX[idx] == cx && _entryCellY[idx] == cy)
                         {
-                            // Guard against hash collisions returning duplicates from overlapping cells
-                            var id = _entryIds[idx];
-                            if (!Contains(outEntityIds, found, id))
+                            var dx = _entryX[idx] - x;
+                            var dy = _entryY[idx] - y;
+                            if ((dx * dx + dy * dy) <= rSq)
                             {
-                                outEntityIds[found++] = id;
+                                outEntityIds[found++] = _entryIds[idx];
                                 if (found >= outEntityIds.Length) return found;
                             }
                         }
@@ -108,11 +115,6 @@ namespace HCGF.Kit.SpatialQuery
             return v < i ? i - 1 : i;
         }
 
-        private static bool Contains(Span<int> span, int len, int val)
-        {
-            for (var i = 0; i < len; i++)
-                if (span[i] == val) return true;
-            return false;
-        }
+        private static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
     }
 }

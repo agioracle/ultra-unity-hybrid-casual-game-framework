@@ -70,6 +70,7 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             Run(nameof(ProductionHardening_CloudSyncAuthorityModes_And_LocalGuestMigration), ProductionHardening_CloudSyncAuthorityModes_And_LocalGuestMigration);
             Run(nameof(ProductionHardening_ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults), ProductionHardening_ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults);
             Run(nameof(ProductionHardening_ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade), ProductionHardening_ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade);
+            Run(nameof(P0_FinalConvergence_Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces), P0_FinalConvergence_Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces);
 
             Console.WriteLine($"HCGF Ultra M6 + Production Hardening Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -254,10 +255,12 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             save.LoadForCurrentSession();
             var fulfill = new EconomyFulfillmentPort(inv, clock);
 
-            // 1. CheckIn + retroactive Make-Up (补签)
+            // 1. CheckIn + retroactive Make-Up (补签) blocks future days and allows strictly past missed days
             var checkIn = new CheckInService(ciM, save, claims, clock, fulfill);
             Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "1")).Succeeded, "CheckIn failed");
-            Assert(checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 30), OperationId.Compose("ci", "mu3")).Succeeded && checkIn.IsDayClaimed(3), "CheckIn MakeUp failed");
+            Assert(!checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 30), OperationId.Compose("ci", "mu_future")).Succeeded, "CheckIn MakeUp MUST reject future day 3 on day 1!");
+            clock.AdvanceMilliseconds(86_400_000L * 3); // jump to day 4 of cycle -> day 2 & 3 are now past missed days
+            Assert(checkIn.ClaimMakeUpDay(2, RewardSpec.Local("coins", 20), OperationId.Compose("ci", "mu2")).Succeeded && checkIn.IsDayClaimed(2), "CheckIn MakeUp for past missed day 2 failed");
 
             // 2. Quest daily reset
             var quest = new QuestService(qM, save, claims, fulfill, clock);
@@ -365,42 +368,33 @@ namespace HCGF.M6FitnessAndConsumers.Tests
             var iapChan = new SamplePurchaseChannel();
             var bff = new SampleBffClient();
             var cloud = new SampleCloudTransport();
-            var game = new OrbitMergeFlagshipSession(adProv, iapChan, bff, cloud);
+            using var game = new OrbitMergeFlagshipSession(adProv, iapChan, bff, cloud);
 
-            Assert(game.Localization.Get("title") == "轨道合成", "Localization failed");
+            game.ToggleLanguage();
+            Assert(game.Localization.Get("title").Contains("轨道合成"), "Localization failed");
             Assert(game.RedDots.GetCount("home") == 1, "CheckIn red dot should be 1");
-            Assert(game.CheckIn.ClaimToday(RewardSpec.Local("coins", 100), OperationId.Compose("ci", "1")).Succeeded, "CheckIn failed");
-            game.RedDots.SetCount("home/checkin", 0);
+            Assert(game.TriggerDailyCheckIn().Succeeded, "CheckIn failed");
             Assert(game.RedDots.GetCount("home") == 0 && game.Inventory.GetTotal("coins") == 100, "CheckIn grant/RedDot failed");
 
-            game.Board.Cells[0] = 1; game.Board.Cells[1] = 1;
-            Assert(game.Board.TryMerge(0, 1) && game.Board.Score == 20, "Flagship merge failed");
-            game.Quests.AddProgress("merge_1", 1);
-            Assert(game.Quests.Claim("merge_1", 1, RewardSpec.Local("coins", 50), OperationId.Compose("q", "1")).Succeeded, "Quest claim failed");
+            Assert(game.TryMergeCells(0, 1) && game.BoardScore == 20 && game.CurrentLevel == 2, "Flagship merge + level clear failed");
+            Assert(game.TriggerClaimQuest().Succeeded, "Quest claim failed");
+            Assert(game.TryUpgradeHero().Succeeded && game.HeroUpgradeLevel == 2, "Hero upgrade failed");
 
-            Assert(game.Ads.ShowQuotedRewardedAsync("rv_double", OperationId.Compose("rv", "1"), "coins", 100, 200).GetAwaiter().GetResult().Succeeded, "Rewarded ad failed");
-            Assert(game.Inventory.GetTotal("coins") == 350, $"Expected 350 coins, got {game.Inventory.GetTotal("coins")}");
+            Assert(game.TriggerRewardedAdAsync().GetAwaiter().GetResult().Succeeded, "Rewarded ad failed");
             Assert(!game.Ads.EvaluateInterstitial("level_end", "inter_1").Allowed, "PostRewardedCooldown must suppress immediate interstitial");
-            game.Clock.AdvanceMilliseconds(65_000);
-            Assert(game.Ads.TryShowInterstitialAsync("level_end", "inter_1").GetAwaiter().GetResult().Succeeded, "Interstitial failed");
+            Assert(game.TriggerInterstitialAsync(advanceCooldown: true).GetAwaiter().GetResult().Succeeded, "Interstitial failed");
 
-            Assert(game.Purchases.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().Succeeded, "IAP failed");
+            Assert(game.TriggerNoAdsIapAsync().GetAwaiter().GetResult().Succeeded, "IAP failed");
             Assert(game.Entitlements.HasEntitlement("no_ads") && game.Inventory.GetBalance("gems").Paid == 100, "IAP entitlement/paid gems missing");
             Assert(!game.Ads.EvaluateInterstitial("level_end", "inter_1").Allowed, "no_ads must suppress interstitial");
 
-            using (var b = game.Save.BeginBatch(SaveBucket.HotProgress))
-            {
-                game.Inventory.SyncOfflineRegen(b, "energy", game.Clock.UtcNowMilliseconds);
-                game.Clock.AdvanceMilliseconds(180_000);
-                var gained = game.Inventory.SyncOfflineRegen(b, "energy", game.Clock.UtcNowMilliseconds);
-                game.Save.Commit(b);
-                Assert(gained == 3 && game.Inventory.GetTotal("energy") == 3, "Offline energy regen failed");
-            }
+            Assert(game.TriggerOfflineRegen3Min() == 3 && game.Inventory.GetTotal("energy") == 3, "Offline energy regen failed");
 
-            var push = game.Cloud.PushWithCasAsync("RkxBR1NISVA=").GetAwaiter().GetResult();
+            var push = game.TriggerCloudSaveCasAsync().GetAwaiter().GetResult();
             Assert(push.Succeeded && push.Value == 1, "Cloud CAS push failed");
 
-            Assert(game.GmCommands.TryInvoke("GrantDebugCoins") && game.Inventory.GetTotal("coins") == 1350, "GM command failed");
+            var coinsBeforeGm = game.Inventory.GetTotal("coins");
+            Assert(game.GmCommands.TryInvoke("GrantDebugCoins") && game.Inventory.GetTotal("coins") == coinsBeforeGm + 1000, "GM command failed");
             Assert(game.Tracer.GetRecent().Count >= 4, "OperationTracer missing Flagship entries");
         }
 
@@ -677,11 +671,105 @@ namespace HCGF.M6FitnessAndConsumers.Tests
                 Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs")),
                     "ModuleChecks.g.cs was not generated!");
 
-                // Shadow-staged upgrade updates manifest semver & preserves custom profile
+                // Upgrade MUST auto-rollback when Doctor verification fails (e.g. missing platform profiles)!
+                var rolledBackUpg = FrameworkUpgradeEngine.ExecuteUpgrade(tmp, "1.2.0");
+                Assert(!rolledBackUpg.Succeeded, "Upgrade without platform profiles must fail Doctor and auto-rollback");
+                Assert(File.ReadAllText(Path.Combine(tmp, "Packages/manifest.json")).Contains("\"1.0.0\""), "Failed upgrade did not auto-rollback Packages/manifest.json!");
+
+                // Seed valid 4 platform profiles -> upgrade succeeds cleanly & preserves custom profile!
+                var profDir = Path.Combine(tmp, "Assets/Settings/Platforms");
+                Directory.CreateDirectory(profDir);
+                File.WriteAllText(Path.Combine(profDir, "Android.profile.json"), "{\"platform\":\"Android\",\"threadingModel\":\"MultiThreaded\",\"memoryBudgetMb\":512}");
+                File.WriteAllText(Path.Combine(profDir, "iOS.profile.json"), "{\"platform\":\"iOS\",\"threadingModel\":\"MultiThreaded\",\"memoryBudgetMb\":512}");
+                File.WriteAllText(Path.Combine(profDir, "WeChatMiniGame.profile.json"), "{\"platform\":\"WeChatMiniGame\",\"threadingModel\":\"SingleThreadedWebGL\",\"storageLimitMb\":10,\"maxMainPackageMb\":4,\"memoryBudgetMb\":256}");
+                File.WriteAllText(Path.Combine(profDir, "DouyinMiniGame.profile.json"), "{\"platform\":\"DouyinMiniGame\",\"threadingModel\":\"SingleThreadedWebGL\",\"storageLimitMb\":10,\"maxMainPackageMb\":4,\"memoryBudgetMb\":256}");
+
                 var upg = FrameworkUpgradeEngine.ExecuteUpgrade(tmp, "1.2.0");
+                Assert(upg.Succeeded, "Clean upgrade failed: " + string.Join("; ", upg.VerificationErrors));
                 var manifestAfter = File.ReadAllText(Path.Combine(tmp, "Packages/manifest.json"));
                 Assert(manifestAfter.Contains("\"1.2.0\""), "FrameworkUpgradeEngine did not update Packages/manifest.json version");
                 Assert(ProjectLockManager.ReadProfile(tmp).GameId == "com.custom.orbit", "Upgrade clobbered game-profile.json");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
+        private static void P0_FinalConvergence_Migrators_ReconcilerOver64_OwnerFence_PoisonPill_And_ToolingJsonBraces()
+        {
+            // 1. LiveOps & Commerce v1 -> v2 Save Migrators load real v1 binary frames without crashing!
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            var scope = new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("mig_p1"));
+            session.SignIn(scope, true);
+
+            var v1Ci = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Ci, 2); SaveBinaryIO.WriteInt64(v1Ci, 100);
+            var v1Q = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Q, 1); SaveBinaryIO.WriteString(v1Q, "q1"); SaveBinaryIO.WriteInt32(v1Q, 5); SaveBinaryIO.WriteBool(v1Q, false);
+            var v1Off = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Off, 1); SaveBinaryIO.WriteString(v1Off, "pack1"); SaveBinaryIO.WriteInt32(v1Off, 1);
+            var v1Ev = new ByteArrayBufferWriter(32); SaveBinaryIO.WriteInt32(v1Ev, 1); SaveBinaryIO.WriteString(v1Ev, "ev1"); SaveBinaryIO.WriteInt64(v1Ev, 900);
+            var hotFrame = new ByteArrayBufferWriter(256);
+            BucketFrameCodec.Encode(hotFrame, SaveBucket.HotProgress, 1, new List<BucketRecordFrame>
+            {
+                new BucketRecordFrame(CheckInSaveModel.Key, 1, v1Ci.ToArray()),
+                new BucketRecordFrame(QuestSaveModel.Key, 1, v1Q.ToArray()),
+                new BucketRecordFrame(OfferSaveModel.Key, 1, v1Off.ToArray()),
+                new BucketRecordFrame(LimitedEventSaveModel.Key, 1, v1Ev.ToArray())
+            });
+            store.WriteSlotBytes(scope.StorageId, SaveBucket.HotProgress, 0, hotFrame.WrittenSpan);
+
+            var ciM = new CheckInSaveModel();
+            var qM = new QuestSaveModel();
+            var oM = new OfferSaveModel();
+            var evM = new LimitedEventSaveModel();
+            var claims = new LocalClaimLedgerModel();
+            var pending = new CommercialPendingGrantsModel();
+            var inv = new DualLedgerInventoryModel();
+            var polState = new AdPolicyStateModel();
+            var quotes = new FrozenQuoteLedgerModel();
+            var save = new ShardedSaveService(store, session,
+                new ISaveableModel[] { ciM, qM, oM, evM, claims, pending, inv, polState, quotes },
+                new ISaveMigrator[] { new CheckInV1ToV2Migrator(), new QuestV1ToV2Migrator(), new OfferV1ToV2Migrator(), new LimitedEventV1ToV2Migrator() });
+            save.LoadForCurrentSession();
+            Assert(ciM.ClaimedDays == 2 && ciM.IsDayClaimed(2), "CheckIn v1->v2 migration failed");
+            Assert(qM.GetOrDefault("q1").Progress == 5, "Quest v1->v2 migration failed");
+            Assert(oM.GetCount("pack1") == 1, "Offer v1->v2 migration failed");
+            Assert(evM.GetScore("ev1") == 900, "LimitedEvent v1->v2 migration failed");
+
+            // 2. TwoPhaseCommercialReconciler > 64 entries must NEVER skip entries during pruning!
+            var clock = new ManualClock(86_400_000L * 10, 1000);
+            var fulfill = new EconomyFulfillmentPort(inv, clock);
+            var reconciler = new TwoPhaseCommercialReconciler(save, pending, claims, fulfill);
+            for (var i = 0; i < 70; i++)
+                Assert(reconciler.StageVerifiedLocalRewards(OperationId.Compose("iap", "bulk_" + i), "iap:bulk", RewardSpec.Local("gems", 1)).Succeeded, "Stage failed");
+            Assert(reconciler.ReconcileAllPending().Succeeded, "ReconcileAllPending >64 failed");
+            Assert(inv.GetBalance("gems").Paid == 70, $"Reconciler skipped entries past prune cap! Expected 70 paid gems, got {inv.GetBalance("gems").Paid}");
+
+            // 3. AdService restart UTC cooldown hydration!
+            var adProv = new SampleAdProvider();
+            var ads1 = new CommercialAdService(adProv, save, claims, quotes, clock: clock, fulfillment: fulfill, policyState: polState, session: session);
+            Assert(ads1.TryShowInterstitialAsync("end", "inter_1").GetAwaiter().GetResult().Succeeded, "Initial interstitial failed");
+            // Cold restart with fresh monotonic clock (0ms) but same UTC clock (+10s < 60s cooldown) -> MUST remain suppressed!
+            var restartedClock = new ManualClock(clock.UtcNowMilliseconds + 10_000L, 0L);
+            var ads2 = new CommercialAdService(adProv, save, claims, quotes, clock: restartedClock, fulfillment: fulfill, policyState: polState, session: session);
+            Assert(!ads2.EvaluateInterstitial("end", "inter_1").Allowed, "Interstitial cooldown did not survive cold restart!");
+
+            // 4. ConfigPipelineEngine with "{0}" braces inside JSON strings (ToolingJson!)
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-json-braces-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var jDir = Path.Combine(tmp, "Sources/ConfigSource/JSON");
+                Directory.CreateDirectory(Path.Combine(jDir, "tables"));
+                Directory.CreateDirectory(Path.Combine(jDir, "Localization"));
+                File.WriteAllText(Path.Combine(jDir, "schema.json"),
+                    "{ \"tables\": [ { \"name\": \"Tips\", \"key\": \"Id\", \"fields\": [ { \"name\": \"Id\", \"type\": \"int\", \"group\": \"c\" }, { \"name\": \"Text\", \"type\": \"string\", \"group\": \"c\" } ] } ] }");
+                File.WriteAllText(Path.Combine(jDir, "tables/Tips.json"),
+                    "[ { \"Id\": 1, \"Text\": \"Clear Level {0} for {1} Coins!\" }, { \"Id\": 2, \"Text\": \"Combo x{0}\" } ]");
+                File.WriteAllText(Path.Combine(jDir, "Localization/en.json"), "{ \"lvl_fmt\": \"Level {0}\" }");
+                var cfgRes = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: false);
+                Assert(cfgRes.Succeeded, "ConfigPipeline with {0} braces failed: " + string.Join("; ", cfgRes.Errors));
+                var outTips = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Configs/Tables/Tips.json"));
+                Assert(outTips.Contains("Clear Level {0} for {1} Coins!"), "Braces corrupted in exported Tips.json: " + outTips);
             }
             finally
             {

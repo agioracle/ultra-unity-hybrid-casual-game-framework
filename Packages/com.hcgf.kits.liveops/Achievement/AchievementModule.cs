@@ -5,6 +5,7 @@ using HCGF.Contracts.Economy;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
+using HCGF.Kernel.Math;
 using HCGF.Kernel.Results;
 
 [assembly: HcgfModuleAssembly]
@@ -28,13 +29,13 @@ namespace HCGF.Kit.Achievement
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public AchievementRecord GetOrDefault(string id)
-            => _records.TryGetValue(id, out var r) ? r : new AchievementRecord { Id = id };
+            => !string.IsNullOrWhiteSpace(id) && _records.TryGetValue(id, out var r) ? r : new AchievementRecord { Id = id ?? string.Empty };
 
         public void Set(ISaveBatch batch, string id, long progress, int claimedTier)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            _records[id] = new AchievementRecord { Id = id, Progress = progress, ClaimedTier = claimedTier };
             batch.MarkDirty(this);
+            _records[id] = new AchievementRecord { Id = id, Progress = progress, ClaimedTier = claimedTier };
         }
 
         public void ResetToDefault() => _records.Clear();
@@ -89,7 +90,7 @@ namespace HCGF.Kit.Achievement
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 var cur = _model.GetOrDefault(achievementId);
-                var next = highWaterMark ? Math.Max(cur.Progress, delta) : cur.Progress + delta;
+                var next = highWaterMark ? Math.Max(cur.Progress, delta) : SafeMath.SaturatingAdd(cur.Progress, delta);
                 if (next == cur.Progress) return OperationResult.Completed(achievementId);
                 _model.Set(batch, achievementId, next, cur.ClaimedTier);
                 return _save.Commit(batch).ToOperationResult(achievementId);
@@ -100,6 +101,7 @@ namespace HCGF.Kit.Achievement
         {
             if (string.IsNullOrWhiteSpace(achievementId) || tierNumber < 1 || !opId.IsValid)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId)) return OperationResult.Completed(opId.Value);
             var cur = _model.GetOrDefault(achievementId);
             if (cur.ClaimedTier >= tierNumber) return OperationResult.Completed(opId.Value);
             if (tierNumber != cur.ClaimedTier + 1) return OperationResult.Rejected(new ErrorCode("tier_out_of_order"));

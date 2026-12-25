@@ -54,9 +54,6 @@ namespace HCGF.Tooling.Core.Modules
     /// </summary>
     public static class ModuleCatalogDiscovery
     {
-        private static readonly Regex AsmdefNameRegex = new Regex(@"""name""\s*:\s*""([^""]+)""", RegexOptions.Compiled);
-        private static readonly Regex PkgNameRegex = new Regex(@"""name""\s*:\s*""([^""]+)""", RegexOptions.Compiled);
-        private static readonly Regex PkgVerRegex = new Regex(@"""version""\s*:\s*""([^""]+)""", RegexOptions.Compiled);
         private static readonly Regex DeactivateAttrRegex = new Regex(@"\[assembly:\s*HcgfDeactivateModule\(\s*""([^""]+)""", RegexOptions.Compiled);
         private static readonly Regex SelectProviderAttrRegex = new Regex(@"\[assembly:\s*HcgfSelectProvider\(\s*typeof\(\s*([^\)]+?)\s*\)\s*,\s*""([^""]+)""", RegexOptions.Compiled);
 
@@ -191,12 +188,12 @@ namespace HCGF.Tooling.Core.Modules
         {
             var lockPath = Path.Combine(projectRoot, "ProjectSettings", "HCGF", "hcgf-lock.json");
             if (!File.Exists(lockPath)) return;
-            var text = File.ReadAllText(lockPath);
-            var rx = new Regex(@"\{\s*""moduleId""\s*:\s*""([^""]+)""\s*,\s*""saveKey""\s*:\s*""([^""]+)""", RegexOptions.Compiled);
-            foreach (Match m in rx.Matches(text))
+            var obj = ToolingJson.ParseObject(File.ReadAllText(lockPath));
+            foreach (var entry in ToolingJson.GetObjectArray(obj, "saveSchemas"))
             {
-                var modId = m.Groups[1].Value;
-                var key = m.Groups[2].Value;
+                var modId = ToolingJson.GetString(entry, "moduleId", string.Empty);
+                var key = ToolingJson.GetString(entry, "saveKey", string.Empty);
+                if (string.IsNullOrEmpty(modId) || string.IsNullOrEmpty(key)) continue;
                 if (!snap.LockedSaveKeysByModule.TryGetValue(modId, out var list))
                 {
                     list = new List<string>();
@@ -207,19 +204,7 @@ namespace HCGF.Tooling.Core.Modules
         }
 
         internal static List<string> ParseJsonStringArray(string json, string propName)
-        {
-            var result = new List<string>();
-            var key = "\"" + propName + "\"";
-            var idx = json.IndexOf(key, StringComparison.Ordinal);
-            if (idx < 0) return result;
-            var arrStart = json.IndexOf('[', idx + key.Length);
-            var arrEnd = arrStart >= 0 ? json.IndexOf(']', arrStart) : -1;
-            if (arrStart < 0 || arrEnd < 0) return result;
-            var slice = json.Substring(arrStart + 1, arrEnd - arrStart - 1);
-            foreach (Match m in Regex.Matches(slice, @"""([^""]+)"""))
-                result.Add(m.Groups[1].Value);
-            return result;
-        }
+            => ToolingJson.GetStringArray(ToolingJson.ParseObject(json), propName);
 
         private static (string Name, string Path) FindNearestAsmdef(string filePath, string stopRoot)
         {
@@ -230,9 +215,9 @@ namespace HCGF.Tooling.Core.Modules
                 var asmdefs = Directory.GetFiles(dir, "*.asmdef", SearchOption.TopDirectoryOnly);
                 if (asmdefs.Length > 0)
                 {
-                    var text = File.ReadAllText(asmdefs[0]);
-                    var m = AsmdefNameRegex.Match(text);
-                    return (m.Success ? m.Groups[1].Value : Path.GetFileNameWithoutExtension(asmdefs[0]), asmdefs[0]);
+                    var obj = ToolingJson.ParseObject(File.ReadAllText(asmdefs[0]));
+                    var name = ToolingJson.GetString(obj, "name", Path.GetFileNameWithoutExtension(asmdefs[0]));
+                    return (name, asmdefs[0]);
                 }
                 if (string.Equals(Path.GetFullPath(dir), stopFull, StringComparison.OrdinalIgnoreCase))
                     break;
@@ -250,10 +235,10 @@ namespace HCGF.Tooling.Core.Modules
                 var pkg = Path.Combine(dir, "package.json");
                 if (File.Exists(pkg))
                 {
-                    var text = File.ReadAllText(pkg);
-                    var nm = PkgNameRegex.Match(text);
-                    var vm = PkgVerRegex.Match(text);
-                    return (nm.Success ? nm.Groups[1].Value : Path.GetFileName(dir), vm.Success ? vm.Groups[1].Value : "0.0.0", dir);
+                    var obj = ToolingJson.ParseObject(File.ReadAllText(pkg));
+                    var name = ToolingJson.GetString(obj, "name", Path.GetFileName(dir));
+                    var ver = ToolingJson.GetString(obj, "version", "0.0.0");
+                    return (name, ver, dir);
                 }
                 if (string.Equals(Path.GetFullPath(dir), stopFull, StringComparison.OrdinalIgnoreCase))
                     break;

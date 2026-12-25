@@ -74,8 +74,8 @@ namespace HCGF.Commerce.Ads
             if (commercialBatch.Bucket != SaveBucket.CommercialLedger)
                 throw new InvalidOperationException("FrozenRewardQuote must persist in CommercialLedger.");
             if (Find(quote.OperationId) != null) return;
-            _quotes.Add(quote);
             commercialBatch.MarkDirty(this);
+            _quotes.Add(quote);
         }
 
         public void UpdateState(ISaveBatch commercialBatch, string operationId, FrozenQuoteState state)
@@ -84,8 +84,28 @@ namespace HCGF.Commerce.Ads
                 throw new InvalidOperationException("FrozenRewardQuote state must persist in CommercialLedger.");
             var q = Find(operationId);
             if (q == null || q.State == state) return;
-            q.State = state;
             commercialBatch.MarkDirty(this);
+            q.State = state;
+            PruneOldCompletedQuotes();
+        }
+
+        private void PruneOldCompletedQuotes()
+        {
+            const int maxCompleted = 64;
+            var completedCount = 0;
+            for (var i = 0; i < _quotes.Count; i++)
+                if (_quotes[i].State != FrozenQuoteState.Pending) completedCount++;
+
+            var excess = completedCount - maxCompleted;
+            for (var i = 0; i < _quotes.Count && excess > 0;)
+            {
+                if (_quotes[i].State != FrozenQuoteState.Pending)
+                {
+                    _quotes.RemoveAt(i);
+                    excess--;
+                }
+                else i++;
+            }
         }
 
         public void ResetToDefault() => _quotes.Clear();
@@ -157,13 +177,14 @@ namespace HCGF.Commerce.Ads
         public void EnsureDayBucket(ISaveBatch hotBatch, long day)
         {
             if (DailyBucketDay == day) return;
+            hotBatch?.MarkDirty(this);
             DailyBucketDay = day;
             DailyInterstitialCount = 0;
-            hotBatch?.MarkDirty(this);
         }
 
         public void RecordInterstitial(ISaveBatch hotBatch, long day, long utcMs)
         {
+            hotBatch?.MarkDirty(this);
             if (DailyBucketDay != day)
             {
                 DailyBucketDay = day;
@@ -171,13 +192,12 @@ namespace HCGF.Commerce.Ads
             }
             DailyInterstitialCount++;
             LastInterstitialUtcMs = utcMs;
-            hotBatch?.MarkDirty(this);
         }
 
         public void RecordRewarded(ISaveBatch hotBatch, long utcMs)
         {
-            LastRewardedUtcMs = utcMs;
             hotBatch?.MarkDirty(this);
+            LastRewardedUtcMs = utcMs;
         }
 
         public void ResetToDefault()
@@ -238,6 +258,8 @@ namespace HCGF.Commerce.Ads
         private readonly ISimulationFaultSource _faults;
         private readonly AdPolicyStateModel _policyState;
         private readonly LifecycleScopeRegistry _scopes;
+        private readonly IPlayerSession _session;
+        private PlayerSessionSnapshot _lastObservedSession;
 
         private bool _isShowing;
         private long _lastInterstitialMs = long.MinValue;
@@ -267,7 +289,8 @@ namespace HCGF.Commerce.Ads
             IEnumerable<IAttributionProvider> attributions = null,
             ISimulationFaultSource faults = null,
             AdPolicyStateModel policyState = null,
-            LifecycleScopeRegistry scopes = null)
+            LifecycleScopeRegistry scopes = null,
+            IPlayerSession session = null)
         {
             _provider = provider ?? throw new ArgumentNullException(nameof(provider));
             _save = save ?? throw new ArgumentNullException(nameof(save));
@@ -285,10 +308,26 @@ namespace HCGF.Commerce.Ads
             _faults = faults;
             _policyState = policyState;
             _scopes = scopes;
+            _session = session;
+            if (_session != null)
+                _lastObservedSession = _session.Current;
             _provider.RevenueObserved += OnProviderRevenueObserved;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             HcgfLiveDiagnosticsBridge.QueryAdDecisionTrace = FormatLastDecisionTrace;
 #endif
+        }
+
+        private void ResetCountersIfSessionChanged()
+        {
+            if (_session == null) return;
+            var cur = _session.Current;
+            if (cur.Equals(_lastObservedSession)) return;
+            _lastObservedSession = cur;
+            _sessionInterstitialCount = 0;
+            _dailyInterstitialCount = 0;
+            _dailyBucketDay = -1;
+            _lastInterstitialMs = long.MinValue;
+            _lastRewardedMs = long.MinValue;
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -361,6 +400,7 @@ namespace HCGF.Commerce.Ads
 
         public AdDecisionTrace EvaluateInterstitial(string opportunity, string placement)
         {
+            ResetCountersIfSessionChanged();
             var steps = new List<AdDecisionStep>(10);
             var allowed = true;
 
@@ -385,10 +425,21 @@ namespace HCGF.Commerce.Ads
             Check("Reentrancy", !_isShowing, _isShowing ? "busy" : "idle");
 
             var nowMs = _clock?.MonotonicMilliseconds ?? 0L;
+            var utcMs = _clock?.UtcNowMilliseconds ?? 0L;
             var cooldownOk = _lastInterstitialMs == long.MinValue || (nowMs - _lastInterstitialMs) >= cooldownSec * 1000L;
+            if (cooldownOk && _clock != null && _policyState != null &&
+                _policyState.LastInterstitialUtcMs != long.MinValue && utcMs >= _policyState.LastInterstitialUtcMs)
+            {
+                cooldownOk = (utcMs - _policyState.LastInterstitialUtcMs) >= cooldownSec * 1000L;
+            }
             Check("Cooldown", cooldownOk, $"cooldownSec={cooldownSec}");
 
             var postRewardedOk = _lastRewardedMs == long.MinValue || (nowMs - _lastRewardedMs) >= postRewardedSec * 1000L;
+            if (postRewardedOk && _clock != null && _policyState != null &&
+                _policyState.LastRewardedUtcMs != long.MinValue && utcMs >= _policyState.LastRewardedUtcMs)
+            {
+                postRewardedOk = (utcMs - _policyState.LastRewardedUtcMs) >= postRewardedSec * 1000L;
+            }
             Check("PostRewardedCooldown", postRewardedOk, $"postRewardedSec={postRewardedSec}");
 
             RefreshDayBucket();
@@ -445,6 +496,8 @@ namespace HCGF.Commerce.Ads
             var readiness = CheckReadiness("rewarded");
             if (!readiness.IsReady) return OperationResult.Unavailable(readiness.Reason);
 
+            var ownerSnapshot = _session != null ? _session.Current : default;
+            var trackOwner = _session != null;
             _isShowing = true;
             _eventBus?.Publish(new AudioInterruptEvent(true));
             _tracer?.Record(operationId, "ad_dispatched", placement);
@@ -455,6 +508,8 @@ namespace HCGF.Commerce.Ads
                 var adRes = await _provider.ShowRewardedAsync(placement, operationId, txToken);
                 _tracer?.Record(operationId, "ad_callback", adRes.Status.ToString());
                 if (!adRes.Succeeded) return adRes;
+                if (trackOwner && !_session.IsCurrent(ownerSnapshot))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, operationId.Value);
 
                 using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
                 {
@@ -526,6 +581,8 @@ namespace HCGF.Commerce.Ads
             _tracer?.Record(operationId, "quote_frozen", $"{quote.BaseItemId}:{quote.ComputeTotalAmount()}@{quote.PolicyVersion}");
 
             // Step 2: Guarded dispatch detached from UI CancellationToken
+            var ownerSnapshot = _session != null ? _session.Current : default;
+            var trackOwner = _session != null;
             _isShowing = true;
             _eventBus?.Publish(new AudioInterruptEvent(true));
             _tracer?.Record(operationId, "ad_dispatched", placement);
@@ -541,6 +598,8 @@ namespace HCGF.Commerce.Ads
                 _eventBus?.Publish(new AudioInterruptEvent(false));
             }
             _tracer?.Record(operationId, "ad_callback", adRes.Status.ToString());
+            if (trackOwner && !_session.IsCurrent(ownerSnapshot))
+                return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, operationId.Value);
 
             // Step 3: Honest state recording
             if (adRes.IsPendingRecovery)
@@ -556,9 +615,12 @@ namespace HCGF.Commerce.Ads
 
             // Step 4: Fulfill strictly using the original FrozenRewardQuote amount
             var frozenTotal = quote.ComputeTotalAmount();
+            if (frozenTotal > 0 && _fulfillment == null)
+                return OperationResult.Unavailable(ErrorCode.NotReady);
+
             using (var hotBatch = _save.BeginBatch(SaveBucket.HotProgress))
             {
-                if (_claims.TryReserveOnce(hotBatch, operationId) && _fulfillment != null && frozenTotal > 0)
+                if (_claims.TryReserveOnce(hotBatch, operationId) && frozenTotal > 0)
                 {
                     var grant = _fulfillment.PrepareGrantLocal(
                         hotBatch,

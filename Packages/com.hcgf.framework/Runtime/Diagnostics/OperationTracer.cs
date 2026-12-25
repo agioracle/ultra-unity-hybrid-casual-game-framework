@@ -15,10 +15,9 @@ namespace HCGF.Runtime.Diagnostics
     public sealed class OperationTracer : IOperationTracer
     {
         private const int MaxDetailLength = 256;
-        private static readonly Regex EmailRx = new Regex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
+        private static readonly Regex EmailRx = new Regex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}");
         private static readonly Regex SecretKvRx = new Regex(
-            @"(?i)\b(token|password|passwd|secret|authorization|bearer|receipt|openid|unionid|phone|id_card)\s*([=:]|\s+)\s*([^\s,;""']+)",
-            RegexOptions.Compiled);
+            @"(?i)\b(token|password|passwd|secret|authorization|bearer|receipt|openid|unionid|phone|id_card|device_id|idfa|gaid|oaid|imei)([""']?\s*[:=]\s*[""']?|\s+)([^""',;\s\}]+)");
 
         private readonly BoundedRingBuffer<OperationTraceEntry> _ring;
         private readonly IClock _clock;

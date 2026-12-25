@@ -17,6 +17,12 @@ using HCGF.Kernel.Identity;
 
 namespace HCGF.Config
 {
+    internal interface IValidatedTableEnvelope
+    {
+        object TableObject { get; }
+        Action<Func<Type, object>> ValidateAction { get; }
+    }
+
     public interface IConfigTableLoader
     {
         Type TableType { get; }
@@ -70,10 +76,12 @@ namespace HCGF.Config
             return table;
         }
 
-        internal sealed class ValidatedTableEnvelope
+        internal sealed class ValidatedTableEnvelope : IValidatedTableEnvelope
         {
             public readonly TTable Table;
             public readonly Action<Func<Type, object>> Validate;
+            public object TableObject => Table;
+            public Action<Func<Type, object>> ValidateAction => Validate;
             public ValidatedTableEnvelope(TTable table, Action<Func<Type, object>> validate)
             {
                 Table = table;
@@ -158,9 +166,20 @@ namespace HCGF.Config
                     {
                         case '"': sb.Append('"'); break;
                         case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
                         case 'n': sb.Append('\n'); break;
                         case 'r': sb.Append('\r'); break;
                         case 't': sb.Append('\t'); break;
+                        case 'u':
+                            if (i + 4 <= json.Length &&
+                                ushort.TryParse(json.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                            {
+                                sb.Append((char)code);
+                                i += 4;
+                            }
+                            break;
                         default: sb.Append(esc); break;
                     }
                 }
@@ -210,14 +229,10 @@ namespace HCGF.Config
                 if (table == null)
                     throw new InvalidOperationException($"Config loader for '{loader.TableType.Name}' returned null.");
 
-                // Unwrap JsonConfigTableLoader<T>.ValidatedTableEnvelope if present
-                var tType = table.GetType();
-                if (tType.IsGenericType && tType.DeclaringType == typeof(JsonConfigTableLoader<>))
+                if (table is IValidatedTableEnvelope envelope)
                 {
-                    var actualTable = tType.GetField("Table").GetValue(table);
-                    var validateAction = (Action<Func<Type, object>>)tType.GetField("Validate").GetValue(table);
-                    staged[loader.TableType] = actualTable;
-                    if (validateAction != null) envelopeValidators.Add(validateAction);
+                    staged[loader.TableType] = envelope.TableObject;
+                    if (envelope.ValidateAction != null) envelopeValidators.Add(envelope.ValidateAction);
                 }
                 else
                 {
@@ -425,10 +440,11 @@ namespace HCGF.Config
         private readonly Dictionary<string, string> _staticLayer = new Dictionary<string, string>(StringComparer.Ordinal);
         private Dictionary<string, string> _remoteLayer = new Dictionary<string, string>(StringComparer.Ordinal);
         private Dictionary<string, string> _previousRemoteLayer;
+        private Dictionary<string, bool> _previousEmergencySwitches;
         private string _previousVersion;
         private readonly Dictionary<string, string> _experimentLayer = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _sessionSnapshot = new Dictionary<string, string>(StringComparer.Ordinal);
-        private readonly Dictionary<string, bool> _emergencySwitches = new Dictionary<string, bool>(StringComparer.Ordinal);
+        private Dictionary<string, bool> _emergencySwitches = new Dictionary<string, bool>(StringComparer.Ordinal);
         private readonly Dictionary<string, (float Min, float Max)> _numericRanges = new Dictionary<string, (float, float)>(StringComparer.Ordinal);
 
         private readonly Dictionary<string, ExperimentDefinition> _experiments = new Dictionary<string, ExperimentDefinition>(StringComparer.Ordinal);
@@ -475,9 +491,12 @@ namespace HCGF.Config
             if (IsFetched)
             {
                 _previousRemoteLayer = new Dictionary<string, string>(_remoteLayer, StringComparer.Ordinal);
+                _previousEmergencySwitches = new Dictionary<string, bool>(_emergencySwitches, StringComparer.Ordinal);
                 _previousVersion = ActiveVersion;
             }
             if (!string.IsNullOrWhiteSpace(version)) ActiveVersion = version.Trim();
+
+            var nextRemote = new Dictionary<string, string>(StringComparer.Ordinal);
             if (values != null)
             {
                 foreach (var kv in values)
@@ -488,11 +507,18 @@ namespace HCGF.Config
                     {
                         if (!float.TryParse(kv.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var num) ||
                             float.IsNaN(num) || float.IsInfinity(num) || num < range.Min || num > range.Max)
-                            continue; // reject out-of-range remote parameter safely
+                        {
+                            // Preserve last known-good remote value on out-of-range typo while still pruning absent keys
+                            if (_remoteLayer.TryGetValue(k, out var lastGood))
+                                nextRemote[k] = lastGood;
+                            continue;
+                        }
                     }
-                    _remoteLayer[k] = kv.Value;
+                    nextRemote[k] = kv.Value;
                 }
             }
+            _remoteLayer = nextRemote;
+
             if (emergencySwitches != null)
             {
                 foreach (var kv in emergencySwitches)
@@ -506,10 +532,22 @@ namespace HCGF.Config
         {
             if (_previousRemoteLayer == null) return false;
             _remoteLayer = _previousRemoteLayer;
+            if (_previousEmergencySwitches != null)
+                _emergencySwitches = _previousEmergencySwitches;
             ActiveVersion = _previousVersion ?? "static-v0";
             _previousRemoteLayer = null;
+            _previousEmergencySwitches = null;
             _previousVersion = null;
             return true;
+        }
+
+        public void ResetForPlayerSwitch()
+        {
+            _assignedVariants.Clear();
+            _experimentLayer.Clear();
+            _recordedExposures.Clear();
+            _sessionSnapshot.Clear();
+            IsSessionSnapshotFrozen = false;
         }
 
         public void RegisterExperiment(ExperimentDefinition definition, PlayerId playerId)
@@ -577,7 +615,8 @@ namespace HCGF.Config
         {
             if (string.IsNullOrWhiteSpace(key)) return defaultValue;
             var k = key.Trim();
-            if (IsSessionSnapshotFrozen && _sessionSnapshot.TryGetValue(k, out var snap)) return snap;
+            if (IsSessionSnapshotFrozen)
+                return _sessionSnapshot.TryGetValue(k, out var snap) ? snap : defaultValue;
             if (_experimentLayer.TryGetValue(k, out var exp)) return exp;
             if (_remoteLayer.TryGetValue(k, out var rem)) return rem;
             if (_staticLayer.TryGetValue(k, out var stat)) return stat;
@@ -683,9 +722,10 @@ namespace HCGF.Config
             if (string.IsNullOrWhiteSpace(experimentKey)) return;
             var k = experimentKey.Trim();
             if (!_recordedExposures.Add(k)) return;
-            var variant = GetVariant(k);
-            PersistExperimentRecord(k, variant, exposed: true, level: currentLevel, utcMs: utcMs);
-            _onExposure?.Invoke(k, variant, ActiveVersion);
+            var assignedVariant = _assignedVariants.TryGetValue(k, out var real) ? real : "control";
+            // Never persist a dev-simulated forced variant into real player ExperimentSaveModel
+            PersistExperimentRecord(k, assignedVariant, exposed: true, level: currentLevel, utcMs: utcMs);
+            _onExposure?.Invoke(k, GetVariant(k), ActiveVersion);
         }
 
         private void PersistExperimentRecord(string key, string variant, bool exposed, int level, long utcMs)

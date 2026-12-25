@@ -2,7 +2,10 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/hcgf/hcgf-bff/internal/httpapi"
 	"github.com/hcgf/hcgf-bff/internal/store"
@@ -15,6 +18,14 @@ func main() {
 	}
 	secret := os.Getenv("HCGF_WEBHOOK_SECRET")
 	sqlitePath := os.Getenv("HCGF_SQLITE_PATH")
+	allowDevAuth := strings.EqualFold(os.Getenv("HCGF_ALLOW_INSECURE_DEV_AUTH"), "true")
+
+	if secret == "" {
+		log.Printf("WARNING: HCGF_WEBHOOK_SECRET is unset; webhook & refund endpoints fail closed (403)")
+	}
+	if !allowDevAuth {
+		log.Printf("HCGF BFF auth mode: production fail-closed (set HCGF_ALLOW_INSECURE_DEV_AUTH=true for local dev)")
+	}
 
 	var repo store.Repository
 	if sqlitePath != "" {
@@ -26,13 +37,26 @@ func main() {
 		repo = sqlStore
 		log.Printf("HCGF Standard Go+Gin BFF using SQLite persistence at %s", sqlitePath)
 	} else {
-		repo = store.NewMemoryStore()
-		log.Printf("HCGF Standard Go+Gin BFF using in-memory store (set HCGF_SQLITE_PATH for durable SQLite)")
+		memStore := store.NewMemoryStore()
+		defer func() { _ = memStore.Close() }()
+		repo = memStore
+		log.Printf("HCGF Standard Go+Gin BFF using in-memory SQLite store (set HCGF_SQLITE_PATH for durable file)")
 	}
 
-	router := httpapi.NewRouter(repo, secret)
+	router := httpapi.NewRouterWithConfig(repo, httpapi.RouterConfig{
+		WebhookSecret:        secret,
+		AllowInsecureDevAuth: allowDevAuth,
+	})
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	log.Printf("HCGF Standard Go+Gin BFF listening on :%s", port)
-	if err := router.Run(":" + port); err != nil {
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

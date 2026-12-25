@@ -12,6 +12,7 @@
   "buildSettings": { "scriptingBackend": "IL2CPP", "stripEngineCode": true, "aab": true },
   "releaseValidators": ["NoDevSimProviders", "LockIntegrity", "ConfigDriftZero", "MemoryBudget"],
   "protectedPlatformFiles": [
+    "Packages/manifest.json",
     "Assets/Plugins/Android/AndroidManifest.xml",
     "Assets/Plugins/Android/mainTemplate.gradle",
     "keystore.properties"

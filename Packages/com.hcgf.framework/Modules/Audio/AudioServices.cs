@@ -98,6 +98,7 @@ namespace HCGF.Audio
         private readonly AudioInterruptionGuard _guard = new AudioInterruptionGuard();
         private readonly Dictionary<string, long> _lastSfxMs = new Dictionary<string, long>(StringComparer.Ordinal);
         private readonly Dictionary<string, IDisposable> _sfxLeases = new Dictionary<string, IDisposable>(StringComparer.Ordinal);
+        private readonly HashSet<string> _preloadingSfx = new HashSet<string>(StringComparer.Ordinal);
         private readonly IDisposable _pauseSub;
         private readonly IDisposable _interruptSub;
         private string _activeMusicAddress;
@@ -108,6 +109,8 @@ namespace HCGF.Audio
         private UnityEngine.AudioSource _unityBgmFadeOutSource;
         private bool _bgmHasStartedPlayback;
         private IDisposable _unityBgmLease;
+        private IDisposable _unityBgmFadeOutLease;
+        private CancellationTokenSource _bgmFadeCts;
         private readonly List<UnityEngine.AudioSource> _unitySfxSources = new List<UnityEngine.AudioSource>(MaxUnitySfxPool);
         private readonly Dictionary<string, UnityEngine.AudioClip> _unitySfxClips = new Dictionary<string, UnityEngine.AudioClip>(StringComparer.Ordinal);
         private int _sfxCursor;
@@ -174,15 +177,20 @@ namespace HCGF.Audio
             _musicPlaying = true;
 #if UNITY_5_3_OR_NEWER
             EnsureUnityAudioHost();
+            CancelBgmFade();
             if (_assets != null && _assets.ContainsAddress(address))
             {
                 var lease = await _assets.LoadAsync<UnityEngine.AudioClip>(address, ct);
-                // Swap active/fade-out BGM sources for genuine crossfade
+                // Cancel any fade that started while loading
+                CancelBgmFade();
+
+                // Swap active/fade-out BGM sources & hold outgoing lease until fade-out finishes
                 var prevSource = _unityBgmSource;
                 _unityBgmSource = _unityBgmFadeOutSource;
                 _unityBgmFadeOutSource = prevSource;
 
-                _unityBgmLease?.Dispose();
+                _unityBgmFadeOutLease?.Dispose();
+                _unityBgmFadeOutLease = _unityBgmLease;
                 _unityBgmLease = lease;
                 _unityBgmSource.clip = lease.Asset;
                 _bgmHasStartedPlayback = false;
@@ -194,13 +202,16 @@ namespace HCGF.Audio
                 }
                 if (fadeSeconds > 0.01f && UnityEngine.Application.isPlaying)
                 {
-                    await CrossfadeBgmAsync(_unityBgmFadeOutSource, _unityBgmSource, fadeSeconds, ct);
+                    _bgmFadeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    await CrossfadeBgmAsync(_unityBgmFadeOutSource, _unityBgmSource, fadeSeconds, _bgmFadeCts.Token);
                 }
                 else
                 {
-                    if (_unityBgmFadeOutSource != null) { _unityBgmFadeOutSource.Stop(); _unityBgmFadeOutSource.volume = 0f; }
+                    if (_unityBgmFadeOutSource != null) { _unityBgmFadeOutSource.Stop(); _unityBgmFadeOutSource.clip = null; _unityBgmFadeOutSource.volume = 0f; }
                     _unityBgmSource.volume = 1f;
                 }
+                _unityBgmFadeOutLease?.Dispose();
+                _unityBgmFadeOutLease = null;
             }
             SyncUnityBgmPlaybackState();
 #else
@@ -213,33 +224,57 @@ namespace HCGF.Audio
             _musicPlaying = false;
             _activeMusicAddress = null;
 #if UNITY_5_3_OR_NEWER
+            CancelBgmFade();
             _bgmHasStartedPlayback = false;
+            if (_unityBgmFadeOutSource != null) { _unityBgmFadeOutSource.Stop(); _unityBgmFadeOutSource.clip = null; }
+            _unityBgmFadeOutLease?.Dispose();
+            _unityBgmFadeOutLease = null;
+
             if (_unityBgmSource != null)
             {
                 if (fadeSeconds > 0.01f && UnityEngine.Application.isPlaying && _unityBgmSource.isPlaying)
-                    FadeOutAndStopAsync(_unityBgmSource, fadeSeconds).Forget();
+                {
+                    _bgmFadeCts = new CancellationTokenSource();
+                    var leaseToRelease = _unityBgmLease;
+                    _unityBgmLease = null;
+                    FadeOutAndStopAsync(_unityBgmSource, fadeSeconds, leaseToRelease, _bgmFadeCts.Token).Forget();
+                }
                 else
                 {
                     _unityBgmSource.Stop();
                     _unityBgmSource.clip = null;
+                    _unityBgmLease?.Dispose();
+                    _unityBgmLease = null;
                 }
             }
-            if (_unityBgmFadeOutSource != null) { _unityBgmFadeOutSource.Stop(); _unityBgmFadeOutSource.clip = null; }
-            _unityBgmLease?.Dispose();
-            _unityBgmLease = null;
+            else
+            {
+                _unityBgmLease?.Dispose();
+                _unityBgmLease = null;
+            }
 #endif
         }
 
         public async UniTask PreloadSfxAsync(string address, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(address) || _sfxLeases.ContainsKey(address) || _assets == null) return;
-            if (!_assets.ContainsAddress(address)) return;
-            var lease = await _assets.LoadAsync<object>(address, ct);
-            _sfxLeases[address] = lease;
+            if (!_assets.ContainsAddress(address) || !_preloadingSfx.Add(address)) return;
+            try
+            {
 #if UNITY_5_3_OR_NEWER
-            if (lease.Asset is UnityEngine.AudioClip clip)
-                _unitySfxClips[address] = clip;
+                var lease = await _assets.LoadAsync<UnityEngine.AudioClip>(address, ct);
+                _sfxLeases[address] = lease;
+                if (lease.Asset != null)
+                    _unitySfxClips[address] = lease.Asset;
+#else
+                var lease = await _assets.LoadAsync<object>(address, ct);
+                _sfxLeases[address] = lease;
 #endif
+            }
+            finally
+            {
+                _preloadingSfx.Remove(address);
+            }
         }
 
         public void PlaySfx(string address, float volume = 1f, float pitch = 1f)
@@ -287,12 +322,14 @@ namespace HCGF.Audio
             ReleaseSfxCache();
             StopMusic(0f);
 #if UNITY_5_3_OR_NEWER
+            CancelBgmFade();
             if (_unityAudioHost != null)
             {
                 if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(_unityAudioHost);
                 else UnityEngine.Object.DestroyImmediate(_unityAudioHost);
                 _unityAudioHost = null;
                 _unityBgmSource = null;
+                _unityBgmFadeOutSource = null;
                 _unitySfxSources.Clear();
             }
 #endif
@@ -301,32 +338,55 @@ namespace HCGF.Audio
         private void SyncUnityBgmPlaybackState()
         {
 #if UNITY_5_3_OR_NEWER
-            if (_unityBgmSource == null) return;
-            _unityBgmSource.mute = !MusicEnabled || _guard.ShouldSuspendPlayback;
-            if (IsMusicActive)
+            var suspended = _guard.ShouldSuspendPlayback;
+            if (_unityBgmSource != null)
             {
-                if (_unityBgmSource.clip != null && !_unityBgmSource.isPlaying)
+                _unityBgmSource.mute = !MusicEnabled || suspended;
+                if (IsMusicActive)
                 {
-                    if (!_bgmHasStartedPlayback)
+                    if (_unityBgmSource.clip != null && !_unityBgmSource.isPlaying)
                     {
-                        _unityBgmSource.Play();
-                        _bgmHasStartedPlayback = true;
-                    }
-                    else
-                    {
-                        _unityBgmSource.UnPause();
+                        if (!_bgmHasStartedPlayback)
+                        {
+                            _unityBgmSource.Play();
+                            _bgmHasStartedPlayback = true;
+                        }
+                        else
+                        {
+                            _unityBgmSource.UnPause();
+                        }
                     }
                 }
-            }
-            else
-            {
-                if (_unityBgmSource.isPlaying)
+                else if (_unityBgmSource.isPlaying)
+                {
                     _unityBgmSource.Pause();
+                }
+            }
+            if (_unityBgmFadeOutSource != null)
+            {
+                _unityBgmFadeOutSource.mute = !MusicEnabled || suspended;
+                if (suspended && _unityBgmFadeOutSource.isPlaying) _unityBgmFadeOutSource.Pause();
+            }
+            for (var i = 0; i < _unitySfxSources.Count; i++)
+            {
+                var sfx = _unitySfxSources[i];
+                if (sfx == null) continue;
+                sfx.mute = !SfxEnabled || suspended;
+                if (suspended && sfx.isPlaying) sfx.Pause();
+                else if (!suspended && SfxEnabled) sfx.UnPause();
             }
 #endif
         }
 
 #if UNITY_5_3_OR_NEWER
+        private void CancelBgmFade()
+        {
+            if (_bgmFadeCts == null) return;
+            _bgmFadeCts.Cancel();
+            _bgmFadeCts.Dispose();
+            _bgmFadeCts = null;
+        }
+
         private void EnsureUnityAudioHost()
         {
             if (_unityAudioHost != null) return;
@@ -354,21 +414,28 @@ namespace HCGF.Audio
                 if (fadeIn != null) fadeIn.volume = UnityEngine.Mathf.Lerp(0f, 1f, t);
                 await UniTask.Yield(PlayerLoopTiming.Update);
             }
-            if (fadeOut != null) { fadeOut.Stop(); fadeOut.volume = 0f; }
+            if (fadeOut != null) { fadeOut.Stop(); fadeOut.clip = null; fadeOut.volume = 0f; }
             if (fadeIn != null) fadeIn.volume = 1f;
         }
 
-        private static async UniTaskVoid FadeOutAndStopAsync(UnityEngine.AudioSource src, float duration)
+        private static async UniTaskVoid FadeOutAndStopAsync(UnityEngine.AudioSource src, float duration, IDisposable leaseToRelease, CancellationToken ct)
         {
-            var elapsed = 0f;
-            var startVol = src.volume;
-            while (elapsed < duration && src != null && src.isPlaying)
+            try
             {
-                elapsed += UnityEngine.Time.unscaledDeltaTime;
-                src.volume = UnityEngine.Mathf.Lerp(startVol, 0f, UnityEngine.Mathf.Clamp01(elapsed / duration));
-                await UniTask.Yield(PlayerLoopTiming.Update);
+                var elapsed = 0f;
+                var startVol = src.volume;
+                while (elapsed < duration && src != null && src.isPlaying && !ct.IsCancellationRequested)
+                {
+                    elapsed += UnityEngine.Time.unscaledDeltaTime;
+                    src.volume = UnityEngine.Mathf.Lerp(startVol, 0f, UnityEngine.Mathf.Clamp01(elapsed / duration));
+                    await UniTask.Yield(PlayerLoopTiming.Update);
+                }
+                if (src != null) { src.Stop(); src.clip = null; src.volume = 1f; }
             }
-            if (src != null) { src.Stop(); src.clip = null; src.volume = 1f; }
+            finally
+            {
+                leaseToRelease?.Dispose();
+            }
         }
 
         private UnityEngine.AudioSource RentUnitySfxSource()

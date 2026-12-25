@@ -689,22 +689,25 @@ namespace Game.Core.Configs.Generated
         private static List<TableSchema> ParseSchema(string json, List<string> errors)
         {
             var list = new List<TableSchema>();
-            var tableRx = new Regex(@"\{\s*""name""\s*:\s*""([^""]+)""\s*,\s*""key""\s*:\s*""([^""]+)""\s*,\s*""fields""\s*:\s*\[([^\]]*)\]\s*\}", RegexOptions.Singleline);
-            var fieldRx = new Regex(@"\{([^\}]+)\}", RegexOptions.Singleline);
-
-            foreach (Match tm in tableRx.Matches(json))
+            var root = ToolingJson.ParseObject(json);
+            var tableObjs = ToolingJson.GetObjectArray(root, "tables");
+            foreach (var tm in tableObjs)
             {
-                var t = new TableSchema { Name = tm.Groups[1].Value.Trim(), KeyField = tm.Groups[2].Value.Trim() };
-                foreach (Match fm in fieldRx.Matches(tm.Groups[3].Value))
+                var name = ToolingJson.GetString(tm, "name", string.Empty).Trim();
+                var key = ToolingJson.GetString(tm, "key", string.Empty).Trim();
+                if (string.IsNullOrEmpty(name)) continue;
+
+                var t = new TableSchema { Name = name, KeyField = key };
+                foreach (var fm in ToolingJson.GetObjectArray(tm, "fields"))
                 {
-                    var obj = ParseFlatStringMap("{" + fm.Groups[1].Value + "}");
                     var fs = new FieldSchema
                     {
-                        Name = obj.TryGetValue("name", out var n) ? n : string.Empty,
-                        Type = obj.TryGetValue("type", out var ty) ? ty : "string",
-                        Group = obj.TryGetValue("group", out var g) ? g : "c,s"
+                        Name = ToolingJson.GetString(fm, "name", string.Empty).Trim(),
+                        Type = ToolingJson.GetString(fm, "type", "string").Trim(),
+                        Group = ToolingJson.GetString(fm, "group", "c,s").Trim()
                     };
-                    if (obj.TryGetValue("ref", out var rf) && !string.IsNullOrWhiteSpace(rf))
+                    var rf = ToolingJson.GetString(fm, "ref", string.Empty);
+                    if (!string.IsNullOrWhiteSpace(rf))
                     {
                         var dot = rf.IndexOf('.');
                         if (dot > 0)
@@ -725,21 +728,24 @@ namespace Game.Core.Configs.Generated
         private static List<Dictionary<string, string>> ParseFlatObjectArray(string json)
         {
             var rows = new List<Dictionary<string, string>>();
-            foreach (Match m in Regex.Matches(json, @"\{([^\}]+)\}", RegexOptions.Singleline))
-                rows.Add(ParseFlatStringMap("{" + m.Groups[1].Value + "}"));
+            var arr = ToolingJson.ParseArray(json);
+            for (var i = 0; i < arr.Count; i++)
+            {
+                if (!(arr[i] is Dictionary<string, object> obj)) continue;
+                var row = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var kv in obj)
+                    row[kv.Key] = ToolingJson.GetString(obj, kv.Key, string.Empty);
+                rows.Add(row);
+            }
             return rows;
         }
 
         private static Dictionary<string, string> ParseFlatStringMap(string json)
         {
+            var obj = ToolingJson.ParseObject(json);
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
-            var rx = new Regex(@"""([^""]+)""\s*:\s*(?:""((?:\\.|[^""])*)""|(-?\d+(?:\.\d+)?|true|false))", RegexOptions.Singleline);
-            foreach (Match m in rx.Matches(json))
-            {
-                var k = m.Groups[1].Value;
-                var v = m.Groups[2].Success ? m.Groups[2].Value.Replace("\\\"", "\"").Replace("\\\\", "\\") : m.Groups[3].Value;
-                map[k] = v;
-            }
+            foreach (var kv in obj)
+                map[kv.Key] = ToolingJson.GetString(obj, kv.Key, string.Empty);
             return map;
         }
 
@@ -765,7 +771,7 @@ namespace Game.Core.Configs.Generated
         }
 
         private static string ToCamel(string s) => string.IsNullOrEmpty(s) ? "v" : char.ToLowerInvariant(s[0]) + s.Substring(1);
-        private static string Escape(string s) => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
+        private static string Escape(string s) => ToolingJson.Escape(s);
         private static string NormalizeNewlines(string s) => (s ?? string.Empty).Replace("\r\n", "\n");
 
         private static string ComputeSha256(string path)

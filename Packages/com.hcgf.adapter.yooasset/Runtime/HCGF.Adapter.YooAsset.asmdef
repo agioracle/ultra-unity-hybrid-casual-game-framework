@@ -14,12 +14,6 @@
   "precompiledReferences": [],
   "autoReferenced": false,
   "defineConstraints": [],
-  "versionDefines": [
-    {
-      "name": "com.tuyoogame.yooasset",
-      "expression": "2.0.0",
-      "define": "HCGF_HAS_YOOASSET"
-    }
-  ],
+  "versionDefines": [],
   "noEngineReferences": false
 }

@@ -1,7 +1,7 @@
 # HCGF Ultra 量化模块成本与全量验收报告（生产级终局基线）
 
 - **基线版本**: `1.0.0` (Unity `2022.3.62f3`, `.NET 9.0.201`, `Go 1.26.12`, `Roslyn 4.3.1`, 0 NuGet, 0 Python)
-- **架构拓扑**: v2 8-UPM-Package 黄金拓扑（**45 个 `.asmdef`**，全部可选模块与 **19 个 Kit（11 LiveOps + 8 Gameplay）** 严格 `autoReferenced: false` + `noEngineReferences: true`，0 Kit 间编译互依）
+- **架构拓扑**: v2 8-UPM-Package 黄金拓扑（全部可选模块与 **19 个 Kit（11 LiveOps + 8 Gameplay）** 严格 `autoReferenced: false` + `noEngineReferences: true`，0 Kit 间编译互依，零冗余 `.asmdef` 引用）
 
 ## 1. 实测性能与热路径预算（Measured Benchmarks）
 
@@ -53,9 +53,9 @@
   - `ConfigPipelineEngine` 补齐大小写无关 `Localization` 发现、非主键 `RefField` 索引校验、列类型校验，并生成零依赖运行时 `ConfigJsonReader.g.cs` + `ParseJson` + `ValidateReferences`，配合 `JsonConfigTableLoader<T>` 与 `LocalizationJsonLoader` 直连 `ConfigService`。
   - `FiveLayerRemoteConfigService` 补齐数值范围校验、版本回滚、实验资格谓词与 7 域仿真故障接入。
   - 深化全部既有 LiveOps Kit（含 `LimitedEvent` 持久化里程碑防新 `opId` 重放、`CheckIn` 补签、`Quest` 日/周重置、`BattlePass` 换季、`Offer` 资格与周期重置），并补齐 `Achievement`/`Season`/`Mail`/`Leaderboard`/`Energy` 及 `Grid`/`Simulation`/`Timeline`/`SpatialQuery`/`SpawnSystem`/`Attributes` 全部缺失 Kit。
-- **Phase 4–6（ToolingCore、Studio 12 能力、VContainer 旗舰样板与门禁）**：
-  - `SourceMetadataScanner` 与 `TransactionalPlanExecutor` 解析完整 `global::...` 契约名并保留 `CompositionSelection.g.cs` 中的 `#if` 平台条件编译块；`ProjectLockManager` 严格保留 `game-profile.json`/`game-platforms.json` 并生成 `ModuleChecks.g.cs`；`FrameworkUpgradeEngine` 实装真影子暂存、多文件备份回滚与 `Packages/manifest.json` 升级；`ProjectDoctorEngine` 补齐 `ApplySafeAutoFixes` 与 Release 严苛模式；`TargetPlatformSyncEngine` 同步 `Assets/Art` & `ProjectSettings/HCGF` 并清理已删文件。
-  - Unity Studio 窗口完整覆盖 Ch 17.1 12 项工作台能力与 7 域 Simulation Center；`OrbitMergeFlagship` 彻底重构为真 VContainer `OrbitMergeFlagshipLifetimeScope` 注入 + Passive MVP `UIService` + `ConfigService` + `Grid2D`；`HCGF.BaselineGate` 与 `.github/workflows/hcgf-ci.yml` 全量锁定上述不变量防止任何回归。
+- **最终收敛轮（做减法 + 18 项 P0 封口 + 诚实 RTM）**：
+  - **减法去冗余**：删除重复的 Go `MemoryStore`（统一由 `SQLiteStore(":memory:")` 驱动单一真事务路径）、删除 4 个未接入的 `Feedback` 凑数类与破损 `EconomyModelSimulator`、将 7 处脆弱正则 JSON 抓取收口为唯一 RFC-8259 递归下降解析器 `ToolingJson`、合并两套重复旗舰样板为唯一纯 C# 核 `OrbitMergeFlagshipSession` + 5 参薄 uGUI Runner、清理 18 处无用 `.asmdef` 引用并拆分 `HCGF.Adapter.YooAsset.Bridge.asmdef` 彻底消除 YooAsset 编译缺引用风险。
+  - **18 项 P0 封口**：Roslyn 改为逐入口直调静态方法实现真 IL2CPP 静态裁剪；修复 `DEVELOPMENT_BUILD` 掩码、`switch-provider` 优先级 `-10` 覆盖 `#if` 块、`Activator.CreateInstance<T>()` 守卫与 `Game.Features` VContainer 守卫；`StagedBootPipeline` 隐私门控改为 fail-closed；`StructEventBus`/`BoundedObjectPool`/`GameObjectPool`/`StateMachine` 全线抗重入与异常隔离；Go BFF 封死空 Webhook Secret fail-closed、跨账号收据重放返回 409、退款状态机防重复扣回与未支付误扣；`TwoPhaseCommercialReconciler` 快照防 >64 剪枝漏发；`AdService`/`PurchaseService` 补齐切号归属围栏、冷启冷却水合与毒丸订单隔离；全部 v2 LiveOps 补齐 v1→v2 `ISaveMigrator` 与防未来日补签；`FrameworkUpgradeEngine` 校验失败自动回滚；4 端 `PlatformProfile` 保护 `Packages/manifest.json`；Studio 窗口消除 `OnGUI` 磁盘扫描；CI 接入 `--api-dir` 公有 API 门禁与 `--release` 严苛 Doctor。
 
 ## 5. 诚实边界说明（需外部二进制 / 真机 / 真人执行的项）
 

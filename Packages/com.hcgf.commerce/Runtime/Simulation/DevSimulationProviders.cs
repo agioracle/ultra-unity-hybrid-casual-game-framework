@@ -164,6 +164,8 @@ namespace HCGF.Commerce.Simulation
     public sealed class DevSimBffPurchaseClient : IBffPurchaseClient
     {
         private readonly ISimulationFaultSource _faults;
+        private readonly Dictionary<string, string> _orderProducts = new Dictionary<string, string>(StringComparer.Ordinal);
+        private int _orderSeq;
         public int VerifyCallCount { get; private set; }
 
         public DevSimBffPurchaseClient(ISimulationFaultSource faults = null) => _faults = faults;
@@ -172,7 +174,9 @@ namespace HCGF.Commerce.Simulation
         {
             if (_faults != null && _faults.IsActive && (_faults.Current.SimulateOffline || _faults.Current.ForceBff503))
                 return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable));
-            return UniTask.FromResult(OperationResult<string>.Completed("sim_ordB_" + productId));
+            var orderId = $"sim_ordB_{++_orderSeq}_{productId}";
+            _orderProducts[orderId] = productId;
+            return UniTask.FromResult(OperationResult<string>.Completed(orderId));
         }
 
         public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string ownerStorageId, string orderId, string productId, string storeToken, CancellationToken ct)
@@ -187,7 +191,8 @@ namespace HCGF.Commerce.Simulation
         {
             if (_faults != null && _faults.IsActive && (_faults.Current.SimulateOffline || _faults.Current.ForceBff503))
                 return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable));
-            return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(BuildCatalogGrant(orderId, "gems_500")));
+            var productId = _orderProducts.TryGetValue(orderId, out var mapped) ? mapped : "gems_500";
+            return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(BuildCatalogGrant(orderId, productId)));
         }
 
         private static VerifiedOrderGrant BuildCatalogGrant(string orderId, string productId)

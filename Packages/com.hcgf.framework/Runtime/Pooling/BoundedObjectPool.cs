@@ -23,7 +23,7 @@ namespace HCGF.Runtime.Pooling
 
     /// <summary>
     /// Generation-fenced zero-allocation object pool with bounded idle capacity and low-memory trimming.
-    /// Prevents stale async callbacks from returning an already re-rented instance.
+    /// Prevents stale async callbacks or re-entrant returns from corrupting pooled instances.
     /// </summary>
     public sealed class BoundedObjectPool<T> : IMemoryPressureResponder where T : class
     {
@@ -105,23 +105,25 @@ namespace HCGF.Runtime.Pooling
             if (!slot.InUse || slot.Generation != handle.Generation || !ReferenceEquals(slot.Item, handle.Item))
                 return false;
 
+            // Commit slot transition BEFORE _onReturn so re-entrant Return(handle) is cleanly fenced!
+            var item = slot.Item;
             slot.InUse = false;
             slot.Generation++;
             ActiveCount--;
-            _onReturn?.Invoke(slot.Item);
 
             if (_idleIndices.Count < _maxIdle)
             {
                 _slots[handle.SlotIndex] = slot;
                 _idleIndices.Push(handle.SlotIndex);
+                _onReturn?.Invoke(item);
             }
             else
             {
-                var victim = slot.Item;
                 slot.Item = null;
                 _slots[handle.SlotIndex] = slot;
                 _freeSlotIndices.Push(handle.SlotIndex);
-                _onDestroy?.Invoke(victim);
+                _onReturn?.Invoke(item);
+                _onDestroy?.Invoke(item);
             }
             return true;
         }
@@ -142,12 +144,11 @@ namespace HCGF.Runtime.Pooling
             }
         }
 
-        /// <summary>Creates a single inactive instance directly into the idle stack (respecting maxIdle).</summary>
+        /// <summary>Creates a single inactive instance directly into the idle stack without firing OnReturn.</summary>
         public bool PrewarmOne()
         {
             if (_idleIndices.Count >= _maxIdle) return false;
             var item = _factory();
-            _onReturn?.Invoke(item);
             int idx;
             if (_freeSlotIndices.Count > 0)
             {

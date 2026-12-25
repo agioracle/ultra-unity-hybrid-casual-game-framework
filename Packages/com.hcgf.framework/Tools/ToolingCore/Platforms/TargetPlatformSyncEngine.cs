@@ -53,20 +53,20 @@ namespace HCGF.Tooling.Core.Platforms
 
             foreach (var file in Directory.GetFiles(dir, "*.profile.json").OrderBy(p => p, StringComparer.Ordinal))
             {
-                var text = File.ReadAllText(file);
+                var obj = ToolingJson.ParseObject(File.ReadAllText(file));
                 var p = new PlatformProfileInfo
                 {
-                    Platform = ExtractStr(text, "platform") ?? Path.GetFileNameWithoutExtension(file),
-                    ThreadingModel = ExtractStr(text, "threadingModel") ?? string.Empty,
-                    StorageBackend = ExtractStr(text, "storageBackend") ?? string.Empty,
-                    StorageLimitMb = ExtractInt(text, "storageLimitMb"),
-                    MaxMainPackageMb = ExtractInt(text, "maxMainPackageMb"),
-                    MemoryBudgetMb = ExtractInt(text, "memoryBudgetMb"),
-                    IapProtocolFamily = ExtractStr(text, "iapProtocolFamily") ?? string.Empty
+                    Platform = ToolingJson.GetString(obj, "platform", Path.GetFileNameWithoutExtension(file)),
+                    ThreadingModel = ToolingJson.GetString(obj, "threadingModel", string.Empty),
+                    StorageBackend = ToolingJson.GetString(obj, "storageBackend", string.Empty),
+                    StorageLimitMb = ToolingJson.GetInt(obj, "storageLimitMb"),
+                    MaxMainPackageMb = ToolingJson.GetInt(obj, "maxMainPackageMb"),
+                    MemoryBudgetMb = ToolingJson.GetInt(obj, "memoryBudgetMb"),
+                    IapProtocolFamily = ToolingJson.GetString(obj, "iapProtocolFamily", string.Empty)
                 };
-                foreach (var cap in Modules.ModuleCatalogDiscovery.ParseJsonStringArray(text, "supportedCapabilities"))
+                foreach (var cap in ToolingJson.GetStringArray(obj, "supportedCapabilities"))
                     p.SupportedCapabilities.Add(cap);
-                foreach (var pf in Modules.ModuleCatalogDiscovery.ParseJsonStringArray(text, "protectedPlatformFiles"))
+                foreach (var pf in ToolingJson.GetStringArray(obj, "protectedPlatformFiles"))
                     p.ProtectedPlatformFiles.Add(pf);
                 list.Add(p);
             }
@@ -175,18 +175,6 @@ namespace HCGF.Tooling.Core.Platforms
                     return true;
             }
             return false;
-        }
-
-        private static string ExtractStr(string json, string key)
-        {
-            var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"([^\"]+)\"");
-            return m.Success ? m.Groups[1].Value : null;
-        }
-
-        private static int ExtractInt(string json, string key)
-        {
-            var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*(\\d+)");
-            return m.Success && int.TryParse(m.Groups[1].Value, out var v) ? v : 0;
         }
     }
 }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Feedback;
@@ -51,8 +50,6 @@ namespace HCGF.Platform
     /// </summary>
     public class JslibSyncStorageBridge : ISyncStorageBridge
     {
-        private static readonly Regex StatusRx = new Regex("\"status\"\\s*:\\s*(-?\\d+)", RegexOptions.Compiled);
-        private static readonly Regex ValueRx = new Regex("\"value\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"", RegexOptions.Compiled);
         private readonly int _hostKind;
         private readonly Func<int, int, string, string, string> _invoker;
 
@@ -91,8 +88,7 @@ namespace HCGF.Platform
             if (string.IsNullOrWhiteSpace(json))
                 return new SyncStorageResult(SyncStorageStatus.Unsupported);
 
-            var sm = StatusRx.Match(json);
-            if (!sm.Success || !int.TryParse(sm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var code))
+            if (!TryReadIntField(json, "status", out var code))
                 return new SyncStorageResult(SyncStorageStatus.HostError);
 
             var status = code == 0 ? SyncStorageStatus.Ok
@@ -103,33 +99,85 @@ namespace HCGF.Platform
             if (status != SyncStorageStatus.Ok)
                 return new SyncStorageResult(status);
 
-            var vm = ValueRx.Match(json);
-            if (!vm.Success) return new SyncStorageResult(SyncStorageStatus.Ok, null);
-            return new SyncStorageResult(SyncStorageStatus.Ok, UnescapeJsonString(vm.Groups[1].Value));
+            return TryReadStringField(json, "value", out var val)
+                ? new SyncStorageResult(SyncStorageStatus.Ok, val)
+                : new SyncStorageResult(SyncStorageStatus.Ok, null);
         }
 
-        private static string UnescapeJsonString(string raw)
+        private static int FindJsonFieldValueStart(string json, string fieldName)
         {
-            if (string.IsNullOrEmpty(raw) || raw.IndexOf('\\') < 0) return raw;
-            var sb = new StringBuilder(raw.Length);
-            for (var i = 0; i < raw.Length; i++)
+            var needle = "\"" + fieldName + "\"";
+            var idx = json.IndexOf(needle, StringComparison.Ordinal);
+            while (idx >= 0)
             {
-                if (raw[i] == '\\' && i + 1 < raw.Length)
+                var p = idx + needle.Length;
+                while (p < json.Length && char.IsWhiteSpace(json[p])) p++;
+                if (p < json.Length && json[p] == ':')
                 {
-                    var next = raw[++i];
+                    p++;
+                    while (p < json.Length && char.IsWhiteSpace(json[p])) p++;
+                    return p;
+                }
+                idx = json.IndexOf(needle, idx + needle.Length, StringComparison.Ordinal);
+            }
+            return -1;
+        }
+
+        private static bool TryReadIntField(string json, string fieldName, out int value)
+        {
+            value = 0;
+            var p = FindJsonFieldValueStart(json, fieldName);
+            if (p < 0 || p >= json.Length) return false;
+            var start = p;
+            if (json[p] == '-') p++;
+            var digitsStart = p;
+            while (p < json.Length && json[p] >= '0' && json[p] <= '9') p++;
+            if (p == digitsStart) return false;
+            return int.TryParse(json.Substring(start, p - start), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static bool TryReadStringField(string json, string fieldName, out string value)
+        {
+            value = null;
+            var p = FindJsonFieldValueStart(json, fieldName);
+            if (p < 0 || p >= json.Length || json[p] != '"') return false;
+            p++;
+            var sb = new StringBuilder();
+            while (p < json.Length)
+            {
+                var c = json[p++];
+                if (c == '"')
+                {
+                    value = sb.ToString();
+                    return true;
+                }
+                if (c == '\\' && p < json.Length)
+                {
+                    var next = json[p++];
                     switch (next)
                     {
                         case '"': sb.Append('"'); break;
                         case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
                         case 'n': sb.Append('\n'); break;
                         case 'r': sb.Append('\r'); break;
                         case 't': sb.Append('\t'); break;
-                        default: sb.Append('\\').Append(next); break;
+                        case 'u':
+                            if (p + 4 <= json.Length &&
+                                ushort.TryParse(json.Substring(p, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                            {
+                                sb.Append((char)code);
+                                p += 4;
+                            }
+                            break;
+                        default: sb.Append(next); break;
                     }
                 }
-                else sb.Append(raw[i]);
+                else sb.Append(c);
             }
-            return sb.ToString();
+            return false;
         }
 
         private string InvokeJslib(int operation, string key, string value)

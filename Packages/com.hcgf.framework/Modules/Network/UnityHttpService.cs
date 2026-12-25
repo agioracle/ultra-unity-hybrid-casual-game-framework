@@ -81,13 +81,15 @@ namespace HCGF.Network
         {
             var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var targetUri = new Uri(targetUrl, UriKind.Absolute);
-            var sameOriginTrusted = IsCredentialSafeTarget(baseOrigin, targetUri, allowHttpLocalhost);
+            var explicitTrusted = IsCredentialSafeTarget(baseOrigin, targetUri, allowHttpLocalhost);
+            // Default credential headers require a pinned baseOrigin so they never leak to arbitrary third-party hosts!
+            var defaultCredentialTrusted = baseOrigin != null && explicitTrusted;
 
             if (defaultHeaders != null)
             {
                 foreach (var kv in defaultHeaders)
                 {
-                    if (SensitiveHeaders.Contains(kv.Key) && !sameOriginTrusted)
+                    if (SensitiveHeaders.Contains(kv.Key) && !defaultCredentialTrusted)
                         continue;
                     merged[kv.Key] = kv.Value;
                 }
@@ -98,7 +100,7 @@ namespace HCGF.Network
                 foreach (var kv in perRequestHeaders)
                 {
                     ValidateHeader(kv.Key, kv.Value);
-                    if (SensitiveHeaders.Contains(kv.Key) && !sameOriginTrusted)
+                    if (SensitiveHeaders.Contains(kv.Key) && !explicitTrusted)
                         throw new InvalidOperationException($"Refusing to transmit sensitive header '{kv.Key}' to untrusted origin '{targetUri.GetLeftPart(UriPartial.Authority)}'.");
                     merged[kv.Key] = kv.Value;
                 }
@@ -199,6 +201,8 @@ namespace HCGF.Network
                     await UniTask.Delay(TimeSpan.FromMilliseconds(snap.ArtificialLatencyMs), cancellationToken: ct);
                 if (snap.SimulateOffline)
                     return new HttpResponse(0, string.Empty, "simulated_offline");
+                if (snap.SimulateNetworkTimeout)
+                    return new HttpResponse(408, string.Empty, "simulated_timeout");
                 if (snap.ForceBff503)
                     return new HttpResponse(503, "{\"error\":\"simulated_503\"}", "simulated_503");
             }

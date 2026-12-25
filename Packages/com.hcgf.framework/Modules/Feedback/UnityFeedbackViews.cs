@@ -33,6 +33,8 @@ namespace HCGF.Feedback
             {
                 _cts = new CancellationTokenSource();
                 _service.ToastShown += OnToastEnqueued;
+                if (_service.QueuedCount > 0 && !_draining)
+                    DrainQueueAsync(_cts.Token).Forget();
             }
         }
 
@@ -116,7 +118,8 @@ namespace HCGF.Feedback
 
         private async UniTaskVoid AnimateBurstAsync(FlyingRewardSpec spec, CancellationToken ct)
         {
-            var count = Math.Max(1, Math.Min(spec.Count, 24));
+            if (spec.Count <= 0) return;
+            var count = Math.Min(spec.Count, 24);
             var tasks = new List<UniTask>(count);
             for (var i = 0; i < count; i++)
             {
@@ -125,8 +128,12 @@ namespace HCGF.Feedback
                     Math.Max(spec.FromPos.Y, spec.ToPos.Y) + 90f);
                 tasks.Add(AnimateSingleIconAsync(spec.FromPos, ctrl, spec.ToPos, spec.Tint, i * 0.03f, spec.OnEachArrived, ct));
             }
-            await UniTask.WhenAll(tasks);
-            spec.OnAllArrived?.Invoke();
+            try
+            {
+                await UniTask.WhenAll(tasks);
+                spec.OnAllArrived?.Invoke();
+            }
+            catch (OperationCanceledException) { }
         }
 
         private async UniTask AnimateSingleIconAsync(Vec2 p0, Vec2 ctrl, Vec2 p2, ColorRgba32 tint, float delaySec, Action onArrived, CancellationToken ct)

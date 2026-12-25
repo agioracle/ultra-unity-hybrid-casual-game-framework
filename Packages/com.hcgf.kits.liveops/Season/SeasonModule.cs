@@ -5,6 +5,7 @@ using HCGF.Contracts.Economy;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
+using HCGF.Kernel.Math;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
 
@@ -37,11 +38,11 @@ namespace HCGF.Kit.Season
         public void Update(ISaveBatch batch, int seasonId, long points, int division, int settledSeasonId = -1)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            batch.MarkDirty(this);
             ActiveSeasonId = seasonId;
             SeasonPoints = points;
             HighestDivision = division;
             if (settledSeasonId > 0) _settledSeasons.Add(settledSeasonId);
-            batch.MarkDirty(this);
         }
 
         public void ResetToDefault()
@@ -110,14 +111,16 @@ namespace HCGF.Kit.Season
 
         public OperationResult AddSeasonPoints(int seasonId, TimeRange activeRange, long delta)
         {
-            if (delta <= 0 || EvaluatePhase(activeRange, 0) != SeasonPhase.Active)
+            if (seasonId <= 0 || seasonId < _model.ActiveSeasonId || delta <= 0)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (EvaluatePhase(activeRange, 0) != SeasonPhase.Active)
                 return OperationResult.Rejected(new ErrorCode("season_not_active"));
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 var basePoints = _model.ActiveSeasonId == seasonId ? _model.SeasonPoints : 0L;
-                var nextPoints = basePoints + delta;
-                var nextDiv = (int)(nextPoints / Math.Max(1L, PointsPerDivision));
+                var nextPoints = SafeMath.SaturatingAdd(basePoints, delta);
+                var nextDiv = (int)Math.Min(int.MaxValue, nextPoints / Math.Max(1L, PointsPerDivision));
                 var bestDiv = _model.ActiveSeasonId == seasonId ? Math.Max(_model.HighestDivision, nextDiv) : nextDiv;
                 _model.Update(batch, seasonId, nextPoints, bestDiv);
                 return _save.Commit(batch).ToOperationResult();
@@ -127,9 +130,11 @@ namespace HCGF.Kit.Season
         public OperationResult ClaimSettlementReward(int seasonId, TimeRange activeRange, long settlementWindowMs, RewardSpec reward, OperationId opId)
         {
             if (!opId.IsValid || seasonId <= 0) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId) || _model.IsSettled(seasonId)) return OperationResult.Completed(opId.Value);
             var phase = EvaluatePhase(activeRange, settlementWindowMs);
             if (phase != SeasonPhase.Settlement) return OperationResult.Rejected(new ErrorCode("season_not_in_settlement"));
-            if (_model.IsSettled(seasonId)) return OperationResult.Completed(opId.Value);
+            if (_model.ActiveSeasonId != seasonId || _model.SeasonPoints <= 0)
+                return OperationResult.Rejected(new ErrorCode("season_not_participated"));
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {

@@ -45,6 +45,9 @@ namespace HCGF.Codegen.Tests
             Run(nameof(M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling), M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling);
             Run(nameof(M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges), M4_ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges);
             Run(nameof(BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked), BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked);
+            Run(nameof(P0_AndroidDevelopmentBuild_MatchesDevSimProvider), P0_AndroidDevelopmentBuild_MatchesDevSimProvider);
+            Run(nameof(P0_SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection), P0_SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection);
+            Run(nameof(P0_GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught), P0_GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -106,9 +109,10 @@ using HCGF.Contracts.Modules;
 ", new[] { modAsm }, new[] { "UNITY_EDITOR" });
 
             AssertNoErrors(diags);
-            var idxSup = bootGen.IndexOf("TryInstallModule(\"mod.supplier\"", StringComparison.Ordinal);
-            var idxCon = bootGen.IndexOf("TryInstallModule(\"mod.consumer\"", StringComparison.Ordinal);
+            var idxSup = bootGen.IndexOf("InstallModule_mod_supplier(", StringComparison.Ordinal);
+            var idxCon = bootGen.IndexOf("InstallModule_mod_consumer(", StringComparison.Ordinal);
             Assert(idxSup > 0 && idxCon > 0 && idxSup < idxCon, $"Expected mod.supplier before mod.consumer:\n{bootGen}");
+            Assert(bootGen.Contains("ProvidedCapabilities"), "Expected ProvidedCapabilities metadata in generated bootstrap");
         }
 
         private static void StageAB_ThirdPartyInternalModule_And_RegisteredWindowsMetadata()
@@ -422,9 +426,9 @@ namespace Minimal.Bootstrap
 
             var genSrc = bootOutComp.SyntaxTrees.LastOrDefault()?.ToString() ?? string.Empty;
             Assert(genSrc.Contains("\"hcgf.runtime.core\""), "Missing hcgf.runtime.core in minimal bootstrap");
-            Assert(genSrc.Contains("\"hcgf.assets.local\""), "Missing hcgf.assets.local in minimal bootstrap");
-            Assert(genSrc.Contains("\"hcgf.scenes.local\""), "Missing hcgf.scenes.local in minimal bootstrap");
-            Assert(genSrc.Contains("\"hcgf.save.file\""), "Missing hcgf.save.file in minimal bootstrap");
+            Assert(genSrc.Contains("InstallProvider_hcgf_assets_local("), "Missing hcgf.assets.local in minimal bootstrap");
+            Assert(genSrc.Contains("InstallProvider_hcgf_scenes_local("), "Missing hcgf.scenes.local in minimal bootstrap");
+            Assert(genSrc.Contains("InstallProvider_hcgf_save_file("), "Missing hcgf.save.file in minimal bootstrap");
 
             // Zero-Tax assertion: ZERO optional module/commerce/kit/cloud tokens leaked into Minimal Offline bootstrap
             foreach (var forbidden in new[] { "HCGF.UI", "HCGF.Audio", "HCGF.Feedback", "HCGF.Commerce", "HCGF.Kit.", "HCGF.Cloud", "HCGF.Network" })
@@ -458,8 +462,8 @@ using HCGF.Contracts.Modules;
 ", new[] { modAsm }, new[] { "UNITY_EDITOR" });
             AssertNoErrors(okDiags);
             Assert(okSrc.Contains("DeactivatedModuleIds") && okSrc.Contains("\"mod.leaf\""), "Missing mod.leaf in DeactivatedModuleIds");
-            Assert(!okSrc.Contains("TryInstallModule(\"mod.leaf\""), "Deactivated mod.leaf must not be installed");
-            Assert(okSrc.Contains("TryInstallModule(\"mod.sup\""), "Active mod.sup must still be installed");
+            Assert(!okSrc.Contains("InstallModule_mod_leaf("), "Deactivated mod.leaf must not be installed");
+            Assert(okSrc.Contains("InstallModule_mod_sup("), "Active mod.sup must still be installed");
 
             // Case 2: Deactivating supplier while consumer stays active MUST fail with HCGF006
             var (_, badDiags) = RunStageB("Game.Bootstrap", @"
@@ -489,8 +493,8 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 ", new[] { multiAsm }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(diags);
-            Assert(genSrc.Contains("TryInstallProvider(\"sink.a\""), "Expected sink.a");
-            Assert(genSrc.Contains("TryInstallProvider(\"sink.b\""), "Expected sink.b");
+            Assert(genSrc.Contains("InstallProvider_sink_a("), "Expected sink.a");
+            Assert(genSrc.Contains("InstallProvider_sink_b("), "Expected sink.b");
         }
 
         private static void M2_ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling()
@@ -523,8 +527,8 @@ using HCGF.Contracts.Modules;
 ", new[] { rtRef, bpRef }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(bootDiags);
 
-            var idxCore = genSrc.IndexOf("TryInstallModule(\"hcgf.runtime.core\"", StringComparison.Ordinal);
-            var idxBp = genSrc.IndexOf("TryInstallModule(\"acme.battlepass\"", StringComparison.Ordinal);
+            var idxCore = genSrc.IndexOf("InstallModule_hcgf_runtime_core(", StringComparison.Ordinal);
+            var idxBp = genSrc.IndexOf("InstallModule_acme_battlepass(", StringComparison.Ordinal);
             Assert(idxCore > 0 && idxBp > idxCore, $"Expected hcgf.runtime.core installed before acme.battlepass:\n{genSrc}");
         }
 
@@ -595,8 +599,8 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfDeactivateModule(""hcgf.commerce.cloud"")]
 ", new[] { rtRef, commRef, prodAdapters }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(iaaDiags);
-            Assert(iaaSrc.Contains("TryInstallModule(\"hcgf.commerce.ads\""), "IAA missing ads module");
-            Assert(!iaaSrc.Contains("TryInstallModule(\"hcgf.commerce.iap\""), "IAA must not install IAP");
+            Assert(iaaSrc.Contains("InstallModule_hcgf_commerce_ads("), "IAA missing ads module");
+            Assert(!iaaSrc.Contains("InstallModule_hcgf_commerce_iap("), "IAA must not install IAP");
 
             // 2. Hybrid Composition (add Economy + enable IAP & Cloud -> ZERO Game.Core / Game.Features changes!)
             var (hybSrc, hybDiags) = RunStageB("Game.Bootstrap", @"
@@ -604,10 +608,10 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 ", new[] { rtRef, commRef, econRef, prodAdapters }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(hybDiags);
-            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.commerce.ads\""), "Hybrid missing ads");
-            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.commerce.iap\""), "Hybrid missing iap");
-            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.commerce.cloud\""), "Hybrid missing cloud");
-            Assert(hybSrc.Contains("TryInstallModule(\"hcgf.kit.economy\""), "Hybrid missing economy");
+            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_ads("), "Hybrid missing ads");
+            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_iap("), "Hybrid missing iap");
+            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_cloud("), "Hybrid missing cloud");
+            Assert(hybSrc.Contains("InstallModule_hcgf_kit_economy("), "Hybrid missing economy");
         }
 
         private static void BatchA_DevSimulationProviders_EditorReady_And_ReleaseBlocked()
@@ -645,10 +649,10 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 ", new[] { rtRef, commRef }, new[] { "UNITY_EDITOR" });
             AssertNoErrors(edDiags);
-            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.ads.sim\""), "Editor missing hcgf.ads.sim");
-            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.iap.sim\""), "Editor missing hcgf.iap.sim");
-            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.bff.sim\""), "Editor missing hcgf.bff.sim");
-            Assert(edSrc.Contains("TryInstallProvider(\"hcgf.cloud.sim\""), "Editor missing hcgf.cloud.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_ads_sim("), "Editor missing hcgf.ads.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_iap_sim("), "Editor missing hcgf.iap.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_bff_sim("), "Editor missing hcgf.bff.sim");
+            Assert(edSrc.Contains("InstallProvider_hcgf_cloud_sim("), "Editor missing hcgf.cloud.sim");
 
             // 2. In Android Release (no UNITY_EDITOR / DEVELOPMENT_BUILD), DevSim providers CANNOT ship -> fails with HCGF006!
             var (relSrc, relDiags) = RunStageB("Game.Bootstrap", @"
@@ -657,6 +661,66 @@ using HCGF.Contracts.Modules;
 ", new[] { rtRef, commRef }, new[] { "UNITY_ANDROID" });
             AssertHasDiag(relDiags, "HCGF006");
             Assert(!relSrc.Contains("hcgf.ads.sim"), "Release must NEVER wire DevSim providers");
+        }
+
+        private static void P0_AndroidDevelopmentBuild_MatchesDevSimProvider()
+        {
+            var simAsm = CompileWithStageA("Test.DevSim", @"
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Commerce;
+[assembly: HcgfProviderAssembly]
+namespace Test.DevSim
+{
+    [HcgfProvider(Contract = typeof(IAdMediationProvider), Id = ""sim.ads"", Kind = ProviderKind.DevelopmentSimulation, Platforms = HcgfPlatforms.Editor | HcgfPlatforms.DevelopmentBuild)]
+    internal sealed class SimP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+}");
+            var (devSrc, devDiags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+", new[] { simAsm }, new[] { "UNITY_ANDROID", "DEVELOPMENT_BUILD" });
+            AssertNoErrors(devDiags);
+            Assert(devSrc.Contains("InstallProvider_sim_ads("), "Android DEVELOPMENT_BUILD must include DevelopmentBuild platform flag:\n" + devSrc);
+        }
+
+        private static void P0_SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection()
+        {
+            var provAsm = CompileWithStageA("Test.DualProviders", @"
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Platform;
+[assembly: HcgfProviderAssembly]
+namespace Test.DualProviders
+{
+    [HcgfProvider(Contract = typeof(IPlatformService), Id = ""plat.default"", Kind = ProviderKind.Production)]
+    internal sealed class P1 : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+    [HcgfProvider(Contract = typeof(IPlatformService), Id = ""plat.override"", Kind = ProviderKind.Production)]
+    internal sealed class P2 : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
+}");
+            var (src, diags) = RunStageB("Game.Bootstrap", @"
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Platform;
+[assembly: HcgfBootstrapAssembly]
+[assembly: HcgfSelectProvider(typeof(IPlatformService), ""plat.default"")]
+[assembly: HcgfSelectProvider(typeof(IPlatformService), ""plat.override"", -10)]
+", new[] { provAsm }, new[] { "UNITY_ANDROID" });
+            AssertNoErrors(diags);
+            Assert(src.Contains("InstallProvider_plat_override(") && !src.Contains("InstallProvider_plat_default("),
+                "Priority -10 switch-provider must beat priority 0 default selection:\n" + src);
+        }
+
+        private static void P0_GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught()
+        {
+            var reflDiags = RunAnalyzer("Game.Features", @"
+using System;
+namespace Game.Features.Demo
+{
+    public static class Bad { public static object Make() => Activator.CreateInstance<object>(); }
+}");
+            AssertHasDiag(reflDiags, "HCGF009");
+
+            var vcDiags = RunAnalyzer("Game.Features", @"
+namespace VContainer { public interface IObjectResolver {} }
+namespace Game.Features.Demo { public sealed class Bad { public VContainer.IObjectResolver R; } }");
+            AssertHasDiag(vcDiags, "HCGF002");
         }
 
         private static MetadataReference CompileWithStageA(string asmName, string source, MetadataReference[] extraRefs = null)

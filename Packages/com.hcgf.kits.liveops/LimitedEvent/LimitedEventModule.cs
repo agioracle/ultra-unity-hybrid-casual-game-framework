@@ -5,6 +5,7 @@ using HCGF.Contracts.Economy;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
+using HCGF.Kernel.Math;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
 
@@ -30,21 +31,22 @@ namespace HCGF.Kit.LimitedEvent
         public int SchemaVersion => 2;
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
-        public long GetScore(string eventId) => _scores.TryGetValue(eventId, out var s) ? s : 0L;
-        public bool HasClaimedMilestone(string milestoneKey) => _claimedMilestones.Contains(milestoneKey);
+        public long GetScore(string eventId) => !string.IsNullOrWhiteSpace(eventId) && _scores.TryGetValue(eventId, out var s) ? s : 0L;
+        public bool HasClaimedMilestone(string milestoneKey) => !string.IsNullOrWhiteSpace(milestoneKey) && _claimedMilestones.Contains(milestoneKey);
 
         public void AddScore(ISaveBatch batch, string eventId, long delta)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            _scores[eventId] = GetScore(eventId) + delta;
             batch.MarkDirty(this);
+            _scores[eventId] = SafeMath.SaturatingAdd(GetScore(eventId), delta);
         }
 
         public void MarkMilestoneClaimed(ISaveBatch batch, string milestoneKey)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            if (_claimedMilestones.Add(milestoneKey))
-                batch.MarkDirty(this);
+            if (_claimedMilestones.Contains(milestoneKey)) return;
+            batch.MarkDirty(this);
+            _claimedMilestones.Add(milestoneKey);
         }
 
         public void ResetToDefault()
@@ -78,6 +80,22 @@ namespace HCGF.Kit.LimitedEvent
         }
     }
 
+    public sealed class LimitedEventV1ToV2Migrator : ISaveMigrator
+    {
+        public string SaveKey => LimitedEventSaveModel.Key;
+        public int FromVersion => 1;
+        public int ToVersion => 2;
+
+        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
+        {
+            var tmp = new LimitedEventSaveModel();
+            tmp.Deserialize(oldPayload, 1);
+            var w = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
+            tmp.Serialize(w);
+            return w.ToArray();
+        }
+    }
+
     public sealed class LimitedEventService
     {
         private readonly LimitedEventSaveModel _model;
@@ -106,7 +124,9 @@ namespace HCGF.Kit.LimitedEvent
 
         public OperationResult RecordScore(string eventId, TimeRange activeRange, long delta)
         {
-            if (EvaluatePhase(activeRange, 0) != EventPhase.Active || delta <= 0)
+            if (string.IsNullOrWhiteSpace(eventId) || delta <= 0)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (EvaluatePhase(activeRange, 0) != EventPhase.Active)
                 return OperationResult.Rejected(new ErrorCode("event_not_active"));
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
@@ -119,6 +139,7 @@ namespace HCGF.Kit.LimitedEvent
         {
             if (string.IsNullOrWhiteSpace(eventId) || !opId.IsValid)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId)) return OperationResult.Completed(opId.Value);
             var phase = EvaluatePhase(activeRange, graceMs);
             if (phase != EventPhase.Active && phase != EventPhase.GraceClaim)
                 return OperationResult.Rejected(new ErrorCode("event_closed"));
@@ -158,6 +179,7 @@ namespace HCGF.Kit.LimitedEvent
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<LimitedEventSaveModel, ISaveableModel>();
+            registrar.RegisterSingleton<LimitedEventV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<LimitedEventService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

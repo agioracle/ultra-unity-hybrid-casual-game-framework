@@ -52,3 +52,6 @@ TargetPlatforms/*/
 # OS junk
 .DS_Store
 Thumbs.db
+
+# DotNet CLI local cache
+.nuget/

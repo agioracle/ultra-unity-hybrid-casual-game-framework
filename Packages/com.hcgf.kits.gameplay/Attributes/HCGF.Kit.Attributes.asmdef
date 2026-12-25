@@ -1,9 +1,7 @@
 {
   "name": "HCGF.Kit.Attributes",
   "rootNamespace": "HCGF.Kit.Attributes",
-  "references": [
-    "HCGF.Kernel"
-  ],
+  "references": [],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

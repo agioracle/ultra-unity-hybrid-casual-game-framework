@@ -24,7 +24,7 @@ namespace HCGF.Tooling.Core.Modules
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly Regex SelectProviderLineRx = new Regex(
-            @"^\s*\[assembly:\s*HcgfSelectProvider\(\s*typeof\(\s*([^\)]+?)\s*\)\s*,\s*""([^""]+)""\s*\)\s*\]\s*$",
+            @"^\s*\[assembly:\s*HcgfSelectProvider\(\s*typeof\(\s*([^\)]+?)\s*\)\s*,\s*""([^""]+)""(?:\s*,\s*(-?\d+))?\s*\)\s*\]\s*$",
             RegexOptions.Compiled);
         private static readonly Regex DeactivateLineRx = new Regex(
             @"^\s*\[assembly:\s*HcgfDeactivateModule\(\s*""([^""]+)""\s*\)\s*\]\s*$",
@@ -211,7 +211,12 @@ namespace HCGF.Tooling.Core.Modules
                 var depIdx = text.IndexOf("\"dependencies\"", StringComparison.Ordinal);
                 var openBrace = depIdx >= 0 ? text.IndexOf('{', depIdx) : -1;
                 if (openBrace < 0) throw new InvalidOperationException("Malformed Packages/manifest.json (missing dependencies object).");
-                var insert = $"\n    \"{kv.Key}\": \"{kv.Value}\",";
+                var probe = openBrace + 1;
+                while (probe < text.Length && char.IsWhiteSpace(text[probe])) probe++;
+                var isEmptyDeps = probe < text.Length && text[probe] == '}';
+                var insert = isEmptyDeps
+                    ? $"\n    \"{kv.Key}\": \"{kv.Value}\"\n  "
+                    : $"\n    \"{kv.Key}\": \"{kv.Value}\",";
                 text = text.Insert(openBrace + 1, insert);
             }
 
@@ -227,7 +232,7 @@ namespace HCGF.Tooling.Core.Modules
             var preservedConditionalBlocks = new List<string>();
             var existingDeactivated = new SortedSet<string>(StringComparer.Ordinal);
             // Key by ShortTypeName so replacing IAdMediationProvider with global::HCGF.Contracts.Commerce.IAdMediationProvider never duplicates!
-            var topLevelSelections = new SortedDictionary<string, (string FullType, string ProviderId)>(StringComparer.Ordinal);
+            var topLevelSelections = new SortedDictionary<string, (string FullType, string ProviderId, int Priority)>(StringComparer.Ordinal);
 
             if (File.Exists(path))
             {
@@ -279,7 +284,8 @@ namespace HCGF.Tooling.Core.Modules
                     {
                         var typeExpr = sm.Groups[1].Value.Trim();
                         var provId = sm.Groups[2].Value.Trim();
-                        topLevelSelections[ModuleCatalogDiscovery.ShortTypeName(typeExpr)] = (typeExpr, provId);
+                        var prio = sm.Groups[3].Success && int.TryParse(sm.Groups[3].Value, out var parsedPrio) ? parsedPrio : -10;
+                        topLevelSelections[ModuleCatalogDiscovery.ShortTypeName(typeExpr)] = (typeExpr, provId, prio);
                     }
                 }
             }
@@ -290,7 +296,8 @@ namespace HCGF.Tooling.Core.Modules
             foreach (var kv in plan.UpdatedProviderSelections)
             {
                 var shortKey = ModuleCatalogDiscovery.ShortTypeName(kv.Key);
-                topLevelSelections[shortKey] = (kv.Key, kv.Value);
+                // Priority -10 guarantees explicit switch-provider overrides any default priority-0 #if platform selection
+                topLevelSelections[shortKey] = (kv.Key, kv.Value, -10);
             }
 
             var sb = new StringBuilder(512);
@@ -308,7 +315,7 @@ namespace HCGF.Tooling.Core.Modules
             }
 
             foreach (var kv in topLevelSelections)
-                sb.AppendLine($"[assembly: HcgfSelectProvider(typeof({kv.Value.FullType}), \"{kv.Value.ProviderId}\")]");
+                sb.AppendLine($"[assembly: HcgfSelectProvider(typeof({kv.Value.FullType}), \"{kv.Value.ProviderId}\", {kv.Value.Priority})]");
             foreach (var id in existingDeactivated)
                 sb.AppendLine($"[assembly: HcgfDeactivateModule(\"{id}\")]");
 

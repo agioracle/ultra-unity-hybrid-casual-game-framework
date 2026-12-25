@@ -14,6 +14,9 @@ namespace HCGF.Adapter.Native
 {
     public sealed class NativePlatformService : IPlatformService
     {
+        private readonly Func<CancellationToken, UniTask<OperationResult<string>>> _loginBridge;
+        private readonly Func<string, string, CancellationToken, UniTask<OperationResult>> _shareBridge;
+
         public PlatformKind Kind
         {
             get
@@ -28,6 +31,14 @@ namespace HCGF.Adapter.Native
 
         public bool IsMiniGame => false;
 
+        public NativePlatformService(
+            Func<CancellationToken, UniTask<OperationResult<string>>> loginBridge = null,
+            Func<string, string, CancellationToken, UniTask<OperationResult>> shareBridge = null)
+        {
+            _loginBridge = loginBridge;
+            _shareBridge = shareBridge;
+        }
+
         public SafeAreaRect GetSafeArea()
         {
 #if UNITY_5_3_OR_NEWER
@@ -39,16 +50,23 @@ namespace HCGF.Adapter.Native
         }
 
         public UniTask InitializeAsync(CancellationToken ct = default) => UniTask.CompletedTask;
+
         public UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult<string>.Completed("native_device_account"));
+            => _loginBridge != null
+                ? _loginBridge(ct)
+                : UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady));
+
         public UniTask<OperationResult> ShareAsync(string title, string imageUrl = null, CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed("native_share"));
+            => _shareBridge != null
+                ? _shareBridge(title, imageUrl, ct)
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+
         public void TriggerGC() => GC.Collect();
 
         public void SetTargetFrameRate(int fps)
         {
 #if UNITY_5_3_OR_NEWER
-            UnityEngine.Application.targetFrameRate = fps;
+            UnityEngine.Application.targetFrameRate = Math.Max(15, fps);
 #endif
         }
     }
@@ -57,14 +75,19 @@ namespace HCGF.Adapter.Native
     public sealed class NativeReceiptPullPurchaseChannel : IPurchaseChannel
     {
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _storeBridge;
+        private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
         public string StoreId { get; }
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.ReceiptPull;
         public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
 
-        public NativeReceiptPullPurchaseChannel(string storeId = "google_play", Func<string, string, CancellationToken, UniTask<OperationResult<string>>> storeBridge = null)
+        public NativeReceiptPullPurchaseChannel(
+            string storeId = "google_play",
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> storeBridge = null,
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null)
         {
             StoreId = string.IsNullOrWhiteSpace(storeId) ? "google_play" : storeId;
             _storeBridge = storeBridge;
+            _ackBridge = ackBridge;
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
@@ -78,7 +101,11 @@ namespace HCGF.Adapter.Native
         }
 
         public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed(storeTransactionToken));
+            => _ackBridge != null
+                ? _ackBridge(storeTransactionToken, ct)
+                : (_storeBridge != null
+                    ? UniTask.FromResult(OperationResult.Completed(storeTransactionToken))
+                    : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady)));
     }
 
     [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.native", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.NativeApp)]

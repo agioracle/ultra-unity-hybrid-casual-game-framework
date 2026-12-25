@@ -8,26 +8,30 @@ on:
 
 jobs:
   dotnet-cli-gate:
-    name: Pure .NET L1-L4 Tests, CLI Doctor/Lock & Zero-Waiver BaselineGate
+    name: Pure .NET L1-L4 Tests, API Surface Gate, CLI Doctor/Lock & BaselineGate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "9.0.x"
+      - name: Build netstandard2.1 Kernel & Contracts (-warnaserror)
+        run: |
+          dotnet build Tools/DotNet/HCGF.Kernel.CompileVerify/HCGF.Kernel.CompileVerify.csproj -c Release -warnaserror
+          dotnet build Tools/DotNet/HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj -c Release -warnaserror
       - name: Run Pure .NET Verification Suites
         run: |
           for csproj in $(find Tools/DotNet/Tests -maxdepth 2 -name '*.csproj' 2>/dev/null | sort); do
             echo "=== Running $csproj ==="
             dotnet run --project "$csproj" -c Release
           done
-      - name: Run Zero-Waiver Baseline & Anti-Drift Gate
-        run: dotnet run --project Tools/DotNet/HCGF.BaselineGate/HCGF.BaselineGate.csproj -c Release
-      - name: Run HCGF CLI Ownership, Lock Integrity & 10-Dimension Doctor
+      - name: Run Zero-Waiver Baseline, Meta GUID & Public API Surface Gate
+        run: dotnet run --project Tools/DotNet/HCGF.BaselineGate/HCGF.BaselineGate.csproj -c Release -- --api-dir Tools/DotNet/HCGF.Contracts.CompileVerify/bin/Release/netstandard2.1
+      - name: Run HCGF CLI Ownership, Lock Integrity & Strict Release Doctor
         run: |
           dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- ownership --project .
           dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- lock --verify --project .
-          dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- doctor --project .
+          dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- doctor --release --project .
 
   go-bff:
     name: Go + Gin + SQLite Standard BFF Verification

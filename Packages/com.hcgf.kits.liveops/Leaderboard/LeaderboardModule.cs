@@ -5,6 +5,7 @@ using HCGF.Contracts.Economy;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
+using HCGF.Kernel.Math;
 using HCGF.Kernel.Results;
 
 [assembly: HcgfModuleAssembly]
@@ -43,26 +44,29 @@ namespace HCGF.Kit.Leaderboard
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public long GetScore(string boardId, string playerId)
-            => _boards.TryGetValue(boardId, out var b) && b.TryGetValue(playerId, out var s) ? s : 0L;
+            => !string.IsNullOrWhiteSpace(boardId) && !string.IsNullOrWhiteSpace(playerId) &&
+               _boards.TryGetValue(boardId, out var b) && b.TryGetValue(playerId, out var s) ? s : 0L;
 
         public IReadOnlyDictionary<string, long> GetBoardOrNull(string boardId)
-            => _boards.TryGetValue(boardId, out var b) ? b : null;
+            => !string.IsNullOrWhiteSpace(boardId) && _boards.TryGetValue(boardId, out var b) ? b : null;
 
-        public bool HasClaimedReward(string rewardKey) => _claimedRewards.Contains(rewardKey);
+        public bool HasClaimedReward(string rewardKey) => !string.IsNullOrWhiteSpace(rewardKey) && _claimedRewards.Contains(rewardKey);
 
         public void SetScore(ISaveBatch batch, string boardId, string playerId, long score)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            batch.MarkDirty(this);
             if (!_boards.TryGetValue(boardId, out var b))
                 _boards[boardId] = b = new Dictionary<string, long>(StringComparer.Ordinal);
             b[playerId] = score;
-            batch.MarkDirty(this);
         }
 
         public void MarkRewardClaimed(ISaveBatch batch, string rewardKey)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            if (_claimedRewards.Add(rewardKey)) batch.MarkDirty(this);
+            if (_claimedRewards.Contains(rewardKey)) return;
+            batch.MarkDirty(this);
+            _claimedRewards.Add(rewardKey);
         }
 
         public void ResetToDefault()
@@ -135,7 +139,7 @@ namespace HCGF.Kit.Leaderboard
             if (string.IsNullOrWhiteSpace(boardId) || string.IsNullOrWhiteSpace(playerId) || score < 0)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
             var cur = _model.GetScore(boardId, playerId);
-            var next = mode == ScoreAggregationMode.Cumulative ? cur + score : Math.Max(cur, score);
+            var next = mode == ScoreAggregationMode.Cumulative ? SafeMath.SaturatingAdd(cur, score) : Math.Max(cur, score);
             if (next == cur && _model.GetBoardOrNull(boardId)?.ContainsKey(playerId) == true)
                 return OperationResult.Completed(boardId);
 
@@ -165,17 +169,23 @@ namespace HCGF.Kit.Leaderboard
 
         public int GetPlayerRank(string boardId, string playerId)
         {
-            var all = GetTopEntries(boardId, int.MaxValue);
-            for (var i = 0; i < all.Count; i++)
-                if (string.Equals(all[i].PlayerId, playerId, StringComparison.Ordinal))
-                    return all[i].Rank;
-            return -1;
+            if (string.IsNullOrWhiteSpace(boardId) || string.IsNullOrWhiteSpace(playerId)) return -1;
+            var board = _model.GetBoardOrNull(boardId);
+            if (board == null || !board.TryGetValue(playerId, out var myScore)) return -1;
+            var betterCount = 0;
+            foreach (var kv in board)
+            {
+                if (kv.Value > myScore || (kv.Value == myScore && string.CompareOrdinal(kv.Key, playerId) < 0))
+                    betterCount++;
+            }
+            return betterCount + 1;
         }
 
         public OperationResult ClaimRankReward(string boardId, string playerId, int maxRankEligible, RewardSpec reward, OperationId opId)
         {
             if (string.IsNullOrWhiteSpace(boardId) || string.IsNullOrWhiteSpace(playerId) || !opId.IsValid)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId)) return OperationResult.Completed(opId.Value);
             var rank = GetPlayerRank(boardId, playerId);
             if (rank <= 0 || rank > maxRankEligible)
                 return OperationResult.Rejected(new ErrorCode("rank_not_eligible"));

@@ -24,6 +24,7 @@ namespace HCGF.Kit.Offer
 
         public int GetCount(string offerId, long activePeriodBucket = 0)
         {
+            if (string.IsNullOrWhiteSpace(offerId)) return 0;
             if (activePeriodBucket > 0 && _periodBuckets.TryGetValue(offerId, out var prev) && prev != activePeriodBucket)
                 return 0;
             return _purchaseCounts.TryGetValue(offerId, out var c) ? c : 0;
@@ -32,10 +33,10 @@ namespace HCGF.Kit.Offer
         public void Increment(ISaveBatch batch, string offerId, long activePeriodBucket = 0)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            batch.MarkDirty(this);
             var cur = GetCount(offerId, activePeriodBucket);
             _purchaseCounts[offerId] = cur + 1;
             if (activePeriodBucket > 0) _periodBuckets[offerId] = activePeriodBucket;
-            batch.MarkDirty(this);
         }
 
         public void ResetToDefault()
@@ -72,6 +73,22 @@ namespace HCGF.Kit.Offer
         }
     }
 
+    public sealed class OfferV1ToV2Migrator : ISaveMigrator
+    {
+        public string SaveKey => OfferSaveModel.Key;
+        public int FromVersion => 1;
+        public int ToVersion => 2;
+
+        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
+        {
+            var tmp = new OfferSaveModel();
+            tmp.Deserialize(oldPayload, 1);
+            var w = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
+            tmp.Serialize(w);
+            return w.ToArray();
+        }
+    }
+
     public sealed class OfferService
     {
         private readonly OfferSaveModel _model;
@@ -105,6 +122,7 @@ namespace HCGF.Kit.Offer
             int resetPeriodDays = 0)
         {
             if (string.IsNullOrWhiteSpace(offerId) || !opId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId)) return OperationResult.Completed(opId.Value);
             if (!IsOfferAvailable(offerId, activeWindow, maxPurchases, eligibility, resetPeriodDays))
                 return OperationResult.Rejected(new ErrorCode("offer_unavailable"));
 
@@ -143,6 +161,7 @@ namespace HCGF.Kit.Offer
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<OfferSaveModel, ISaveableModel>();
+            registrar.RegisterSingleton<OfferV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<OfferService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

@@ -6,10 +6,16 @@ namespace HCGF.Runtime.Events
 {
     /// <summary>
     /// Zero-allocation post-commit struct event bus (steady-state publish allocates 0 bytes).
+    /// Supports re-entrant unsubscribe safely via deferred compaction and isolates listener exceptions.
     /// </summary>
     public sealed class StructEventBus : IEventBus
     {
         private readonly Dictionary<Type, IChannel> _channels = new Dictionary<Type, IChannel>();
+
+        /// <summary>Optional listener exception observer (kept as property so DI containers use parameterless ctor).</summary>
+        public Action<Exception> ErrorHandler { get; set; }
+
+        public StructEventBus() { }
 
         public IDisposable Subscribe<TEvent>(Action<TEvent> handler) where TEvent : struct
         {
@@ -17,7 +23,7 @@ namespace HCGF.Runtime.Events
             var key = typeof(TEvent);
             if (!_channels.TryGetValue(key, out var raw))
             {
-                raw = new Channel<TEvent>();
+                raw = new Channel<TEvent>(this);
                 _channels[key] = raw;
             }
             return ((Channel<TEvent>)raw).Add(handler);
@@ -34,6 +40,11 @@ namespace HCGF.Runtime.Events
         private sealed class Channel<TEvent> : IChannel where TEvent : struct
         {
             private readonly List<Action<TEvent>> _handlers = new List<Action<TEvent>>(8);
+            private readonly StructEventBus _owner;
+            private int _publishDepth;
+            private bool _hasTombstones;
+
+            public Channel(StructEventBus owner) => _owner = owner;
 
             public IDisposable Add(Action<TEvent> handler)
             {
@@ -43,11 +54,44 @@ namespace HCGF.Runtime.Events
 
             public void Publish(in TEvent evt)
             {
-                for (var i = 0; i < _handlers.Count; i++)
-                    _handlers[i](evt);
+                var count = _handlers.Count;
+                _publishDepth++;
+                try
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        var h = _handlers[i];
+                        if (h == null) continue;
+                        try { h(evt); }
+                        catch (Exception ex) { _owner.ErrorHandler?.Invoke(ex); }
+                    }
+                }
+                finally
+                {
+                    _publishDepth--;
+                    if (_publishDepth == 0 && _hasTombstones)
+                    {
+                        for (var i = _handlers.Count - 1; i >= 0; i--)
+                            if (_handlers[i] == null) _handlers.RemoveAt(i);
+                        _hasTombstones = false;
+                    }
+                }
             }
 
-            private void Remove(Action<TEvent> handler) => _handlers.Remove(handler);
+            private void Remove(Action<TEvent> handler)
+            {
+                var idx = _handlers.IndexOf(handler);
+                if (idx < 0) return;
+                if (_publishDepth > 0)
+                {
+                    _handlers[idx] = null;
+                    _hasTombstones = true;
+                }
+                else
+                {
+                    _handlers.RemoveAt(idx);
+                }
+            }
 
             private sealed class Subscription : IDisposable
             {

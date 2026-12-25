@@ -69,7 +69,15 @@ namespace HCGF.UI
             IsOpen = true;
             IsCulledByFullscreen = false;
             View?.SetVisible(true);
-            await OnOpenAsync(typed, Scope.OpenToken);
+            if (ct.CanBeCanceled)
+            {
+                using (var linked = CancellationTokenSource.CreateLinkedTokenSource(Scope.OpenToken, ct))
+                    await OnOpenAsync(typed, linked.Token);
+            }
+            else
+            {
+                await OnOpenAsync(typed, Scope.OpenToken);
+            }
         }
 
         public void BeginClose()
@@ -108,6 +116,7 @@ namespace HCGF.UI
         private readonly Dictionary<Type, Func<IWindowPresenter>> _factories = new Dictionary<Type, Func<IWindowPresenter>>();
         private readonly Dictionary<Type, IWindowPresenter> _cache = new Dictionary<Type, IWindowPresenter>();
         private readonly List<IWindowPresenter> _openStack = new List<IWindowPresenter>();
+        private readonly HashSet<Type> _openingTypes = new HashSet<Type>();
         private readonly Dictionary<Type, RegisteredWindowDescriptor> _descriptors = new Dictionary<Type, RegisteredWindowDescriptor>();
         private readonly HCGF.Contracts.Assets.IAssetService _assets;
         private readonly IOperationTracer _tracer;
@@ -178,14 +187,21 @@ namespace HCGF.UI
         {
             ct.ThrowIfCancellationRequested();
             var type = typeof(TPresenter);
+            if (!_openingTypes.Add(type))
+                throw new InvalidOperationException($"Window presenter '{type.Name}' is already opening.");
+
             _acquireInputBlock?.Invoke();
+            IWindowPresenter createdPresenter = null;
+            IWindowPresenter presenter = null;
+            var addedToStack = false;
             try
             {
-                if (!_cache.TryGetValue(type, out var presenter))
+                if (!_cache.TryGetValue(type, out presenter))
                 {
                     if (!_factories.TryGetValue(type, out var factory))
                         throw new KeyNotFoundException($"Window presenter '{type.Name}' has no registered factory.");
                     presenter = factory();
+                    createdPresenter = presenter;
 
 #if UNITY_5_3_OR_NEWER
                     if (_assets != null && _unityRoot != null &&
@@ -214,12 +230,13 @@ namespace HCGF.UI
                         }
                     }
 #endif
-                    if (presenter.CacheOnClose)
-                        _cache[type] = presenter;
                 }
 
                 if (!_openStack.Contains(presenter))
+                {
                     _openStack.Add(presenter);
+                    addedToStack = true;
+                }
 
                 await presenter.OpenInternalAsync(args, ct);
 #if UNITY_5_3_OR_NEWER
@@ -229,12 +246,33 @@ namespace HCGF.UI
                     await FadeScaleTransition.PlayAsync(cg, openGo.transform, show: true, durationSeconds: 0.12f, ct: ct);
                 }
 #endif
+                if (createdPresenter != null && presenter.CacheOnClose)
+                    _cache[type] = presenter;
+
                 RefreshFullscreenCulling();
                 _tracer?.Record(OperationId.Compose("ui", type.Name), "ui_opened", type.Name);
                 return (TPresenter)presenter;
             }
+            catch
+            {
+                if (addedToStack && presenter != null)
+                    _openStack.Remove(presenter);
+                if (createdPresenter != null)
+                {
+                    ClosePresenterInstance(createdPresenter);
+                    _cache.Remove(type);
+                }
+                else if (presenter != null && presenter.IsOpen)
+                {
+                    presenter.BeginClose();
+                    presenter.CloseInternal();
+                }
+                RefreshFullscreenCulling();
+                throw;
+            }
             finally
             {
+                _openingTypes.Remove(type);
                 _releaseInputBlock?.Invoke();
             }
         }
@@ -312,11 +350,12 @@ namespace HCGF.UI
 
         public void Dispose()
         {
+            var disposed = new HashSet<IWindowPresenter>();
             for (var i = _openStack.Count - 1; i >= 0; i--)
-                _openStack[i].Dispose();
+                if (disposed.Add(_openStack[i])) _openStack[i].Dispose();
             _openStack.Clear();
             foreach (var kv in _cache)
-                kv.Value.Dispose();
+                if (disposed.Add(kv.Value)) kv.Value.Dispose();
             _cache.Clear();
 #if UNITY_5_3_OR_NEWER
             foreach (var kv in _spawnedWindowObjects)
@@ -372,7 +411,7 @@ namespace HCGF.UI
             while (cur != null && cur != _root)
             {
                 cur.TotalCount += delta;
-                for (var i = 0; i < cur.Subscribers.Count; i++)
+                for (var i = cur.Subscribers.Count - 1; i >= 0; i--)
                     cur.Subscribers[i](cur.TotalCount);
                 cur = cur.Parent;
             }
@@ -520,6 +559,8 @@ namespace HCGF.UI
             {
                 _running = false;
             }
+            if (!_paused && _queue.Count > 0 && !ct.IsCancellationRequested && !_cts.IsCancellationRequested)
+                PumpAsync().Forget();
         }
 
         private UniTask PumpAsync() => DrainNowAsync(_cts.Token);

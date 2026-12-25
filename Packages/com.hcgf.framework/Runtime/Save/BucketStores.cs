@@ -110,6 +110,8 @@ namespace HCGF.Runtime.Save
             => Path.Combine(_rootDirectory, Sanitize(scopeId), $"{bucket}.slot{slotIndex}.hcgf");
 
         private static string Sanitize(string s)
-            => string.IsNullOrWhiteSpace(s) ? "default" : s.Replace('/', '_').Replace('\\', '_').Replace(':', '_');
+            => string.IsNullOrWhiteSpace(s)
+                ? "default"
+                : s.Replace("..", "_").Replace('/', '_').Replace('\\', '_').Replace(':', '_');
     }
 }

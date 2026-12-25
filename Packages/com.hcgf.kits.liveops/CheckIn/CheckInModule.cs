@@ -17,6 +17,7 @@ namespace HCGF.Kit.CheckIn
         public int ClaimedDays { get; private set; }
         public long LastClaimDayIndex { get; private set; } = -1;
         public long ClaimedDayMask { get; private set; }
+        public long CycleStartDayIndex { get; private set; } = -1;
 
         public string SaveKey => Key;
         public int SchemaVersion => 2;
@@ -28,32 +29,37 @@ namespace HCGF.Kit.CheckIn
         public void RecordClaim(ISaveBatch batch, int nextDays, long dayIndex, bool resetMask = false)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            batch.MarkDirty(this);
+            if (resetMask || CycleStartDayIndex < 0)
+            {
+                ClaimedDayMask = 0L;
+                CycleStartDayIndex = dayIndex;
+            }
             ClaimedDays = nextDays;
             LastClaimDayIndex = dayIndex;
-            if (resetMask) ClaimedDayMask = 0L;
             if (nextDays >= 1 && nextDays <= 62)
                 ClaimedDayMask |= 1L << (nextDays - 1);
-            batch.MarkDirty(this);
         }
 
         public void RecordMakeUp(ISaveBatch batch, int dayNumber)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            batch.MarkDirty(this);
             if (dayNumber >= 1 && dayNumber <= 62)
             {
                 ClaimedDayMask |= 1L << (dayNumber - 1);
                 if (dayNumber > ClaimedDays) ClaimedDays = dayNumber;
             }
-            batch.MarkDirty(this);
         }
 
-        public void ResetToDefault() { ClaimedDays = 0; LastClaimDayIndex = -1; ClaimedDayMask = 0L; }
+        public void ResetToDefault() { ClaimedDays = 0; LastClaimDayIndex = -1; ClaimedDayMask = 0L; CycleStartDayIndex = -1; }
 
         public void Serialize(IBufferWriter<byte> w)
         {
             SaveBinaryIO.WriteInt32(w, ClaimedDays);
             SaveBinaryIO.WriteInt64(w, LastClaimDayIndex);
             SaveBinaryIO.WriteInt64(w, ClaimedDayMask);
+            SaveBinaryIO.WriteInt64(w, CycleStartDayIndex);
         }
 
         public void Deserialize(ReadOnlySpan<byte> p, int v)
@@ -64,6 +70,26 @@ namespace HCGF.Kit.CheckIn
             if (SaveBinaryIO.TryReadInt64(p, ref off, out var i)) LastClaimDayIndex = i;
             if (v >= 2 && SaveBinaryIO.TryReadInt64(p, ref off, out var m)) ClaimedDayMask = m;
             else if (ClaimedDays > 0 && ClaimedDays <= 62) ClaimedDayMask = (1L << ClaimedDays) - 1L;
+            if (v >= 2 && off < p.Length && SaveBinaryIO.TryReadInt64(p, ref off, out var csd))
+                CycleStartDayIndex = csd;
+            else if (LastClaimDayIndex >= 0 && ClaimedDays > 0)
+                CycleStartDayIndex = LastClaimDayIndex - (ClaimedDays - 1);
+        }
+    }
+
+    public sealed class CheckInV1ToV2Migrator : ISaveMigrator
+    {
+        public string SaveKey => CheckInSaveModel.Key;
+        public int FromVersion => 1;
+        public int ToVersion => 2;
+
+        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
+        {
+            var tmp = new CheckInSaveModel();
+            tmp.Deserialize(oldPayload, 1);
+            var w = new SaveByteBufferWriter(32);
+            tmp.Serialize(w);
+            return w.ToArray();
         }
     }
 
@@ -93,6 +119,7 @@ namespace HCGF.Kit.CheckIn
         public OperationResult ClaimToday(RewardSpec reward, OperationId opId)
         {
             if (!opId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId)) return OperationResult.Completed(opId.Value);
             if (!CanClaimToday()) return OperationResult.Rejected(new ErrorCode("already_claimed_today"));
             var today = _clock.UtcNowMilliseconds / 86_400_000L;
 
@@ -101,7 +128,7 @@ namespace HCGF.Kit.CheckIn
                 if (!_claims.TryReserveOnce(batch, opId))
                     return OperationResult.Completed(opId.Value);
 
-                var cycle = Math.Max(1, CycleLength);
+                var cycle = Math.Max(1, Math.Min(62, CycleLength));
                 var resetMask = _model.ClaimedDays >= cycle;
                 var nextDay = (_model.ClaimedDays % cycle) + 1;
                 _model.RecordClaim(batch, nextDay, today, resetMask);
@@ -114,13 +141,23 @@ namespace HCGF.Kit.CheckIn
             }
         }
 
-        /// <summary>Retroactive make-up check-in (补签) for a specific missed day in the current cycle.</summary>
+        /// <summary>Retroactive make-up check-in (补签) strictly limited to past missed days in the current cycle.</summary>
         public OperationResult ClaimMakeUpDay(int dayNumber, RewardSpec reward, OperationId opId)
         {
-            if (!opId.IsValid || dayNumber < 1 || dayNumber > Math.Max(1, CycleLength))
+            var cycle = Math.Max(1, Math.Min(62, CycleLength));
+            if (!opId.IsValid || dayNumber < 1 || dayNumber > cycle)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (_model.IsDayClaimed(dayNumber))
+            if (_claims.HasClaimed(opId) || _model.IsDayClaimed(dayNumber))
                 return OperationResult.Completed(opId.Value);
+
+            var today = _clock.UtcNowMilliseconds / 86_400_000L;
+            if (_model.CycleStartDayIndex < 0)
+                return OperationResult.Rejected(new ErrorCode("makeup_day_not_eligible"));
+            var elapsedDayInCycle = (int)Math.Min(cycle, Math.Max(0L, (today - _model.CycleStartDayIndex) + 1L));
+            // Only strictly past missed days (< elapsedDayInCycle, or < ClaimedDays) may be made up — never future days!
+            var maxEligibleMakeUpDay = Math.Max(elapsedDayInCycle - 1, _model.ClaimedDays - 1);
+            if (dayNumber > maxEligibleMakeUpDay)
+                return OperationResult.Rejected(new ErrorCode("makeup_future_day_forbidden"));
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
@@ -151,6 +188,7 @@ namespace HCGF.Kit.CheckIn
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<CheckInSaveModel, ISaveableModel>();
+            registrar.RegisterSingleton<CheckInV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<CheckInService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

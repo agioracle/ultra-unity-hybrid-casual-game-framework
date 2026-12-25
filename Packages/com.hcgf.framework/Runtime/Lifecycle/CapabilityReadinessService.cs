@@ -88,7 +88,13 @@ namespace HCGF.Runtime.Lifecycle
         }
 
         public void BindCapability<TCapability>(string moduleId, Func<bool> operationalGate = null) where TCapability : class
-            => _capabilityBindings[typeof(TCapability)] = (moduleId ?? string.Empty, operationalGate);
+            => BindCapability(typeof(TCapability), moduleId, operationalGate);
+
+        public void BindCapability(Type capabilityContract, string moduleId, Func<bool> operationalGate = null)
+        {
+            if (capabilityContract != null)
+                _capabilityBindings[capabilityContract] = (moduleId ?? string.Empty, operationalGate);
+        }
 
         public ModuleLifecycleState GetModuleState(string moduleId)
         {
@@ -117,7 +123,10 @@ namespace HCGF.Runtime.Lifecycle
                 return new ModuleCapabilityStatus(ModuleLifecycleState.Deactivated, binding.ModuleId, "module_deactivated");
 
             if (state == ModuleLifecycleState.Ready)
-                return new ModuleCapabilityStatus(ModuleLifecycleState.Ready, binding.ModuleId, "disabled_by_policy");
+            {
+                var blockedByPolicy = _policyPredicates.TryGetValue(binding.ModuleId, out var p) && !p();
+                return new ModuleCapabilityStatus(ModuleLifecycleState.Ready, binding.ModuleId, blockedByPolicy ? "disabled_by_policy" : "not_yet_enabled");
+            }
 
             if (state == ModuleLifecycleState.Enabled && binding.Gate != null && !binding.Gate())
                 return new ModuleCapabilityStatus(ModuleLifecycleState.Ready, binding.ModuleId, "runtime_gate_closed");

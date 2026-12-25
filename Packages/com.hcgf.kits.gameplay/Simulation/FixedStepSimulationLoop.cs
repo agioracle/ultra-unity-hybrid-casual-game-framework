@@ -9,7 +9,7 @@ namespace HCGF.Kit.Simulation
 
     /// <summary>
     /// Deterministic fixed-timestep simulation accumulator with spiral-of-death clamping,
-    /// pause/time-scale control, and zero per-frame allocations.
+    /// NaN/Infinity defense, pause/time-scale control, and zero per-frame allocations.
     /// </summary>
     public sealed class FixedStepSimulationLoop
     {
@@ -25,7 +25,7 @@ namespace HCGF.Kit.Simulation
 
         public FixedStepSimulationLoop(float fixedDeltaTime = 1f / 60f, int maxStepsPerFrame = 8)
         {
-            if (fixedDeltaTime <= 0f || float.IsNaN(fixedDeltaTime) || float.IsInfinity(fixedDeltaTime))
+            if (!(fixedDeltaTime > 0f) || float.IsInfinity(fixedDeltaTime))
                 throw new ArgumentOutOfRangeException(nameof(fixedDeltaTime));
             _fixedDeltaTime = fixedDeltaTime;
             _maxStepsPerFrame = Math.Max(1, maxStepsPerFrame);
@@ -33,12 +33,7 @@ namespace HCGF.Kit.Simulation
 
         public int Step(float frameDeltaSeconds, Action<long, float> onFixedTick)
         {
-            if (IsPaused || frameDeltaSeconds <= 0f || TimeScale <= 0f) return 0;
-            var scaled = frameDeltaSeconds * TimeScale;
-            var maxDelta = _fixedDeltaTime * _maxStepsPerFrame;
-            if (scaled > maxDelta) scaled = maxDelta;
-
-            _accumulator += scaled;
+            if (!Accumulate(frameDeltaSeconds)) return 0;
             var steps = 0;
             while (_accumulator >= _fixedDeltaTime && steps < _maxStepsPerFrame)
             {
@@ -52,13 +47,7 @@ namespace HCGF.Kit.Simulation
 
         public int Step(float frameDeltaSeconds, IFixedTickable tickable)
         {
-            if (tickable == null) return 0;
-            if (IsPaused || frameDeltaSeconds <= 0f || TimeScale <= 0f) return 0;
-            var scaled = frameDeltaSeconds * TimeScale;
-            var maxDelta = _fixedDeltaTime * _maxStepsPerFrame;
-            if (scaled > maxDelta) scaled = maxDelta;
-
-            _accumulator += scaled;
+            if (tickable == null || !Accumulate(frameDeltaSeconds)) return 0;
             var steps = 0;
             while (_accumulator >= _fixedDeltaTime && steps < _maxStepsPerFrame)
             {
@@ -68,6 +57,17 @@ namespace HCGF.Kit.Simulation
                 steps++;
             }
             return steps;
+        }
+
+        private bool Accumulate(float frameDeltaSeconds)
+        {
+            if (IsPaused || !(frameDeltaSeconds > 0f) || float.IsInfinity(frameDeltaSeconds) || !(TimeScale > 0f) || float.IsInfinity(TimeScale))
+                return false;
+            var scaled = frameDeltaSeconds * TimeScale;
+            var maxDelta = _fixedDeltaTime * _maxStepsPerFrame;
+            if (scaled > maxDelta) scaled = maxDelta;
+            _accumulator += scaled;
+            return true;
         }
 
         public void Reset()

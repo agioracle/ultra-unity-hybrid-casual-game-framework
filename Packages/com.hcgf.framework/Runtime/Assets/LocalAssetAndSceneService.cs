@@ -46,14 +46,17 @@ namespace HCGF.Runtime.Assets
         private readonly Dictionary<string, CacheEntry> _cache = new Dictionary<string, CacheEntry>(StringComparer.Ordinal);
         // Task<object> guarantees safe multi-await coalescing across concurrent callers without Cysharp UniTask single-await exceptions
         private readonly Dictionary<string, Task<object>> _inFlight = new Dictionary<string, Task<object>>(StringComparer.Ordinal);
-        private readonly SemaphoreSlim _concurrencyGate;
+        // Main-thread FIFO concurrency gate (zero ConfigureAwait(false) thread-pool drift; 100% WebGL-safe)
+        private readonly Queue<TaskCompletionSource<bool>> _waiters = new Queue<TaskCompletionSource<bool>>();
+        private readonly int _maxConcurrentLoads;
+        private int _activeLoads;
 
         public int Order => 20;
         public int CachedCount => _cache.Count;
 
         public LocalAssetService(int maxConcurrentLoads = 8)
         {
-            _concurrencyGate = new SemaphoreSlim(Math.Max(1, maxConcurrentLoads));
+            _maxConcurrentLoads = Math.Max(1, maxConcurrentLoads);
         }
 
         public void RegisterLogicalAddress<T>(string logicalAddress, Func<CancellationToken, UniTask<T>> loader, Action<T> unloader = null)
@@ -94,7 +97,7 @@ namespace HCGF.Runtime.Assets
                 if (!_inFlight.TryGetValue(address, out var loadTask))
                 {
                     // Decouple underlying load from caller 1's CancellationToken so caller 1 cancelling never kills caller 2
-                    loadTask = LoadIsolatedAsync(address, spec.Loader);
+                    loadTask = LoadIsolatedAsync(address, spec.Loader, spec.Unloader);
                     _inFlight[address] = loadTask;
                 }
 
@@ -102,7 +105,7 @@ namespace HCGF.Runtime.Assets
                 object loaded;
                 if (ct.CanBeCanceled)
                 {
-                    var cancelTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var cancelTcs = new TaskCompletionSource<bool>();
                     using (ct.Register(() => cancelTcs.TrySetResult(true)))
                     {
                         var finished = await Task.WhenAny(loadTask, cancelTcs.Task);
@@ -132,17 +135,29 @@ namespace HCGF.Runtime.Assets
             });
         }
 
-        private async Task<object> LoadIsolatedAsync(string address, Func<CancellationToken, UniTask<object>> loader)
+        private async Task<object> LoadIsolatedAsync(string address, Func<CancellationToken, UniTask<object>> loader, Action<object> unloader)
         {
-            await _concurrencyGate.WaitAsync().ConfigureAwait(false);
+            if (_activeLoads >= _maxConcurrentLoads)
+            {
+                var tcs = new TaskCompletionSource<bool>();
+                _waiters.Enqueue(tcs);
+                await tcs.Task;
+            }
+            _activeLoads++;
             try
             {
-                return await loader(CancellationToken.None);
+                var loaded = await loader(CancellationToken.None);
+                // Always cache with RefCount=0 even if all callers cancelled so UnloadUnusedAsync can reclaim it (zero leaks!)
+                if (!_cache.ContainsKey(address))
+                    _cache[address] = new CacheEntry { Asset = loaded, RefCount = 0, Unloader = unloader };
+                return loaded;
             }
             finally
             {
-                _concurrencyGate.Release();
+                _activeLoads--;
                 _inFlight.Remove(address);
+                if (_waiters.Count > 0)
+                    _waiters.Dequeue().TrySetResult(true);
             }
         }
 
@@ -196,6 +211,7 @@ namespace HCGF.Runtime.Assets
         private readonly LifecycleScopeRegistry _scopes;
         private readonly HashSet<string> _loadedScenes = new HashSet<string>(StringComparer.Ordinal);
         private bool _shuttingDown;
+        private bool _isTransitioning;
 
         public IReadOnlyCollection<string> LoadedScenes => _loadedScenes;
 
@@ -207,36 +223,45 @@ namespace HCGF.Runtime.Assets
         public async UniTask LoadSceneAsync(string location, SceneLoadMode mode = SceneLoadMode.Single, IProgress<float> progress = null, CancellationToken ct = default)
         {
             if (_shuttingDown) throw new InvalidOperationException("SceneService is shutting down.");
+            if (_isTransitioning) throw new InvalidOperationException("A scene transition is already in progress.");
             if (string.IsNullOrWhiteSpace(location)) throw new ArgumentException("Scene location required.", nameof(location));
             ct.ThrowIfCancellationRequested();
 
             if (mode == SceneLoadMode.Additive && _loadedScenes.Contains(location))
                 throw new InvalidOperationException($"Scene '{location}' is already loaded.");
 
-            if (mode == SceneLoadMode.Single)
+            _isTransitioning = true;
+            try
             {
-                _scopes?.BeginSceneTransition();
-                _loadedScenes.Clear();
-            }
+                if (mode == SceneLoadMode.Single)
+                {
+                    _scopes?.BeginSceneTransition();
+                    _loadedScenes.Clear();
+                }
 
 #if UNITY_5_3_OR_NEWER
-            var unityMode = mode == SceneLoadMode.Additive
-                ? UnityEngine.SceneManagement.LoadSceneMode.Additive
-                : UnityEngine.SceneManagement.LoadSceneMode.Single;
-            var op = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(location, unityMode);
-            if (op != null)
-            {
+                var unityMode = mode == SceneLoadMode.Additive
+                    ? UnityEngine.SceneManagement.LoadSceneMode.Additive
+                    : UnityEngine.SceneManagement.LoadSceneMode.Single;
+                var op = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(location, unityMode);
+                if (op == null)
+                    throw new InvalidOperationException($"Scene '{location}' could not be loaded (check Build Settings).");
                 while (!op.isDone)
                 {
+                    ct.ThrowIfCancellationRequested();
                     progress?.Report(op.progress);
                     await UniTask.Yield();
                 }
-            }
 #else
-            await UniTask.CompletedTask;
+                await UniTask.CompletedTask;
 #endif
-            _loadedScenes.Add(location);
-            progress?.Report(1f);
+                _loadedScenes.Add(location);
+                progress?.Report(1f);
+            }
+            finally
+            {
+                _isTransitioning = false;
+            }
         }
 
         public async UniTask UnloadSceneAsync(string location, CancellationToken ct = default)

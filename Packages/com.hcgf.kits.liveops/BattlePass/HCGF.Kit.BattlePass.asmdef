@@ -3,8 +3,7 @@
   "rootNamespace": "HCGF.Kit.BattlePass",
   "references": [
     "HCGF.Kernel",
-    "HCGF.Contracts",
-    "UniTask"
+    "HCGF.Contracts"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

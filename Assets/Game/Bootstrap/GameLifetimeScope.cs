@@ -35,7 +35,16 @@ namespace Game.Bootstrap
         public UniTask ExecuteAsync(CancellationToken ct)
         {
             if (!_session.Current.IsReady)
-                _session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("guest_local")), isAuthenticated: false);
+            {
+#if WECHAT_MINIGAME
+                const string platformCode = "wx";
+#elif DOUYIN_MINIGAME
+                const string platformCode = "dy";
+#else
+                const string platformCode = "app";
+#endif
+                _session.SignIn(new PlatformScope("com.studio.ultra", platformCode, PlayerId.Parse("guest_local")), isAuthenticated: false);
+            }
             return UniTask.CompletedTask;
         }
     }
@@ -62,7 +71,7 @@ namespace Game.Bootstrap
     }
 
     /// <summary>
-    /// Real VContainer Async EntryPoint driving StagedBootPipeline from Boot.unity.
+    /// Real VContainer Async EntryPoint driving StagedBootPipeline (Stage 0 -> Stage 1 & Stage 2) from Boot.unity.
     /// </summary>
     public sealed class GameEntry : IAsyncStartable
     {
@@ -70,6 +79,7 @@ namespace Game.Bootstrap
         private readonly CapabilityReadinessService _readiness;
 
         public bool FirstInteractiveReached => _pipeline.FirstInteractiveReached;
+        public bool CommercialReadyReached => _pipeline.CommercialReadyReached;
 
         public GameEntry(StagedBootPipeline pipeline, CapabilityReadinessService readiness)
         {
@@ -80,17 +90,19 @@ namespace Game.Bootstrap
         public async UniTask StartAsync(CancellationToken cancellation)
         {
             _readiness.SeedFromBootstrap(HcgfGeneratedBootstrap.RegisteredModuleIds, HcgfGeneratedBootstrap.DeactivatedModuleIds);
-            _readiness.BindCapability<ISaveService>("hcgf.runtime.core");
+            foreach (var binding in HcgfGeneratedBootstrap.ProvidedCapabilities)
+                _readiness.BindCapability(binding.Capability, binding.ModuleId);
+
             await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, cancellation);
             _readiness.MarkAllRegisteredReady();
             _readiness.MarkAllReadyEnabled();
             _pipeline.RunStage1BackgroundAsync(cancellation).Forget();
+            _pipeline.RunStage2CommercialReadyAsync(cancellation).Forget();
         }
     }
 
     /// <summary>
     /// Single composition root invoking Roslyn-generated zero-reflection HcgfGeneratedBootstrap.InstallAll.
-    /// Reserves RegisterDynamicModules(IServiceRegistrar) for optional future hot-update assembly registration.
     /// </summary>
     public sealed class GameLifetimeScope : LifetimeScope
     {
@@ -101,13 +113,12 @@ namespace Game.Bootstrap
 
             HcgfGeneratedBootstrap.InstallAll(registrar, context);
             registrar.RegisterInstance<IReadOnlyList<RegisteredWindowDescriptor>>(HcgfGeneratedBootstrap.GetRegisteredWindows());
-            ConfigureGame(registrar, context);
-            RegisterDynamicModules(registrar, context);
+            ConfigureGame(registrar);
 
             builder.RegisterEntryPoint<GameEntry>(Lifetime.Singleton).AsSelf();
         }
 
-        private void ConfigureGame(IServiceRegistrar registrar, IModuleInstallContext context)
+        private static void ConfigureGame(IServiceRegistrar registrar)
         {
             registrar.RegisterSingleton<StarterSessionRules>();
             registrar.RegisterSingletonAsSelfAnd<StarterProgressModel, ISaveableModel>();
@@ -116,28 +127,28 @@ namespace Game.Bootstrap
             registrar.RegisterSingleton<LocalSaveBootStep, IBootStep>();
         }
 
-        private void RegisterDynamicModules(IServiceRegistrar registrar, IModuleInstallContext context)
-        {
-            // Reserved extension hook for optional future HybridCLR dynamic module registration.
-        }
-
         private sealed class RuntimeInstallContext : IModuleInstallContext
         {
             public HcgfPlatforms ActivePlatform
             {
                 get
                 {
+                    HcgfPlatforms mask;
 #if UNITY_EDITOR
-                    return HcgfPlatforms.Editor;
+                    mask = HcgfPlatforms.Editor;
 #elif WECHAT_MINIGAME
-                    return HcgfPlatforms.WeChatMiniGame;
+                    mask = HcgfPlatforms.WeChatMiniGame;
 #elif DOUYIN_MINIGAME
-                    return HcgfPlatforms.DouyinMiniGame;
+                    mask = HcgfPlatforms.DouyinMiniGame;
 #elif UNITY_IOS
-                    return HcgfPlatforms.Ios;
+                    mask = HcgfPlatforms.Ios;
 #else
-                    return HcgfPlatforms.Android;
+                    mask = HcgfPlatforms.Android;
 #endif
+#if DEVELOPMENT_BUILD
+                    mask |= HcgfPlatforms.DevelopmentBuild;
+#endif
+                    return mask;
                 }
             }
 

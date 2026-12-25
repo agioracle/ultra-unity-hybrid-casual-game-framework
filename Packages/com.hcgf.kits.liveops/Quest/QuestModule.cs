@@ -37,13 +37,13 @@ namespace HCGF.Kit.Quest
         public SaveBucket Bucket => SaveBucket.HotProgress;
 
         public QuestProgressEntry GetOrDefault(string questId)
-            => _entries.TryGetValue(questId, out var e) ? e : new QuestProgressEntry { QuestId = questId };
+            => !string.IsNullOrWhiteSpace(questId) && _entries.TryGetValue(questId, out var e) ? e : new QuestProgressEntry { QuestId = questId ?? string.Empty };
 
         public void SetEntry(ISaveBatch batch, string questId, int progress, bool claimed, long periodBucket = 0)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            _entries[questId] = new QuestProgressEntry { QuestId = questId, Progress = progress, Claimed = claimed, PeriodBucket = periodBucket };
             batch.MarkDirty(this);
+            _entries[questId] = new QuestProgressEntry { QuestId = questId, Progress = progress, Claimed = claimed, PeriodBucket = periodBucket };
         }
 
         public void ResetToDefault() => _entries.Clear();
@@ -74,6 +74,22 @@ namespace HCGF.Kit.Quest
                 if (v >= 2) SaveBinaryIO.TryReadInt64(p, ref off, out pb);
                 _entries[q] = new QuestProgressEntry { QuestId = q, Progress = pr, Claimed = cl, PeriodBucket = pb };
             }
+        }
+    }
+
+    public sealed class QuestV1ToV2Migrator : ISaveMigrator
+    {
+        public string SaveKey => QuestSaveModel.Key;
+        public int FromVersion => 1;
+        public int ToVersion => 2;
+
+        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
+        {
+            var tmp = new QuestSaveModel();
+            tmp.Deserialize(oldPayload, 1);
+            var w = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
+            tmp.Serialize(w);
+            return w.ToArray();
         }
     }
 
@@ -115,14 +131,16 @@ namespace HCGF.Kit.Quest
                 var cur = _model.GetOrDefault(questId);
                 var baseProgress = IsStalePeriod(cur, period) ? 0 : cur.Progress;
                 var claimed = !IsStalePeriod(cur, period) && cur.Claimed;
-                _model.SetEntry(batch, questId, baseProgress + delta, claimed, bucket);
+                var next = (int)Math.Min(int.MaxValue, (long)baseProgress + delta);
+                _model.SetEntry(batch, questId, next, claimed, bucket);
                 return _save.Commit(batch).ToOperationResult(questId);
             }
         }
 
         public OperationResult Claim(string questId, int targetProgress, RewardSpec reward, OperationId opId, QuestPeriod period = QuestPeriod.OneTime)
         {
-            if (string.IsNullOrWhiteSpace(questId) || !opId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (string.IsNullOrWhiteSpace(questId) || targetProgress <= 0 || !opId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId)) return OperationResult.Completed(opId.Value);
             var cur = _model.GetOrDefault(questId);
             var stale = IsStalePeriod(cur, period);
             var progress = stale ? 0 : cur.Progress;
@@ -149,7 +167,8 @@ namespace HCGF.Kit.Quest
         {
             if (period == QuestPeriod.OneTime || _clock == null) return 0;
             var day = _clock.UtcNowMilliseconds / 86_400_000L;
-            return period == QuestPeriod.Weekly ? day / 7L : day;
+            // Unix epoch (day 0) was Thursday -> +3 aligns weekly rollover to Monday 00:00 UTC
+            return period == QuestPeriod.Weekly ? ((day + 3L) / 7L) + 1L : day + 1L;
         }
 
         private bool IsStalePeriod(QuestProgressEntry e, QuestPeriod period)
@@ -169,6 +188,7 @@ namespace HCGF.Kit.Quest
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<QuestSaveModel, ISaveableModel>();
+            registrar.RegisterSingleton<QuestV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<QuestService>(r =>
             {
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);

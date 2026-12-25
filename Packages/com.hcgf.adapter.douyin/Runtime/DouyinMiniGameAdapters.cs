@@ -16,45 +16,86 @@ namespace HCGF.Adapter.Douyin
 {
     public sealed class DouyinPlatformService : IPlatformService
     {
+        private readonly Func<CancellationToken, UniTask<OperationResult<string>>> _loginBridge;
+        private readonly Func<string, string, CancellationToken, UniTask<OperationResult>> _shareBridge;
+
         public PlatformKind Kind => PlatformKind.DouyinMiniGame;
         public bool IsMiniGame => true;
+
+        public DouyinPlatformService(
+            Func<CancellationToken, UniTask<OperationResult<string>>> loginBridge = null,
+            Func<string, string, CancellationToken, UniTask<OperationResult>> shareBridge = null)
+        {
+            _loginBridge = loginBridge;
+            _shareBridge = shareBridge;
+        }
+
         public SafeAreaRect GetSafeArea() => new SafeAreaRect(0f, 0f, 750f, 1334f);
+
         public UniTask InitializeAsync(CancellationToken ct = default) => UniTask.CompletedTask;
+
         public UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult<string>.Completed("tt_login_code"));
+            => _loginBridge != null
+                ? _loginBridge(ct)
+                : UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady));
+
         public UniTask<OperationResult> ShareAsync(string title, string imageUrl = null, CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed("tt_share"));
+            => _shareBridge != null
+                ? _shareBridge(title, imageUrl, ct)
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+
         public void TriggerGC() => GC.Collect();
         public void SetTargetFrameRate(int fps) { }
     }
 
     public sealed class DouyinGameRecorderService : IGameRecorderService
     {
-        public bool IsSupported => true;
+        private readonly Func<CancellationToken, UniTask<OperationResult>> _shareBridge;
+        public bool IsSupported => _shareBridge != null;
         public bool IsRecording { get; private set; }
-        public void StartRecording() => IsRecording = true;
+
+        public DouyinGameRecorderService(Func<CancellationToken, UniTask<OperationResult>> shareBridge = null)
+            => _shareBridge = shareBridge;
+
+        public void StartRecording() { if (IsSupported) IsRecording = true; }
         public void StopRecording() => IsRecording = false;
         public UniTask<OperationResult> ShareRecordingAsync(CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed("tt_video_shared"));
+            => _shareBridge != null
+                ? _shareBridge(ct)
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
     }
 
     public sealed class DouyinSidebarService : ISidebarService
     {
-        public bool IsSupported => true;
+        private readonly Func<CancellationToken, UniTask<OperationResult>> _navigateBridge;
+        public bool IsSupported => _navigateBridge != null;
         public bool EnteredFromSidebar { get; set; }
+
+        public DouyinSidebarService(Func<CancellationToken, UniTask<OperationResult>> navigateBridge = null)
+            => _navigateBridge = navigateBridge;
+
         public UniTask<bool> CheckEnteredFromSidebarAsync(CancellationToken ct = default) => UniTask.FromResult(EnteredFromSidebar);
         public UniTask<OperationResult> NavigateToSidebarAsync(CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed("tt_sidebar_navigated"));
+            => _navigateBridge != null
+                ? _navigateBridge(ct)
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
     }
 
     public sealed class DouyinPurchaseChannel : IPurchaseChannel
     {
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _ttBridge;
+        private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
         public string StoreId => "douyin_pay";
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.OrderPrecreatePushPoll;
         public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
 
-        public DouyinPurchaseChannel(Func<string, string, CancellationToken, UniTask<OperationResult<string>>> ttBridge = null) => _ttBridge = ttBridge;
+        public DouyinPurchaseChannel(
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> ttBridge = null,
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null)
+        {
+            _ttBridge = ttBridge;
+            _ackBridge = ackBridge;
+        }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
             => _ttBridge != null ? CapabilityReadiness.Ready() : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
@@ -63,7 +104,11 @@ namespace HCGF.Adapter.Douyin
             => _ttBridge == null ? UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady)) : _ttBridge(storeSku, serverOrderIdOrNonce, ct);
 
         public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed(storeTransactionToken));
+            => _ackBridge != null
+                ? _ackBridge(storeTransactionToken, ct)
+                : (_ttBridge != null
+                    ? UniTask.FromResult(OperationResult.Completed(storeTransactionToken))
+                    : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady)));
     }
 
     /// <summary>Calls HcgfSyncStorage.jslib (hostKind=1 for tt) on WebGL MiniGame with WASM heap cleanup.</summary>

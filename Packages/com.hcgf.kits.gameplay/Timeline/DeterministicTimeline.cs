@@ -52,7 +52,7 @@ namespace HCGF.Kit.Timeline
 
         public int Advance(float deltaSeconds, Span<TimelineCue> firedOut)
         {
-            if (deltaSeconds <= 0f || IsCompleted) return 0;
+            if (!(deltaSeconds > 0f) || float.IsInfinity(deltaSeconds) || IsCompleted) return 0;
             if (!_sorted)
             {
                 _cues.Sort((a, b) => a.TimeSeconds.CompareTo(b.TimeSeconds));
@@ -60,28 +60,42 @@ namespace HCGF.Kit.Timeline
             }
 
             var fired = 0;
-            Elapsed += deltaSeconds;
-
-            while (_cursor < _cues.Count && _cues[_cursor].TimeSeconds <= Elapsed && fired < firedOut.Length)
+            var remaining = deltaSeconds;
+            while (remaining > 0f && fired < firedOut.Length)
             {
-                firedOut[fired++] = _cues[_cursor++];
-            }
-
-            if (Elapsed >= Duration)
-            {
-                if (Loop)
+                var stepToEnd = Duration - Elapsed;
+                if (remaining < stepToEnd)
                 {
-                    Elapsed %= Duration;
-                    _cursor = 0;
-                    while (_cursor < _cues.Count && _cues[_cursor].TimeSeconds <= Elapsed && fired < firedOut.Length)
-                        firedOut[fired++] = _cues[_cursor++];
+                    Elapsed += remaining;
+                    remaining = 0f;
+                    DrainDueCues(Elapsed, firedOut, ref fired);
                 }
                 else
                 {
                     Elapsed = Duration;
+                    remaining -= stepToEnd;
+                    DrainDueCues(Duration, firedOut, ref fired);
+                    if (_cursor < _cues.Count && _cues[_cursor].TimeSeconds <= Duration)
+                        break; // buffer full before draining end-of-cycle cues; resume next call
+
+                    if (Loop)
+                    {
+                        Elapsed = 0f;
+                        _cursor = 0;
+                    }
+                    else
+                    {
+                        break;
+                    }
                 }
             }
             return fired;
+        }
+
+        private void DrainDueCues(float upToTime, Span<TimelineCue> firedOut, ref int fired)
+        {
+            while (_cursor < _cues.Count && _cues[_cursor].TimeSeconds <= upToTime && fired < firedOut.Length)
+                firedOut[fired++] = _cues[_cursor++];
         }
     }
 }

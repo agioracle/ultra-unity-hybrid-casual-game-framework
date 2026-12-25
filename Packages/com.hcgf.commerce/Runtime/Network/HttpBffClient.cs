@@ -52,13 +52,39 @@ namespace HCGF.Commerce.Network
             return r.Succeeded;
         }
 
+        private async UniTask<HttpResponse> PostAuthenticatedAsync(string scopeId, string path, string body, bool allowRetry, CancellationToken ct)
+        {
+            if (!await EnsureAuthenticatedAsync(scopeId, ct))
+                return new HttpResponse(0, string.Empty, "auth_unavailable");
+            var resp = await _http.PostJsonAsync(path, body, allowRetry: allowRetry, ct: ct);
+            if (resp.StatusCode == 401)
+            {
+                _authenticatedScope = null;
+                if (await EnsureAuthenticatedAsync(scopeId, ct))
+                    resp = await _http.PostJsonAsync(path, body, allowRetry: allowRetry, ct: ct);
+            }
+            return resp;
+        }
+
+        private async UniTask<HttpResponse> GetAuthenticatedAsync(string scopeId, string path, bool allowRetry, CancellationToken ct)
+        {
+            if (!await EnsureAuthenticatedAsync(scopeId, ct))
+                return new HttpResponse(0, string.Empty, "auth_unavailable");
+            var resp = await _http.GetAsync(path, allowRetry: allowRetry, ct: ct);
+            if (resp.StatusCode == 401)
+            {
+                _authenticatedScope = null;
+                if (await EnsureAuthenticatedAsync(scopeId, ct))
+                    resp = await _http.GetAsync(path, allowRetry: allowRetry, ct: ct);
+            }
+            return resp;
+        }
+
         public async UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, CancellationToken ct)
         {
-            if (!await EnsureAuthenticatedAsync(ownerStorageId, ct))
-                return OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable);
             var effStore = string.IsNullOrWhiteSpace(storeId) ? _storeId : storeId;
             var body = $"{{\"storeId\":\"{Esc(effStore)}\",\"productId\":\"{Esc(productId)}\"}}";
-            var resp = await _http.PostJsonAsync("/v1/iap/precreate", body, allowRetry: false, ct: ct);
+            var resp = await PostAuthenticatedAsync(ownerStorageId, "/v1/iap/precreate", body, allowRetry: false, ct: ct);
             if (resp.StatusCode >= 400 && resp.StatusCode < 500)
                 return OperationResult<string>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess) return OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable);
@@ -70,10 +96,8 @@ namespace HCGF.Commerce.Network
 
         public async UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string ownerStorageId, string orderId, string productId, string storeToken, CancellationToken ct)
         {
-            if (!await EnsureAuthenticatedAsync(ownerStorageId, ct))
-                return OperationResult<VerifiedOrderGrant>.Unavailable(ErrorCode.NetworkUnavailable);
             var body = $"{{\"storeId\":\"{Esc(_storeId)}\",\"clientOrderId\":\"{Esc(orderId)}\",\"productId\":\"{Esc(productId)}\",\"receiptToken\":\"{Esc(storeToken)}\"}}";
-            var resp = await _http.PostJsonAsync("/v1/iap/verify-receipt", body, allowRetry: true, ct: ct);
+            var resp = await PostAuthenticatedAsync(ownerStorageId, "/v1/iap/verify-receipt", body, allowRetry: true, ct: ct);
             if (resp.StatusCode >= 400 && resp.StatusCode < 500)
                 return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess) return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable);
@@ -82,9 +106,7 @@ namespace HCGF.Commerce.Network
 
         public async UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string ownerStorageId, string orderId, CancellationToken ct)
         {
-            if (!await EnsureAuthenticatedAsync(ownerStorageId, ct))
-                return OperationResult<VerifiedOrderGrant>.Unavailable(ErrorCode.NetworkUnavailable);
-            var resp = await _http.GetAsync("/v1/iap/orders/" + Uri.EscapeDataString(orderId), allowRetry: true, ct: ct);
+            var resp = await GetAuthenticatedAsync(ownerStorageId, "/v1/iap/orders/" + Uri.EscapeDataString(orderId), allowRetry: true, ct: ct);
             if (resp.StatusCode >= 400 && resp.StatusCode < 500)
                 return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess) return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable);
@@ -93,9 +115,7 @@ namespace HCGF.Commerce.Network
 
         public async UniTask<OperationResult<CloudSaveDocument>> GetLatestAsync(string storageScopeId, CancellationToken ct)
         {
-            if (!await EnsureAuthenticatedAsync(storageScopeId, ct))
-                return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NetworkUnavailable);
-            var resp = await _http.GetAsync("/v1/save", allowRetry: true, ct: ct);
+            var resp = await GetAuthenticatedAsync(storageScopeId, "/v1/save", allowRetry: true, ct: ct);
             if (!resp.IsSuccess) return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NetworkUnavailable);
             var ver = ExtractLong(resp.Body, "version");
             var payload = ExtractStr(resp.Body, "payloadBase64") ?? string.Empty;
@@ -104,11 +124,8 @@ namespace HCGF.Commerce.Network
 
         public async UniTask<OperationResult<CloudPutOutcome>> PutCasAsync(string storageScopeId, long expectedVersion, string payloadBase64, CancellationToken ct)
         {
-            if (!await EnsureAuthenticatedAsync(storageScopeId, ct))
-                return OperationResult<CloudPutOutcome>.Unavailable(ErrorCode.NetworkUnavailable);
             var body = $"{{\"expectedVersion\":{expectedVersion},\"payloadBase64\":\"{Esc(payloadBase64)}\"}}";
-            var resp = await _http.PostJsonAsync("/v1/save", body,
-                new Dictionary<string, string> { { "X-HTTP-Method-Override", "PUT" } }, allowRetry: false, ct: ct);
+            var resp = await PostAuthenticatedAsync(storageScopeId, "/v1/save", body, allowRetry: false, ct: ct);
 
             if (resp.StatusCode == 409)
             {
@@ -125,10 +142,8 @@ namespace HCGF.Commerce.Network
 
         public async UniTask<OperationResult> MigrateGuestAsync(string fromGuestScopeId, string toAuthScopeId, string migrationId, CancellationToken ct)
         {
-            if (!await EnsureAuthenticatedAsync(toAuthScopeId, ct))
-                return OperationResult.Unavailable(ErrorCode.NetworkUnavailable);
             var body = $"{{\"fromGuestScopeId\":\"{Esc(fromGuestScopeId)}\",\"migrationId\":\"{Esc(migrationId)}\"}}";
-            var resp = await _http.PostJsonAsync("/v1/account/migrate-guest", body, allowRetry: true, ct: ct);
+            var resp = await PostAuthenticatedAsync(toAuthScopeId, "/v1/account/migrate-guest", body, allowRetry: true, ct: ct);
             if (resp.StatusCode == 403)
                 return OperationResult.Rejected(ErrorCode.PlatformUnsupported, "cross_platform_migration_forbidden");
             return resp.IsSuccess ? OperationResult.Completed(migrationId) : OperationResult.Unavailable(ErrorCode.NetworkUnavailable);
@@ -180,6 +195,29 @@ namespace HCGF.Commerce.Network
             return m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0.0;
         }
 
-        private static string Esc(string s) => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
+        private static string Esc(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new System.Text.StringBuilder(s.Length + 8);
+            for (var i = 0; i < s.Length; i++)
+            {
+                var c = s[i];
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
     }
 }

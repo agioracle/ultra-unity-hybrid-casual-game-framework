@@ -110,7 +110,12 @@ namespace HCGF.Runtime.Providers
             });
             registrar.RegisterSingleton<LifecycleScopeRegistry>();
             registrar.RegisterSingletonAsSelfAnd<StructEventBus, IEventBus>();
-            registrar.RegisterSingletonAsSelfAnd<PlayerSessionService, IPlayerSession>();
+            registrar.RegisterFactory<PlayerSessionService>(resolver =>
+            {
+                resolver.TryResolve<LifecycleScopeRegistry>(out var scopes);
+                return new PlayerSessionService(scopes);
+            });
+            registrar.RegisterFactory<IPlayerSession>(resolver => resolver.Resolve<PlayerSessionService>());
             registrar.RegisterSingletonAsSelfAnd<CapabilityReadinessService, IModuleReadinessRegistry>();
             registrar.RegisterSingletonAsSelfAnd<LocalClaimLedgerModel, ISaveableModel, ILocalClaimLedger>();
             registrar.RegisterSingletonAsSelfAnd<CommercialPendingGrantsModel, ISaveableModel>();

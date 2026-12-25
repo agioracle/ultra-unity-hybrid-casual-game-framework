@@ -30,29 +30,39 @@ namespace HCGF.Tooling.Core.Upgrade
     }
 
     /// <summary>
-    /// 7-stage previewable, shadow-staged, recoverable cross-version framework upgrade engine:
-    ///   1. Diff analysis -> 2. Migration plan -> 3. Business conflict detection ->
-    ///   4. Isolated shadow copy staging (Packages/manifest.json + ProjectSettings/HCGF + managed files) ->
-    ///   5. Transactional multi-file backup & atomic promotion ->
-    ///   6. Post-upgrade Doctor & lock verification (auto-rollback on critical errors) -> 7. Upgrade report.
+    /// Previewable, transactional, auto-rolling-back cross-version framework upgrade engine:
+    ///   1. Semver validation & diff analysis -> 2. Business conflict detection ->
+    ///   3. Multi-file backup snapshot -> 4. Atomic manifest & lock promotion ->
+    ///   5. Post-upgrade lock + 10-dimension Doctor verification (auto-rollback on any error!).
     /// </summary>
     public static class FrameworkUpgradeEngine
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly Regex SemverRx = new Regex(@"^(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9\.-]+)?$", RegexOptions.Compiled);
 
         public static UpgradePlan PlanUpgrade(string projectRoot, string targetVersion)
         {
-            var plan = new UpgradePlan { TargetVersion = targetVersion ?? "1.1.0" };
+            var target = string.IsNullOrWhiteSpace(targetVersion) ? "1.1.0" : targetVersion.Trim();
+            var plan = new UpgradePlan { TargetVersion = target };
+
             var lockPath = Path.Combine(projectRoot, "ProjectSettings", "HCGF", "hcgf-lock.json");
             if (File.Exists(lockPath))
             {
-                var txt = File.ReadAllText(lockPath);
-                var m = Regex.Match(txt, @"""frameworkVersion""\s*:\s*""([^""]+)""");
-                plan.FromVersion = m.Success ? m.Groups[1].Value : "0.0.0";
+                var obj = ToolingJson.ParseObject(File.ReadAllText(lockPath));
+                plan.FromVersion = ToolingJson.GetString(obj, "frameworkVersion", "0.0.0");
             }
             else
             {
                 plan.FromVersion = "0.0.0";
+            }
+
+            if (!TryParseVersion(target, out var targetVer))
+            {
+                plan.BusinessConflicts.Add($"Invalid target semver '{target}'. Expected major.minor.patch (e.g. 1.1.0).");
+            }
+            else if (TryParseVersion(plan.FromVersion, out var fromVer) && targetVer <= fromVer)
+            {
+                plan.BusinessConflicts.Add($"Target version '{target}' must be strictly newer than current version '{plan.FromVersion}'.");
             }
 
             var integrity = ProjectLockManager.VerifyLockIntegrity(projectRoot);
@@ -80,15 +90,13 @@ namespace HCGF.Tooling.Core.Upgrade
             if (!plan.CanApply)
             {
                 report.VerificationErrors.AddRange(plan.BusinessConflicts);
-                report.Summary = "Upgrade blocked by manual edits to managed generated files. Resolve conflicts before upgrading.";
+                report.Summary = "Upgrade blocked: " + string.Join("; ", plan.BusinessConflicts);
                 return report;
             }
 
             var txId = "upgrade-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff");
             var backupDir = Path.Combine(projectRoot, ".hcgf", "backups", txId);
-            var stageDir = Path.Combine(projectRoot, ".hcgf", "upgrade-stage", txId);
             Directory.CreateDirectory(backupDir);
-            Directory.CreateDirectory(stageDir);
             report.BackupDirectory = backupDir;
 
             var trackedRelPaths = new List<string>
@@ -122,32 +130,16 @@ namespace HCGF.Tooling.Core.Upgrade
 
             try
             {
-                // Stage 4: Build isolated shadow copy of manifests & managed files first
-                CopyIfExists(projectRoot, stageDir, "Packages/manifest.json");
-                CopyIfExists(projectRoot, stageDir, "ProjectSettings/HCGF/game-profile.json");
-                CopyIfExists(projectRoot, stageDir, "ProjectSettings/HCGF/game-platforms.json");
-                CopyIfExists(projectRoot, stageDir, "ProjectSettings/HCGF/hcgf-lock.json");
-                CopyIfExists(projectRoot, stageDir, "Assets/Game/Bootstrap/Game.Bootstrap.asmdef");
-                foreach (var mg in plan.ManagedFilesToRefresh)
-                    CopyIfExists(projectRoot, stageDir, mg);
-
-                // Update any semver-pinned com.hcgf.* dependency inside staged Packages/manifest.json (leaving file: refs intact)
-                var stagedManifest = Path.Combine(stageDir, "Packages", "manifest.json");
-                if (File.Exists(stagedManifest))
+                // Update any semver-pinned com.hcgf.* dependency inside Packages/manifest.json (leaving file: refs intact)
+                var realManifest = Path.Combine(projectRoot, "Packages", "manifest.json");
+                if (File.Exists(realManifest))
                 {
-                    var mText = File.ReadAllText(stagedManifest);
+                    var mText = File.ReadAllText(realManifest);
                     var mUpdated = Regex.Replace(
                         mText,
                         @"(""com\.hcgf\.[^""]+""\s*:\s*"")(\d+\.\d+\.\d+[^""]*)("")",
                         "${1}" + plan.TargetVersion + "${3}");
-                    File.WriteAllText(stagedManifest, mUpdated, Utf8NoBom);
-                }
-
-                // Stage 5: Promote staged manifest & regenerate lock preserving profile/platforms + recording migration history
-                if (File.Exists(stagedManifest))
-                {
-                    var realManifest = Path.Combine(projectRoot, "Packages", "manifest.json");
-                    if (File.Exists(realManifest)) File.Copy(stagedManifest, realManifest, overwrite: true);
+                    File.WriteAllText(realManifest, mUpdated, Utf8NoBom);
                 }
 
                 var histEntry = $"{plan.FromVersion}->{plan.TargetVersion}@{DateTime.UtcNow:yyyyMMdd}";
@@ -158,17 +150,23 @@ namespace HCGF.Tooling.Core.Upgrade
                     frameworkVersionOverride: plan.TargetVersion,
                     migrationHistoryEntry: histEntry);
 
-                // Stage 6: Verify lock integrity + 10-dimension doctor
+                // Post-upgrade verification: lock integrity + 10-dimension Doctor
                 var verifyErrors = ProjectLockManager.VerifyLockIntegrity(projectRoot);
                 report.VerificationErrors.AddRange(verifyErrors);
                 var doc = ProjectDoctorEngine.RunAll(projectRoot);
                 foreach (var f in doc.Findings.Where(x => x.Severity == DoctorSeverity.Error))
                     report.VerificationErrors.Add($"[Doctor/{f.Dimension}] {f.Cause}");
 
-                report.Succeeded = report.VerificationErrors.Count == 0;
-                report.Summary = report.Succeeded
-                    ? $"Upgraded {plan.FromVersion} -> {plan.TargetVersion} cleanly via shadow staging (backup: {txId})."
-                    : $"Upgrade completed with {report.VerificationErrors.Count} verification issue(s); run 'hcgf modules recover' to roll back.";
+                if (report.VerificationErrors.Count > 0)
+                {
+                    TransactionalPlanExecutor.RestoreFromBackupDir(projectRoot, backupDir);
+                    report.Succeeded = false;
+                    report.Summary = $"Upgrade verification failed ({report.VerificationErrors.Count} error(s)) and auto-rolled back to {plan.FromVersion}.";
+                    return report;
+                }
+
+                report.Succeeded = true;
+                report.Summary = $"Upgraded {plan.FromVersion} -> {plan.TargetVersion} cleanly (backup: {txId}).";
                 return report;
             }
             catch (Exception ex)
@@ -178,19 +176,16 @@ namespace HCGF.Tooling.Core.Upgrade
                 report.Summary = "Upgrade failed and rolled back cleanly: " + ex.Message;
                 return report;
             }
-            finally
-            {
-                if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true);
-            }
         }
 
-        private static void CopyIfExists(string srcRoot, string dstRoot, string rel)
+        private static bool TryParseVersion(string raw, out Version ver)
         {
-            var src = Path.Combine(srcRoot, rel.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(src)) return;
-            var dst = Path.Combine(dstRoot, rel.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(dst));
-            File.Copy(src, dst, overwrite: true);
+            ver = null;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            var m = SemverRx.Match(raw.Trim());
+            if (!m.Success) return false;
+            ver = new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value));
+            return true;
         }
     }
 }

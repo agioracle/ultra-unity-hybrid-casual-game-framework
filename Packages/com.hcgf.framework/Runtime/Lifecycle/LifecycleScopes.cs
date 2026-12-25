@@ -16,7 +16,7 @@ namespace HCGF.Runtime.Lifecycle
     }
 
     /// <summary>
-    /// Explicit managed lifetime scope with cancellation token and LIFO deterministic disposal.
+    /// Explicit managed lifetime scope with cancellation token and fault-isolated LIFO deterministic disposal.
     /// Powers all 7 HCGF scopes (Application / Player / GameSession / Run / Scene / Window / Transaction)
     /// so closing a Window or ending a Run never leaks subscriptions and never cancels commercial Transactions.
     /// </summary>
@@ -42,32 +42,50 @@ namespace HCGF.Runtime.Lifecycle
         public void Track(IDisposable disposable)
         {
             if (disposable == null) return;
-            if (_disposed) { disposable.Dispose(); return; }
+            if (_disposed) { SafeDispose(disposable); return; }
             _disposables.Add(disposable);
         }
 
         public void Reset()
         {
             if (_disposed) return;
-            _cts.Cancel();
-            _cts.Dispose();
+            var prevCts = _cts;
             _cts = new CancellationTokenSource();
             _cachedToken = _cts.Token;
-            for (var i = _disposables.Count - 1; i >= 0; i--)
-                _disposables[i].Dispose();
-            _disposables.Clear();
+            DisposeTrackedSnapshot();
+            SafeCancelAndDispose(prevCts);
         }
 
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
-            _cts.Cancel();
-            _cts.Dispose();
+            var prevCts = _cts;
             _cachedToken = new CancellationToken(canceled: true);
-            for (var i = _disposables.Count - 1; i >= 0; i--)
-                _disposables[i].Dispose();
+            DisposeTrackedSnapshot();
+            SafeCancelAndDispose(prevCts);
+        }
+
+        private void DisposeTrackedSnapshot()
+        {
+            if (_disposables.Count == 0) return;
+            var snapshot = _disposables.ToArray();
             _disposables.Clear();
+            for (var i = snapshot.Length - 1; i >= 0; i--)
+                SafeDispose(snapshot[i]);
+        }
+
+        private static void SafeDispose(IDisposable d)
+        {
+            try { d?.Dispose(); }
+            catch { /* isolate disposal errors so remaining disposables always run */ }
+        }
+
+        private static void SafeCancelAndDispose(CancellationTokenSource cts)
+        {
+            if (cts == null) return;
+            try { cts.Cancel(); } catch { }
+            try { cts.Dispose(); } catch { }
         }
     }
 

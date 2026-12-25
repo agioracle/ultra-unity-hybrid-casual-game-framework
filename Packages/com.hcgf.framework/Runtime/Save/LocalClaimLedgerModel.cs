@@ -41,6 +41,7 @@ namespace HCGF.Runtime.Save
             if (!operationId.IsValid) return false;
             if (HasClaimed(operationId)) return false;
 
+            hotProgressBatch.MarkDirty(this);
             if (IsCommercialOperation(operationId.Value))
             {
                 _pinnedCommercial.Add(operationId.Value);
@@ -53,7 +54,6 @@ namespace HCGF.Runtime.Save
                     _set.Remove(_fifo.Dequeue());
             }
 
-            hotProgressBatch.MarkDirty(this);
             return true;
         }
 

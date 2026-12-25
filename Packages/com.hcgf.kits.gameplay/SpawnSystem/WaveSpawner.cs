@@ -11,7 +11,7 @@ namespace HCGF.Kit.SpawnSystem
         public WeightedSpawnEntry(int archetypeId, int weight)
         {
             ArchetypeId = archetypeId;
-            Weight = weight > 0 ? weight : 1;
+            Weight = weight > 0 ? weight : 0;
         }
     }
 
@@ -71,6 +71,12 @@ namespace HCGF.Kit.SpawnSystem
             }
 
             _timer += deltaSeconds;
+            if (currentActiveCount >= wave.MaxSimultaneousActive)
+            {
+                // Clamp accumulated timer while at active cap so enemies never burst on a single frame after cap frees
+                if (_timer > wave.IntervalSeconds) _timer = wave.IntervalSeconds;
+                return 0;
+            }
             var emitted = 0;
             var active = currentActiveCount;
 

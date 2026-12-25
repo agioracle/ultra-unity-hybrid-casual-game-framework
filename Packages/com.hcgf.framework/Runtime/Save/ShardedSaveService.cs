@@ -44,6 +44,7 @@ namespace HCGF.Runtime.Save
         private ActiveBatch _activeBatch;
 
         public bool IsLoaded { get; private set; }
+        public bool LastLoadHadCorruption { get; private set; }
 
         public bool RecoveryRequired
         {
@@ -96,10 +97,13 @@ namespace HCGF.Runtime.Save
 
         public void LoadForCurrentSession()
         {
+            if (_activeBatch != null)
+                throw new InvalidOperationException("Cannot reload save while a SaveBatch is active.");
             var owner = _session.Current;
             if (!owner.IsReady)
                 throw new InvalidOperationException("Cannot load save before PlayerSession is ready.");
 
+            LastLoadHadCorruption = false;
             _loadedOwner = owner;
             foreach (var kv in _buckets)
                 LoadBucket(ResolveBucketScope(owner.Scope.StorageId, kv.Key), kv.Value);
@@ -274,6 +278,11 @@ namespace HCGF.Runtime.Save
 
             if (!ok0 && !ok1)
             {
+                if (raw0 != null || raw1 != null)
+                {
+                    LastLoadHadCorruption = true;
+                    _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_all_slots_corrupted", scopeId);
+                }
                 CaptureInitialModelSnapshots(state);
                 return;
             }

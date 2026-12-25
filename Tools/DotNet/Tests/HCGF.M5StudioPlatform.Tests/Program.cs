@@ -67,20 +67,22 @@ namespace HCGF.M5StudioPlatform.Tests
 
         private static void Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities()
         {
-            var native = new NativePlatformService();
+            var nativeUnbridged = new NativePlatformService();
+            Assert(!nativeUnbridged.LoginAsync().GetAwaiter().GetResult().Succeeded, "Unbridged NativePlatformService must fail honestly (NotReady)");
             var nativeIap = new NativeReceiptPullPurchaseChannel("apple");
-            Assert(!native.IsMiniGame && nativeIap.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull, "Native adapter mismatch");
+            Assert(!nativeUnbridged.IsMiniGame && nativeIap.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull, "Native adapter mismatch");
 
-            var wx = new WeChatPlatformService();
+            var wxUnbridged = new WeChatPlatformService();
+            Assert(!wxUnbridged.LoginAsync().GetAwaiter().GetResult().Succeeded, "Unbridged WeChatPlatformService must fail honestly (NotReady)");
             var wxIosIap = new WeChatMidasPurchaseChannel(isIosMiniGame: true);
             var wxAndIap = new WeChatMidasPurchaseChannel(isIosMiniGame: false);
-            Assert(wx.IsMiniGame && wx.Kind == PlatformKind.WeChatMiniGame, "WeChat platform mismatch");
+            Assert(wxUnbridged.IsMiniGame && wxUnbridged.Kind == PlatformKind.WeChatMiniGame, "WeChat platform mismatch");
             Assert(wxIosIap.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll && wxIosIap.PaymentCapability == StorePaymentCapability.CustomerServiceRedirect, "WeChat iOS capability mismatch");
             Assert(wxAndIap.PaymentCapability == StorePaymentCapability.DirectIap, "WeChat Android capability mismatch");
 
             var tt = new DouyinPlatformService();
-            var rec = new DouyinGameRecorderService();
-            var side = new DouyinSidebarService { EnteredFromSidebar = true };
+            var rec = new DouyinGameRecorderService(_ => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed("tt_video")));
+            var side = new DouyinSidebarService(_ => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed("tt_sidebar"))) { EnteredFromSidebar = true };
             var ttIap = new DouyinPurchaseChannel();
             Assert(tt.IsMiniGame && rec.IsSupported && side.IsSupported && ttIap.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll, "Douyin adapter mismatch");
             rec.StartRecording();

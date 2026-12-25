@@ -1,9 +1,7 @@
 {
   "name": "HCGF.Kit.Timeline",
   "rootNamespace": "HCGF.Kit.Timeline",
-  "references": [
-    "HCGF.Kernel"
-  ],
+  "references": [],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

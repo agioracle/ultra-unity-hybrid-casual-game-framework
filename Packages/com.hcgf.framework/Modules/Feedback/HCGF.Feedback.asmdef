@@ -6,8 +6,7 @@
     "HCGF.Contracts",
     "HCGF.Runtime",
     "UniTask",
-    "UnityEngine.UI",
-    "Unity.TextMeshPro"
+    "UnityEngine.UI"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

@@ -7,7 +7,7 @@ using HCGF.Contracts.Save;
 
 namespace HCGF.Runtime.Save
 {
-    internal sealed class ByteArrayBufferWriter : IBufferWriter<byte>
+    public sealed class ByteArrayBufferWriter : IBufferWriter<byte>
     {
         private byte[] _buffer;
         private int _written;
@@ -56,7 +56,7 @@ namespace HCGF.Runtime.Save
         }
     }
 
-    internal readonly struct BucketRecordFrame
+    public readonly struct BucketRecordFrame
     {
         public string SaveKey { get; }
         public int SchemaVersion { get; }
@@ -70,7 +70,7 @@ namespace HCGF.Runtime.Save
         }
     }
 
-    internal readonly struct DecodedBucketFrame
+    public readonly struct DecodedBucketFrame
     {
         public SaveBucket Bucket { get; }
         public long Sequence { get; }
@@ -94,7 +94,7 @@ namespace HCGF.Runtime.Save
     /// [18..N-5] Records: [uint16 keyLen][UTF8 key][int32 schemaVer][int32 payloadLen][payload]
     /// [N-4..N-1] uint32 IEEE CRC32 (LE) over bytes [0..N-5]
     /// </summary>
-    internal static class BucketFrameCodec
+    public static class BucketFrameCodec
     {
         private const byte FormatVersion = 1;
         private const int HeaderSize = 18;

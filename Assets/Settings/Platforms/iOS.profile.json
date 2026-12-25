@@ -12,6 +12,7 @@
   "buildSettings": { "scriptingBackend": "IL2CPP", "stripEngineCode": true, "bitcode": false },
   "releaseValidators": ["NoDevSimProviders", "LockIntegrity", "ConfigDriftZero", "PrivacyManifestPresent"],
   "protectedPlatformFiles": [
+    "Packages/manifest.json",
     "Assets/Plugins/iOS/PrivacyInfo.xcprivacy",
     "ExportOptions.plist"
   ]

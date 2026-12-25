@@ -7,13 +7,13 @@
 > - `In Progress`：正在开发中。
 > - `Verified`：代码已落盘且通过对应最高验收层级（L1–L7）自动化测试或实测，无违规豁免。
 
-## 0. 当前状态统计总览（M6 + 生产级全量加固终局基线）
+## 0. 当前状态统计总览（生产级终局收敛基线）
 
 | 统计维度 | 数量 | 说明 |
 |---|---:|---|
 | 总需求条目 | 62 | 完整覆盖 27 章理想设计 + 参考项目全部迁移能力（由 `HCGF.BaselineGate` 自动校核） |
-| `Verified` | 62 | 架构、代码、生产级加固与自动化门禁全部闭环（**105/105 Pure .NET + 5/5 Go Gin+SQLite BFF + 10 维 Doctor (0 error / 0 warning) + Unity EditMode 7/7 + PlayMode 3/3（含 VContainer DI 旗舰 uGUI 样板）+ 真实 `Boot.unity` 与 `OrbitMergeFlagship.unity` + 全部 11 个 LiveOps Kit & 8 个零 GC Gameplay Kit**，0 豁免） |
-| `In Progress` | 0 | 全部可自动化架构、代码与第二轮源码级审计缺陷已一次性修补闭环 |
+| `Verified` | 60 | 全部可自动化架构、代码、生产级加固与跨层门禁闭环（Pure .NET + Go Gin+SQLite BFF + 10 维 Release Doctor + Unity EditMode/PlayMode + 真实 `Boot.unity`/`OrbitMergeFlagship.unity` + 全部 11 LiveOps & 8 零 GC Gameplay Kit，0 豁免） |
+| `In Progress` | 2 | `REQ-20.1`（真机/小游戏多端冷启/包体/内存实测矩阵）与 `REQ-22.3`（7 项新手任务真人计时记录）—— 自动化门禁均已通过，待真机与真人实测采数补录，严禁虚标 `Verified` |
 | `Not Started` | 0 | 外部商业二进制/真机实测/真人计时边界诚实单列于 [MODULE_COST_AND_ACCEPTANCE_REPORT.md](REPORTS/MODULE_COST_AND_ACCEPTANCE_REPORT.md) §5 |
 
 ---
@@ -76,11 +76,11 @@
 | `REQ-18.1` | 18 真生效 Simulation Center + 故障剧本自动断言 | 运行时读取 `ISimulationFaultSource` 控制身份/网络/广告/支付/存储/时间/远端配置；支持保存回放多步故障剧本并自动断言 | M5 | `Verified` | `Modules/Debug` + `Studio` | L5/L6 | `GATE-M5-SIMULATOR` |
 | `REQ-19.1` | 19.1–19.2 多平台隔离同步与统一业务代码 | 主工程与 `TargetPlatforms/<Game>_{Android,iOS,WeChat,Douyin}` 隔离同步，保护平台 SDK/签名/渠道配置；业务 0 平台 `#if` | M5 | `Verified` | `ToolingCore` + `com.hcgf.adapter.*` | L4/L5 | `GATE-M5-PLATFORMS` |
 | `REQ-19.2` | 19.3 Platform Profile 与发布校验门禁 | 四端独立 Profile（支持能力/SDK/线程模型/存储/资源限制/内存预算/构建设置/发布校验），开发期提前暴露小游戏约束 | M5 | `Verified` | `Assets/Settings/Platforms` + `ToolingCore` | L4/L5 | `GATE-M5-PLATFORM-PROFILE` |
-| `REQ-20.1` | 20 性能原则与模块成本报告 | 空闲 0 GC、高频无分配、缓存有界淘汰；量化输出 `Module Cost Report`（启动/内存/包体/帧耗时/存档 P95-P99/编译/安装时间） | M5/M6 | `Verified` | `HCGF.M6FitnessAndConsumers.Tests` + `Docs/REPORTS` | L5/L7 | `GATE-M6-PERF-REPORT` |
+| `REQ-20.1` | 20 性能原则与模块成本报告 | 空闲 0 GC、高频无分配、缓存有界淘汰；量化输出 `Module Cost Report`（启动/内存/包体/帧耗时/存档 P95-P99/编译/安装时间） | M5/M6 | `In Progress` | `HCGF.M6FitnessAndConsumers.Tests` + `Docs/REPORTS`（自动化 0 GC/磁盘 P95 已证，待真机/小游戏包体内存采数） | L5/L7 | `GATE-M6-PERF-REPORT` |
 | `REQ-21.1` | 21.1–21.2 文件所有权与工程锁定清单 | 8 类文件所有权（`.g.cs` 与 Starter/Game 代码分离）；生成并校验 `ProjectSettings/HCGF/{game-profile,game-platforms,hcgf-lock}.json` | M1 | `Verified` | `ToolingCore` + `ProjectSettings/HCGF` | L4 | `GATE-M1-OWNERSHIP` |
 | `REQ-21.2` | 21.3 可预览可恢复跨版本升级体系 | 差异分析→迁移计划→业务冲突检测→独立副本执行→代码与数据迁移→验证→升级报告 | M5 | `Verified` | `ToolingCore` + `HCGF.Cli` | L4/L6 | `GATE-M5-UPGRADE` |
 | `REQ-22.1` | 22.1 完整可玩旗舰商业 Sample | 1 个独立完整参考工程覆盖 13 项产品能力（主界面/关卡/成长/经济/签到/任务/激励/插屏/内购/权益/云进度/配置多语言/商业恢复/调试工具） | M6 | `Verified` | `Samples/OrbitMergeFlagship` | L5/L6 | `GATE-M6-SAMPLE` |
 | `REQ-22.2` | 22.2 多品类轻量消费者 | 常驻验证 `Merge / Idle / Runner / Puzzle / Action` + `CustomModuleAuthor` 六类消费者 | M6 | `Verified` | `Tools/Verification/{Consumers,ExternalFixtures}` | L4/L5 | `GATE-M6-CONSUMERS` |
-| `REQ-22.3` | 22.3 七层测试金字塔与新手任务计时验收 | 补全 L1–L6 全层自动化测试（含隔离 Unity PlayMode 与 L7 四端 Profile 门禁）+ 7 项新手任务实测记录 | M0–M6 | `Verified` | `Tools/DotNet/Tests` + `Tools/Scripts/run_unity_tests.sh` | L1–L7 | `GATE-M6-TEST-PYRAMID` |
+| `REQ-22.3` | 22.3 七层测试金字塔与新手任务计时验收 | 补全 L1–L6 全层自动化测试（含隔离 Unity PlayMode 与 L7 四端 Profile 门禁）+ 7 项新手任务实测记录 | M0–M6 | `In Progress` | `Tools/DotNet/Tests` + `Tools/Scripts/run_unity_tests.sh`（L1–L6 自动化已证，待 7 项真人计时采数） | L1–L7 | `GATE-M6-TEST-PYRAMID` |
 | `REQ-23.1` | 23 第三方技术边界 | Unity 2022.3 LTS / UniTask / VContainer / 可选 YooAsset / 限域 R3 / uGUI / TMP / Roslyn 4.3 / 纯 C# 工具核 + Luban + Go Gin | M0 | `Verified` | `Packages/manifest.json` + `ADR-002` | L1/L4 | `GATE-TECH-BASELINE` |
 | `REQ-26.1` | 26 架构克制与 14 条反模式守卫 | 严禁万能 GameManager/事件总线/Command/BaseGame、过度接口化、全局静态可变状态、运行时反射自动装配 | M0–M6 | `Verified` | `HCGF.Codegen` + `HCGF.BaselineGate` | L1/L4 | `GATE-ANTI-PATTERNS` |

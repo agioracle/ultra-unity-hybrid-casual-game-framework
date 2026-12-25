@@ -10,8 +10,9 @@ namespace HCGF.Codegen
 {
     /// <summary>
     /// Stage A Incremental Generator: runs per assembly on local syntax trees only (O(local files)).
-    /// Emits a zero-reflection __HcgfAssemblyManifest supporting granular per-module installation
-    /// (TryInstallModule), provider bundle installation (TryInstallProvider), and static window metadata.
+    /// Emits a zero-reflection __HcgfAssemblyManifest with per-entry direct static methods
+    /// (InstallModule_<SafeId> / InstallProvider_<SafeId>) enabling true IL2CPP static stripping
+    /// of unselected providers and deactivated modules, plus static window metadata.
     /// </summary>
     [Generator(LanguageNames.CSharp)]
     public sealed class HcgfAssemblyManifestGenerator : IIncrementalGenerator
@@ -27,9 +28,8 @@ namespace HCGF.Codegen
             var candidates = context.SyntaxProvider
                 .CreateSyntaxProvider(
                     predicate: static (node, _) => node is ClassDeclarationSyntax cds && cds.AttributeLists.Count > 0,
-                    transform: static (ctx, _) => ExtractCandidate(ctx))
-                .Where(static item => item.HasValue)
-                .Select(static (item, _) => item.Value)
+                    transform: static (ctx, _) => ExtractCandidates(ctx))
+                .SelectMany(static (arr, _) => arr)
                 .Collect();
 
             var assemblyName = context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? "Unnamed");
@@ -45,14 +45,15 @@ namespace HCGF.Codegen
             });
         }
 
-        private static CandidateEntry? ExtractCandidate(GeneratorSyntaxContext ctx)
+        private static ImmutableArray<CandidateEntry> ExtractCandidates(GeneratorSyntaxContext ctx)
         {
             var symbol = ctx.SemanticModel.GetDeclaredSymbol(ctx.Node) as INamedTypeSymbol;
             if (symbol == null || symbol.IsAbstract || symbol.TypeKind != TypeKind.Class)
-                return null;
+                return ImmutableArray<CandidateEntry>.Empty;
 
             var attrs = symbol.GetAttributes();
             var fullType = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var builder = ImmutableArray.CreateBuilder<CandidateEntry>();
 
             foreach (var attr in attrs)
             {
@@ -79,7 +80,7 @@ namespace HCGF.Codegen
                         }
                     }
 
-                    return new CandidateEntry(
+                    builder.Add(new CandidateEntry(
                         kind: CandidateKind.Module,
                         typeName: fullType,
                         id: id,
@@ -93,10 +94,9 @@ namespace HCGF.Codegen
                         windowCache: false,
                         windowFullscreen: false,
                         windowCloseOnBack: false,
-                        windowAddress: string.Empty);
+                        windowAddress: string.Empty));
                 }
-
-                if (attrName == ProviderAttr)
+                else if (attrName == ProviderAttr)
                 {
                     var contract = GetNamedType(attr, "Contract");
                     var id = GetNamedString(attr, "Id") ?? symbol.Name;
@@ -104,9 +104,9 @@ namespace HCGF.Codegen
                     var platforms = GetNamedInt(attr, "Platforms", 63);
                     var order = GetNamedInt(attr, "Order", 100);
                     if (string.IsNullOrEmpty(contract))
-                        return null;
+                        continue;
 
-                    return new CandidateEntry(
+                    builder.Add(new CandidateEntry(
                         kind: CandidateKind.Provider,
                         typeName: fullType,
                         id: id,
@@ -120,10 +120,9 @@ namespace HCGF.Codegen
                         windowCache: false,
                         windowFullscreen: false,
                         windowCloseOnBack: false,
-                        windowAddress: string.Empty);
+                        windowAddress: string.Empty));
                 }
-
-                if (attrName == WindowAttr)
+                else if (attrName == WindowAttr)
                 {
                     var layer = GetNamedInt(attr, "Layer", 3);
                     var cache = GetNamedBool(attr, "Cache", false);
@@ -131,7 +130,7 @@ namespace HCGF.Codegen
                     var closeOnBack = GetNamedBool(attr, "CloseOnBack", true);
                     var address = GetNamedString(attr, "Address") ?? symbol.Name;
 
-                    return new CandidateEntry(
+                    builder.Add(new CandidateEntry(
                         kind: CandidateKind.Window,
                         typeName: fullType,
                         id: symbol.Name,
@@ -145,22 +144,27 @@ namespace HCGF.Codegen
                         windowCache: cache,
                         windowFullscreen: fullscreen,
                         windowCloseOnBack: closeOnBack,
-                        windowAddress: address);
+                        windowAddress: address));
                 }
             }
 
-            return null;
+            return builder.ToImmutable();
         }
 
         private static void EmitManifest(SourceProductionContext spc, string assemblyName, ImmutableArray<CandidateEntry> items)
         {
             var safeNs = "HCGF.Generated.Manifests._" + SanitizeIdentifier(assemblyName);
-            var modules = items.Where(i => i.Kind == CandidateKind.Module)
-                .OrderBy(i => i.Order).ThenBy(i => i.Id, StringComparer.Ordinal).ToArray();
-            var providers = items.Where(i => i.Kind == CandidateKind.Provider)
-                .OrderBy(i => i.Order).ThenBy(i => i.Id, StringComparer.Ordinal).ToArray();
-            var windows = items.Where(i => i.Kind == CandidateKind.Window)
-                .OrderBy(i => i.TypeName, StringComparer.Ordinal).ToArray();
+
+            // Deduplicate partial-class declarations & duplicate IDs so Stage A never emits CS0152
+            var modules = DeduplicateByKey(
+                items.Where(i => i.Kind == CandidateKind.Module).OrderBy(i => i.Order).ThenBy(i => i.Id, StringComparer.Ordinal),
+                i => i.Id);
+            var providers = DeduplicateByKey(
+                items.Where(i => i.Kind == CandidateKind.Provider).OrderBy(i => i.Order).ThenBy(i => i.Id, StringComparer.Ordinal),
+                i => i.Id);
+            var windows = DeduplicateByKey(
+                items.Where(i => i.Kind == CandidateKind.Window).OrderBy(i => i.TypeName, StringComparer.Ordinal),
+                i => i.TypeName);
 
             var sb = new StringBuilder(2048);
             sb.AppendLine("// <auto-generated />");
@@ -188,13 +192,32 @@ namespace HCGF.Codegen
             sb.AppendLine("    {");
             sb.AppendLine($"        public string AssemblyName => \"{Escape(assemblyName)}\";");
             sb.AppendLine();
+
+            // Direct per-entry static installers: Stage B calls ONLY selected/active ones so IL2CPP strips all unselected types!
+            foreach (var m in modules)
+            {
+                var methodName = "InstallModule_" + SanitizeIdentifier(m.Id);
+                sb.AppendLine($"        public static void {methodName}(IServiceRegistrar registrar, IModuleInstallContext context)");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            if ((context.ActivePlatform & (HcgfPlatforms){m.Platforms}) != 0)");
+                sb.AppendLine($"                new {m.TypeName}().Install(registrar, context);");
+                sb.AppendLine("        }");
+            }
+
+            foreach (var p in providers)
+            {
+                var methodName = "InstallProvider_" + SanitizeIdentifier(p.Id);
+                sb.AppendLine($"        public static void {methodName}(IServiceRegistrar registrar, IModuleInstallContext context)");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            new {p.TypeName}().Install(registrar, context);");
+                sb.AppendLine("        }");
+            }
+
+            sb.AppendLine();
             sb.AppendLine("        public void RegisterModules(IServiceRegistrar registrar, IModuleInstallContext context)");
             sb.AppendLine("        {");
             foreach (var m in modules)
-            {
-                sb.AppendLine($"            if ((context.ActivePlatform & (HcgfPlatforms){m.Platforms}) != 0)");
-                sb.AppendLine($"                new {m.TypeName}().Install(registrar, context);");
-            }
+                sb.AppendLine($"            InstallModule_{SanitizeIdentifier(m.Id)}(registrar, context);");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        public bool TryInstallModule(string moduleId, IServiceRegistrar registrar, IModuleInstallContext context)");
@@ -204,8 +227,7 @@ namespace HCGF.Codegen
             foreach (var m in modules)
             {
                 sb.AppendLine($"                case \"{Escape(m.Id)}\":");
-                sb.AppendLine($"                    if ((context.ActivePlatform & (HcgfPlatforms){m.Platforms}) != 0)");
-                sb.AppendLine($"                        new {m.TypeName}().Install(registrar, context);");
+                sb.AppendLine($"                    InstallModule_{SanitizeIdentifier(m.Id)}(registrar, context);");
                 sb.AppendLine("                    return true;");
             }
             sb.AppendLine("                default:");
@@ -220,7 +242,7 @@ namespace HCGF.Codegen
             foreach (var p in providers)
             {
                 sb.AppendLine($"                case \"{Escape(p.Id)}\":");
-                sb.AppendLine($"                    new {p.TypeName}().Install(registrar, context);");
+                sb.AppendLine($"                    InstallProvider_{SanitizeIdentifier(p.Id)}(registrar, context);");
                 sb.AppendLine("                    return true;");
             }
             sb.AppendLine("                default:");
@@ -241,6 +263,15 @@ namespace HCGF.Codegen
             sb.AppendLine("}");
 
             spc.AddSource("__HcgfAssemblyManifest.g.cs", sb.ToString());
+        }
+
+        private static CandidateEntry[] DeduplicateByKey(IEnumerable<CandidateEntry> seq, Func<CandidateEntry, string> keySel)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var list = new List<CandidateEntry>();
+            foreach (var item in seq)
+                if (seen.Add(keySel(item))) list.Add(item);
+            return list.ToArray();
         }
 
         private static string FormatTypeArray(string pipeSeparated)
@@ -279,7 +310,7 @@ namespace HCGF.Codegen
             return null;
         }
 
-        private static string SanitizeIdentifier(string name)
+        internal static string SanitizeIdentifier(string name)
         {
             var sb = new StringBuilder(name.Length);
             foreach (var c in name)

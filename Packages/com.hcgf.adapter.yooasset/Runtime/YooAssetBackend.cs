@@ -3,12 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Assets;
-using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
-
-#if HCGF_HAS_YOOASSET
-[assembly: HcgfProviderAssembly]
-#endif
 
 namespace HCGF.Adapter.YooAsset
 {
@@ -55,6 +50,7 @@ namespace HCGF.Adapter.YooAsset
 
     /// <summary>
     /// Idle background asset tag preloader driving any IAssetService implementation (Local or YooAsset).
+    /// Fault-isolated per tag so one failed tag never stalls the remaining queue.
     /// </summary>
     public sealed class TagPreloadService : IPreloadService
     {
@@ -65,6 +61,7 @@ namespace HCGF.Adapter.YooAsset
 
         public int PendingCount => _pendingTags.Count;
         public int CompletedCount { get; private set; }
+        public int FailedCount { get; private set; }
 
         public TagPreloadService(IAssetService assets)
         {
@@ -97,8 +94,19 @@ namespace HCGF.Adapter.YooAsset
                 while (!_paused && _pendingTags.Count > 0 && !ct.IsCancellationRequested)
                 {
                     var tag = _pendingTags.Dequeue();
-                    await _assets.PreloadGroupAsync(tag, ct);
-                    CompletedCount++;
+                    try
+                    {
+                        await _assets.PreloadGroupAsync(tag, ct);
+                        CompletedCount++;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        FailedCount++;
+                    }
                 }
             }
             finally
@@ -109,72 +117,4 @@ namespace HCGF.Adapter.YooAsset
 
         private UniTask PumpAsync(CancellationToken ct) => DrainAsync(ct);
     }
-
-#if HCGF_HAS_YOOASSET
-    public sealed class YooAssetService : IAssetService, IMemoryPressureResponder
-    {
-        private readonly string _packageName;
-        public int Order => 25;
-
-        public YooAssetService(string packageName = "DefaultPackage") => _packageName = packageName;
-
-        public bool ContainsAddress(string address)
-        {
-            var pkg = YooAsset.YooAssets.TryGetPackage(_packageName);
-            return pkg != null && !string.IsNullOrEmpty(address) && pkg.CheckLocationValid(address);
-        }
-
-        public async UniTask<AssetLease<T>> LoadAsync<T>(string address, CancellationToken ct = default) where T : class
-        {
-            ct.ThrowIfCancellationRequested();
-            var pkg = YooAsset.YooAssets.GetPackage(_packageName);
-            var handle = pkg.LoadAssetAsync<UnityEngine.Object>(address);
-            while (!handle.IsDone)
-            {
-                if (ct.IsCancellationRequested) { handle.Release(); ct.ThrowIfCancellationRequested(); }
-                await UniTask.Yield();
-            }
-            if (handle.Status != YooAsset.EOperationStatus.Succeed || !(handle.AssetObject is T typed))
-            {
-                handle.Release();
-                throw new InvalidOperationException($"YooAsset load failed for '{address}': {handle.LastError}");
-            }
-            return new AssetLease<T>(address, typed, () => handle.Release());
-        }
-
-        public async UniTask PreloadGroupAsync(string groupId, CancellationToken ct = default)
-        {
-            var pkg = YooAsset.YooAssets.TryGetPackage(_packageName);
-            if (pkg == null) return;
-            var dl = pkg.CreateResourceDownloader(groupId, 4, 2);
-            if (dl.TotalDownloadCount == 0) return;
-            dl.BeginDownload();
-            while (!dl.IsDone)
-            {
-                ct.ThrowIfCancellationRequested();
-                await UniTask.Yield();
-            }
-        }
-
-        public async UniTask UnloadUnusedAsync(CancellationToken ct = default)
-        {
-            var pkg = YooAsset.YooAssets.TryGetPackage(_packageName);
-            if (pkg == null) return;
-            var op = pkg.UnloadUnusedAssetsAsync();
-            while (!op.IsDone) await UniTask.Yield();
-        }
-
-        public UniTask TrimMemoryAsync(int level, CancellationToken ct) => UnloadUnusedAsync(ct);
-    }
-
-    [HcgfProvider(Contract = typeof(IAssetService), Id = "hcgf.assets.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
-    internal sealed class YooAssetProviderInstaller : IHcgfProviderInstaller
-    {
-        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
-        {
-            registrar.RegisterSingletonAsSelfAnd<YooAssetService, IAssetService, IMemoryPressureResponder>();
-            registrar.RegisterSingleton<TagPreloadService, IPreloadService>();
-        }
-    }
-#endif
 }

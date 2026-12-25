@@ -23,6 +23,7 @@ namespace HCGF.Studio.Editor
         private readonly CreateGameRequest _req = new CreateGameRequest();
         private readonly HashSet<string> _selectedPlatforms = new HashSet<string> { "Android", "iOS", "WeChatMiniGame", "DouyinMiniGame" };
         private readonly HashSet<string> _customMods = new HashSet<string> { "hcgf.runtime.core" };
+        private ModuleCatalogSnapshot _cachedCatalog;
         private int _step;
         private CreateGamePreview _preview;
         private Vector2 _scroll;
@@ -53,6 +54,8 @@ namespace HCGF.Studio.Editor
 
         private string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
 
+        private void OnEnable() => _cachedCatalog = ModuleCatalogDiscovery.Discover(ProjectRoot);
+
         private void OnGUI()
         {
             var stepNames = new[] { "1. Info", "2. Preset", "3. Modules & Config", "4. Platforms", "5. Preview & Apply" };
@@ -79,9 +82,9 @@ namespace HCGF.Studio.Editor
                     _req.ConfigSource = (ConfigSourceKind)EditorGUILayout.EnumPopup("Config Source (Single-Source)", _req.ConfigSource);
                     if (_req.Preset == GamePresetKind.Custom)
                     {
-                        var catalog = ModuleCatalogDiscovery.Discover(ProjectRoot);
+                        if (_cachedCatalog == null) _cachedCatalog = ModuleCatalogDiscovery.Discover(ProjectRoot);
                         EditorGUILayout.LabelField("Select Custom Modules:", EditorStyles.miniBoldLabel);
-                        foreach (var m in catalog.Modules)
+                        foreach (var m in _cachedCatalog.Modules)
                         {
                             var on = _customMods.Contains(m.Id);
                             var next = EditorGUILayout.ToggleLeft($"{m.DisplayName} ({m.Id})", on);

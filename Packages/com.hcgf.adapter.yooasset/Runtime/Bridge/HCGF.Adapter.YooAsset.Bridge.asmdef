@@ -1,0 +1,29 @@
+{
+  "name": "HCGF.Adapter.YooAsset.Bridge",
+  "rootNamespace": "HCGF.Adapter.YooAsset",
+  "references": [
+    "YooAsset",
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Runtime",
+    "HCGF.Adapter.YooAsset",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "HCGF_HAS_YOOASSET"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.tuyoogame.yooasset",
+      "expression": "2.0.0",
+      "define": "HCGF_HAS_YOOASSET"
+    }
+  ],
+  "noEngineReferences": false
+}

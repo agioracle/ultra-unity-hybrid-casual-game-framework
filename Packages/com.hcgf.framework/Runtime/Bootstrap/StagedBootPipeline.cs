@@ -28,9 +28,8 @@ namespace HCGF.Runtime.Bootstrap
 
     /// <summary>
     /// Deterministic DAG Wave-Parallel Staged Boot Pipeline (Ch 8):
-    /// - Stage 0 (Blocking): parallel wave execution of independent IDependentBootStep branches before First Interactive,
-    ///   honoring AllowDegradedFailure where declared.
-    /// - Stage 1 (Background): non-blocking consent-gated warmup with resumable ResumeConsentGatedStepsAsync.
+    /// - Stage 0 (Blocking): parallel wave execution before First Interactive (honors AllowDegradedFailure).
+    /// - Stage 1 (Background): non-blocking fail-closed consent-gated warmup + resumable ResumeConsentGatedStepsAsync.
     /// - Stage 2 (CommercialReady): independent account-ownership & commercial recovery barrier.
     /// </summary>
     public sealed class StagedBootPipeline
@@ -41,6 +40,8 @@ namespace HCGF.Runtime.Bootstrap
         private readonly IConsentService _consent;
         private readonly List<BootStepOutcome> _outcomes = new List<BootStepOutcome>();
         private readonly HashSet<IBootStep> _completedSteps = new HashSet<IBootStep>();
+        private readonly HashSet<string> _completedStepIds = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _skippedStepIds = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<IBootStep> _consentSkippedSteps = new List<IBootStep>();
 
         public bool FirstInteractiveReached { get; private set; }
@@ -50,9 +51,16 @@ namespace HCGF.Runtime.Bootstrap
         public StagedBootPipeline(IEnumerable<IBootStep> steps, IConsentService consent = null)
         {
             var all = (steps ?? Array.Empty<IBootStep>()).Where(s => s != null).ToArray();
-            _stage0Waves = BuildTopologicalWaves(all.Where(s => s.Stage == BootStage.Stage0_Blocking).ToList(), BootStage.Stage0_Blocking);
-            _stage1Waves = BuildTopologicalWaves(all.Where(s => s.Stage == BootStage.Stage1_Background).ToList(), BootStage.Stage1_Background);
-            _stage2Waves = BuildTopologicalWaves(all.Where(s => s.Stage == BootStage.Stage2_CommercialReady).ToList(), BootStage.Stage2_CommercialReady);
+            var stage0Steps = all.Where(s => s.Stage == BootStage.Stage0_Blocking).ToList();
+            var stage1Steps = all.Where(s => s.Stage == BootStage.Stage1_Background).ToList();
+            var stage2Steps = all.Where(s => s.Stage == BootStage.Stage2_CommercialReady).ToList();
+
+            var priorIds = new HashSet<string>(StringComparer.Ordinal);
+            _stage0Waves = BuildTopologicalWaves(stage0Steps, BootStage.Stage0_Blocking, priorIds);
+            AddStepIds(stage0Steps, priorIds);
+            _stage1Waves = BuildTopologicalWaves(stage1Steps, BootStage.Stage1_Background, priorIds);
+            AddStepIds(stage1Steps, priorIds);
+            _stage2Waves = BuildTopologicalWaves(stage2Steps, BootStage.Stage2_CommercialReady, priorIds);
             _consent = consent;
         }
 
@@ -71,26 +79,37 @@ namespace HCGF.Runtime.Bootstrap
         public async UniTask RunStage2CommercialReadyAsync(CancellationToken ct = default)
         {
             await RunWavesAsync(_stage2Waves, throwOnCancel: false, ct);
-            CommercialReadyReached = true;
+            if (!ct.IsCancellationRequested)
+                CommercialReadyReached = true;
         }
 
         /// <summary>
-        /// Resumes ONLY previously consent-skipped steps once privacy consent is granted,
-        /// without re-executing already completed steps.
+        /// Resumes previously consent-skipped steps in topological wave order once privacy consent is granted.
+        /// Preserves any remaining steps if cancelled mid-resume.
         /// </summary>
         public async UniTask<int> ResumeConsentGatedStepsAsync(CancellationToken ct = default)
         {
             if (!ConsentGranted() || _consentSkippedSteps.Count == 0) return 0;
-            var toRun = _consentSkippedSteps.ToArray();
+            var pending = _consentSkippedSteps.ToList();
             _consentSkippedSteps.Clear();
             var executed = 0;
-            for (var i = 0; i < toRun.Length; i++)
+
+            for (var i = 0; i < pending.Count; i++)
             {
-                if (ct.IsCancellationRequested) break;
-                var step = toRun[i];
+                var step = pending[i];
+                if (ct.IsCancellationRequested)
+                {
+                    // Preserve remaining unexecuted steps for a later resume attempt
+                    for (var rem = i; rem < pending.Count; rem++)
+                        if (!_completedSteps.Contains(pending[rem]) && !_consentSkippedSteps.Contains(pending[rem]))
+                            _consentSkippedSteps.Add(pending[rem]);
+                    break;
+                }
                 if (_completedSteps.Contains(step)) continue;
+                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                    _skippedStepIds.Remove(ds.StepId);
                 await ExecuteSingleStepAsync(step, throwOnCancel: false, ct);
-                executed++;
+                if (_completedSteps.Contains(step)) executed++;
             }
             return executed;
         }
@@ -121,9 +140,25 @@ namespace HCGF.Runtime.Bootstrap
         {
             if (_completedSteps.Contains(step)) return;
 
-            if (step.RequiresPrivacyConsent && !ConsentGranted())
+            var depSkipped = false;
+            if (step is IDependentBootStep depStep && depStep.DependsOn != null)
+            {
+                for (var i = 0; i < depStep.DependsOn.Count; i++)
+                {
+                    var d = depStep.DependsOn[i];
+                    if (!string.IsNullOrEmpty(d) && _skippedStepIds.Contains(d))
+                    {
+                        depSkipped = true;
+                        break;
+                    }
+                }
+            }
+
+            if ((step.RequiresPrivacyConsent && !ConsentGranted()) || depSkipped)
             {
                 if (!_consentSkippedSteps.Contains(step)) _consentSkippedSteps.Add(step);
+                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                    _skippedStepIds.Add(ds.StepId);
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: false, skippedForConsent: true));
                 return;
             }
@@ -132,6 +167,11 @@ namespace HCGF.Runtime.Bootstrap
             {
                 await step.ExecuteAsync(ct);
                 _completedSteps.Add(step);
+                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                {
+                    _completedStepIds.Add(ds.StepId);
+                    _skippedStepIds.Remove(ds.StepId);
+                }
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false));
             }
             catch (OperationCanceledException)
@@ -141,27 +181,39 @@ namespace HCGF.Runtime.Bootstrap
             catch (Exception ex) when (step.AllowDegradedFailure)
             {
                 _completedSteps.Add(step);
+                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                    _completedStepIds.Add(ds.StepId);
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false, degradedError: ex));
             }
         }
 
-        private bool ConsentGranted() => _consent == null || _consent.AllowsThirdPartySdks;
+        // Strict fail-closed privacy gate: missing IConsentService NEVER authorizes consent-gated 3rd-party SDKs!
+        private bool ConsentGranted() => _consent != null && _consent.AllowsThirdPartySdks;
 
-        private static IReadOnlyList<IReadOnlyList<IBootStep>> BuildTopologicalWaves(List<IBootStep> steps, BootStage stage)
+        private static void AddStepIds(List<IBootStep> steps, HashSet<string> ids)
+        {
+            for (var i = 0; i < steps.Count; i++)
+                if (steps[i] is IDependentBootStep ds && !string.IsNullOrWhiteSpace(ds.StepId))
+                    ids.Add(ds.StepId.Trim());
+        }
+
+        private static IReadOnlyList<IReadOnlyList<IBootStep>> BuildTopologicalWaves(
+            List<IBootStep> steps,
+            BootStage stage,
+            HashSet<string> priorStageStepIds)
         {
             var count = steps.Count;
             if (count == 0) return Array.Empty<IReadOnlyList<IBootStep>>();
-            if (count == 1) return new IReadOnlyList<IBootStep>[] { new[] { steps[0] } };
 
-            var byId = new Dictionary<string, int>(StringComparer.Ordinal);
-            var hasAnyDeps = false;
+            var idToIndex = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < count; i++)
             {
-                if (steps[i] is IDependentBootStep dep && !string.IsNullOrWhiteSpace(dep.StepId))
+                if (steps[i] is IDependentBootStep ds && !string.IsNullOrWhiteSpace(ds.StepId))
                 {
-                    if (byId.ContainsKey(dep.StepId))
-                        throw new InvalidOperationException($"Duplicate BootStep StepId '{dep.StepId}' in {stage}.");
-                    byId[dep.StepId] = i;
+                    var id = ds.StepId.Trim();
+                    if (idToIndex.ContainsKey(id))
+                        throw new InvalidOperationException($"Duplicate BootStep StepId '{id}' in {stage}.");
+                    idToIndex[id] = i;
                 }
             }
 
@@ -171,17 +223,18 @@ namespace HCGF.Runtime.Bootstrap
 
             for (var i = 0; i < count; i++)
             {
-                if (!(steps[i] is IDependentBootStep dep) || dep.DependsOn == null) continue;
+                if (!(steps[i] is IDependentBootStep ds) || ds.DependsOn == null) continue;
                 var seen = new HashSet<int>();
-                for (var d = 0; d < dep.DependsOn.Count; d++)
+                for (var d = 0; d < ds.DependsOn.Count; d++)
                 {
-                    var reqId = dep.DependsOn[d];
-                    if (string.IsNullOrWhiteSpace(reqId)) continue;
-                    hasAnyDeps = true;
-                    if (!byId.TryGetValue(reqId, out var depIdx))
-                        throw new InvalidOperationException($"BootStep '{dep.StepId}' depends on unknown StepId '{reqId}' in {stage}.");
+                    var depId = ds.DependsOn[d];
+                    if (string.IsNullOrWhiteSpace(depId)) continue;
+                    var trimmed = depId.Trim();
+                    if (priorStageStepIds.Contains(trimmed)) continue; // satisfied by an earlier stage
+                    if (!idToIndex.TryGetValue(trimmed, out var depIdx))
+                        throw new InvalidOperationException($"BootStep '{ds.StepId}' depends on unknown StepId '{trimmed}' in {stage}.");
                     if (depIdx == i)
-                        throw new InvalidOperationException($"BootStep '{dep.StepId}' cannot depend on itself.");
+                        throw new InvalidOperationException($"BootStep '{ds.StepId}' cannot depend on itself.");
                     if (seen.Add(depIdx))
                     {
                         edges[depIdx].Add(i);
@@ -190,52 +243,43 @@ namespace HCGF.Runtime.Bootstrap
                 }
             }
 
-            // If no explicit DAG edges exist, preserve strict Order serialization for legacy non-dependent IBootSteps
-            if (!hasAnyDeps)
-            {
-                var ordered = steps
-                    .OrderBy(s => s.Order)
-                    .ThenBy(s => s.Description, StringComparer.Ordinal)
-                    .Select(s => (IReadOnlyList<IBootStep>)new[] { s })
-                    .ToList();
-                return ordered;
-            }
-
-            var ready = new List<int>();
-            for (var i = 0; i < count; i++)
-                if (indegree[i] == 0) ready.Add(i);
-
             var waves = new List<IReadOnlyList<IBootStep>>();
             var processed = 0;
 
-            while (ready.Count > 0)
+            var currentWaveIndices = new List<int>();
+            for (var i = 0; i < count; i++)
+                if (indegree[i] == 0) currentWaveIndices.Add(i);
+
+            while (currentWaveIndices.Count > 0)
             {
-                ready.Sort((a, b) =>
+                currentWaveIndices.Sort((a, b) =>
                 {
-                    var c = steps[a].Order.CompareTo(steps[b].Order);
-                    return c != 0 ? c : string.Compare(steps[a].Description, steps[b].Description, StringComparison.Ordinal);
+                    var cmp = steps[a].Order.CompareTo(steps[b].Order);
+                    return cmp != 0 ? cmp : string.CompareOrdinal(steps[a].Description, steps[b].Description);
                 });
 
-                var currentWave = new List<IBootStep>(ready.Count);
-                var nextReady = new List<int>();
-                for (var r = 0; r < ready.Count; r++)
+                var waveSteps = new IBootStep[currentWaveIndices.Count];
+                var nextWaveIndices = new List<int>();
+
+                for (var w = 0; w < currentWaveIndices.Count; w++)
                 {
-                    var cur = ready[r];
-                    currentWave.Add(steps[cur]);
+                    var idx = currentWaveIndices[w];
+                    waveSteps[w] = steps[idx];
                     processed++;
-                    foreach (var next in edges[cur])
+                    for (var e = 0; e < edges[idx].Count; e++)
                     {
+                        var next = edges[idx][e];
                         indegree[next]--;
-                        if (indegree[next] == 0)
-                            nextReady.Add(next);
+                        if (indegree[next] == 0) nextWaveIndices.Add(next);
                     }
                 }
-                waves.Add(currentWave);
-                ready = nextReady;
+
+                waves.Add(waveSteps);
+                currentWaveIndices = nextWaveIndices;
             }
 
             if (processed != count)
-                throw new InvalidOperationException($"Circular dependency detected among BootSteps in {stage}.");
+                throw new InvalidOperationException($"Circular BootStep dependency detected in {stage}.");
 
             return waves;
         }

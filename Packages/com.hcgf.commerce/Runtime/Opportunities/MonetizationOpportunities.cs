@@ -140,19 +140,22 @@ namespace HCGF.Commerce.Opportunities
         private readonly IPurchaseService _purchases;
         private readonly Func<string, long, OperationId, OperationResult> _spendCurrency;
         private readonly Func<RewardSpec, string, OperationId, OperationResult> _grantReward;
+        private readonly Func<OpportunityOption, OperationId, OperationResult> _atomicCurrencyExchange;
 
         public MonetizationOpportunityOrchestrator(
             MonetizationOpportunityEvaluator evaluator,
             ICommercialAdService ads = null,
             IPurchaseService purchases = null,
             Func<string, long, OperationId, OperationResult> spendCurrency = null,
-            Func<RewardSpec, string, OperationId, OperationResult> grantReward = null)
+            Func<RewardSpec, string, OperationId, OperationResult> grantReward = null,
+            Func<OpportunityOption, OperationId, OperationResult> atomicCurrencyExchange = null)
         {
             _evaluator = evaluator ?? new MonetizationOpportunityEvaluator();
             _ads = ads;
             _purchases = purchases;
             _spendCurrency = spendCurrency;
             _grantReward = grantReward;
+            _atomicCurrencyExchange = atomicCurrencyExchange;
         }
 
         public IReadOnlyList<EvaluatedOption> Evaluate(OpportunityContext ctx, IReadOnlyList<OpportunityOption> candidates)
@@ -189,6 +192,8 @@ namespace HCGF.Commerce.Opportunities
 
                 case OfferOptionKind.SoftCurrency:
                 case OfferOptionKind.HardCurrency:
+                    if (_atomicCurrencyExchange != null)
+                        return _atomicCurrencyExchange(option, operationId);
                     if (_spendCurrency == null) return OperationResult.Unavailable(ErrorCode.NotReady);
                     var spend = _spendCurrency(option.CostItemId, option.CostAmount, operationId);
                     if (!spend.Succeeded) return spend;

@@ -56,6 +56,9 @@ namespace HCGF.Kit.Attributes
 
         public void SetBase(int attributeId, float value, float minValue = float.NegativeInfinity, float maxValue = float.PositiveInfinity)
         {
+            if ((uint)attributeId >= (uint)_base.Length) throw new ArgumentOutOfRangeException(nameof(attributeId));
+            if (float.IsNaN(value) || float.IsInfinity(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (minValue > maxValue || float.IsNaN(minValue) || float.IsNaN(maxValue)) throw new ArgumentOutOfRangeException(nameof(minValue));
             _base[attributeId] = value;
             _min[attributeId] = minValue;
             _max[attributeId] = maxValue;
@@ -64,7 +67,7 @@ namespace HCGF.Kit.Attributes
 
         public bool AddModifier(int attributeId, int sourceId, ModifierOp op, float value, float durationSeconds = 0f)
         {
-            if ((uint)attributeId >= (uint)_base.Length || _modCount >= _modifiers.Length) return false;
+            if ((uint)attributeId >= (uint)_base.Length || _modCount >= _modifiers.Length || float.IsNaN(value) || float.IsInfinity(value)) return false;
             _modifiers[_modCount++] = new AttributeModifier
             {
                 AttributeId = attributeId,
@@ -113,6 +116,7 @@ namespace HCGF.Kit.Attributes
 
         public float GetValue(int attributeId)
         {
+            if ((uint)attributeId >= (uint)_base.Length) throw new ArgumentOutOfRangeException(nameof(attributeId));
             if (!_dirty[attributeId]) return _cached[attributeId];
 
             var flat = 0f;

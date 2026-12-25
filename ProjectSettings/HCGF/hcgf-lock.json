@@ -9,7 +9,7 @@
   "starterFiles": ["Assets/Game/Tests/PlayMode/StarterPlayTests.cs"],
   "managedGeneratedFiles": [
     { "path": "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs", "sha256": "9d9fe70a3a31735880061e76d01a2ecdc153d10c639bfe5496695550fd63445a" },
-    { "path": "Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs", "sha256": "3143bf10edb1446f2b3db7e0be239a453698188b57349c793a8720b479289176" }
+    { "path": "Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs", "sha256": "f7675a985a736f048766ef44a8e4e71cb825601473d7d531074e2e152e05784d" }
   ],
   "saveSchemas": [
     { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.runtime.local_claim_ledger", "schemaVersion": 1 },

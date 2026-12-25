@@ -23,9 +23,11 @@ namespace HCGF.Analytics
         private static readonly string[] SensitiveKeyFragments =
         {
             "email", "phone", "token", "password", "passwd", "secret", "receipt",
-            "authorization", "id_card", "address", "openid", "unionid"
+            "authorization", "id_card", "address", "openid", "unionid",
+            "device_id", "idfa", "gaid", "oaid", "imei"
         };
 
+        private const int OfflinePersistBatchThreshold = 16;
         private readonly IReadOnlyList<IAnalyticsSink> _sinks;
         private readonly IConsentService _consent;
         private readonly BoundedRingBuffer<AnalyticsEvent> _offlineBuffer;
@@ -33,6 +35,7 @@ namespace HCGF.Analytics
         private readonly Func<string, bool> _eventFilter;
         private readonly ISaveBucketStore _optionalPersistStore;
         private readonly string _persistScopeId;
+        private int _unpersistedOfflineCount;
 
         public int BufferedCount => _offlineBuffer.Count;
         public long DroppedBufferedEvents => _offlineBuffer.DroppedCount;
@@ -87,13 +90,21 @@ namespace HCGF.Analytics
             if (!IsOnline)
             {
                 _offlineBuffer.Push(in evt);
-                PersistBuffer();
+                _unpersistedOfflineCount++;
+                if (_unpersistedOfflineCount >= OfflinePersistBatchThreshold || _offlineBuffer.Count == _offlineBuffer.Capacity)
+                    FlushBufferToDisk();
                 return true;
             }
 
             FlushBuffered();
             DispatchSingle(in evt);
             return true;
+        }
+
+        public void FlushBufferToDisk()
+        {
+            _unpersistedOfflineCount = 0;
+            PersistBuffer();
         }
 
         public int FlushBuffered()
@@ -104,11 +115,9 @@ namespace HCGF.Analytics
 
             var batch = new AnalyticsEvent[count];
             for (var i = 0; i < count; i++) batch[i] = _offlineBuffer[i];
-            _offlineBuffer.Clear();
-            PersistBuffer();
 
             var batchCopy = (IReadOnlyList<AnalyticsEvent>)batch;
-            MultiProviderFanout.InvokeEach(_sinks, s =>
+            var ok = MultiProviderFanout.InvokeEach(_sinks, s =>
             {
                 if (s is IAnalyticsBatchSink batchSink)
                 {
@@ -121,7 +130,13 @@ namespace HCGF.Analytics
                 }
             }, _sinkErrorHandler);
 
-            DeliveredEventCount += batch.Length;
+            // Only clear offline buffer & credit DeliveredEventCount when at least one sink delivered (or zero sinks configured)
+            if (_sinks.Count > 0 && ok == 0)
+                return 0;
+
+            _offlineBuffer.Clear();
+            FlushBufferToDisk();
+            if (ok > 0) DeliveredEventCount += batch.Length;
             return batch.Length;
         }
 
@@ -200,12 +215,23 @@ namespace HCGF.Analytics
             var list = new List<AnalyticsProperty>(Math.Min(raw.Length, 32));
             for (var i = 0; i < raw.Length && list.Count < 32; i++)
             {
-                var k = raw[i].Key?.Trim();
+                var k = raw[i].Key?.Trim().Replace('\t', '_').Replace('\n', '_').Replace('\r', '_').Replace('=', '_');
                 if (string.IsNullOrEmpty(k)) continue;
-                var v = IsSensitiveKey(k) ? "[REDACTED]" : (raw[i].Value ?? string.Empty);
+                var rawVal = raw[i].Value ?? string.Empty;
+                var v = IsSensitiveKey(k) || LooksLikeSensitiveValue(rawVal) ? "[REDACTED]" : rawVal;
                 list.Add(new AnalyticsProperty(k, v));
             }
             return list.ToArray();
+        }
+
+        private static bool LooksLikeSensitiveValue(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            if (value.IndexOf("Bearer ", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            var at = value.IndexOf('@');
+            if (at > 0 && at < value.Length - 3 && value.IndexOf('.', at + 1) > at + 1 && value.IndexOf(' ') < 0)
+                return true;
+            return false;
         }
     }
 
@@ -221,7 +247,8 @@ namespace HCGF.Analytics
             {
                 r.TryResolve<IEnumerable<IAnalyticsSink>>(out var sinks);
                 r.TryResolve<IConsentService>(out var consent);
-                return new AnalyticsPipelineService(sinks, consent);
+                r.TryResolve<ISaveBucketStore>(out var store);
+                return new AnalyticsPipelineService(sinks, consent, optionalPersistStore: store);
             });
             registrar.RegisterFactory<IAnalyticsService>(r => r.Resolve<AnalyticsPipelineService>());
         }

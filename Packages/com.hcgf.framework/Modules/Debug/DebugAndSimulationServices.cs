@@ -16,9 +16,9 @@ namespace HCGF.Debug
         {
             if (string.IsNullOrWhiteSpace(label) || callback == null) return EmptyDisposable.Instance;
             var entry = new DebugCommandEntry(group, label.Trim(), callback);
-            Unregister(entry.Label);
+            Unregister(entry.Group, entry.Label);
             _commands.Add(entry);
-            return new Registration(this, entry.Label);
+            return new Registration(this, entry.Group, entry.Label);
         }
 
         public void Unregister(string label)
@@ -26,6 +26,16 @@ namespace HCGF.Debug
             if (string.IsNullOrWhiteSpace(label)) return;
             for (var i = _commands.Count - 1; i >= 0; i--)
                 if (string.Equals(_commands[i].Label, label.Trim(), StringComparison.Ordinal))
+                    _commands.RemoveAt(i);
+        }
+
+        public void Unregister(string group, string label)
+        {
+            if (string.IsNullOrWhiteSpace(label)) return;
+            var normGroup = string.IsNullOrWhiteSpace(group) ? "General" : group.Trim();
+            for (var i = _commands.Count - 1; i >= 0; i--)
+                if (string.Equals(_commands[i].Group, normGroup, StringComparison.Ordinal) &&
+                    string.Equals(_commands[i].Label, label.Trim(), StringComparison.Ordinal))
                     _commands.RemoveAt(i);
         }
 
@@ -45,9 +55,10 @@ namespace HCGF.Debug
         private sealed class Registration : IDisposable
         {
             private DebugCommandRegistry _owner;
-            private string _label;
-            public Registration(DebugCommandRegistry owner, string label) { _owner = owner; _label = label; }
-            public void Dispose() { _owner?.Unregister(_label); _owner = null; }
+            private readonly string _group;
+            private readonly string _label;
+            public Registration(DebugCommandRegistry owner, string group, string label) { _owner = owner; _group = group; _label = label; }
+            public void Dispose() { _owner?.Unregister(_group, _label); _owner = null; }
         }
 
         private sealed class EmptyDisposable : IDisposable
@@ -67,6 +78,15 @@ namespace HCGF.Debug
         }
 
         public IDisposable Register(string group, string label, Action callback) => NoOpDisposable.Instance;
+    }
+
+    /// <summary>Zero-overhead immutable Release fault source guaranteeing faults can never activate in Release builds.</summary>
+    public sealed class NullSimulationFaultSource : ISimulationFaultSource
+    {
+        public static readonly NullSimulationFaultSource Instance = new NullSimulationFaultSource();
+        public bool IsActive => false;
+        public SimulationFaultSnapshot Current => default;
+        public bool TryGetActiveFault(string domain, out string faultKey) { faultKey = null; return false; }
     }
 
     /// <summary>
@@ -208,7 +228,7 @@ namespace HCGF.Debug
             else
             {
                 registrar.RegisterSingleton<NullDebugCommandRegistry, IDebugCommandRegistry>();
-                registrar.RegisterInstance<ISimulationFaultSource>(new RuntimeSimulationFaultSource());
+                registrar.RegisterInstance<ISimulationFaultSource>(NullSimulationFaultSource.Instance);
             }
         }
     }

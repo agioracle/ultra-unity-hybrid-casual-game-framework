@@ -37,6 +37,12 @@ namespace HCGF.Studio.Editor
         private bool _newFeatureWithUi = true;
         private string _status = string.Empty;
 
+        // Cached workspace metadata (refreshed on OnEnable / explicit user action — ZERO disk scans in OnGUI!)
+        private GameProfileManifest _cachedProfile;
+        private ModuleCatalogSnapshot _cachedCatalog;
+        private System.Collections.Generic.List<PlatformProfileInfo> _cachedPlatformProfiles;
+        private ConfigSourceKind _cachedConfigSource;
+
         // 7-Domain Simulation Center state (Ch 18)
         private SimulatedIdentityMode _simIdentity = SimulatedIdentityMode.Normal;
         private bool _simOffline;
@@ -65,6 +71,16 @@ namespace HCGF.Studio.Editor
 
         private string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
 
+        private void OnEnable() => RefreshWorkspaceCache();
+
+        private void RefreshWorkspaceCache()
+        {
+            _cachedProfile = ProjectLockManager.ReadProfile(ProjectRoot) ?? new GameProfileManifest();
+            _cachedCatalog = ModuleCatalogDiscovery.Discover(ProjectRoot);
+            _cachedPlatformProfiles = TargetPlatformSyncEngine.LoadAllProfiles(ProjectRoot);
+            _cachedConfigSource = ConfigPipelineEngine.DetectConfigSource(ProjectRoot, null);
+        }
+
         private void OnGUI()
         {
             _tab = GUILayout.Toolbar(_tab, Tabs);
@@ -92,20 +108,23 @@ namespace HCGF.Studio.Editor
 
         private void DrawDashboard()
         {
-            var prof = ProjectLockManager.ReadProfile(ProjectRoot) ?? new GameProfileManifest();
-            var cat = ModuleCatalogDiscovery.Discover(ProjectRoot);
+            if (_cachedProfile == null || _cachedCatalog == null) RefreshWorkspaceCache();
+            var prof = _cachedProfile;
+            var cat = _cachedCatalog;
             EditorGUILayout.LabelField($"HCGF Ultra Workbench — {prof.DisplayName} ({prof.GameId})", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 $"Preset: {prof.Preset} | ConfigSource: {prof.ConfigSource} | Active Modules: {cat.Modules.Count(m => m.State == "Registered")}/{cat.Modules.Count} | Providers: {cat.Providers.Count}",
                 MessageType.Info);
 
             EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("Refresh View")) RefreshWorkspaceCache();
             if (GUILayout.Button("Create Game Wizard")) CreateGameWizardWindow.Open();
             if (GUILayout.Button("Manage Modules")) ManageModulesWindow.Open();
             if (GUILayout.Button("Setup Boot Scene")) BootSceneBuilderMenu.CreateOrOpenBootScene();
             if (GUILayout.Button("Refresh Lock"))
             {
                 var m = ProjectLockManager.GenerateAndWriteAll(ProjectRoot);
+                RefreshWorkspaceCache();
                 _status = $"Refreshed lock ({m.ResolvedModules.Count} active modules, {m.ManagedGeneratedFiles.Count} managed files).";
             }
             EditorGUILayout.EndHorizontal();
@@ -152,9 +171,7 @@ namespace HCGF.Studio.Editor
             EditorGUILayout.LabelField("Config Center (JSON / Luban Pipeline)", EditorStyles.boldLabel);
             using (new EditorGUILayout.VerticalScope("box"))
             {
-                var errs = new System.Collections.Generic.List<string>();
-                var kind = ConfigPipelineEngine.DetectConfigSource(ProjectRoot, errs);
-                EditorGUILayout.LabelField($"Detected Config Source: {kind}");
+                EditorGUILayout.LabelField($"Detected Config Source: {_cachedConfigSource}");
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Verify Drift (--check)"))
                 {
@@ -196,9 +213,10 @@ namespace HCGF.Studio.Editor
 
         private void DrawPlatformsAndRelease()
         {
-            var prof = ProjectLockManager.ReadProfile(ProjectRoot) ?? new GameProfileManifest();
+            if (_cachedProfile == null || _cachedPlatformProfiles == null) RefreshWorkspaceCache();
+            var prof = _cachedProfile;
             var gameSlug = string.IsNullOrWhiteSpace(prof.DisplayName) ? "HcgfGame" : prof.DisplayName.Replace(" ", "");
-            var profiles = TargetPlatformSyncEngine.LoadAllProfiles(ProjectRoot);
+            var profiles = _cachedPlatformProfiles;
 
             EditorGUILayout.LabelField($"Platform Manager — Target Slug: {gameSlug} ({profiles.Count} Profiles)", EditorStyles.boldLabel);
             foreach (var p in profiles)

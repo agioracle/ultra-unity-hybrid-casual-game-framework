@@ -49,18 +49,19 @@ namespace HCGF.Commerce.Purchases
         {
             if (commercialBatch.Bucket != SaveBucket.CommercialLedger)
                 throw new InvalidOperationException("EntitlementLedgerModel must mutate in CommercialLedger.");
-            if (string.IsNullOrWhiteSpace(entitlementId)) return;
-            if (_entitlements.Add(entitlementId))
-                commercialBatch.MarkDirty(this);
+            if (string.IsNullOrWhiteSpace(entitlementId) || _entitlements.Contains(entitlementId)) return;
+            commercialBatch.MarkDirty(this);
+            _entitlements.Add(entitlementId);
         }
 
         public bool Revoke(ISaveBatch commercialBatch, string entitlementId, OperationId revocationId)
         {
             if (commercialBatch.Bucket != SaveBucket.CommercialLedger)
                 throw new InvalidOperationException("EntitlementLedgerModel must mutate in CommercialLedger.");
-            if (!revocationId.IsValid || !_revocations.Add(revocationId.Value)) return false;
-            _entitlements.Remove(entitlementId);
+            if (!revocationId.IsValid || _revocations.Contains(revocationId.Value)) return false;
             commercialBatch.MarkDirty(this);
+            _revocations.Add(revocationId.Value);
+            _entitlements.Remove(entitlementId);
             return true;
         }
 
@@ -108,7 +109,7 @@ namespace HCGF.Commerce.Purchases
         private readonly List<PendingPurchaseOrder> _orders = new List<PendingPurchaseOrder>();
 
         public string SaveKey => Key;
-        public int SchemaVersion => 1;
+        public int SchemaVersion => 2;
         public SaveBucket Bucket => SaveBucket.CommercialLedger;
         public IReadOnlyList<PendingPurchaseOrder> Orders => _orders;
 
@@ -124,18 +125,42 @@ namespace HCGF.Commerce.Purchases
         {
             if (commercialBatch.Bucket != SaveBucket.CommercialLedger)
                 throw new InvalidOperationException("PendingOrderLedgerModel must mutate in CommercialLedger.");
+            commercialBatch.MarkDirty(this);
             for (var i = 0; i < _orders.Count; i++)
             {
                 if (string.Equals(_orders[i].OrderId, order.OrderId, StringComparison.Ordinal))
                 {
                     _orders[i] = order;
-                    commercialBatch.MarkDirty(this);
+                    PruneOldTerminalOrders();
                     return;
                 }
             }
             _orders.Add(order);
-            commercialBatch.MarkDirty(this);
+            PruneOldTerminalOrders();
         }
+
+        private void PruneOldTerminalOrders()
+        {
+            const int maxTerminalOrders = 128;
+            var terminalCount = 0;
+            for (var i = 0; i < _orders.Count; i++)
+                if (IsTerminal(_orders[i])) terminalCount++;
+
+            var excess = terminalCount - maxTerminalOrders;
+            for (var i = 0; i < _orders.Count && excess > 0;)
+            {
+                if (IsTerminal(_orders[i]))
+                {
+                    _orders.RemoveAt(i);
+                    excess--;
+                }
+                else i++;
+            }
+        }
+
+        private static bool IsTerminal(PendingPurchaseOrder o)
+            => o.Acknowledged || o.State == PurchaseOrderState.Completed ||
+               o.State == PurchaseOrderState.Cancelled || o.State == PurchaseOrderState.Refunded;
 
         public void ResetToDefault() => _orders.Clear();
 
@@ -163,7 +188,7 @@ namespace HCGF.Commerce.Purchases
         {
             ResetToDefault();
             var off = 0;
-            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var count)) return;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var count) || count < 0) return;
             for (var i = 0; i < count; i++)
             {
                 if (!SaveBinaryIO.TryReadString(p, ref off, out var oid)) break;
@@ -178,10 +203,17 @@ namespace HCGF.Commerce.Purchases
                 var storeId = string.Empty;
                 var currency = "USD";
                 var price = 0.0;
-                if (off < p.Length && SaveBinaryIO.TryReadByte(p, ref off, out var stByte)) state = (PurchaseOrderState)stByte;
-                if (off < p.Length && SaveBinaryIO.TryReadString(p, ref off, out var sid)) storeId = sid;
-                if (off < p.Length && SaveBinaryIO.TryReadString(p, ref off, out var cur)) currency = string.IsNullOrEmpty(cur) ? "USD" : cur;
-                if (off < p.Length && SaveBinaryIO.TryReadInt64(p, ref off, out var bits)) price = BitConverter.Int64BitsToDouble(bits);
+                if (schemaVersion >= 2)
+                {
+                    if (!SaveBinaryIO.TryReadByte(p, ref off, out var stByte)) break;
+                    state = (PurchaseOrderState)stByte;
+                    if (!SaveBinaryIO.TryReadString(p, ref off, out var sid)) break;
+                    storeId = sid;
+                    if (!SaveBinaryIO.TryReadString(p, ref off, out var cur)) break;
+                    currency = string.IsNullOrEmpty(cur) ? "USD" : cur;
+                    if (!SaveBinaryIO.TryReadInt64(p, ref off, out var bits)) break;
+                    price = BitConverter.Int64BitsToDouble(bits);
+                }
 
                 _orders.Add(new PendingPurchaseOrder
                 {
@@ -190,6 +222,22 @@ namespace HCGF.Commerce.Purchases
                     Verified = ver, Acknowledged = ack, State = state, PriceUsd = price, CurrencyCode = currency
                 });
             }
+        }
+    }
+
+    public sealed class PendingOrderV1ToV2Migrator : ISaveMigrator
+    {
+        public string SaveKey => PendingOrderLedgerModel.Key;
+        public int FromVersion => 1;
+        public int ToVersion => 2;
+
+        public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
+        {
+            var tmp = new PendingOrderLedgerModel();
+            tmp.Deserialize(oldPayload, schemaVersion: 1);
+            var writer = new SaveByteBufferWriter(Math.Max(64, oldPayload.Length * 2));
+            tmp.Serialize(writer);
+            return writer.ToArray();
         }
     }
 
@@ -236,6 +284,9 @@ namespace HCGF.Commerce.Purchases
         private readonly IOperationTracer _tracer;
         private readonly IRemoteConfigService _remoteConfig;
         private readonly LifecycleScopeRegistry _scopes;
+        private readonly Dictionary<(string OwnerId, string OrderId), string> _stashedOwnerTokens =
+            new Dictionary<(string, string), string>();
+        private bool _isPurchasing;
 
         public StorePaymentCapability PaymentCapability =>
             _faults != null && _faults.IsActive && _faults.Current.WeChatIosPaymentDisabled
@@ -275,12 +326,14 @@ namespace HCGF.Commerce.Purchases
         public CapabilityReadiness CheckReadiness(string operation = null)
         {
             if (!_session.Current.IsReady)
-                return CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Initializing, ErrorCode.NotReady);
             if (_remoteConfig != null && _remoteConfig.IsEmergencyStopped("kill_iap") &&
                 !string.Equals(operation, "recover", StringComparison.OrdinalIgnoreCase))
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.Disabled);
             if (PaymentCapability == StorePaymentCapability.Disabled)
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.PlatformUnsupported);
+            if (_isPurchasing && !string.Equals(operation, "recover", StringComparison.OrdinalIgnoreCase))
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Busy, ErrorCode.Busy);
             return _channel.CheckReadiness(operation);
         }
 
@@ -288,79 +341,95 @@ namespace HCGF.Commerce.Purchases
         {
             if (string.IsNullOrWhiteSpace(productId))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_isPurchasing)
+                return OperationResult.Unavailable(ErrorCode.Busy);
             var ready = CheckReadiness("purchase");
             if (!ready.IsReady) return OperationResult.Unavailable(ready.Reason);
 
-            // Detach commercial transaction from UI Window CancellationToken (Ch 8)!
-            var txCt = _scopes != null ? _scopes.TransactionScope.Token : CancellationToken.None;
-
-            var snapshot = _session.Current;
-            var ownerId = snapshot.Scope.StorageId;
-            string orderId;
-
-            if (_channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
+            _isPurchasing = true;
+            try
             {
-                var pre = await _bff.PrecreateOrderAsync(ownerId, productId, _channel.StoreId, txCt);
-                if (!pre.Succeeded) return pre.WithoutValue();
-                orderId = pre.Value;
-            }
-            else
-            {
-                orderId = "ord_" + Guid.NewGuid().ToString("N");
-            }
+                // Detach commercial transaction from UI Window CancellationToken (Ch 8)!
+                var txCt = _scopes != null ? _scopes.TransactionScope.Token : CancellationToken.None;
 
-            var opId = OperationId.Compose("iap", orderId);
-            _tracer?.Record(opId, "order_created", $"{_channel.ProtocolFamily}:{productId}");
+                var snapshot = _session.Current;
+                var ownerId = snapshot.Scope.StorageId;
+                string orderId;
 
-            var pending = new PendingPurchaseOrder
-            {
-                OrderId = orderId,
-                ProductId = productId,
-                StoreId = _channel.StoreId,
-                OwnerStorageId = ownerId,
-                ProtocolFamily = _channel.ProtocolFamily,
-                State = PurchaseOrderState.IntentPersisted
-            };
-            var intentCommit = PersistOrder(pending);
-            if (!intentCommit.Succeeded)
-                return intentCommit.ToOperationResult(orderId);
-            _tracer?.Record(opId, "intent_persisted", orderId);
+                if (_channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
+                {
+                    var pre = await _bff.PrecreateOrderAsync(ownerId, productId, _channel.StoreId, txCt);
+                    if (!pre.Succeeded) return pre.WithoutValue();
+                    orderId = pre.Value;
+                }
+                else
+                {
+                    orderId = "ord_" + Guid.NewGuid().ToString("N");
+                }
 
-            pending.State = PurchaseOrderState.Dispatched;
-            PersistOrder(pending);
-            _tracer?.Record(opId, "dispatched", _channel.StoreId);
+                var opId = OperationId.Compose("iap", orderId);
+                _tracer?.Record(opId, "order_created", $"{_channel.ProtocolFamily}:{productId}");
 
-            var checkout = await _channel.ExecuteStoreCheckoutAsync(productId, productId, orderId, txCt);
-            if (checkout.IsPendingRecovery)
-            {
-                pending.State = PurchaseOrderState.StorePending;
-                PersistOrder(pending);
-                _tracer?.Record(opId, "store_pending", orderId);
-                return checkout.WithoutValue();
-            }
-            if (!checkout.Succeeded)
-            {
-                // Clean up cancelled / rejected checkout so RecoverPendingAsync never retries dead orders forever
-                pending.State = PurchaseOrderState.Cancelled;
-                pending.Acknowledged = true;
-                PersistOrder(pending);
-                _tracer?.Record(opId, "order_cancelled", checkout.Reason.ToString());
-                return checkout.WithoutValue();
-            }
+                var pending = new PendingPurchaseOrder
+                {
+                    OrderId = orderId,
+                    ProductId = productId,
+                    StoreId = _channel.StoreId,
+                    OwnerStorageId = ownerId,
+                    ProtocolFamily = _channel.ProtocolFamily,
+                    State = PurchaseOrderState.IntentPersisted
+                };
+                var intentCommit = PersistOrder(pending);
+                if (!intentCommit.Succeeded)
+                    return intentCommit.ToOperationResult(orderId);
+                _tracer?.Record(opId, "intent_persisted", orderId);
 
-            // Strict owner fencing: if account switched during store UI, keep order owned by original player!
-            if (!_session.IsCurrent(snapshot))
-            {
+                pending.State = PurchaseOrderState.Dispatched;
+                var dispCommit = PersistOrder(pending);
+                if (!dispCommit.Succeeded)
+                    return dispCommit.ToOperationResult(orderId);
+                _tracer?.Record(opId, "dispatched", _channel.StoreId);
+
+                var checkout = await _channel.ExecuteStoreCheckoutAsync(productId, productId, orderId, txCt);
+                if (checkout.IsPendingRecovery)
+                {
+                    pending.State = PurchaseOrderState.StorePending;
+                    if (_session.IsCurrent(snapshot)) PersistOrder(pending);
+                    _tracer?.Record(opId, "store_pending", orderId);
+                    return checkout.WithoutValue();
+                }
+                if (!checkout.Succeeded)
+                {
+                    // Clean up cancelled / rejected checkout so RecoverPendingAsync never retries dead orders forever
+                    pending.State = PurchaseOrderState.Cancelled;
+                    pending.Acknowledged = true;
+                    if (_session.IsCurrent(snapshot)) PersistOrder(pending);
+                    _tracer?.Record(opId, "order_cancelled", checkout.Reason.ToString());
+                    return checkout.WithoutValue();
+                }
+
+                // Strict owner fencing: if account switched during store UI, stash token under original owner so their next RecoverPendingAsync completes cleanly!
+                if (!_session.IsCurrent(snapshot))
+                {
+                    if (!string.IsNullOrEmpty(checkout.Value))
+                        _stashedOwnerTokens[(ownerId, orderId)] = checkout.Value;
+                    pending.StoreToken = checkout.Value;
+                    pending.State = PurchaseOrderState.StorePending;
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
+                }
+
                 pending.StoreToken = checkout.Value;
                 pending.State = PurchaseOrderState.StorePending;
-                return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
+                var tokCommit = PersistOrder(pending);
+                if (!tokCommit.Succeeded)
+                    return tokCommit.ToOperationResult(orderId);
+
+                return await VerifyAndFulfillAsync(pending, snapshot, txCt);
             }
-
-            pending.StoreToken = checkout.Value;
-            pending.State = PurchaseOrderState.StorePending;
-            PersistOrder(pending);
-
-            return await VerifyAndFulfillAsync(pending, snapshot, txCt);
+            finally
+            {
+                _isPurchasing = false;
+            }
         }
 
         public async UniTask<OperationResult> RecoverPendingAsync(CancellationToken ct = default)
@@ -370,22 +439,44 @@ namespace HCGF.Commerce.Purchases
             // Note: RecoverPendingAsync intentionally STILL runs even when "kill_iap" blocks new sales (Ch 10.4)!
             var txCt = _scopes != null ? _scopes.TransactionScope.Token : CancellationToken.None;
 
+            // Snapshot candidate OrderIds so pruning/mutations during recovery never skip orders
+            var candidateIds = new List<string>();
             for (var i = 0; i < _orders.Orders.Count; i++)
             {
-                var order = _orders.Orders[i];
-                if (order.Acknowledged || order.State == PurchaseOrderState.Completed ||
-                    order.State == PurchaseOrderState.Cancelled || order.State == PurchaseOrderState.Refunded)
+                var o = _orders.Orders[i];
+                if (o.Acknowledged || o.State == PurchaseOrderState.Completed ||
+                    o.State == PurchaseOrderState.Cancelled || o.State == PurchaseOrderState.Refunded)
                     continue;
-                if (!string.Equals(order.OwnerStorageId, snapshot.Scope.StorageId, StringComparison.Ordinal))
+                if (!string.Equals(o.OwnerStorageId, snapshot.Scope.StorageId, StringComparison.Ordinal))
                     continue;
-
-                var r = await VerifyAndFulfillAsync(order, snapshot, txCt);
-                if (!r.Succeeded && !r.IsPendingRecovery)
-                    return r;
+                candidateIds.Add(o.OrderId);
             }
 
-            _reconciler?.ReconcileAllPending();
-            return OperationResult.Completed();
+            OperationResult? firstFailure = null;
+            for (var i = 0; i < candidateIds.Count; i++)
+            {
+                var order = _orders.Find(candidateIds[i]);
+                if (order == null || order.Acknowledged) continue;
+
+                // Restore receipt token stashed during an earlier mid-checkout account switch
+                var stashKey = (snapshot.Scope.StorageId, order.OrderId);
+                if (string.IsNullOrEmpty(order.StoreToken) && _stashedOwnerTokens.TryGetValue(stashKey, out var stashedToken))
+                {
+                    order.StoreToken = stashedToken;
+                    order.State = PurchaseOrderState.StorePending;
+                    PersistOrder(order);
+                }
+
+                var r = await VerifyAndFulfillAsync(order, snapshot, txCt);
+                if (r.Succeeded)
+                    _stashedOwnerTokens.Remove(stashKey);
+                else if (!r.IsPendingRecovery && !firstFailure.HasValue)
+                    firstFailure = r; // Isolate poison-pill orders: continue recovering remaining orders!
+            }
+
+            var reconcileRes = _reconciler != null ? _reconciler.ReconcileAllPending() : OperationResult.Completed();
+            if (!reconcileRes.Succeeded) return reconcileRes;
+            return firstFailure ?? OperationResult.Completed();
         }
 
         public async UniTask<OperationResult> ProcessRefundRevocationAsync(string entitlementId, OperationId revocationId, CancellationToken ct = default)
@@ -422,7 +513,20 @@ namespace HCGF.Commerce.Purchases
                     : await _bff.VerifyReceiptAsync(order.OwnerStorageId, order.OrderId, order.ProductId, order.StoreToken, txCt);
 
                 if (!verifyRes.Succeeded)
+                {
+                    // Terminal rejection (e.g. forged receipt, refunded/cancelled order) must retire the order so recovery never loops forever
+                    if (verifyRes.Status == HCGF.Kernel.Results.OperationStatus.Rejected && _session.IsCurrent(snapshot))
+                    {
+                        var receiptTag = verifyRes.Receipt;
+                        order.State = string.Equals(receiptTag, "order_refunded", StringComparison.OrdinalIgnoreCase)
+                            ? PurchaseOrderState.Refunded
+                            : PurchaseOrderState.Cancelled;
+                        order.Acknowledged = true;
+                        PersistOrder(order);
+                        _tracer?.Record(opId, "order_terminated", verifyRes.Reason.ToString());
+                    }
                     return verifyRes.WithoutValue();
+                }
 
                 if (!_session.IsCurrent(snapshot))
                     return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
@@ -446,8 +550,11 @@ namespace HCGF.Commerce.Purchases
                     }
                 }
 
-                if (_reconciler != null && grant.LocalRewards != null && grant.LocalRewards.Items.Count > 0)
+                if (grant.LocalRewards != null && grant.LocalRewards.Items.Count > 0)
                 {
+                    if (_reconciler == null)
+                        return OperationResult.Unavailable(ErrorCode.NotReady);
+
                     var st = _reconciler.StageVerifiedLocalRewards(opId, "iap:" + order.ProductId, grant.LocalRewards);
                     if (!st.Succeeded) return st;
                     var rec = _reconciler.ReconcileAllPending();

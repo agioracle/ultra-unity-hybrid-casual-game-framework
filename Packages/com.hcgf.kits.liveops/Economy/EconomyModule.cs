@@ -38,9 +38,16 @@ namespace HCGF.Kit.Economy
 
     public sealed class UniqueItemInstance
     {
-        public string InstanceId { get; set; }
-        public string ItemId { get; set; }
-        public long ExpiresAtUtcMs { get; set; } // 0 = permanent
+        public string InstanceId { get; }
+        public string ItemId { get; }
+        public long ExpiresAtUtcMs { get; } // 0 = permanent
+
+        public UniqueItemInstance(string instanceId, string itemId, long expiresAtUtcMs = 0)
+        {
+            InstanceId = instanceId ?? string.Empty;
+            ItemId = itemId ?? string.Empty;
+            ExpiresAtUtcMs = expiresAtUtcMs;
+        }
     }
 
     public readonly struct EconomyLedgerEntry
@@ -190,6 +197,13 @@ namespace HCGF.Kit.Economy
                 required[c.ItemId] = SafeMath.SaturatingAdd(acc, c.Amount);
             }
 
+            // Auto-sync any offline-regenerating resources before affordability checks
+            foreach (var kv in required)
+            {
+                if (_regenConfigs.ContainsKey(kv.Key))
+                    SyncOfflineRegen(batch, kv.Key, nowUtcMs);
+            }
+
             // Phase 1: All-or-nothing affordability check respecting SpendOrder constraint
             foreach (var kv in required)
             {
@@ -251,7 +265,7 @@ namespace HCGF.Kit.Economy
             if (string.IsNullOrWhiteSpace(instanceId) || string.IsNullOrWhiteSpace(itemId)) return false;
             if (HasUniqueItem(instanceId)) return false;
             batch.MarkDirty(this);
-            _uniqueItems.Add(new UniqueItemInstance { InstanceId = instanceId, ItemId = itemId, ExpiresAtUtcMs = expiresAtUtcMs });
+            _uniqueItems.Add(new UniqueItemInstance(instanceId, itemId, expiresAtUtcMs));
             var entry = new EconomyLedgerEntry(itemId, 1, 0, source ?? "unique_add", opId.IsValid ? opId.Value : instanceId, "v1", nowUtcMs);
             _ledger.Push(in entry);
             return true;
@@ -299,15 +313,19 @@ namespace HCGF.Kit.Economy
             ValidateHotBatch(batch);
             if (!_regenConfigs.TryGetValue(itemId, out var cfg)) return 0;
 
-            batch.MarkDirty(this);
             var cur = GetBalance(itemId);
             if (!_regenAnchorMs.TryGetValue(itemId, out var anchor))
             {
+                batch.MarkDirty(this);
                 _regenAnchorMs[itemId] = nowUtcMs;
                 return 0;
             }
 
             var result = OfflineRegenClock.Compute(cur.Total, cfg.MaxCap, anchor, nowUtcMs, cfg.IntervalMs);
+            if (result.Gained <= 0 && result.NewAnchorUtcMs == anchor)
+                return 0;
+
+            batch.MarkDirty(this);
             _regenAnchorMs[itemId] = result.NewAnchorUtcMs;
             if (result.Gained > 0)
             {
@@ -388,7 +406,7 @@ namespace HCGF.Kit.Economy
                 if (!SaveBinaryIO.TryReadString(p, ref off, out var inst)) break;
                 if (!SaveBinaryIO.TryReadString(p, ref off, out var id)) break;
                 if (!SaveBinaryIO.TryReadInt64(p, ref off, out var exp)) break;
-                _uniqueItems.Add(new UniqueItemInstance { InstanceId = inst, ItemId = id, ExpiresAtUtcMs = exp });
+                _uniqueItems.Add(new UniqueItemInstance(inst, id, exp));
             }
             if (off < p.Length && SaveBinaryIO.TryReadInt32(p, ref off, out var lc) && lc > 0)
             {
@@ -416,66 +434,69 @@ namespace HCGF.Kit.Economy
     }
 
     /// <summary>
-    /// Pure C# Economy Loop Simulator (Ch 12.3) helping designers validate currency faucet/sink curves,
-    /// energy bottlenecks, and paid vs free inflation over N simulated days.
+    /// High-level L1 transactional Economy facade wrapping SaveService + LocalClaimLedger + DualLedgerInventoryModel
+    /// so game features perform idempotent grants, atomic bundle spends, and refund clawbacks in one call.
     /// </summary>
-    public sealed class EconomySimulationParams
+    public sealed class EconomyService
     {
-        public int SimulatedDays { get; set; } = 14;
-        public int LevelsPerDay { get; set; } = 8;
-        public long BaseCoinRewardPerLevel { get; set; } = 120;
-        public long CoinSinkPerUpgrade { get; set; } = 450;
-        public int UpgradesPerDay { get; set; } = 2;
-        public long EnergyCap { get; set; } = 30;
-        public long EnergyCostPerLevel { get; set; } = 5;
-        public long EnergyRegenMinutes { get; set; } = 10;
-    }
+        private readonly ISaveService _save;
+        private readonly DualLedgerInventoryModel _inventory;
+        private readonly ILocalClaimLedger _claims;
+        private readonly IClock _clock;
 
-    public sealed class EconomySimulationReport
-    {
-        public long EndingCoins { get; set; }
-        public long PeakCoins { get; set; }
-        public long MinCoins { get; set; }
-        public int EnergyBottleneckDays { get; set; }
-        public double FaucetToSinkRatio { get; set; }
-    }
-
-    public static class EconomyModelSimulator
-    {
-        public static EconomySimulationReport Run(EconomySimulationParams p)
+        public EconomyService(ISaveService save, DualLedgerInventoryModel inventory, ILocalClaimLedger claims = null, IClock clock = null)
         {
-            if (p == null) p = new EconomySimulationParams();
-            long coins = 0;
-            long peak = 0;
-            long min = 0;
-            long totalFaucet = 0;
-            long totalSink = 0;
-            var bottlenecks = 0;
-            var dailyEnergyBudget = p.EnergyCap + (p.EnergyRegenMinutes > 0 ? (24 * 60) / p.EnergyRegenMinutes : 0);
+            _save = save ?? throw new ArgumentNullException(nameof(save));
+            _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
+            _claims = claims;
+            _clock = clock;
+        }
 
-            for (var day = 1; day <= Math.Max(1, p.SimulatedDays); day++)
+        public DualBalance GetBalance(string itemId) => _inventory.GetBalance(itemId);
+        public long GetTotal(string itemId) => _inventory.GetTotal(itemId);
+
+        public OperationResult GrantIdempotent(string itemId, long amount, bool isPaid, string source, OperationId opId)
+        {
+            if (string.IsNullOrWhiteSpace(itemId) || amount <= 0 || !opId.IsValid)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims != null && _claims.HasClaimed(opId))
+                return OperationResult.Completed(opId.Value);
+
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
-                var neededEnergy = p.LevelsPerDay * p.EnergyCostPerLevel;
-                var playableLevels = p.EnergyCostPerLevel > 0 ? Math.Min(p.LevelsPerDay, (int)(dailyEnergyBudget / p.EnergyCostPerLevel)) : p.LevelsPerDay;
-                if (neededEnergy > dailyEnergyBudget) bottlenecks++;
-
-                var gained = playableLevels * p.BaseCoinRewardPerLevel;
-                var spent = p.UpgradesPerDay * p.CoinSinkPerUpgrade;
-                totalFaucet += gained;
-                totalSink += spent;
-                coins += gained - spent;
-                if (coins > peak) peak = coins;
-                if (coins < min) min = coins;
+                if (_claims != null && !_claims.TryReserveOnce(batch, opId))
+                    return OperationResult.Completed(opId.Value);
+                _inventory.Grant(batch, itemId, amount, isPaid, source, opId, _clock?.UtcNowMilliseconds ?? 0L);
+                return _save.Commit(batch).ToOperationResult(opId.Value);
             }
+        }
 
-            return new EconomySimulationReport
+        public OperationResult TrySpend(IReadOnlyList<ItemAmount> costs, SpendOrder order, string source, OperationId opId)
+        {
+            if (costs == null || costs.Count == 0 || !opId.IsValid)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
-                EndingCoins = coins,
-                PeakCoins = peak,
-                MinCoins = min,
-                EnergyBottleneckDays = bottlenecks,
-                FaucetToSinkRatio = totalSink > 0 ? (double)totalFaucet / totalSink : totalFaucet
-            };
+                if (!_inventory.TrySpendBundle(batch, costs, order, source, opId, _clock?.UtcNowMilliseconds ?? 0L))
+                    return OperationResult.Rejected(ErrorCode.InsufficientBalance);
+                return _save.Commit(batch).ToOperationResult(opId.Value);
+            }
+        }
+
+        public OperationResult<long> ClawbackPaid(string itemId, long amount, string source, OperationId revocationId)
+        {
+            if (string.IsNullOrWhiteSpace(itemId) || amount <= 0 || !revocationId.IsValid)
+                return OperationResult<long>.Rejected(ErrorCode.InvalidArgument);
+
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
+            {
+                var deducted = _inventory.ClawbackPaid(batch, itemId, amount, source, revocationId, _clock?.UtcNowMilliseconds ?? 0L);
+                var commit = _save.Commit(batch);
+                return commit.Succeeded
+                    ? OperationResult<long>.Completed(deducted, revocationId.Value)
+                    : OperationResult<long>.Rejected(commit.Reason, revocationId.Value);
+            }
         }
     }
 
@@ -513,6 +534,7 @@ namespace HCGF.Kit.Economy
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfProvidesCapability(typeof(IRewardFulfillmentPort))]
     [HcgfProvidesCapability(typeof(DualLedgerInventoryModel))]
+    [HcgfProvidesCapability(typeof(EconomyService))]
     internal sealed class EconomyKitInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -540,6 +562,14 @@ namespace HCGF.Kit.Economy
                 var inv = r.Resolve<DualLedgerInventoryModel>();
                 r.TryResolve<IClock>(out var clock);
                 return new EconomyFulfillmentPort(inv, clock);
+            });
+            registrar.RegisterFactory<EconomyService>(r =>
+            {
+                var save = r.Resolve<ISaveService>();
+                var inv = r.Resolve<DualLedgerInventoryModel>();
+                r.TryResolve<ILocalClaimLedger>(out var claims);
+                r.TryResolve<IClock>(out var clock);
+                return new EconomyService(save, inv, claims, clock);
             });
         }
     }

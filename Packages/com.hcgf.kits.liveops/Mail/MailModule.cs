@@ -14,19 +14,20 @@ namespace HCGF.Kit.Mail
 {
     public sealed class MailMessage
     {
-        public string MailId { get; set; }
-        public string Title { get; set; }
-        public string Body { get; set; }
-        public string AttachmentItemId { get; set; }
-        public long AttachmentAmount { get; set; }
-        public long ExpireUtcMs { get; set; }
-        public bool IsRead { get; set; }
-        public bool IsClaimed { get; set; }
+        public string MailId { get; internal set; }
+        public string Title { get; internal set; }
+        public string Body { get; internal set; }
+        public string AttachmentItemId { get; internal set; }
+        public long AttachmentAmount { get; internal set; }
+        public long ExpireUtcMs { get; internal set; }
+        public bool IsRead { get; internal set; }
+        public bool IsClaimed { get; internal set; }
     }
 
     public sealed class MailSaveModel : ISaveableModel
     {
         public const string Key = "hcgf.kit.mail.inbox";
+        public const int MaxInboxMessages = 100;
         private readonly List<MailMessage> _messages = new List<MailMessage>();
 
         public string SaveKey => Key;
@@ -46,8 +47,13 @@ namespace HCGF.Kit.Mail
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
             if (Find(mail.MailId) != null) return false;
-            _messages.Add(mail);
             batch.MarkDirty(this);
+            while (_messages.Count >= MaxInboxMessages)
+            {
+                var evictIdx = _messages.FindIndex(m => m.IsClaimed);
+                _messages.RemoveAt(evictIdx >= 0 ? evictIdx : 0);
+            }
+            _messages.Add(mail);
             return true;
         }
 
@@ -60,9 +66,12 @@ namespace HCGF.Kit.Mail
         public int PruneExpired(ISaveBatch batch, long nowUtcMs)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            var removed = _messages.RemoveAll(m => m.ExpireUtcMs > 0 && nowUtcMs >= m.ExpireUtcMs);
-            if (removed > 0) batch.MarkDirty(this);
-            return removed;
+            var anyExpired = false;
+            for (var i = 0; i < _messages.Count; i++)
+                if (_messages[i].ExpireUtcMs > 0 && nowUtcMs >= _messages[i].ExpireUtcMs) { anyExpired = true; break; }
+            if (!anyExpired) return 0;
+            batch.MarkDirty(this);
+            return _messages.RemoveAll(m => m.ExpireUtcMs > 0 && nowUtcMs >= m.ExpireUtcMs);
         }
 
         public void ResetToDefault() => _messages.Clear();
@@ -130,7 +139,7 @@ namespace HCGF.Kit.Mail
 
         public OperationResult Deliver(string mailId, string title, string body, string attachmentItemId = null, long attachmentAmount = 0, long expireUtcMs = 0)
         {
-            if (string.IsNullOrWhiteSpace(mailId)) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (string.IsNullOrWhiteSpace(mailId) || attachmentAmount < 0) return OperationResult.Rejected(ErrorCode.InvalidArgument);
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 var added = _model.Deliver(batch, new MailMessage
@@ -158,9 +167,9 @@ namespace HCGF.Kit.Mail
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 if (!_claims.TryReserveOnce(batch, opId)) return OperationResult.Completed(opId.Value);
+                _model.MarkDirty(batch);
                 msg.IsRead = true;
                 msg.IsClaimed = true;
-                _model.MarkDirty(batch);
                 if (_optionalFulfillment != null && !string.IsNullOrEmpty(msg.AttachmentItemId) && msg.AttachmentAmount > 0)
                 {
                     var g = _optionalFulfillment.PrepareGrantLocal(

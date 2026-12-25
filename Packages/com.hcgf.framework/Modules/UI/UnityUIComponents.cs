@@ -79,6 +79,7 @@ namespace HCGF.UI
 
         private void Awake() => _rect = GetComponent<RectTransform>();
         private void OnEnable() => Apply();
+        private void OnRectTransformDimensionsChange() => Apply();
 
         public void Apply()
         {
@@ -107,6 +108,13 @@ namespace HCGF.UI
         private void Awake()
         {
             _group = GetComponent<CanvasGroup>();
+            // CanvasGroup.blocksRaycasts only intercepts pointer hits when a Graphic exists on the blocker
+            if (GetComponent<Graphic>() == null)
+            {
+                var img = gameObject.AddComponent<Image>();
+                img.color = Color.clear;
+                img.raycastTarget = true;
+            }
             Sync();
         }
 

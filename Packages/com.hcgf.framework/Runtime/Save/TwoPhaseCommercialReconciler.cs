@@ -51,8 +51,8 @@ namespace HCGF.Runtime.Save
                 }
             }
 
-            _entries.Add(entry);
             commercialBatch.MarkDirty(this);
+            _entries.Add(entry);
         }
 
         public void MarkApplied(ISaveBatch commercialBatch, string operationId)
@@ -64,9 +64,9 @@ namespace HCGF.Runtime.Save
             {
                 if (string.Equals(_entries[i].OperationId, operationId, StringComparison.Ordinal))
                 {
+                    commercialBatch.MarkDirty(this);
                     _entries[i].Applied = true;
                     PruneOldAppliedEntries();
-                    commercialBatch.MarkDirty(this);
                     return;
                 }
             }
@@ -174,14 +174,33 @@ namespace HCGF.Runtime.Save
 
         public OperationResult ReconcileAllPending(Action afterStep2BeforeStep3Hook = null)
         {
+            // Snapshot pending OperationIds first so PruneOldAppliedEntries inside MarkApplied never shifts indices and skips entries.
+            var pendingOpIds = new List<string>();
             for (var i = 0; i < _pending.Entries.Count; i++)
             {
-                var entry = _pending.Entries[i];
-                if (entry.Applied) continue;
+                if (!_pending.Entries[i].Applied)
+                    pendingOpIds.Add(_pending.Entries[i].OperationId);
+            }
+
+            for (var p = 0; p < pendingOpIds.Count; p++)
+            {
+                PendingCommercialLocalGrant entry = null;
+                for (var i = 0; i < _pending.Entries.Count; i++)
+                {
+                    if (string.Equals(_pending.Entries[i].OperationId, pendingOpIds[p], StringComparison.Ordinal))
+                    {
+                        entry = _pending.Entries[i];
+                        break;
+                    }
+                }
+                if (entry == null || entry.Applied) continue;
 
                 var opId = OperationId.Parse(entry.OperationId);
-                if (!_localClaims.HasClaimed(opId) && entry.LocalItems.Count > 0 && _fulfillment != null)
+                if (!_localClaims.HasClaimed(opId) && entry.LocalItems.Count > 0)
                 {
+                    if (_fulfillment == null)
+                        return OperationResult.Unavailable(ErrorCode.NotReady);
+
                     using var hotBatch = _save.BeginBatch(SaveBucket.HotProgress);
                     if (_localClaims.TryReserveOnce(hotBatch, opId))
                     {

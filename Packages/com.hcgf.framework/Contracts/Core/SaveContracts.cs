@@ -171,4 +171,51 @@ namespace HCGF.Contracts.Save
             return true;
         }
     }
+
+    /// <summary>
+    /// Minimal pure-C# IBufferWriter&lt;byte&gt; for ISaveMigrator implementations in zero-runtime Kits.
+    /// </summary>
+    public sealed class SaveByteBufferWriter : IBufferWriter<byte>
+    {
+        private byte[] _buffer;
+        private int _written;
+
+        public SaveByteBufferWriter(int initialCapacity = 128)
+            => _buffer = new byte[Math.Max(32, initialCapacity)];
+
+        public void Advance(int count)
+        {
+            if (count < 0 || _written + count > _buffer.Length)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            _written += count;
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return new Memory<byte>(_buffer, _written, _buffer.Length - _written);
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return new Span<byte>(_buffer, _written, _buffer.Length - _written);
+        }
+
+        public byte[] ToArray()
+        {
+            var copy = new byte[_written];
+            Buffer.BlockCopy(_buffer, 0, copy, 0, _written);
+            return copy;
+        }
+
+        private void EnsureCapacity(int sizeHint)
+        {
+            var need = Math.Max(sizeHint, 1);
+            if (_written + need <= _buffer.Length) return;
+            var next = _buffer.Length;
+            while (next < _written + need) next *= 2;
+            Array.Resize(ref _buffer, next);
+        }
+    }
 }

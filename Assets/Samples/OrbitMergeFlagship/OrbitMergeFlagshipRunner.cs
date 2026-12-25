@@ -2,37 +2,21 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Audio;
-using HCGF.Commerce.Ads;
-using HCGF.Commerce.Cloud;
 using HCGF.Commerce.Purchases;
 using HCGF.Config;
-using HCGF.Contracts.Assets;
-using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
-using HCGF.Contracts.Economy;
 using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
-using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
 using HCGF.Debug;
 using HCGF.Feedback;
-using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
-using HCGF.Kernel.Time;
-using HCGF.Kit.CheckIn;
 using HCGF.Kit.Economy;
-using HCGF.Kit.Grid;
-using HCGF.Kit.Quest;
-using HCGF.Runtime.Diagnostics;
-using HCGF.Runtime.Events;
-using HCGF.Runtime.Lifecycle;
-using HCGF.Runtime.Save;
 using HCGF.UI;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -68,43 +52,27 @@ namespace HCGF.Samples.OrbitMergeFlagship
     }
 
     /// <summary>
-    /// Interactive playable Unity uGUI Flagship Sample injected strictly through OrbitMergeFlagshipLifetimeScope (VContainer DI).
-    /// Exercises Passive MVP UIService, ConfigService, Grid2D merge board, Level Progression & Upgrade,
-    /// CheckIn, Quest, Economy, FrozenQuote Ads, Dual-Protocol IAP, Cloud CAS, Localization, GM Overlay, and Studio Diagnostics.
+    /// Thin Unity uGUI Passive MVP presentation shell delegating all game, economy, liveops, and commercial
+    /// logic to the unified pure-C# OrbitMergeFlagshipSession injected via OrbitMergeFlagshipLifetimeScope.
     /// </summary>
     public sealed class OrbitMergeFlagshipRunner : MonoBehaviour, IOrbitMergeHudView
     {
-        public ManualClock Clock { get; private set; }
-        public StructEventBus EventBus { get; private set; }
-        public LifecycleScopeRegistry Scopes { get; private set; }
-        public PlayerSessionService Session { get; private set; }
-        public ShardedSaveService Save { get; private set; }
-        public EntitlementLedgerModel Entitlements { get; private set; }
-        public DualLedgerInventoryModel Inventory { get; private set; }
-        public RuntimeSimulationFaultSource FaultSource { get; private set; }
-        public CommercialAdService Ads { get; private set; }
-        public CommercialPurchaseService Purchases { get; private set; }
-        public CloudSyncService Cloud { get; private set; }
-        public CheckInService CheckIn { get; private set; }
-        public QuestService Quests { get; private set; }
-        public LocalizationService Localization { get; private set; }
-        public IConfigService Config { get; private set; }
-        public IAssetService Assets { get; private set; }
+        public OrbitMergeFlagshipSession Game { get; private set; }
         public UIService Ui { get; private set; }
-        public RedDotService RedDots { get; private set; }
-        public PopupQueueService Popups { get; private set; }
         public ToastService Toasts { get; private set; }
         public FlyingRewardService FlyingRewards { get; private set; }
         public AudioService Audio { get; private set; }
-        public OperationTracer Tracer { get; private set; }
-        public DebugCommandRegistry GmCommands { get; private set; }
 
-        public Grid2D<int> Board { get; } = new Grid2D<int>(4, 4);
-        public int[] BoardCells { get; } = new int[16];
-        public int BoardScore { get; private set; }
-        public int CurrentLevel { get; private set; } = 1;
-        public int HeroUpgradeLevel { get; private set; } = 1;
-        public string LastStatusMessage { get; private set; } = "Ready";
+        public IConfigService Config => Game?.Config;
+        public RedDotService RedDots => Game?.RedDots;
+        public EntitlementLedgerModel Entitlements => Game?.Entitlements;
+        public DualLedgerInventoryModel Inventory => Game?.Inventory;
+        public LocalizationService Localization => Game?.Localization;
+        public DebugCommandRegistry GmCommands => Game?.GmCommands;
+        public int BoardScore => Game?.BoardScore ?? 0;
+        public int CurrentLevel => Game?.CurrentLevel ?? 1;
+        public int HeroUpgradeLevel => Game?.HeroUpgradeLevel ?? 1;
+        public string LastStatusMessage => Game?.LastStatusMessage ?? "Ready";
         public bool IsInitialized { get; private set; }
         public OrbitMergeHudPresenter HudPresenter { get; private set; }
 
@@ -121,81 +89,30 @@ namespace HCGF.Samples.OrbitMergeFlagship
 
         [Inject]
         public void Construct(
-            ManualClock clock,
-            StructEventBus eventBus,
-            LifecycleScopeRegistry scopes,
-            PlayerSessionService session,
-            ShardedSaveService save,
-            EntitlementLedgerModel entitlements,
-            DualLedgerInventoryModel inventory,
-            RuntimeSimulationFaultSource faultSource,
-            CommercialAdService ads,
-            CommercialPurchaseService purchases,
-            CloudSyncService cloud,
-            CheckInService checkIn,
-            QuestService quests,
-            LocalizationService localization,
-            IConfigService config,
-            IAssetService assets,
+            OrbitMergeFlagshipSession game,
             UIService ui,
-            RedDotService redDots,
-            PopupQueueService popups,
             ToastService toasts,
             FlyingRewardService flyingRewards,
-            AudioService audio,
-            OperationTracer tracer,
-            DebugCommandRegistry gmCommands)
+            AudioService audio)
         {
-            Clock = clock;
-            EventBus = eventBus;
-            Scopes = scopes;
-            Session = session;
-            Save = save;
-            Entitlements = entitlements;
-            Inventory = inventory;
-            FaultSource = faultSource;
-            Ads = ads;
-            Purchases = purchases;
-            Cloud = cloud;
-            CheckIn = checkIn;
-            Quests = quests;
-            Localization = localization;
-            Config = config;
-            Assets = assets;
+            Game = game;
             Ui = ui;
-            RedDots = redDots;
-            Popups = popups;
             Toasts = toasts;
             FlyingRewards = flyingRewards;
             Audio = audio;
-            Tracer = tracer;
-            GmCommands = gmCommands;
         }
 
-        private void Start()
-        {
-            InitializeFlagship();
-        }
+        private void Start() => InitializeFlagship();
 
         public void InitializeFlagship()
         {
-            if (IsInitialized || Save == null) return;
-
-            GmCommands.Register("Flagship", "GrantDebugCoins", () =>
-            {
-                using (var b = Save.BeginBatch(SaveBucket.HotProgress))
-                {
-                    Inventory.Grant(b, "coins", 1000, false, "gm", OperationId.Compose("gm", Guid.NewGuid().ToString("N")), Clock.UtcNowMilliseconds);
-                    Save.Commit(b);
-                }
-                Notify("GM +1000 Coins");
-            });
+            if (IsInitialized || Game == null) return;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            FaultSource.AttachToLiveDiagnosticsBridge();
+            Game.FaultSource.AttachToLiveDiagnosticsBridge();
             HcgfLiveDiagnosticsBridge.QueryOperationTraces = filter =>
             {
-                var recent = Tracer.GetRecent();
+                var recent = Game.Tracer.GetRecent();
                 var list = new List<string>(recent.Count);
                 for (var i = 0; i < recent.Count; i++)
                 {
@@ -209,33 +126,26 @@ namespace HCGF.Samples.OrbitMergeFlagship
             };
             HcgfLiveDiagnosticsBridge.QueryEconomyLedger = () =>
             {
-                var count = Inventory.LedgerCount;
+                var count = Game.Inventory.LedgerCount;
                 var list = new List<string>(count);
                 for (var i = 0; i < count; i++)
                 {
-                    var tx = Inventory.GetLedgerEntry(i);
+                    var tx = Game.Inventory.GetLedgerEntry(i);
                     list.Add($"[{tx.TimestampUtcMs}] {tx.ItemId} free={tx.DeltaFree:+#;-#;0} paid={tx.DeltaPaid:+#;-#;0} src={tx.Source} op={tx.OperationId}");
                 }
                 return list;
             };
 #endif
 
-            // Seed 2 starter merge pieces via Grid2D
-            SetCell(0, 1);
-            SetCell(1, 1);
-            RedDots.SetCount("home/checkin", CheckIn.CanClaimToday() ? 1 : 0);
-
             BuildInteractiveCanvas();
 
-            // Register & open Passive MVP HUD via UIService
             HudPresenter = new OrbitMergeHudPresenter();
             HudPresenter.AttachView(this);
             Ui.RegisterFactory(() => HudPresenter);
             Ui.OpenAsync<OrbitMergeHudPresenter, OrbitMergeHudArgs>(new OrbitMergeHudArgs(LastStatusMessage)).Forget();
 
-            // Run startup commercial crash recovery (Pending quotes + Pending orders)
-            Ads.RecoverPendingQuotes();
-            Purchases.RecoverPendingAsync().Forget();
+            Game.Ads.RecoverPendingQuotes();
+            Game.Purchases.RecoverPendingAsync().Forget();
 
             IsInitialized = true;
             RefreshUi();
@@ -245,169 +155,92 @@ namespace HCGF.Samples.OrbitMergeFlagship
         {
             _redDotSub?.Dispose();
             _langSub?.Dispose();
-            Ads?.Dispose();
             Audio?.Dispose();
-            Popups?.Dispose();
+            Ui?.Dispose();
+            Game?.Dispose();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            FaultSource?.Dispose();
             HcgfLiveDiagnosticsBridge.Reset();
 #endif
         }
 
-        private void SetCell(int idx, int val)
-        {
-            BoardCells[idx] = val;
-            Board.Set(idx % 4, idx / 4, val);
-        }
-
         public bool TryMergeCells(int from, int to)
         {
-            if (from < 0 || from >= 16 || to < 0 || to >= 16 || from == to) return false;
-            if (BoardCells[from] <= 0 || BoardCells[from] != BoardCells[to]) return false;
-            var nextTier = BoardCells[to] + 1;
-            SetCell(to, nextTier);
-            SetCell(from, 0);
-            BoardScore += nextTier * 10 * HeroUpgradeLevel;
-            Quests.AddProgress("merge_1", 1);
-            Audio.PlaySfx("sfx/merge");
-
-            // Check config-driven level completion!
-            var levelTable = Config.Get<FlagshipLevelConfigTable>();
-            var lvlRow = levelTable.GetLevel(CurrentLevel);
-            if (BoardScore >= lvlRow.TargetScore)
-            {
-                var op = OperationId.Compose("lvl", CurrentLevel.ToString(CultureInfo.InvariantCulture));
-                using (var b = Save.BeginBatch(SaveBucket.HotProgress))
-                {
-                    Inventory.Grant(b, "coins", lvlRow.RewardCoins, false, "level_clear:" + CurrentLevel, op, Clock.UtcNowMilliseconds);
-                    Save.Commit(b);
-                }
-                CurrentLevel++;
-                Notify($"Level Clear! +{lvlRow.RewardCoins} Coins -> Lv.{CurrentLevel}");
-                return true;
-            }
-
-            Notify($"Merged -> Tier {nextTier} (Score={BoardScore})");
-            return true;
+            var ok = Game.TryMergeCells(from, to);
+            if (ok) Audio?.PlaySfx("sfx/merge");
+            Notify();
+            return ok;
         }
 
         public OperationResult TryUpgradeHero()
         {
-            var cost = HeroUpgradeLevel * 50L;
-            using (var b = Save.BeginBatch(SaveBucket.HotProgress))
-            {
-                var ok = Inventory.TrySpendBundle(
-                    b,
-                    new[] { new ItemAmount("coins", cost) },
-                    SpendOrder.FreeFirst,
-                    "hero_upgrade:" + HeroUpgradeLevel,
-                    OperationId.Compose("upg", HeroUpgradeLevel.ToString(CultureInfo.InvariantCulture)),
-                    Clock.UtcNowMilliseconds);
-                if (!ok)
-                {
-                    Notify($"Need {cost} Coins to upgrade");
-                    return OperationResult.Rejected(new ErrorCode("insufficient_coins"));
-                }
-                var commit = Save.Commit(b);
-                if (!commit.Succeeded) return commit.ToOperationResult();
-            }
-            HeroUpgradeLevel++;
-            Notify($"Hero upgraded to Lv.{HeroUpgradeLevel}!");
-            return OperationResult.Completed();
+            var res = Game.TryUpgradeHero();
+            Notify();
+            return res;
         }
 
         public void SpawnPiece()
         {
-            for (var i = 0; i < BoardCells.Length; i++)
-            {
-                if (BoardCells[i] == 0)
-                {
-                    SetCell(i, 1);
-                    Notify($"Spawned Tier 1 at cell {i}");
-                    return;
-                }
-            }
-            Notify("Board full!");
+            Game.SpawnPiece();
+            Notify();
         }
 
         public OperationResult TriggerDailyCheckIn()
         {
-            var res = CheckIn.ClaimToday(RewardSpec.Local("coins", 100), OperationId.Compose("ci", "day1"));
-            RedDots.SetCount("home/checkin", CheckIn.CanClaimToday() ? 1 : 0);
+            var res = Game.TriggerDailyCheckIn();
             if (res.Succeeded)
-            {
-                FlyingRewards.PlayBurst(new FlyingRewardSpec(new Vec2(0, 0), new Vec2(0, 260), ColorRgba32.White, 5, "icons/coin"));
-                Notify("Daily Check-In claimed (+100 Coins)");
-            }
-            else Notify("Daily Check-In already claimed today");
+                FlyingRewards?.PlayBurst(new FlyingRewardSpec(new Vec2(0, 0), new Vec2(0, 260), ColorRgba32.White, 5, "icons/coin"));
+            Notify();
             return res;
         }
 
         public OperationResult TriggerClaimQuest()
         {
-            var res = Quests.Claim("merge_1", 1, RewardSpec.Local("coins", 50), OperationId.Compose("q", "merge1"));
-            Notify(res.Succeeded ? "Quest claimed (+50 Coins)" : $"Quest not ready ({res.Reason})");
+            var res = Game.TriggerClaimQuest();
+            Notify();
             return res;
         }
 
         public async UniTask<OperationResult> TriggerRewardedAdAsync()
         {
-            var op = OperationId.Compose("rv", Guid.NewGuid().ToString("N").Substring(0, 8));
-            var res = await Ads.ShowQuotedRewardedAsync("rv_double", op, "coins", 100, 200);
-            Notify(res.Succeeded ? "Rewarded Ad fulfilled (+200 Coins via FrozenQuote)" : $"Rewarded Ad: {res.Status} ({res.Reason})");
+            var res = await Game.TriggerRewardedAdAsync();
+            Notify();
             return res;
         }
 
         public async UniTask<OperationResult> TriggerInterstitialAsync(bool advanceCooldown = false)
         {
-            if (advanceCooldown) Clock.AdvanceMilliseconds(65_000);
-            var trace = Ads.EvaluateInterstitial("level_end", "inter_1");
-            if (!trace.Allowed)
-            {
-                var failedRule = trace.Steps.FirstOrDefault(s => !s.Passed);
-                Notify($"Interstitial suppressed by {failedRule.RuleName} ({failedRule.Detail})");
-                return OperationResult.Rejected(ErrorCode.PolicySuppressed, failedRule.RuleName);
-            }
-            var res = await Ads.TryShowInterstitialAsync("level_end", "inter_1");
-            Notify(res.Succeeded ? "Interstitial shown" : $"Interstitial: {res.Status}");
+            var res = await Game.TriggerInterstitialAsync(advanceCooldown);
+            Notify();
             return res;
         }
 
         public async UniTask<OperationResult> TriggerNoAdsIapAsync()
         {
-            var res = await Purchases.PurchaseAsync("no_ads_pack");
-            Notify(res.Succeeded ? "IAP no_ads_pack purchased (+100 Paid Gems, NoAds Active)" : $"IAP: {res.Status} ({res.Reason})");
+            var res = await Game.TriggerNoAdsIapAsync();
+            Notify();
             return res;
         }
 
         public long TriggerOfflineRegen3Min()
         {
-            using (var b = Save.BeginBatch(SaveBucket.HotProgress))
-            {
-                Inventory.SyncOfflineRegen(b, "energy", Clock.UtcNowMilliseconds);
-                Clock.AdvanceMilliseconds(180_000);
-                var gained = Inventory.SyncOfflineRegen(b, "energy", Clock.UtcNowMilliseconds);
-                Save.Commit(b);
-                Notify($"Offline Regen +3m -> +{gained} Energy (Total={Inventory.GetTotal("energy")})");
-                return gained;
-            }
+            var gained = Game.TriggerOfflineRegen3Min();
+            Notify();
+            return gained;
         }
 
         public async UniTask<OperationResult<long>> TriggerCloudSaveCasAsync()
         {
-            var payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"lv={CurrentLevel};score={BoardScore};coins={Inventory.GetTotal("coins")}"));
-            var res = await Cloud.PushWithCasAsync(payload, CloudConflictStrategy.PreferLocalOverwrite);
-            Notify(res.Succeeded ? $"Cloud CAS synced (v{res.Value})" : $"Cloud CAS failed ({res.Reason})");
+            var res = await Game.TriggerCloudSaveCasAsync();
+            Notify();
             return res;
         }
 
         public void ToggleLanguage()
         {
-            Localization.SetLanguage(Localization.CurrentLanguage == "en" ? "zh-CN" : "en");
-            Notify("Language: " + Localization.CurrentLanguage);
+            Game.ToggleLanguage();
+            Notify();
         }
 
-        // IOrbitMergeHudView implementation
         public void SetVisible(bool visible) { }
         public void DestroyView() { }
 
@@ -417,13 +250,12 @@ namespace HCGF.Samples.OrbitMergeFlagship
             if (_hudLabel != null) _hudLabel.text = stats;
             if (_statusLabel != null) _statusLabel.text = status;
             if (_checkInBadgeLabel != null)
-                _checkInBadgeLabel.text = Localization.Get("checkin") + (checkInBadge ? " [●]" : "");
+                _checkInBadgeLabel.text = Game.Localization.Get("checkin") + (checkInBadge ? " [●]" : "");
         }
 
-        private void Notify(string msg)
+        private void Notify()
         {
-            LastStatusMessage = msg;
-            Toasts?.Show(msg, 1.5f);
+            Toasts?.Show(LastStatusMessage, 1.5f);
             RefreshUi();
         }
 
@@ -505,15 +337,15 @@ namespace HCGF.Samples.OrbitMergeFlagship
             Stretch(flyGo.GetComponent<RectTransform>());
             flyGo.GetComponent<FlyingRewardOverlayView>().Bind(FlyingRewards);
 
-            _redDotSub = RedDots.Subscribe("home", _ => RefreshUi());
-            _langSub = EventBus.Subscribe<LanguageChangedEvent>(_ => RefreshUi());
+            _redDotSub = Game.RedDots.Subscribe("home", _ => RefreshUi());
+            _langSub = Game.EventBus.Subscribe<LanguageChangedEvent>(_ => RefreshUi());
         }
 
         private void OnCellClicked(int idx)
         {
             if (_selectedCell < 0)
             {
-                if (BoardCells[idx] > 0) _selectedCell = idx;
+                if (Game.GetCell(idx) > 0) _selectedCell = idx;
             }
             else if (_selectedCell == idx)
             {
@@ -529,18 +361,19 @@ namespace HCGF.Samples.OrbitMergeFlagship
 
         private void RefreshUi()
         {
-            if (HudPresenter == null || Inventory == null) return;
-            var gems = Inventory.GetBalance("gems");
+            if (HudPresenter == null || Game == null) return;
+            var gems = Game.Inventory.GetBalance("gems");
             var stats = string.Format(CultureInfo.InvariantCulture,
                 "Lv.{0} (Hero Lv.{1}) | Score:{2} | Coins:{3} | PaidGems:{4} | Energy:{5} | NoAds:{6}",
-                CurrentLevel, HeroUpgradeLevel, BoardScore, Inventory.GetTotal("coins"), gems.Paid,
-                Inventory.GetTotal("energy"), Entitlements.HasEntitlement("no_ads") ? "YES" : "NO");
-            HudPresenter.Render(Localization.Get("title"), stats, LastStatusMessage, RedDots.GetCount("home/checkin") > 0);
+                CurrentLevel, HeroUpgradeLevel, BoardScore, Game.Inventory.GetTotal("coins"), gems.Paid,
+                Game.Inventory.GetTotal("energy"), Game.Entitlements.HasEntitlement("no_ads") ? "YES" : "NO");
+            HudPresenter.Render(Game.Localization.Get("title"), stats, LastStatusMessage, Game.RedDots.GetCount("home/checkin") > 0);
 
             for (var i = 0; i < 16; i++)
             {
+                var cell = Game.GetCell(i);
                 if (_cellLabels[i] != null)
-                    _cellLabels[i].text = BoardCells[i] > 0 ? ("T" + BoardCells[i]) : ".";
+                    _cellLabels[i].text = cell > 0 ? ("T" + cell) : ".";
                 if (_cellButtons[i] != null)
                 {
                     var img = _cellButtons[i].GetComponent<Image>();

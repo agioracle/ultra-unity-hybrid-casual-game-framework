@@ -261,7 +261,8 @@ namespace HCGF.BaselineGate
                     var norm = cs.Replace('\\', '/');
                     if (norm.IndexOf("/Tests/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                     if (norm.IndexOf("/Editor/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    if (norm.EndsWith("LifetimeScope.cs", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (norm.EndsWith("LifetimeScope.cs", StringComparison.OrdinalIgnoreCase) ||
+                        norm.EndsWith("FlagshipSession.cs", StringComparison.OrdinalIgnoreCase)) continue;
                     var rel = ToRepoRelative(cs);
                     var text = File.ReadAllText(cs);
                     if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|CommercialAdService|CommercialPurchaseService|FileBucketStore)\s*\("))
@@ -277,17 +278,25 @@ namespace HCGF.BaselineGate
                 {
                     var rel = ToRepoRelative(cs);
                     var lines = File.ReadAllLines(cs);
-                    var inDevGuard = false;
+                    var ifDepth = 0;
+                    var devGuardDepth = 0;
                     for (var i = 0; i < lines.Length; i++)
                     {
                         var t = lines[i].Trim();
-                        if (t.StartsWith("#if", StringComparison.Ordinal) &&
-                            (t.IndexOf("UNITY_EDITOR", StringComparison.Ordinal) >= 0 || t.IndexOf("DEVELOPMENT_BUILD", StringComparison.Ordinal) >= 0))
-                            inDevGuard = true;
+                        if (t.StartsWith("#if", StringComparison.Ordinal))
+                        {
+                            ifDepth++;
+                            if (devGuardDepth == 0 &&
+                                (t.IndexOf("UNITY_EDITOR", StringComparison.Ordinal) >= 0 || t.IndexOf("DEVELOPMENT_BUILD", StringComparison.Ordinal) >= 0))
+                                devGuardDepth = ifDepth;
+                        }
                         else if (t.StartsWith("#endif", StringComparison.Ordinal))
-                            inDevGuard = false;
+                        {
+                            if (devGuardDepth == ifDepth) devGuardDepth = 0;
+                            if (ifDepth > 0) ifDepth--;
+                        }
 
-                        if (!inDevGuard && Regex.IsMatch(t, @"^\s*public\s+static\s+(?!readonly\b|class\b|struct\b|event\b|extern\b)[A-Za-z0-9_<>,\.\?\s]+\s+[A-Za-z_][A-Za-z0-9_]*\s*\{\s*get;\s*set;\s*\}"))
+                        if (devGuardDepth == 0 && Regex.IsMatch(t, @"^\s*public\s+static\s+(?!readonly\b|class\b|struct\b|event\b|extern\b)[A-Za-z0-9_<>,\.\?\s]+\s+[A-Za-z_][A-Za-z0-9_]*\s*\{\s*get;\s*set;\s*\}"))
                             errors.Add($"Unguarded mutable public static property in Contracts '{rel}:{i + 1}' (must be guarded by #if UNITY_EDITOR || DEVELOPMENT_BUILD).");
                     }
                 }

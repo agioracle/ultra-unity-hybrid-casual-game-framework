@@ -53,6 +53,8 @@ namespace HCGF.Studio.Editor
                 AssetDatabase.Refresh();
             }
             GUILayout.FlexibleSpace();
+            EditorGUILayout.LabelField("Upgrade Ver:", GUILayout.Width(76));
+            _upgradeVersion = EditorGUILayout.TextField(_upgradeVersion, GUILayout.Width(68));
             _confirmDataImpact = GUILayout.Toggle(_confirmDataImpact, "Confirm Data Impact (Remove)", EditorStyles.toolbarButton);
             EditorGUILayout.EndHorizontal();
 

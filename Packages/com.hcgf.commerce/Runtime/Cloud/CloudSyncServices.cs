@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Debug;
@@ -6,6 +7,7 @@ using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
+using HCGF.Runtime.Save;
 
 namespace HCGF.Commerce.Cloud
 {
@@ -72,9 +74,16 @@ namespace HCGF.Commerce.Cloud
         private readonly IPlayerSession _session;
         private readonly ISimulationFaultSource _faults;
         private readonly ISaveBucketStore _localStore;
+        private readonly Dictionary<(string ScopeId, SaveBucket Bucket), long> _knownVersions =
+            new Dictionary<(string, SaveBucket), long>();
 
         public DataAuthorityMode Mode { get; set; } = DataAuthorityMode.ModeB_LocalFirstCloudProgress;
-        public long LastKnownServerVersion { get; private set; }
+
+        public long LastKnownServerVersion =>
+            _session.Current.IsReady && _knownVersions.TryGetValue((_session.Current.Scope.StorageId, SaveBucket.HotProgress), out var v) ? v : 0L;
+
+        public long GetKnownVersion(string scopeId, SaveBucket bucket = SaveBucket.HotProgress)
+            => !string.IsNullOrEmpty(scopeId) && _knownVersions.TryGetValue((scopeId, bucket), out var v) ? v : 0L;
 
         public CloudSyncService(
             ICloudSaveTransport transport,
@@ -97,8 +106,10 @@ namespace HCGF.Commerce.Cloud
             if (!_session.Current.IsReady)
                 return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NotReady);
 
-            var res = await _transport.GetLatestAsync(_session.Current.Scope.StorageId, ct);
-            if (res.Succeeded) LastKnownServerVersion = res.Value.Version;
+            var snap = _session.Current;
+            var res = await _transport.GetLatestAsync(snap.Scope.StorageId, ct);
+            if (res.Succeeded && _session.IsCurrent(snap))
+                _knownVersions[(snap.Scope.StorageId, SaveBucket.HotProgress)] = res.Value.Version;
             return res;
         }
 
@@ -131,29 +142,43 @@ namespace HCGF.Commerce.Cloud
             if (!_session.Current.IsReady)
                 return OperationResult<long>.Unavailable(ErrorCode.NotReady);
 
-            var scopeId = _session.Current.Scope.StorageId;
-            var put = await _transport.PutCasAsync(scopeId, LastKnownServerVersion, payloadBase64, ct);
-            if (!put.Succeeded) return OperationResult<long>.Rejected(put.Reason);
+            var snap = _session.Current;
+            var scopeId = snap.Scope.StorageId;
+            var key = (scopeId, bucket);
+            _knownVersions.TryGetValue(key, out var expectedVersion);
+
+            var put = await _transport.PutCasAsync(scopeId, expectedVersion, payloadBase64, ct);
+            if (!put.Succeeded)
+            {
+                return put.Status == OperationStatus.Unavailable
+                    ? OperationResult<long>.Unavailable(put.Reason)
+                    : OperationResult<long>.Rejected(put.Reason);
+            }
+            if (!_session.IsCurrent(snap))
+                return OperationResult<long>.PendingRecovery(ErrorCode.OwnerChanged);
 
             if (put.Value.Succeeded)
             {
-                LastKnownServerVersion = put.Value.NewVersion;
-                return OperationResult<long>.Completed(LastKnownServerVersion);
+                _knownVersions[key] = put.Value.NewVersion;
+                return OperationResult<long>.Completed(put.Value.NewVersion);
             }
 
             if (put.Value.Conflict)
             {
-                LastKnownServerVersion = put.Value.RemoteDocument.Version;
+                var remoteVer = put.Value.RemoteDocument.Version;
+                _knownVersions[key] = remoteVer;
                 if (conflictStrategy == CloudConflictStrategy.PreferLocalOverwrite && Mode != DataAuthorityMode.ModeD_ServerAuthoritative)
                 {
-                    var retry = await _transport.PutCasAsync(scopeId, LastKnownServerVersion, payloadBase64, ct);
+                    var retry = await _transport.PutCasAsync(scopeId, remoteVer, payloadBase64, ct);
+                    if (!_session.IsCurrent(snap))
+                        return OperationResult<long>.PendingRecovery(ErrorCode.OwnerChanged);
                     if (retry.Succeeded && retry.Value.Succeeded)
                     {
-                        LastKnownServerVersion = retry.Value.NewVersion;
-                        return OperationResult<long>.Completed(LastKnownServerVersion);
+                        _knownVersions[key] = retry.Value.NewVersion;
+                        return OperationResult<long>.Completed(retry.Value.NewVersion);
                     }
                 }
-                return OperationResult<long>.Rejected(new ErrorCode("cloud_version_conflict"), LastKnownServerVersion.ToString());
+                return OperationResult<long>.Rejected(new ErrorCode("cloud_version_conflict"), remoteVer.ToString());
             }
 
             return OperationResult<long>.Rejected(ErrorCode.Unknown);
@@ -165,12 +190,12 @@ namespace HCGF.Commerce.Cloud
         /// </summary>
         public async UniTask<OperationResult> MigrateGuestAccountAsync(PlatformScope guestScope, PlatformScope authScope, OperationId migrationId, CancellationToken ct = default)
         {
-            if (!guestScope.IsValid || !authScope.IsValid || !migrationId.IsValid)
+            if (!guestScope.IsValid || !authScope.IsValid || !migrationId.IsValid || guestScope.Equals(authScope))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (!string.Equals(guestScope.PlatformKey, authScope.PlatformKey, StringComparison.Ordinal))
                 return OperationResult.Rejected(ErrorCode.PlatformUnsupported, "cross_platform_migration_forbidden");
 
-            // Step 1: Migrate local player buckets if destination auth scope has no existing local progress
+            // Step 1: Migrate valid highest-sequence local bucket frames if destination auth scope has no existing local progress
             if (_localStore != null)
             {
                 foreach (var bucket in new[] { SaveBucket.HotProgress, SaveBucket.ColdArchive, SaveBucket.CommercialLedger })
@@ -179,15 +204,23 @@ namespace HCGF.Commerce.Cloud
                                      _localStore.ReadSlotBytes(authScope.StorageId, bucket, 1) != null;
                     if (dstHasData) continue;
 
-                    for (var slot = 0; slot <= 1; slot++)
+                    var raw0 = _localStore.ReadSlotBytes(guestScope.StorageId, bucket, 0);
+                    var raw1 = _localStore.ReadSlotBytes(guestScope.StorageId, bucket, 1);
+                    DecodedBucketFrame f0 = default;
+                    DecodedBucketFrame f1 = default;
+                    var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, bucket, out f0);
+                    var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, bucket, out f1);
+
+                    byte[] winningBytes = null;
+                    if (ok0 && ok1) winningBytes = f1.Sequence > f0.Sequence ? raw1 : raw0;
+                    else if (ok0) winningBytes = raw0;
+                    else if (ok1) winningBytes = raw1;
+
+                    if (winningBytes != null)
                     {
-                        var srcBytes = _localStore.ReadSlotBytes(guestScope.StorageId, bucket, slot);
-                        if (srcBytes != null)
-                        {
-                            var wr = _localStore.WriteSlotBytes(authScope.StorageId, bucket, slot, srcBytes);
-                            if (wr != BucketWriteOutcome.Succeeded)
-                                return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
-                        }
+                        var wr = _localStore.WriteSlotBytes(authScope.StorageId, bucket, 0, winningBytes);
+                        if (wr != BucketWriteOutcome.Succeeded)
+                            return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
                     }
                 }
             }

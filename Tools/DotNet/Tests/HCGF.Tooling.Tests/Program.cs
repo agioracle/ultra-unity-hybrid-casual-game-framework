@@ -171,11 +171,13 @@ namespace HCGF.Tooling.Tests
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/package.json");
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/Runtime/HCGF.Adapter.YooAsset.asmdef");
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/Runtime/YooAssetBackend.cs");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/HCGF.Adapter.YooAsset.Bridge.asmdef");
+                CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs");
                 ProjectLockManager.GenerateAndWriteAll(tmp);
 
                 var plan = ModulePlanEngine.PlanSwitchProvider(tmp, "IAssetService", "hcgf.assets.yooasset");
                 Assert(plan.CanApply, "PlanSwitchProvider blocked: " + string.Join("; ", plan.Blockers));
-                Assert(plan.AddedAssemblyRefs.Contains("HCGF.Adapter.YooAsset"), "Expected HCGF.Adapter.YooAsset asmdef ref");
+                Assert(plan.AddedAssemblyRefs.Contains("HCGF.Adapter.YooAsset.Bridge"), "Expected HCGF.Adapter.YooAsset.Bridge asmdef ref");
 
                 var exec = TransactionalPlanExecutor.Apply(tmp, plan, plan.PreviewToken);
                 Assert(exec.Succeeded, "SwitchProvider apply failed: " + exec.Error);

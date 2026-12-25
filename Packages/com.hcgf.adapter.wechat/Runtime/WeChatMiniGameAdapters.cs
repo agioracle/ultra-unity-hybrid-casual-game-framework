@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Commerce;
@@ -17,14 +16,34 @@ namespace HCGF.Adapter.WeChat
 {
     public sealed class WeChatPlatformService : IPlatformService
     {
+        private readonly Func<CancellationToken, UniTask<OperationResult<string>>> _loginBridge;
+        private readonly Func<string, string, CancellationToken, UniTask<OperationResult>> _shareBridge;
+
         public PlatformKind Kind => PlatformKind.WeChatMiniGame;
         public bool IsMiniGame => true;
+
+        public WeChatPlatformService(
+            Func<CancellationToken, UniTask<OperationResult<string>>> loginBridge = null,
+            Func<string, string, CancellationToken, UniTask<OperationResult>> shareBridge = null)
+        {
+            _loginBridge = loginBridge;
+            _shareBridge = shareBridge;
+        }
+
         public SafeAreaRect GetSafeArea() => new SafeAreaRect(0f, 0f, 750f, 1334f);
+
         public UniTask InitializeAsync(CancellationToken ct = default) => UniTask.CompletedTask;
+
         public UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult<string>.Completed("wx_login_code"));
+            => _loginBridge != null
+                ? _loginBridge(ct)
+                : UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady));
+
         public UniTask<OperationResult> ShareAsync(string title, string imageUrl = null, CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed("wx_share"));
+            => _shareBridge != null
+                ? _shareBridge(title, imageUrl, ct)
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+
         public void TriggerGC() => GC.Collect();
         public void SetTargetFrameRate(int fps) { }
     }
@@ -34,15 +53,20 @@ namespace HCGF.Adapter.WeChat
     {
         private readonly bool _isIosMiniGame;
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _midasBridge;
+        private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
 
         public string StoreId => "wechat_midas";
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.OrderPrecreatePushPoll;
         public StorePaymentCapability PaymentCapability => _isIosMiniGame ? StorePaymentCapability.CustomerServiceRedirect : StorePaymentCapability.DirectIap;
 
-        public WeChatMidasPurchaseChannel(bool isIosMiniGame = false, Func<string, string, CancellationToken, UniTask<OperationResult<string>>> midasBridge = null)
+        public WeChatMidasPurchaseChannel(
+            bool isIosMiniGame = false,
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> midasBridge = null,
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null)
         {
             _isIosMiniGame = isIosMiniGame;
             _midasBridge = midasBridge;
+            _ackBridge = ackBridge;
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
@@ -55,7 +79,11 @@ namespace HCGF.Adapter.WeChat
         }
 
         public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default)
-            => UniTask.FromResult(OperationResult.Completed(storeTransactionToken));
+            => _ackBridge != null
+                ? _ackBridge(storeTransactionToken, ct)
+                : (_midasBridge != null
+                    ? UniTask.FromResult(OperationResult.Completed(storeTransactionToken))
+                    : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady)));
     }
 
     /// <summary>Calls HcgfSyncStorage.jslib (hostKind=0 for wx) on WebGL MiniGame with WASM heap cleanup.</summary>

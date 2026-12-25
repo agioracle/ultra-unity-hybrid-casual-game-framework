@@ -10,9 +10,20 @@ import (
 	"github.com/hcgf/hcgf-bff/internal/store"
 )
 
+// IdentityVerifier validates a platform auth credential (WeChat code2session, Apple/Google ID token, etc.)
+// and returns the authoritative player scopeId.
+type IdentityVerifier func(scopeID, credential string) (string, error)
+
+type RouterConfig struct {
+	WebhookSecret        string
+	AllowInsecureDevAuth bool
+	IdentityVerifier     IdentityVerifier
+}
+
 func verifySecret(provided, expected string) bool {
-	if expected == "" {
-		return true
+	// Fail CLOSED when secret is unconfigured!
+	if expected == "" || provided == "" {
+		return false
 	}
 	if len(provided) != len(expected) {
 		return false
@@ -20,7 +31,29 @@ func verifySecret(provided, expected string) bool {
 	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
+func mapStoreErr(err error) int {
+	switch {
+	case errors.Is(err, store.ErrInvalidArgument):
+		return http.StatusBadRequest
+	case errors.Is(err, store.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, store.ErrDuplicateReceipt), errors.Is(err, store.ErrGuestMigrated), errors.Is(err, store.ErrVersionConflict):
+		return http.StatusConflict
+	case errors.Is(err, store.ErrCrossPlatform), errors.Is(err, store.ErrVerificationFailed):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
 func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
+	return NewRouterWithConfig(st, RouterConfig{
+		WebhookSecret:        webhookSecret,
+		AllowInsecureDevAuth: true,
+	})
+}
+
+func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -30,23 +63,41 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 	})
 
 	r.POST("/v1/auth/session", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
-			ScopeID string `json:"scopeId"`
+			ScopeID    string `json:"scopeId"`
+			Credential string `json:"credential"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
 			return
 		}
-		tok, err := st.IssueSession(req.ScopeID)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		resolvedScope := req.ScopeID
+		if cfg.IdentityVerifier != nil {
+			verified, err := cfg.IdentityVerifier(req.ScopeID, req.Credential)
+			if err != nil {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "identity_verification_failed"})
+				return
+			}
+			resolvedScope = verified
+		} else if !cfg.AllowInsecureDevAuth {
+			c.JSON(http.StatusNotImplemented, gin.H{"error": "identity_verifier_required"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"token": tok, "scopeId": req.ScopeID})
+		tok, err := st.IssueSession(resolvedScope)
+		if err != nil {
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"token": tok, "scopeId": resolvedScope})
 	})
 
 	auth := func(c *gin.Context) (string, bool) {
 		hdr := c.GetHeader("Authorization")
+		if !strings.HasPrefix(hdr, "Bearer ") {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return "", false
+		}
 		tok := strings.TrimPrefix(hdr, "Bearer ")
 		scope, ok := st.ResolveSession(tok)
 		if !ok {
@@ -74,6 +125,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 		if !ok {
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20) // 2 MB cap
 		var req struct {
 			ExpectedVersion int64  `json:"expectedVersion"`
 			PayloadBase64   string `json:"payloadBase64"`
@@ -88,7 +140,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 			return
 		}
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, rec)
@@ -96,11 +148,21 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 	r.PUT("/v1/save", putSaveHandler)
 	r.POST("/v1/save", putSaveHandler)
 
+	r.GET("/v1/wallet/:itemId", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		itemID := c.Param("itemId")
+		c.JSON(http.StatusOK, gin.H{"scopeId": scope, "itemId": itemID, "balance": st.GetWalletBalance(scope, itemID)})
+	})
+
 	r.POST("/v1/account/migrate-guest", func(c *gin.Context) {
 		toScope, ok := auth(c)
 		if !ok {
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
 			FromGuestScopeID string `json:"fromGuestScopeId"`
 			MigrationID      string `json:"migrationId"`
@@ -110,13 +172,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 			return
 		}
 		if err := st.MigrateGuest(req.FromGuestScopeID, toScope, req.MigrationID); err != nil {
-			status := http.StatusBadRequest
-			if errors.Is(err, store.ErrCrossPlatform) {
-				status = http.StatusForbidden
-			} else if errors.Is(err, store.ErrGuestMigrated) {
-				status = http.StatusConflict
-			}
-			c.JSON(status, gin.H{"error": err.Error()})
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "migrated", "migrationId": req.MigrationID})
@@ -128,18 +184,20 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 		if !ok {
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10)
 		var req struct {
-			StoreID      string `json:"storeId"`
-			ProductID    string `json:"productId"`
-			ReceiptToken string `json:"receiptToken"`
+			StoreID       string `json:"storeId"`
+			ClientOrderID string `json:"clientOrderId"`
+			ProductID     string `json:"productId"`
+			ReceiptToken  string `json:"receiptToken"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
 			return
 		}
-		ord, err := st.VerifyReceiptFamilyA(scope, req.StoreID, req.ProductID, req.ReceiptToken)
+		ord, err := st.VerifyReceiptFamilyA(scope, req.StoreID, req.ClientOrderID, req.ProductID, req.ReceiptToken)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, ord)
@@ -151,6 +209,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 		if !ok {
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
 			StoreID   string `json:"storeId"`
 			ProductID string `json:"productId"`
@@ -161,17 +220,18 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 		}
 		ord, err := st.PrecreateOrderFamilyB(scope, req.StoreID, req.ProductID)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, ord)
 	})
 
 	r.POST("/v1/iap/webhook/push", func(c *gin.Context) {
-		if !verifySecret(c.GetHeader("X-Webhook-Secret"), webhookSecret) {
+		if !verifySecret(c.GetHeader("X-Webhook-Secret"), cfg.WebhookSecret) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "invalid_webhook_secret"})
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
 			OrderID string `json:"orderId"`
 		}
@@ -181,7 +241,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 		}
 		ord, err := st.ConfirmOrderPushFamilyB(req.OrderID)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, ord)
@@ -202,10 +262,11 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 
 	// Server-to-server / admin refund revocation endpoint (protected by constant-time webhook secret)
 	r.POST("/v1/iap/refund", func(c *gin.Context) {
-		if !verifySecret(c.GetHeader("X-Webhook-Secret"), webhookSecret) {
+		if !verifySecret(c.GetHeader("X-Webhook-Secret"), cfg.WebhookSecret) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "invalid_webhook_secret"})
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
 			ScopeID      string `json:"scopeId"`
 			OrderID      string `json:"orderId"`
@@ -225,7 +286,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 		}
 		newlyRevoked, err := st.ProcessRefund(scope, req.OrderID, req.RevocationID)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "refunded", "newlyRevoked": newlyRevoked})

@@ -37,6 +37,6 @@
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Debug/*.cs" Link="Modules/Debug/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Tools/ToolingCore/**/*.cs" Link="ToolingCore/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../../Verification/Consumers/**/*.cs" Link="Consumers/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../../../../Samples/OrbitMergeFlagship/*.cs" Link="Samples/OrbitMergeFlagship/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Assets/Samples/OrbitMergeFlagship/Core/*.cs" Link="Samples/OrbitMergeFlagship/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -47,22 +47,31 @@ namespace HCGF.Commerce
                 r.TryResolve<IEventBus>(out var bus);
                 r.TryResolve<IRemoteConfigService>(out var rc);
                 r.TryResolve<IOperationTracer>(out var tracer);
+                r.TryResolve<AdPolicyConfig>(out var policyCfg);
                 r.TryResolve<IRewardFulfillmentPort>(out var fulfill);
                 r.TryResolve<IEnumerable<IAttributionProvider>>(out var attrs);
                 r.TryResolve<ISimulationFaultSource>(out var faults);
                 r.TryResolve<AdPolicyStateModel>(out var state);
                 r.TryResolve<LifecycleScopeRegistry>(out var scopes);
-                return new CommercialAdService(prov, save, claims, quotes, ent, consent, clock, bus, rc, tracer, null, fulfill, attrs, faults, state, scopes);
+                r.TryResolve<IPlayerSession>(out var session);
+                return new CommercialAdService(prov, save, claims, quotes, ent, consent, clock, bus, rc, tracer, policyCfg, fulfill, attrs, faults, state, scopes, session);
             });
             registrar.RegisterFactory<IAdService>(r => r.Resolve<CommercialAdService>());
             registrar.RegisterFactory<ICommercialAdService>(r => r.Resolve<CommercialAdService>());
+            registrar.RegisterFactory<MonetizationOpportunityOrchestrator>(r =>
+            {
+                var eval = r.Resolve<MonetizationOpportunityEvaluator>();
+                r.TryResolve<ICommercialAdService>(out var ads);
+                r.TryResolve<IPurchaseService>(out var purchases);
+                return new MonetizationOpportunityOrchestrator(eval, ads, purchases);
+            });
         }
     }
 
     [HcgfModule(Id = "hcgf.commerce.iap", DisplayName = "HCGF Dual-Protocol IAP", Order = 120, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Commerce)]
     [HcgfModuleSave(EntitlementLedgerModel.Key, 1)]
-    [HcgfModuleSave(PendingOrderLedgerModel.Key, 1)]
+    [HcgfModuleSave(PendingOrderLedgerModel.Key, 2)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(IPlayerSession))]
     [HcgfRequiresCapability(typeof(IPurchaseChannel))]
@@ -74,6 +83,7 @@ namespace HCGF.Commerce
         {
             registrar.RegisterSingletonAsSelfAnd<EntitlementLedgerModel, ISaveableModel>();
             registrar.RegisterSingletonAsSelfAnd<PendingOrderLedgerModel, ISaveableModel>();
+            registrar.RegisterSingleton<PendingOrderV1ToV2Migrator, ISaveMigrator>();
             registrar.RegisterFactory<CommercialPurchaseService>(r =>
             {
                 var channel = r.Resolve<IPurchaseChannel>();

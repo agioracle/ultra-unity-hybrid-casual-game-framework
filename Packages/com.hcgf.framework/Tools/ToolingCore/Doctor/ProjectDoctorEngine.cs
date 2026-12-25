@@ -107,8 +107,8 @@ namespace HCGF.Tooling.Core.Doctor
             var coreAsm = Path.Combine(root, "Assets/Game/Core/Game.Core.asmdef");
             if (File.Exists(coreAsm))
             {
-                var txt = File.ReadAllText(coreAsm);
-                if (txt.IndexOf("\"noEngineReferences\": true", StringComparison.OrdinalIgnoreCase) < 0)
+                var obj = ToolingJson.ParseObject(File.ReadAllText(coreAsm));
+                if (!ToolingJson.GetBool(obj, "noEngineReferences", false))
                 {
                     issues++;
                     Add(r, "Architecture", DoctorSeverity.Error, "Assets/Game/Core/Game.Core.asmdef",
@@ -130,9 +130,9 @@ namespace HCGF.Tooling.Core.Doctor
                 if (!Directory.Exists(pkgDir)) continue;
                 foreach (var asmPath in Directory.GetFiles(pkgDir, "HCGF.Kit.*.asmdef", SearchOption.AllDirectories))
                 {
-                    var txt = File.ReadAllText(asmPath);
+                    var obj = ToolingJson.ParseObject(File.ReadAllText(asmPath));
                     var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(root, asmPath));
-                    if (txt.IndexOf("\"autoReferenced\": false", StringComparison.OrdinalIgnoreCase) < 0)
+                    if (ToolingJson.GetBool(obj, "autoReferenced", true))
                     {
                         issues++;
                         Add(r, "Architecture", DoctorSeverity.Error, rel,
@@ -140,7 +140,7 @@ namespace HCGF.Tooling.Core.Doctor
                             "Implicitly pulls optional kits into every assembly.",
                             "Set \"autoReferenced\": false.");
                     }
-                    if (txt.IndexOf("\"noEngineReferences\": true", StringComparison.OrdinalIgnoreCase) < 0)
+                    if (!ToolingJson.GetBool(obj, "noEngineReferences", false))
                     {
                         issues++;
                         Add(r, "Architecture", DoctorSeverity.Error, rel,
@@ -148,7 +148,7 @@ namespace HCGF.Tooling.Core.Doctor
                             "Couples pure kit logic to UnityEngine.",
                             "Set \"noEngineReferences\": true.");
                     }
-                    var refs = ModuleCatalogDiscovery.ParseJsonStringArray(txt, "references");
+                    var refs = ToolingJson.GetStringArray(obj, "references");
                     var kitCoupling = refs.FirstOrDefault(x => x.StartsWith("HCGF.Kit.", StringComparison.Ordinal));
                     if (!string.IsNullOrEmpty(kitCoupling))
                     {
@@ -322,22 +322,44 @@ namespace HCGF.Tooling.Core.Doctor
         private static void Check8_CommercialReadiness(string root, ProjectDoctorReport r, bool releaseMode)
         {
             var catalog = ModuleCatalogDiscovery.Discover(root);
-            var simSelected = catalog.SelectedProvidersByContract
-                .Where(kv => catalog.Providers.Any(p => p.ProviderId == kv.Value && p.Kind == "DevelopmentSimulation"))
-                .ToList();
-            if (simSelected.Count > 0)
+            var sev = releaseMode ? DoctorSeverity.Error : DoctorSeverity.Warning;
+            var hits = 0;
+
+            // 1. Explicitly selected DevelopmentSimulation providers
+            foreach (var kv in catalog.SelectedProvidersByContract)
             {
-                var sev = releaseMode ? DoctorSeverity.Error : DoctorSeverity.Warning;
-                foreach (var s in simSelected)
+                if (catalog.Providers.Any(p => p.ProviderId == kv.Value && p.Kind == "DevelopmentSimulation"))
+                {
+                    hits++;
                     Add(r, "CommercialReadiness", sev, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs",
-                        $"DevelopmentSimulation provider '{s.Value}' selected for '{s.Key}'.",
+                        $"DevelopmentSimulation provider '{kv.Value}' selected for '{kv.Key}'.",
                         "Release builds will fail with HCGF003.",
                         "Switch to a Production provider before shipping.");
+                }
             }
-            else
+
+            // 2. Implicit/auto-selected DevelopmentSimulation providers in active BootstrapAssemblyRefs without a Production provider
+            var activeRequiredCaps = new HashSet<string>(
+                catalog.Modules.Where(m => m.State == "Registered").SelectMany(m => m.Requires.Select(ModuleCatalogDiscovery.ShortTypeName)),
+                StringComparer.Ordinal);
+            foreach (var cap in activeRequiredCaps)
             {
-                Pass(r, "CommercialReadiness", "Assets/Game/Bootstrap/", "Zero DevelopmentSimulation providers selected in CompositionSelection.");
+                if (catalog.SelectedProvidersByContract.ContainsKey(cap)) continue;
+                var candidates = catalog.Providers.Where(p => p.ContractName == cap && catalog.BootstrapAssemblyRefs.Contains(p.AssemblyName)).ToList();
+                var hasProd = candidates.Any(p => p.Kind == "Production");
+                var devSim = candidates.FirstOrDefault(p => p.Kind == "DevelopmentSimulation");
+                if (!hasProd && devSim != null)
+                {
+                    hits++;
+                    Add(r, "CommercialReadiness", sev, devSim.SourcePath,
+                        $"Required capability '{cap}' only has DevelopmentSimulation provider '{devSim.ProviderId}' active.",
+                        "Release builds will fail with HCGF006 (no Production provider).",
+                        $"Install and select a Production provider for '{cap}' before shipping.");
+                }
             }
+
+            if (hits == 0)
+                Pass(r, "CommercialReadiness", "Assets/Game/Bootstrap/", "Zero DevelopmentSimulation providers active without Production replacement.");
         }
 
         private static void Check9_UIRegistration(string root, ProjectDoctorReport r)

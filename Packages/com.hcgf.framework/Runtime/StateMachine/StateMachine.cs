@@ -46,8 +46,14 @@ namespace HCGF.Runtime.StateMachine
             }
 
             ExecuteTransition(targetId);
+            var hops = 0;
             while (_hasDeferred)
             {
+                if (++hops > 16)
+                {
+                    _hasDeferred = false;
+                    throw new InvalidOperationException("StateMachine exceeded max re-entrant transition depth (16); cycle detected.");
+                }
                 var next = _deferredTarget;
                 _hasDeferred = false;
                 ExecuteTransition(next);
@@ -74,6 +80,11 @@ namespace HCGF.Runtime.StateMachine
                 _hasCurrent = true;
                 TransitionCount++;
                 _current.OnEnter(_context);
+            }
+            catch
+            {
+                _hasDeferred = false;
+                throw;
             }
             finally
             {

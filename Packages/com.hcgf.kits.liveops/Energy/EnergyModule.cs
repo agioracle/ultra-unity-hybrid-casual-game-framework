@@ -25,11 +25,11 @@ namespace HCGF.Kit.Energy
         public void Set(ISaveBatch batch, int current, int max, long lastRegenUtcMs, long unlimitedUntilUtcMs)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
+            batch.MarkDirty(this);
             Current = current < 0 ? 0 : current;
             Max = max < 1 ? 1 : max;
             LastRegenUtcMs = lastRegenUtcMs;
             UnlimitedUntilUtcMs = unlimitedUntilUtcMs;
-            batch.MarkDirty(this);
         }
 
         public void ResetToDefault() { Current = 5; Max = 5; LastRegenUtcMs = 0; UnlimitedUntilUtcMs = 0; }
@@ -97,7 +97,8 @@ namespace HCGF.Kit.Energy
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 var cur = initialEnergy >= 0 ? initialEnergy : _model.Current;
-                _model.Set(batch, cur, maxEnergy, now, _model.UnlimitedUntilUtcMs);
+                var anchor = _model.LastRegenUtcMs > 0 ? _model.LastRegenUtcMs : now;
+                _model.Set(batch, cur, maxEnergy, anchor, _model.UnlimitedUntilUtcMs);
                 return _save.Commit(batch).ToOperationResult();
             }
         }
@@ -149,18 +150,11 @@ namespace HCGF.Kit.Energy
 
         private (int Current, long AnchorMs) ComputeRegenerated(long nowMs)
         {
-            var cur = _model.Current;
             var anchor = _model.LastRegenUtcMs <= 0 ? nowMs : _model.LastRegenUtcMs;
-            if (cur >= _model.Max || RegenIntervalMs <= 0 || nowMs <= anchor)
-                return (cur, anchor);
-
-            var ticks = (nowMs - anchor) / RegenIntervalMs;
-            if (ticks <= 0) return (cur, anchor);
-
-            var added = (int)Math.Min(ticks, _model.Max - cur);
-            var next = cur + added;
-            var nextAnchor = next >= _model.Max ? nowMs : anchor + (added * RegenIntervalMs);
-            return (next, nextAnchor);
+            if (RegenIntervalMs <= 0) return (_model.Current, anchor);
+            var res = OfflineRegenClock.Compute(_model.Current, _model.Max, anchor, nowMs, RegenIntervalMs);
+            var next = (int)Math.Min(int.MaxValue, _model.Current + res.Gained);
+            return (next, res.NewAnchorUtcMs);
         }
     }
 

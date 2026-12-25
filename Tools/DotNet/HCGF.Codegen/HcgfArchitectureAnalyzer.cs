@@ -46,7 +46,8 @@ namespace HCGF.Codegen
                 var isPure = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || asmName == "Game.Core" ||
                              asmName == "HCGF.Tooling.Core" || asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal);
                 var isGameCore = asmName == "Game.Core";
-                var forbidVContainer = asmName == "HCGF.Contracts" || asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) || asmName.Contains(".Kit.");
+                var forbidVContainer = asmName == "HCGF.Contracts" || asmName == "Game.Features" ||
+                                       asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) || asmName.Contains(".Kit.");
                 var isFeatures = asmName == "Game.Features";
                 var isBusiness = isFeatures || isGameCore;
                 var isEditorOrToolOrTest =
@@ -127,6 +128,7 @@ namespace HCGF.Codegen
                             var callerFeature = ExtractFeatureName(nodeCtx.ContainingSymbol?.ContainingNamespace?.ToDisplayString());
                             var targetFeature = ExtractFeatureName(ns);
                             if (callerFeature != null && targetFeature != null &&
+                                !string.Equals(targetFeature, "Shared", StringComparison.Ordinal) &&
                                 !string.Equals(callerFeature, targetFeature, StringComparison.Ordinal) &&
                                 !ns.EndsWith(".Contracts", StringComparison.Ordinal))
                             {
@@ -160,8 +162,11 @@ namespace HCGF.Codegen
                             var propFull = $"{typeFull}.{propSym.Name}";
                             if (propFull == "System.DateTime.Now" ||
                                 propFull == "System.DateTime.UtcNow" ||
+                                propFull == "System.DateTime.Today" ||
                                 propFull == "System.DateTimeOffset.Now" ||
-                                propFull == "System.DateTimeOffset.UtcNow")
+                                propFull == "System.DateTimeOffset.UtcNow" ||
+                                propFull == "System.Environment.TickCount" ||
+                                propFull == "System.Environment.TickCount64")
                             {
                                 nodeCtx.ReportDiagnostic(Diagnostic.Create(
                                     DiagnosticDescriptors.WallClockInPureCoreForbidden,
@@ -179,7 +184,7 @@ namespace HCGF.Codegen
                                 asmName,
                                 typeFull));
                         }
-                    }, SyntaxKind.IdentifierName);
+                    }, SyntaxKind.IdentifierName, SyntaxKind.GenericName);
                 }
 
                 if (isBusiness)

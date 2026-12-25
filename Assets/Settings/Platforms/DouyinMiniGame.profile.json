@@ -12,6 +12,7 @@
   "buildSettings": { "scriptingBackend": "IL2CPP_WASM", "stripEngineCode": true, "compression": "Brotli" },
   "releaseValidators": ["NoDevSimProviders", "StorageUnder10Mb", "MainPkgUnder4Mb"],
   "protectedPlatformFiles": [
+    "Packages/manifest.json",
     "game.json",
     "project.config.json",
     "Assets/ByteGame"

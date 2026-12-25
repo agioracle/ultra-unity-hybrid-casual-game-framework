@@ -22,16 +22,31 @@ namespace HCGF.Kernel.Math
 
         public static bool TryMul(long a, long b, out long result)
         {
-            try
+            if (a == 0 || b == 0) { result = 0; return true; }
+            if (a > 0)
             {
-                result = checked(a * b);
-                return true;
+                if (b > 0)
+                {
+                    if (a > long.MaxValue / b) { result = 0; return false; }
+                }
+                else
+                {
+                    if (b < long.MinValue / a) { result = 0; return false; }
+                }
             }
-            catch (OverflowException)
+            else
             {
-                result = 0;
-                return false;
+                if (b > 0)
+                {
+                    if (a < long.MinValue / b) { result = 0; return false; }
+                }
+                else
+                {
+                    if (a == long.MinValue || b == long.MinValue || -a > long.MaxValue / -b) { result = 0; return false; }
+                }
             }
+            result = a * b;
+            return true;
         }
 
         public static long SaturatingAdd(long a, long b)

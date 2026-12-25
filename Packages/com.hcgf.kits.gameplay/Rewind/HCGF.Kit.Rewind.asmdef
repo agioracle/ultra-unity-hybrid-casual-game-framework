@@ -1,9 +1,7 @@
 {
   "name": "HCGF.Kit.Rewind",
   "rootNamespace": "HCGF.Kit.Rewind",
-  "references": [
-    "HCGF.Kernel"
-  ],
+  "references": [],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

@@ -26,8 +26,8 @@ namespace HCGF.Kit.BattlePass
         public void Update(ISaveBatch batch, int season, int points, long freeMask, long premMask, bool prem)
         {
             if (batch.Bucket != SaveBucket.HotProgress) throw new InvalidOperationException("HotProgress required.");
-            SeasonId = season; Points = points; FreeClaimMask = freeMask; PremiumClaimMask = premMask; PremiumUnlocked = prem;
             batch.MarkDirty(this);
+            SeasonId = season; Points = points; FreeClaimMask = freeMask; PremiumClaimMask = premMask; PremiumUnlocked = prem;
         }
 
         public void ResetToDefault() { SeasonId = 1; Points = 0; FreeClaimMask = 0; PremiumClaimMask = 0; PremiumUnlocked = false; }
@@ -89,9 +89,10 @@ namespace HCGF.Kit.BattlePass
         public OperationResult AddPoints(int delta)
         {
             if (delta <= 0) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            var nextPoints = (int)Math.Min(int.MaxValue, (long)_model.Points + delta);
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
-                _model.Update(batch, _model.SeasonId, _model.Points + delta, _model.FreeClaimMask, _model.PremiumClaimMask, _model.PremiumUnlocked);
+                _model.Update(batch, _model.SeasonId, nextPoints, _model.FreeClaimMask, _model.PremiumClaimMask, _model.PremiumUnlocked);
                 return _save.Commit(batch).ToOperationResult();
             }
         }
@@ -120,6 +121,7 @@ namespace HCGF.Kit.BattlePass
         public OperationResult ClaimTier(int tier, bool premiumTrack, RewardSpec reward, OperationId opId)
         {
             if (tier < 1 || tier > 60 || !opId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims.HasClaimed(opId)) return OperationResult.Completed(opId.Value);
             if (tier > CurrentTier) return OperationResult.Rejected(new ErrorCode("tier_locked"));
             if (premiumTrack && !_model.PremiumUnlocked) return OperationResult.Rejected(new ErrorCode("premium_required"));
 

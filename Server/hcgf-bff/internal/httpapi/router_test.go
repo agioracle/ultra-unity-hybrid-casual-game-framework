@@ -280,3 +280,79 @@ func TestSQLitePersistenceAcrossRestart(t *testing.T) {
 		t.Fatalf("sqlite refund revocation/clawback failed: %d %s wallet=%d", ref.Code, ref.Body.String(), st2.GetWalletBalance(scope, "gems"))
 	}
 }
+
+func TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachine_And_MigrationGuards(t *testing.T) {
+	st := store.NewMemoryStore()
+	defer func() { _ = st.Close() }()
+
+	// 1. Empty webhook secret MUST fail closed (403)
+	rNoSecret := NewRouterWithConfig(st, RouterConfig{WebhookSecret: "", AllowInsecureDevAuth: false})
+	if res := doJSON(t, rNoSecret, "POST", "/v1/auth/session", "", map[string]string{"scopeId": "g1|app|p1"}); res.Code != http.StatusNotImplemented {
+		t.Fatalf("expected 501 when AllowInsecureDevAuth=false and no IdentityVerifier, got %d", res.Code)
+	}
+	if res := doJSON(t, rNoSecret, "POST", "/v1/iap/webhook/push", "", map[string]any{"orderId": "ordB_x"}); res.Code != http.StatusForbidden {
+		t.Fatalf("empty webhook secret must fail closed with 403, got %d", res.Code)
+	}
+
+	// 2. Cross-account receipt replay MUST return 409 Conflict
+	r := NewRouter(st, "prod_secret")
+	tokA := issueToken(t, r, "com.studio.g1__app__playerA")
+	tokB := issueToken(t, r, "com.studio.g1__app__playerB")
+
+	resA := doJSON(t, r, "POST", "/v1/iap/verify-receipt", tokA, map[string]any{
+		"storeId": "apple", "clientOrderId": "cli_1", "productId": "no_ads_pack", "receiptToken": "shared_rcpt_999",
+	})
+	if resA.Code != http.StatusOK {
+		t.Fatalf("playerA verify failed: %d", resA.Code)
+	}
+	var ordA store.OrderRecord
+	_ = json.Unmarshal(resA.Body.Bytes(), &ordA)
+	if ordA.ClientOrderID != "cli_1" {
+		t.Fatalf("clientOrderId not persisted: %+v", ordA)
+	}
+
+	resB := doJSON(t, r, "POST", "/v1/iap/verify-receipt", tokB, map[string]any{
+		"storeId": "apple", "productId": "no_ads_pack", "receiptToken": "shared_rcpt_999",
+	})
+	if resB.Code != http.StatusConflict {
+		t.Fatalf("cross-account receipt replay MUST return 409 Conflict, got %d %s", resB.Code, resB.Body.String())
+	}
+
+	// 3. Refund state-machine: PENDING order refund cancels without clawback; double refund with new revocationId does NOT double-clawback
+	pre := doJSON(t, r, "POST", "/v1/iap/precreate", tokA, map[string]any{"storeId": "wechat_midas", "productId": "gems_500"})
+	var ordPending store.OrderRecord
+	_ = json.Unmarshal(pre.Body.Bytes(), &ordPending)
+	refPend := doJSON(t, r, "POST", "/v1/iap/refund", tokA, map[string]any{"orderId": ordPending.OrderID, "revocationId": "rev_pend"}, [2]string{"X-Webhook-Secret", "prod_secret"})
+	if refPend.Code != http.StatusOK || st.GetWalletBalance("com.studio.g1__app__playerA", "gems") != 100 {
+		t.Fatalf("refunding PENDING order must NOT claw back existing 100 gems, wallet=%d", st.GetWalletBalance("com.studio.g1__app__playerA", "gems"))
+	}
+
+	// Give playerA another paid order (500 gems -> total 600), then refund ordA TWICE with DIFFERENT revocationIds -> must deduct 100 only ONCE (500 left)!
+	_ = doJSON(t, r, "POST", "/v1/iap/verify-receipt", tokA, map[string]any{"storeId": "apple", "productId": "gems_500", "receiptToken": "rcpt_500"})
+	_ = doJSON(t, r, "POST", "/v1/iap/refund", tokA, map[string]any{"orderId": ordA.OrderID, "revocationId": "rev_first"}, [2]string{"X-Webhook-Secret", "prod_secret"})
+	_ = doJSON(t, r, "POST", "/v1/iap/refund", tokA, map[string]any{"orderId": ordA.OrderID, "revocationId": "rev_second_different_id"}, [2]string{"X-Webhook-Secret", "prod_secret"})
+	if bal := st.GetWalletBalance("com.studio.g1__app__playerA", "gems"); bal != 500 {
+		t.Fatalf("double refund with different revocationId double-clawed wallet: expected 500, got %d", bal)
+	}
+
+	// 4. Wallet GET endpoint
+	wRes := doJSON(t, r, "GET", "/v1/wallet/gems", tokA, nil)
+	if wRes.Code != http.StatusOK || !bytes.Contains(wRes.Body.Bytes(), []byte(`"balance":500`)) {
+		t.Fatalf("GET /v1/wallet/gems failed: %d %s", wRes.Code, wRes.Body.String())
+	}
+
+	// 5. Self-migration rejected (400) & cross-game migration rejected (403)
+	selfMig := doJSON(t, r, "POST", "/v1/account/migrate-guest", tokA, map[string]any{
+		"fromGuestScopeId": "com.studio.g1__app__playerA", "migrationId": "mig_self",
+	})
+	if selfMig.Code != http.StatusBadRequest {
+		t.Fatalf("self-migration must return 400, got %d", selfMig.Code)
+	}
+	otherGameTok := issueToken(t, r, "com.studio.g2__app__playerA")
+	crossGame := doJSON(t, r, "POST", "/v1/account/migrate-guest", otherGameTok, map[string]any{
+		"fromGuestScopeId": "com.studio.g1__app__playerA", "migrationId": "mig_cross_game",
+	})
+	if crossGame.Code != http.StatusForbidden {
+		t.Fatalf("cross-game migration must return 403, got %d", crossGame.Code)
+	}
+}

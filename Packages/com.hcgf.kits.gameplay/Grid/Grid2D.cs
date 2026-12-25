@@ -51,6 +51,8 @@ namespace HCGF.Kit.Grid
 
         public void Swap(int x1, int y1, int x2, int y2)
         {
+            if (!InBounds(x1, y1)) throw new ArgumentOutOfRangeException($"({x1},{y1}) out of bounds ({Width}x{Height}).");
+            if (!InBounds(x2, y2)) throw new ArgumentOutOfRangeException($"({x2},{y2}) out of bounds ({Width}x{Height}).");
             var i1 = y1 * Width + x1;
             var i2 = y2 * Width + x2;
             var tmp = _cells[i1];
@@ -62,6 +64,7 @@ namespace HCGF.Kit.Grid
 
         public int GetNeighbors4(int x, int y, Span<GridCoord> buffer)
         {
+            if (!InBounds(x, y) || buffer.Length == 0) return 0;
             var count = 0;
             if (x > 0 && count < buffer.Length) buffer[count++] = new GridCoord(x - 1, y);
             if (x + 1 < Width && count < buffer.Length) buffer[count++] = new GridCoord(x + 1, y);
