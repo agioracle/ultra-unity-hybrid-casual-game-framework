@@ -31,6 +31,7 @@ namespace HCGF.Monetization.Purchases.Pipeline
         private readonly MonetizationTransactionGuard _guard;
         private readonly RevenueAttributionBridge _revenueBridge;
         private readonly IOperationTracer _tracer;
+        private readonly IProductCatalog _catalog;
 
         public PurchaseOrderProcessor(
             IPurchaseChannel channel,
@@ -41,7 +42,8 @@ namespace HCGF.Monetization.Purchases.Pipeline
             MonetizationFulfillmentService fulfillment,
             MonetizationTransactionGuard guard = null,
             RevenueAttributionBridge revenueBridge = null,
-            IOperationTracer tracer = null)
+            IOperationTracer tracer = null,
+            IProductCatalog catalog = null)
         {
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
             _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
@@ -52,6 +54,7 @@ namespace HCGF.Monetization.Purchases.Pipeline
             _guard = guard ?? new MonetizationTransactionGuard();
             _revenueBridge = revenueBridge;
             _tracer = tracer;
+            _catalog = catalog;
         }
 
         public async UniTask<OperationResult> ProcessAsync(PendingPurchaseOrder order, PlayerSessionSnapshot ownerSnapshot, CancellationToken txCt)
@@ -88,8 +91,22 @@ namespace HCGF.Monetization.Purchases.Pipeline
                     return OperationResult.PendingRecovery(ErrorCode.NotReady, order.OrderId);
 
                 order.State = PurchaseOrderState.Verified;
-                order.PriceUsd = grant.PriceUsd;
-                order.CurrencyCode = string.IsNullOrEmpty(grant.CurrencyCode) ? "USD" : grant.CurrencyCode;
+                if (grant.PriceUsd > 0)
+                {
+                    order.PriceUsd = grant.PriceUsd;
+                    order.CurrencyCode = string.IsNullOrEmpty(grant.CurrencyCode) ? "USD" : grant.CurrencyCode;
+                }
+                else if (_catalog != null)
+                {
+                    var display = _catalog.GetDisplayInfo(order.ProductId);
+                    order.PriceUsd = display.PriceAmount;
+                    order.CurrencyCode = string.IsNullOrEmpty(display.CurrencyCode) ? "USD" : display.CurrencyCode;
+                }
+                else
+                {
+                    order.PriceUsd = grant.PriceUsd;
+                    order.CurrencyCode = string.IsNullOrEmpty(grant.CurrencyCode) ? "USD" : grant.CurrencyCode;
+                }
                 _tracer?.Record(opId, "verified", order.ProductId);
 
                 if (!string.IsNullOrWhiteSpace(grant.EntitlementId))

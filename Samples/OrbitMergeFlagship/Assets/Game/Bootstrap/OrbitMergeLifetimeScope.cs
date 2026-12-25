@@ -18,6 +18,7 @@ using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
 using HCGF.Generated;
 using HCGF.Kernel.Identity;
+using HCGF.Monetization.Purchases.Catalog;
 using HCGF.Runtime.Bootstrap;
 using HCGF.Runtime.DI;
 using HCGF.Runtime.Lifecycle;
@@ -35,6 +36,37 @@ namespace Game.Bootstrap
         public bool TutorialCompleted => true;
     }
 
+    internal sealed class FlagshipProductCatalogSource : IProductCatalogSource
+    {
+        private readonly IConfigService _config;
+        public int Priority => 0;
+
+        public FlagshipProductCatalogSource(IConfigService config) => _config = config;
+
+        public UniTask<IReadOnlyList<ProductDefinition>> LoadProductsAsync(CancellationToken ct = default)
+        {
+            var table = _config.Get<ProductConfigTable>();
+            var list = new List<ProductDefinition>(table?.All.Count ?? 0);
+            if (table != null)
+            {
+                for (var i = 0; i < table.All.Count; i++)
+                {
+                    var row = table.All[i];
+                    var kind = Enum.TryParse<ProductKind>(row.Kind, true, out var parsed)
+                        ? parsed
+                        : ProductKind.Consumable;
+                    var skus = new Dictionary<string, string>(StringComparer.Ordinal);
+                    if (!string.IsNullOrWhiteSpace(row.AppleSku)) skus["apple"] = row.AppleSku;
+                    if (!string.IsNullOrWhiteSpace(row.GooglePlaySku)) skus["google_play"] = row.GooglePlaySku;
+                    if (!string.IsNullOrWhiteSpace(row.WeChatSku)) skus["wechat_midas"] = row.WeChatSku;
+                    if (!string.IsNullOrWhiteSpace(row.DouyinSku)) skus["douyin_pay"] = row.DouyinSku;
+                    list.Add(new ProductDefinition(row.ProductId, kind, skus, row.FallbackPriceUsd, row.CurrencyCode));
+                }
+            }
+            return UniTask.FromResult<IReadOnlyList<ProductDefinition>>(list);
+        }
+    }
+
     /// <summary>
     /// Single VContainer Composition Root for the standalone OrbitMergeFlagship project.
     /// 100% wired via Roslyn-generated HcgfGeneratedBootstrap.InstallAll + StagedBootPipeline + FileBucketStore
@@ -50,10 +82,13 @@ namespace Game.Bootstrap
         protected override void Configure(IContainerBuilder builder)
         {
             var registrar = new VContainerRegistrar(builder);
-            var ctx = new RuntimeModuleInstallContext(HcgfPlatforms.Editor, isDevelopmentBuild: true, new RuntimeSettingsRegistry());
+            var settings = new RuntimeSettingsRegistry()
+                .RegisterBase(new ProductCatalogSettings { RequireRegisteredProducts = true });
+            var ctx = new RuntimeModuleInstallContext(HcgfPlatforms.Editor, isDevelopmentBuild: true, settings);
 
-            // 1. Register pull-based gameplay ad context provider before module installation
+            // 1. Register pull-based gameplay ad context provider & config-backed product catalog source
             registrar.RegisterInstance<IAdContextProvider>(new FlagshipAdContextProvider());
+            registrar.RegisterFactory<IProductCatalogSource>(r => new FlagshipProductCatalogSource(r.Resolve<IConfigService>()));
 
             // 2. Install all active framework, economy, online, and monetization modules via Roslyn source generator
             HcgfGeneratedBootstrap.InstallAll(registrar, ctx);
@@ -66,6 +101,8 @@ namespace Game.Bootstrap
             registrar.RegisterFactory<IConfigTableLoader>(_ => JsonConfigTableLoader<LevelConfigTable>.FromFile(
                 Path.Combine(tablesDir, "LevelConfig.json"), LevelConfigTable.ParseJson,
                 (tbl, resolve) => tbl.ValidateReferences(resolve)));
+            registrar.RegisterFactory<IConfigTableLoader>(_ => JsonConfigTableLoader<ProductConfigTable>.FromFile(
+                Path.Combine(tablesDir, "ProductConfig.json"), ProductConfigTable.ParseJson));
 
             // 4. Register game-specific SaveableModel, L1 UseCase, and Passive MVP Presenter (100% contract-driven!)
             registrar.RegisterSingletonAsSelfAnd<OrbitMergeSaveModel, ISaveableModel>();

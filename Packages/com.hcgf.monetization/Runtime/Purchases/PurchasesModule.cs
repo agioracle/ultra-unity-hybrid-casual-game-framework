@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
@@ -36,7 +37,22 @@ namespace HCGF.Monetization.Purchases
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var catSettings = context.GetSettingsOrDefault<ProductCatalogSettings>();
-            registrar.RegisterInstance<IProductCatalog>(new ProductCatalog(catSettings.Products, catSettings.RequireRegisteredProducts));
+            registrar.RegisterFactory<ProductCatalog>(r =>
+            {
+                r.TryResolve<IEnumerable<IProductCatalogSource>>(out var sources);
+                r.TryResolve<IStoreProductMetadataProvider>(out var metaProvider);
+                r.TryResolve<IPurchaseChannel>(out var channel);
+                if (metaProvider == null)
+                    metaProvider = channel as IStoreProductMetadataProvider;
+                return new ProductCatalog(
+                    catSettings.Products,
+                    catSettings.RequireRegisteredProducts,
+                    sources,
+                    metaProvider,
+                    channel?.StoreId);
+            });
+            registrar.RegisterFactory<IProductCatalog>(r => r.Resolve<ProductCatalog>());
+            registrar.RegisterFactory<IBootStep>(r => new ProductCatalogBootStep(r.Resolve<IProductCatalog>()));
 
             registrar.RegisterSingletonAsSelfAnd<PendingOrderLedgerModel, ISaveableModel, IPurchaseOrderQuery>();
 
@@ -51,7 +67,8 @@ namespace HCGF.Monetization.Purchases
                 r.TryResolve<MonetizationTransactionGuard>(out var guard);
                 r.TryResolve<RevenueAttributionBridge>(out var rev);
                 r.TryResolve<IOperationTracer>(out var tracer);
-                return new PurchaseOrderProcessor(channel, gateway, save, orders, entitlements, fulfillment, guard, rev, tracer);
+                r.TryResolve<IProductCatalog>(out var catalog);
+                return new PurchaseOrderProcessor(channel, gateway, save, orders, entitlements, fulfillment, guard, rev, tracer, catalog);
             });
 
             registrar.RegisterFactory<PurchaseService>(r =>

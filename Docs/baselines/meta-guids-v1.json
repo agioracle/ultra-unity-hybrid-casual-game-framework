@@ -1,6 +1,6 @@
 {
-  "FrozenAtUtc": "2026-12-25T14:49:35.8294090\u002B00:00",
-  "Count": 330,
+  "FrozenAtUtc": "2026-12-25T16:09:48.9473510\u002B00:00",
+  "Count": 331,
   "GuidsByPath": {
     "Assets/Art.meta": "63d5a40f7fc1c46fb9a6f44ced187b45",
     "Assets/Art/Audio.meta": "2ecdad26e45754767bde75597161b302",
@@ -301,6 +301,7 @@
     "Packages/com.hcgf.monetization/Runtime/Purchases.meta": "b32f16eb81e346d1a86353bdc967c904",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Catalog.meta": "96c56bd1cd4d48feaa695a81c3b0c9cd",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Catalog/ProductCatalog.cs.meta": "4c309bd8206e448580c7b174775ae7d6",
+    "Packages/com.hcgf.monetization/Runtime/Purchases/Catalog/ProductCatalogBootStep.cs.meta": "25531dff0f50457a88fecb81f37d9c96",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Gateways.meta": "a1a4efe40d3b4f0e942ccd9a9e95b7a4",
     "Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs.meta": "f4b6106902c24a9391fe5ba4ed1ce326",
     "Packages/com.hcgf.monetization/Runtime/Purchases/HCGF.Monetization.Purchases.asmdef.meta": "1bd8f3175f9343648b0c54542c2e6a9d",

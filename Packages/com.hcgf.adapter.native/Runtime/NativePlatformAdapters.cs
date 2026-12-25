@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Lifecycle;
@@ -72,10 +73,11 @@ namespace HCGF.Adapter.Native
     }
 
     /// <summary>Protocol Family A (ReceiptPull) channel descriptor for Apple App Store / Google Play.</summary>
-    public sealed class NativeReceiptPullPurchaseChannel : IPurchaseChannel
+    public sealed class NativeReceiptPullPurchaseChannel : IPurchaseChannel, IStoreProductMetadataProvider
     {
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _storeBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
+        private readonly Func<IReadOnlyList<string>, CancellationToken, UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>>> _metadataBridge;
         public string StoreId { get; }
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.ReceiptPull;
         public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
@@ -83,15 +85,26 @@ namespace HCGF.Adapter.Native
         public NativeReceiptPullPurchaseChannel(
             string storeId = "google_play",
             Func<string, string, CancellationToken, UniTask<OperationResult<string>>> storeBridge = null,
-            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null)
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null,
+            Func<IReadOnlyList<string>, CancellationToken, UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>>> metadataBridge = null)
         {
             StoreId = string.IsNullOrWhiteSpace(storeId) ? "google_play" : storeId;
             _storeBridge = storeBridge;
             _ackBridge = ackBridge;
+            _metadataBridge = metadataBridge;
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
             => _storeBridge != null ? CapabilityReadiness.Ready() : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+
+        public UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>> FetchProductsAsync(
+            IReadOnlyList<string> storeSkus,
+            CancellationToken ct = default)
+        {
+            if (_metadataBridge == null)
+                return UniTask.FromResult(OperationResult<IReadOnlyList<StoreProductMetadata>>.Unavailable(ErrorCode.NotReady));
+            return _metadataBridge(storeSkus ?? Array.Empty<string>(), ct);
+        }
 
         public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {

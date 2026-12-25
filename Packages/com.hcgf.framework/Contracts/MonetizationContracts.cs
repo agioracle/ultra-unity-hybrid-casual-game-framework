@@ -307,11 +307,114 @@ namespace HCGF.Contracts.Monetization
         }
     }
 
+    /// <summary>
+    /// Store-native product metadata queried from App Store / Google Play (localized price, currency, availability).
+    /// MiniGame channels without a client store metadata API do not need to supply this; ProductCatalog falls back cleanly.
+    /// </summary>
+    public readonly struct StoreProductMetadata
+    {
+        public string StoreSku { get; }
+        public string LocalizedPriceString { get; }
+        public double PriceAmount { get; }
+        public string CurrencyCode { get; }
+        public string LocalizedTitle { get; }
+        public string LocalizedDescription { get; }
+        public bool IsAvailable { get; }
+
+        public StoreProductMetadata(
+            string storeSku,
+            string localizedPriceString,
+            double priceAmount,
+            string currencyCode,
+            string localizedTitle = null,
+            string localizedDescription = null,
+            bool isAvailable = true)
+        {
+            StoreSku = storeSku ?? string.Empty;
+            LocalizedPriceString = localizedPriceString ?? string.Empty;
+            PriceAmount = priceAmount;
+            CurrencyCode = string.IsNullOrWhiteSpace(currencyCode) ? "USD" : currencyCode;
+            LocalizedTitle = localizedTitle ?? string.Empty;
+            LocalizedDescription = localizedDescription ?? string.Empty;
+            IsAvailable = isAvailable;
+        }
+    }
+
+    /// <summary>
+    /// Unified UI display model merging ProductDefinition with optional store-hydrated metadata.
+    /// Guarantees zero platform #if branches in game UI across App Store, Google Play, WeChat, and Douyin.
+    /// </summary>
+    public readonly struct ProductDisplayInfo
+    {
+        public string ProductId { get; }
+        public string StoreSku { get; }
+        public ProductKind Kind { get; }
+        public string DisplayPrice { get; }
+        public double PriceAmount { get; }
+        public string CurrencyCode { get; }
+        public string LocalizedTitle { get; }
+        public string LocalizedDescription { get; }
+        public bool IsStoreHydrated { get; }
+        public bool IsAvailable { get; }
+
+        public ProductDisplayInfo(
+            string productId,
+            string storeSku,
+            ProductKind kind,
+            string displayPrice,
+            double priceAmount,
+            string currencyCode,
+            string localizedTitle,
+            string localizedDescription,
+            bool isStoreHydrated,
+            bool isAvailable)
+        {
+            ProductId = productId ?? string.Empty;
+            StoreSku = storeSku ?? string.Empty;
+            Kind = kind;
+            DisplayPrice = displayPrice ?? string.Empty;
+            PriceAmount = priceAmount;
+            CurrencyCode = string.IsNullOrWhiteSpace(currencyCode) ? "USD" : currencyCode;
+            LocalizedTitle = localizedTitle ?? string.Empty;
+            LocalizedDescription = localizedDescription ?? string.Empty;
+            IsStoreHydrated = isStoreHydrated;
+            IsAvailable = isAvailable;
+        }
+    }
+
+    /// <summary>
+    /// Pluggable product catalog data source (e.g., exported config table, BFF /v1/shop/catalog, or remote offers).
+    /// Multiple sources are applied in ascending Priority order so higher-priority dynamic sources override static fallbacks.
+    /// </summary>
+    [HcgfCapability(ProviderCardinality.Multiple)]
+    public interface IProductCatalogSource
+    {
+        int Priority { get; }
+        UniTask<IReadOnlyList<ProductDefinition>> LoadProductsAsync(CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// Optional store-native product metadata query capability (Apple StoreKit / Google Play Billing).
+    /// MiniGame channels (WeChat Midas / Douyin) do not need to implement this.
+    /// </summary>
+    public interface IStoreProductMetadataProvider
+    {
+        string StoreId { get; }
+        UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>> FetchProductsAsync(
+            IReadOnlyList<string> storeSkus,
+            CancellationToken ct = default);
+    }
+
     public interface IProductCatalog
     {
         bool RequireRegisteredProducts { get; }
+        event Action CatalogUpdated;
         bool TryGetProduct(string productId, out ProductDefinition definition);
         IReadOnlyCollection<ProductDefinition> AllProducts { get; }
+        bool TryGetStoreMetadata(string productId, out StoreProductMetadata metadata);
+        ProductDisplayInfo GetDisplayInfo(string productId);
+        UniTask<OperationResult> SyncFromSourcesAsync(CancellationToken ct = default);
+        UniTask<OperationResult> RefreshStoreMetadataAsync(CancellationToken ct = default);
     }
 
     public sealed class VerifiedOrderGrant

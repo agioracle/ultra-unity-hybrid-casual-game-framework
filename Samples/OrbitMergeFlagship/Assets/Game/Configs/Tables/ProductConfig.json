@@ -1,0 +1,4 @@
+[
+  { "ProductId": "no_ads_pack", "Kind": "NonConsumable", "AppleSku": "com.studio.orbitmerge.no_ads.ios", "GooglePlaySku": "com.studio.orbitmerge.no_ads", "WeChatSku": "180", "DouyinSku": "dy_no_ads_180", "FallbackPriceUsd": 2.99, "CurrencyCode": "USD" },
+  { "ProductId": "gems_500", "Kind": "Consumable", "AppleSku": "com.studio.orbitmerge.gems_500.ios", "GooglePlaySku": "com.studio.orbitmerge.gems_500", "WeChatSku": "300", "DouyinSku": "dy_gems_500", "FallbackPriceUsd": 4.99, "CurrencyCode": "USD" }
+]

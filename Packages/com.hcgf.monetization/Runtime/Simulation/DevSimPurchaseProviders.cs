@@ -14,7 +14,7 @@ namespace HCGF.Monetization.Simulation
     /// Development-only Purchase Channel honoring live Purchase fault controls
     /// (Success / Pending / Rejected + Confirm Success / ResponseLost + WeChatIosPaymentDisabled).
     /// </summary>
-    public sealed class DevSimPurchaseChannel : IPurchaseChannel
+    public sealed class DevSimPurchaseChannel : IPurchaseChannel, IStoreProductMetadataProvider
     {
         private readonly ISimulationFaultSource _faults;
         public string StoreId => "dev_sim_store";
@@ -25,8 +25,11 @@ namespace HCGF.Monetization.Simulation
                 : StorePaymentCapability.DirectIap;
 
         public int DispatchCount { get; private set; }
+        public int MetadataFetchCount { get; private set; }
         public string LastStoreSku { get; private set; }
         public bool SimulateResponseLostAfterStoreSuccess { get; set; }
+        public Dictionary<string, StoreProductMetadata> SimulatedMetadataBySku { get; } =
+            new Dictionary<string, StoreProductMetadata>(StringComparer.Ordinal);
 
         public DevSimPurchaseChannel(ISimulationFaultSource faults = null) => _faults = faults;
 
@@ -37,6 +40,42 @@ namespace HCGF.Monetization.Simulation
             if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.NetworkUnavailable);
             return CapabilityReadiness.Ready();
+        }
+
+        public UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>> FetchProductsAsync(
+            IReadOnlyList<string> storeSkus,
+            CancellationToken ct = default)
+        {
+            MetadataFetchCount++;
+            if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                return UniTask.FromResult(OperationResult<IReadOnlyList<StoreProductMetadata>>.Unavailable(ErrorCode.NetworkUnavailable));
+
+            var results = new List<StoreProductMetadata>(storeSkus?.Count ?? 0);
+            if (storeSkus != null)
+            {
+                for (var i = 0; i < storeSkus.Count; i++)
+                {
+                    var sku = storeSkus[i];
+                    if (string.IsNullOrWhiteSpace(sku)) continue;
+                    if (SimulatedMetadataBySku.TryGetValue(sku, out var custom))
+                    {
+                        results.Add(custom);
+                    }
+                    else if (sku.IndexOf("no_ads", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        results.Add(new StoreProductMetadata(sku, "$2.99", 2.99, "USD", "Remove Ads Pack", "Removes interstitial and banner ads."));
+                    }
+                    else if (sku.IndexOf("gems", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        results.Add(new StoreProductMetadata(sku, "$4.99", 4.99, "USD", "Gems Pack", "In-game premium gems bundle."));
+                    }
+                    else
+                    {
+                        results.Add(new StoreProductMetadata(sku, "$0.99", 0.99, "USD", sku, string.Empty));
+                    }
+                }
+            }
+            return UniTask.FromResult(OperationResult<IReadOnlyList<StoreProductMetadata>>.Completed(results));
         }
 
         public async UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)

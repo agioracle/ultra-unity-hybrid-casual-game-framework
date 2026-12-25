@@ -82,6 +82,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape), BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape);
             Run(nameof(PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency), PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency);
             Run(nameof(ReviewFixes_P0_P1_P2_Regressions), ReviewFixes_P0_P1_P2_Regressions);
+            Run(nameof(ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep), ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep);
             Run(nameof(RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration), RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration);
 
             Console.WriteLine($"HCGF Monetization, Online, Economy, Privacy & Analytics Verification: {_passed} passed, {_failed} failed.");
@@ -1055,6 +1056,108 @@ namespace HCGF.Monetization.Tests
             }
         }
 
+        private static void ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep()
+        {
+            // 1. Multi-source priority merging + fault isolation:
+            //    Priority 0 (local config table) provides baseline SKUs;
+            //    Priority 50 (throwing offline BFF source) is isolated;
+            //    Priority 100 (remote offer source) overrides gems_500 and adds starter_pack.
+            var localSource = new StubCatalogSource(priority: 0, () => UniTask.FromResult<IReadOnlyList<ProductDefinition>>(new[]
+            {
+                new ProductDefinition("no_ads_pack", ProductKind.NonConsumable,
+                    new Dictionary<string, string> { ["apple"] = "ios.no_ads", ["wechat_midas"] = "180" }, 2.99, "USD"),
+                new ProductDefinition("gems_500", ProductKind.Consumable,
+                    new Dictionary<string, string> { ["apple"] = "ios.gems_500", ["wechat_midas"] = "300" }, 4.99, "USD")
+            }));
+            var brokenSource = new StubCatalogSource(priority: 50, () => throw new IOException("bff_offline"));
+            var remoteOverride = new StubCatalogSource(priority: 100, () => UniTask.FromResult<IReadOnlyList<ProductDefinition>>(new[]
+            {
+                new ProductDefinition("gems_500", ProductKind.Consumable,
+                    new Dictionary<string, string> { ["apple"] = "ios.gems_500_promo", ["wechat_midas"] = "280" }, 3.99, "USD"),
+                new ProductDefinition("starter_pack", ProductKind.NonConsumable,
+                    new Dictionary<string, string> { ["apple"] = "ios.starter", ["wechat_midas"] = "60" }, 6.00, "CNY")
+            }));
+
+            // 2. Native App scenario: store metadata provider hydrates real localized EUR/JPY prices & availability
+            var hydratedMeta = new[]
+            {
+                new StoreProductMetadata("ios.no_ads", "€3,49", 3.49, "EUR", "Werbefrei", "Keine Werbung", isAvailable: true),
+                new StoreProductMetadata("ios.gems_500_promo", "¥600", 600.0, "JPY", "500 Gems", "Promo", isAvailable: true),
+                new StoreProductMetadata("ios.starter", "$0.99", 0.99, "USD", "Starter", "Unavailable in region", isAvailable: false)
+            };
+            IReadOnlyList<string> requestedSkus = null;
+            var appMetaProvider = new StubStoreMetadataProvider("apple", skus =>
+            {
+                requestedSkus = skus;
+                return UniTask.FromResult(OperationResult<IReadOnlyList<StoreProductMetadata>>.Completed(hydratedMeta));
+            });
+
+            var appCatalog = new ProductCatalog(
+                requireRegisteredProducts: true,
+                sources: new IProductCatalogSource[] { remoteOverride, brokenSource, localSource },
+                metadataProvider: appMetaProvider,
+                storeId: "apple");
+
+            var updatedEvents = 0;
+            appCatalog.CatalogUpdated += () => updatedEvents++;
+
+            // Boot step automatically runs SyncFromSourcesAsync + RefreshStoreMetadataAsync in Stage2_CommercialReady
+            var bootStep = new ProductCatalogBootStep(appCatalog);
+            Assert(bootStep.Stage == BootStage.Stage2_CommercialReady && bootStep.AllowDegradedFailure && !bootStep.RequiresPrivacyConsent,
+                "ProductCatalogBootStep metadata mismatch");
+            bootStep.ExecuteAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+            Assert(updatedEvents >= 2, $"Expected CatalogUpdated on sync + hydration, got {updatedEvents}");
+            Assert(appCatalog.AllProducts.Count == 3 && requestedSkus != null && requestedSkus.Contains("ios.gems_500_promo"),
+                "Priority merge or SKU query list failed");
+
+            var noAdsDisplay = appCatalog.GetDisplayInfo("no_ads_pack");
+            Assert(noAdsDisplay.IsStoreHydrated && noAdsDisplay.DisplayPrice == "€3,49" &&
+                   noAdsDisplay.CurrencyCode == "EUR" && Math.Abs(noAdsDisplay.PriceAmount - 3.49) < 0.001 && noAdsDisplay.IsAvailable,
+                $"App hydrated display mismatch: {noAdsDisplay.DisplayPrice}/{noAdsDisplay.CurrencyCode}");
+            var starterDisplay = appCatalog.GetDisplayInfo("starter_pack");
+            Assert(starterDisplay.IsStoreHydrated && !starterDisplay.IsAvailable, "Unavailable store product should surface IsAvailable=false");
+
+            // 3. MiniGame scenario (WeChat Midas / Douyin): NO metadata provider -> zero network calls & clean RMB fallback!
+            var miniCatalog = new ProductCatalog(
+                requireRegisteredProducts: true,
+                sources: new IProductCatalogSource[] { remoteOverride, localSource },
+                metadataProvider: null,
+                storeId: "wechat_midas");
+            Assert(miniCatalog.SyncFromSourcesAsync().GetAwaiter().GetResult().Succeeded, "MiniGame sync failed");
+            var miniMetaRes = miniCatalog.RefreshStoreMetadataAsync().GetAwaiter().GetResult();
+            Assert(miniMetaRes.Succeeded && miniMetaRes.Receipt == "metadata_fallback", "MiniGame metadata refresh must cleanly no-op");
+            var miniDisplay = miniCatalog.GetDisplayInfo("starter_pack");
+            Assert(!miniDisplay.IsStoreHydrated && miniDisplay.DisplayPrice == "¥6.00" &&
+                   miniDisplay.CurrencyCode == "CNY" && miniDisplay.StoreSku == "60" && miniDisplay.IsAvailable,
+                $"MiniGame fallback display mismatch: price={miniDisplay.DisplayPrice}, sku={miniDisplay.StoreSku}");
+
+            // 4. Purchase attribution enriches currency & amount from hydrated store metadata when BFF omits PriceUsd!
+            var store = new InMemoryBucketStore();
+            var session = SignIn("attr_hydrated");
+            var claims = new LocalClaimLedgerModel();
+            var pending = new PendingFulfillmentLedgerModel();
+            var orders = new PendingOrderLedgerModel();
+            var ents = new EntitlementLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, pending, orders, ents, inv });
+            save.LoadForCurrentSession();
+
+            var attr = new RecordingAttribution();
+            var revBridge = new RevenueAttributionBridge(new FakeConsent { Allows = true }, new IAttributionProvider[] { attr });
+            var chan = new FakePurchaseChannel("apple", PurchaseProtocolFamily.ReceiptPull);
+            var gw = new FakeVerificationGateway(); // PriceUsd defaults to 0 -> falls back to hydrated EUR 3.49!
+            var monFulfill = new MonetizationFulfillmentService(save, pending, claims, new EconomyFulfillmentPort(inv));
+            var entSvc = new EntitlementService(save, ents);
+            var proc = new PurchaseOrderProcessor(chan, gw, save, orders, entSvc, monFulfill, revenueBridge: revBridge, catalog: appCatalog);
+            var iap = new PurchaseService(chan, gw, session, save, orders, proc, entSvc, monFulfill, catalog: appCatalog);
+
+            var buyRes = iap.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult();
+            Assert(buyRes.Succeeded && attr.PurchaseDetails.Count == 1 &&
+                   attr.PurchaseDetails[0].Currency == "EUR" && Math.Abs(attr.PurchaseDetails[0].Amount - 3.49) < 0.001,
+                $"Expected hydrated EUR 3.49 attribution, got {attr.PurchaseDetails.FirstOrDefault()}");
+        }
+
         private static void RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -1244,8 +1347,38 @@ namespace HCGF.Monetization.Tests
         {
             public List<AdRevenueInfo> AdRevenues { get; } = new List<AdRevenueInfo>();
             public List<string> Purchases { get; } = new List<string>();
+            public List<(string ProductId, double Amount, string Currency)> PurchaseDetails { get; } = new List<(string, double, string)>();
             public void ReportAdRevenue(in AdRevenueInfo info) => AdRevenues.Add(info);
-            public void ReportPurchaseRevenue(string productId, double amount, string currency, string transactionId) => Purchases.Add(productId);
+            public void ReportPurchaseRevenue(string productId, double amount, string currency, string transactionId)
+            {
+                Purchases.Add(productId);
+                PurchaseDetails.Add((productId, amount, currency));
+            }
+        }
+
+        private sealed class StubCatalogSource : IProductCatalogSource
+        {
+            private readonly Func<UniTask<IReadOnlyList<ProductDefinition>>> _loader;
+            public int Priority { get; }
+            public StubCatalogSource(int priority, Func<UniTask<IReadOnlyList<ProductDefinition>>> loader)
+            {
+                Priority = priority;
+                _loader = loader;
+            }
+            public UniTask<IReadOnlyList<ProductDefinition>> LoadProductsAsync(CancellationToken ct = default) => _loader();
+        }
+
+        private sealed class StubStoreMetadataProvider : IStoreProductMetadataProvider
+        {
+            private readonly Func<IReadOnlyList<string>, UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>>> _fetch;
+            public string StoreId { get; }
+            public StubStoreMetadataProvider(string storeId, Func<IReadOnlyList<string>, UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>>> fetch)
+            {
+                StoreId = storeId;
+                _fetch = fetch;
+            }
+            public UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>> FetchProductsAsync(IReadOnlyList<string> storeSkus, CancellationToken ct = default)
+                => _fetch(storeSkus);
         }
 
         private sealed class GoBffProtocolTransport : IHttpTransport

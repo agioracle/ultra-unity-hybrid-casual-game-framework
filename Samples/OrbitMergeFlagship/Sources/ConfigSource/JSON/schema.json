@@ -19,6 +19,23 @@
         { "name": "RewardItemId", "type": "string", "group": "c,s", "ref": "ItemConfig.Id" },
         { "name": "RewardAmount", "type": "long", "group": "c,s" }
       ]
+    },
+    {
+      "name": "ProductConfig",
+      "key": "ProductId",
+      "fields": [
+        { "name": "ProductId", "type": "string", "group": "c,s" },
+        { "name": "Kind", "type": "string", "group": "c,s" },
+        { "name": "AppleSku", "type": "string", "group": "c,s" },
+        { "name": "GooglePlaySku", "type": "string", "group": "c,s" },
+        { "name": "WeChatSku", "type": "string", "group": "c,s" },
+        { "name": "DouyinSku", "type": "string", "group": "c,s" },
+        { "name": "FallbackPriceUsd", "type": "float", "group": "c,s" },
+        { "name": "CurrencyCode", "type": "string", "group": "c,s" },
+        { "name": "ServerGrantItemId", "type": "string", "group": "s", "ref": "ItemConfig.Id" },
+        { "name": "ServerGrantAmount", "type": "long", "group": "s" },
+        { "name": "ServerEntitlementId", "type": "string", "group": "s" }
+      ]
     }
   ]
 }

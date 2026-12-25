@@ -43,13 +43,25 @@ namespace Game.Tests.PlayMode
 
             var boot = scope.Container.Resolve<OrbitMergeBootEntry>();
             var frames = 0;
-            while (!boot.FirstInteractiveReached && frames++ < 120) yield return null;
+            while ((!boot.FirstInteractiveReached || !boot.CommercialReadyReached) && frames++ < 120) yield return null;
             Assert.IsTrue(boot.FirstInteractiveReached, "Boot did not reach FirstInteractive");
+            Assert.IsTrue(boot.CommercialReadyReached, "Boot did not reach CommercialReady");
 
             var inv = scope.Container.Resolve<IEconomyQueryPort>();
             var ents = scope.Container.Resolve<IEntitlementQuery>();
             var consent = scope.Container.Resolve<IConsentService>();
             var loc = scope.Container.Resolve<ILocalizationService>();
+            var catalog = scope.Container.Resolve<IProductCatalog>();
+            var purchases = scope.Container.Resolve<IPurchaseService>();
+
+            // 0. ProductCatalog auto-synced from ProductConfig.json + hydrated via DevSimPurchaseChannel
+            Assert.IsTrue(catalog.RequireRegisteredProducts, "Strict product validation should be enabled");
+            Assert.IsTrue(catalog.TryGetProduct("no_ads_pack", out _), "ProductConfig.json did not populate no_ads_pack");
+            var display = catalog.GetDisplayInfo("no_ads_pack");
+            Assert.IsTrue(display.IsStoreHydrated && display.DisplayPrice == "$2.99",
+                $"Expected hydrated display price $2.99, got hydrated={display.IsStoreHydrated}, price={display.DisplayPrice}");
+            var unknownBuy = purchases.PurchaseAsync("unregistered_typo_sku").GetAwaiter().GetResult();
+            Assert.AreEqual("unknown_product", unknownBuy.Reason.ToString(), "Strict catalog must reject unknown product");
 
             // 1. Fail-Closed Consent: before clicking Grant Consent, Rewarded Ad is blocked!
             Assert.IsFalse(consent.AllowsThirdPartySdks, "Consent must default Fail-Closed (Unknown)");
