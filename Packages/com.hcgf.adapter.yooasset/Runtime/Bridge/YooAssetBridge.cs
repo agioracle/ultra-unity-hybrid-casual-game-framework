@@ -16,9 +16,19 @@ namespace HCGF.Adapter.YooAsset
     public sealed class YooAssetService : IAssetService, IMemoryPressureResponder
     {
         private readonly string _packageName;
+        private readonly int _maxConcurrentDownloads;
+        private readonly int _downloadRetryCount;
         public int Order => 25;
 
-        public YooAssetService(string packageName = "DefaultPackage") => _packageName = packageName;
+        public YooAssetService(
+            string packageName = "DefaultPackage",
+            int maxConcurrentDownloads = 4,
+            int downloadRetryCount = 2)
+        {
+            _packageName = string.IsNullOrWhiteSpace(packageName) ? "DefaultPackage" : packageName.Trim();
+            _maxConcurrentDownloads = Math.Max(1, maxConcurrentDownloads);
+            _downloadRetryCount = Math.Max(0, downloadRetryCount);
+        }
 
         public bool ContainsAddress(string address)
         {
@@ -53,7 +63,7 @@ namespace HCGF.Adapter.YooAsset
         {
             var pkg = global::YooAsset.YooAssets.TryGetPackage(_packageName);
             if (pkg == null) return;
-            var dl = pkg.CreateResourceDownloader(groupId, 4, 2);
+            var dl = pkg.CreateResourceDownloader(groupId, _maxConcurrentDownloads, _downloadRetryCount);
             if (dl.TotalDownloadCount == 0) return;
             dl.BeginDownload();
             while (!dl.IsDone)
@@ -176,7 +186,12 @@ namespace HCGF.Adapter.YooAsset
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterSingletonAsSelfAnd<YooAssetService, IAssetService, IMemoryPressureResponder>();
+            var settings = context.GetSettingsOrDefault<YooAssetRuntimeSettings>();
+            registrar.RegisterInstance(settings);
+            registrar.RegisterFactory<YooAssetService>(_ =>
+                new YooAssetService(settings.PackageName, settings.MaxConcurrentDownloads, settings.DownloadRetryCount));
+            registrar.RegisterFactory<IAssetService>(r => r.Resolve<YooAssetService>());
+            registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<YooAssetService>());
             registrar.RegisterSingleton<TagPreloadService, IPreloadService>();
         }
     }
@@ -186,10 +201,11 @@ namespace HCGF.Adapter.YooAsset
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            var settings = context.GetSettingsOrDefault<YooAssetRuntimeSettings>();
             registrar.RegisterFactory<YooSceneService>(r =>
             {
                 r.TryResolve<LifecycleScopeRegistry>(out var scopes);
-                return new YooSceneService(scopes);
+                return new YooSceneService(scopes, settings.PackageName);
             });
             registrar.RegisterFactory<ISceneService>(r => r.Resolve<YooSceneService>());
         }

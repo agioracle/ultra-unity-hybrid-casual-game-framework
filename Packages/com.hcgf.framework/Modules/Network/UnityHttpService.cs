@@ -275,10 +275,16 @@ namespace HCGF.Network
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            var settings = context.GetSettingsOrDefault<NetworkRuntimeSettings>();
+            registrar.RegisterInstance(settings);
             registrar.RegisterFactory<IHttpService>(r =>
             {
                 r.TryResolve<ISimulationFaultSource>(out var faults);
-                return new UnityHttpService(faultSource: faults);
+                return new UnityHttpService(
+                    baseOriginUrl: settings.BaseOriginUrl,
+                    timeoutSeconds: settings.TimeoutSeconds,
+                    maxGetRetries: settings.MaxGetRetries,
+                    faultSource: faults);
             });
         }
     }

@@ -5,10 +5,12 @@ using HCGF.Config;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.UI;
+using HCGF.Network;
 using HCGF.Runtime.Assets;
 using HCGF.Runtime.Events;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Pooling;
+using HCGF.Runtime.Settings;
 using HCGF.Studio.Editor;
 using HCGF.UI;
 using NUnit.Framework;
@@ -311,6 +313,73 @@ namespace HCGF.Framework.Tests
             finally
             {
                 if (File.Exists(tmpPlist)) File.Delete(tmpPlist);
+            }
+        }
+
+        [Test]
+        public void RuntimeProfileAsset_DecentralizedSettings_And_PlatformOverrides_WorkInUnityRuntime()
+        {
+            var profile = ScriptableObject.CreateInstance<HcgfRuntimeProfileAsset>();
+            var appBase = ScriptableObject.CreateInstance<AppRuntimeSettingsAsset>();
+            var netBase = ScriptableObject.CreateInstance<NetworkSettingsAsset>();
+            var netWx = ScriptableObject.CreateInstance<NetworkSettingsAsset>();
+            var uiBase = ScriptableObject.CreateInstance<UISettingsAsset>();
+            var uiRootGo = new GameObject("SettingsUIRoot");
+            try
+            {
+                appBase.gameId = "com.studio.orbitmerge";
+                appBase.targetFrameRate = 60;
+                appBase.keepScreenOn = true;
+
+                netBase.baseOriginUrl = "https://api.example.com";
+                netBase.timeoutSeconds = 12;
+                netBase.maxGetRetries = 3;
+
+                netWx.baseOriginUrl = "https://wx-api.example.com";
+                netWx.timeoutSeconds = 8;
+                netWx.maxGetRetries = 1;
+
+                uiBase.referenceResolution = new Vector2(750f, 1334f);
+                uiBase.matchWidthOrHeight = 0.5f;
+
+                profile.Configure(
+                    baseSettings: new HcgfModuleSettingsAsset[] { appBase, netBase, uiBase },
+                    platformOverrides: new[]
+                    {
+                        new PlatformSettingsOverrideEntry
+                        {
+                            platforms = HcgfPlatforms.WeChatMiniGame,
+                            priority = 0,
+                            settings = netWx
+                        }
+                    });
+
+                var registry = profile.BuildRegistry();
+
+                var androidCtx = new RuntimeModuleInstallContext(HcgfPlatforms.Android, false, registry);
+                Assert.AreEqual("com.studio.orbitmerge", androidCtx.GetSettingsOrDefault<AppRuntimeSettings>().GameId);
+                Assert.AreEqual("https://api.example.com", androidCtx.GetSettingsOrDefault<NetworkRuntimeSettings>().BaseOriginUrl);
+                Assert.AreEqual(12, androidCtx.GetSettingsOrDefault<NetworkRuntimeSettings>().TimeoutSeconds);
+
+                var wxCtx = new RuntimeModuleInstallContext(HcgfPlatforms.WeChatMiniGame, false, registry);
+                Assert.AreEqual("https://wx-api.example.com", wxCtx.GetSettingsOrDefault<NetworkRuntimeSettings>().BaseOriginUrl);
+                Assert.AreEqual(8, wxCtx.GetSettingsOrDefault<NetworkRuntimeSettings>().TimeoutSeconds);
+
+                var uiRoot = uiRootGo.AddComponent<UIRoot>();
+                uiRoot.ApplySettings(androidCtx.GetSettingsOrDefault<UIRuntimeSettings>());
+                var scaler = uiRootGo.GetComponent<CanvasScaler>();
+                Assert.IsNotNull(scaler);
+                Assert.AreEqual(new Vector2(750f, 1334f), scaler.referenceResolution);
+                Assert.AreEqual(0.5f, scaler.matchWidthOrHeight, 0.001f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(uiRootGo);
+                Object.DestroyImmediate(uiBase);
+                Object.DestroyImmediate(netWx);
+                Object.DestroyImmediate(netBase);
+                Object.DestroyImmediate(appBase);
+                Object.DestroyImmediate(profile);
             }
         }
     }

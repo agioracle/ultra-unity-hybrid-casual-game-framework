@@ -5,6 +5,7 @@
     "wx-runtime",
     "HCGF.Kernel",
     "HCGF.Contracts",
+    "HCGF.Runtime",
     "HCGF.Platform",
     "HCGF.Adapter.WeChat",
     "UniTask"

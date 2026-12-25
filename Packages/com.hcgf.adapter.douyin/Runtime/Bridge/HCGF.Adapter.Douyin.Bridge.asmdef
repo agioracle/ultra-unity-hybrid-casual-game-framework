@@ -5,6 +5,7 @@
     "TTSDK",
     "HCGF.Kernel",
     "HCGF.Contracts",
+    "HCGF.Runtime",
     "HCGF.Platform",
     "HCGF.Adapter.Douyin",
     "UniTask"

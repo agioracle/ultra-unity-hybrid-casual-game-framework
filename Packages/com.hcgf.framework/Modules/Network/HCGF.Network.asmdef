@@ -4,6 +4,7 @@
   "references": [
     "HCGF.Kernel",
     "HCGF.Contracts",
+    "HCGF.Runtime",
     "UniTask"
   ],
   "includePlatforms": [],

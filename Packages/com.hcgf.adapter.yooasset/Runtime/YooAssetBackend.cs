@@ -36,6 +36,12 @@ namespace HCGF.Adapter.YooAsset
     /// </summary>
     public static class YooInitParametersFactory
     {
+        public static YooInitProfile SelectProfile(HcgfPlatforms platform, YooAssetRuntimeSettings settings)
+        {
+            var cfg = settings ?? new YooAssetRuntimeSettings();
+            return SelectProfile(platform, cfg.UseRemoteCdn, cfg.RemoteBaseUrl, cfg.FallbackBaseUrl, cfg.PackageName);
+        }
+
         public static YooInitProfile SelectProfile(HcgfPlatforms platform, bool useRemoteCdn, string remoteUrl = null, string fallbackUrl = null, string packageName = "DefaultPackage")
         {
             if ((platform & HcgfPlatforms.Editor) != 0)

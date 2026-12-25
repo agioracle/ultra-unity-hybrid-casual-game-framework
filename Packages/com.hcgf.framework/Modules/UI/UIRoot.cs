@@ -10,6 +10,19 @@ namespace HCGF.UI
     {
         private readonly Dictionary<UILayer, RectTransform> _layers = new Dictionary<UILayer, RectTransform>();
 
+        public void ApplySettings(UIRuntimeSettings settings)
+        {
+            if (settings == null) return;
+            var scaler = GetComponent<CanvasScaler>();
+            if (scaler == null) scaler = gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(
+                settings.ReferenceWidth > 0f ? settings.ReferenceWidth : 1080f,
+                settings.ReferenceHeight > 0f ? settings.ReferenceHeight : 1920f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = Mathf.Clamp01(settings.MatchWidthOrHeight);
+        }
+
         public RectTransform GetLayerRoot(UILayer layer)
         {
             if (_layers.TryGetValue(layer, out var rt) && rt != null) return rt;

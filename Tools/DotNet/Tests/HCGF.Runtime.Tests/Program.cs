@@ -22,6 +22,7 @@ using HCGF.Runtime.Events;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Pooling;
 using HCGF.Runtime.Save;
+using HCGF.Runtime.Settings;
 using HCGF.Runtime.StateMachine;
 using HCGF.Runtime.Time;
 
@@ -56,6 +57,7 @@ namespace HCGF.Runtime.Tests
             Run(nameof(SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel), SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel);
             Run(nameof(TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc), TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc);
             Run(nameof(BootProgressEvent_MainThreadGuard_And_HcgfLog), BootProgressEvent_MainThreadGuard_And_HcgfLog);
+            Run(nameof(RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag), RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -842,6 +844,44 @@ namespace HCGF.Runtime.Tests
                 HcgfLog.SetSink(null);
                 HcgfLog.SetMinLevel(prevLevel);
             }
+        }
+
+        private sealed class EndpointSettings
+        {
+            public string Url { get; set; } = "default";
+        }
+
+        private static void RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag()
+        {
+            var reg = new RuntimeSettingsRegistry()
+                .RegisterBase(new AppRuntimeSettings { GameId = "com.acme.game", TargetFrameRate = 240 })
+                .RegisterBase(new EndpointSettings { Url = "https://prod.example.com" })
+                .RegisterOverride(HcgfPlatforms.NativeApp, new EndpointSettings { Url = "https://native.example.com" })
+                .RegisterOverride(HcgfPlatforms.Ios, new EndpointSettings { Url = "https://ios.example.com" })
+                .RegisterOverride(HcgfPlatforms.WeChatMiniGame | HcgfPlatforms.DevelopmentBuild, new EndpointSettings { Url = "https://wx-dev.example.com" })
+                .RegisterOverride(HcgfPlatforms.DevelopmentBuild, new EndpointSettings { Url = "https://any-dev.example.com" });
+
+            // Base + clamping
+            var androidCtx = new RuntimeModuleInstallContext(HcgfPlatforms.Android, false, reg);
+            var app = androidCtx.GetSettingsOrDefault<AppRuntimeSettings>();
+            Assert(app.GameId == "com.acme.game" && app.ClampTargetFrameRate() == 120, "AppRuntimeSettings base/clamp failed.");
+
+            // Specificity: Ios (1 bit) beats NativeApp (2 bits), Android gets NativeApp
+            Assert(reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.Android).Url == "https://native.example.com", "NativeApp override failed.");
+            Assert(reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.Ios).Url == "https://ios.example.com", "Ios specificity failed.");
+            Assert(reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.DouyinMiniGame).Url == "https://prod.example.com", "Base fallback failed.");
+
+            // Dev flag isolation: WeChat+Dev must NOT leak into Android+Dev!
+            var wxDev = reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.WeChatMiniGame | HcgfPlatforms.DevelopmentBuild);
+            Assert(wxDev.Url == "https://wx-dev.example.com", $"WeChat+Dev override mismatch: {wxDev.Url}");
+            var wxRel = reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.WeChatMiniGame);
+            Assert(wxRel.Url == "https://prod.example.com", $"WeChat+Dev leaked into WeChat Release: {wxRel.Url}");
+            var dyDev = reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.DouyinMiniGame | HcgfPlatforms.DevelopmentBuild);
+            Assert(dyDev.Url == "https://any-dev.example.com", $"Pure DevelopmentBuild override mismatch: {dyDev.Url}");
+
+            // Explicit higher priority overrides specificity
+            reg.RegisterOverride(HcgfPlatforms.All, new EndpointSettings { Url = "https://forced.example.com" }, priority: 100);
+            Assert(reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.Ios).Url == "https://forced.example.com", "Priority override failed.");
         }
 
         private static void Run(string name, Action test)
