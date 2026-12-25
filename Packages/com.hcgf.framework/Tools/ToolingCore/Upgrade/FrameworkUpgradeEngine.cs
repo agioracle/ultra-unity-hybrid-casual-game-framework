@@ -96,7 +96,9 @@ namespace HCGF.Tooling.Core.Upgrade
 
             var txId = "upgrade-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff");
             var backupDir = Path.Combine(projectRoot, ".hcgf", "backups", txId);
+            var shadowDir = Path.Combine(projectRoot, ".hcgf", "upgrade-staging", txId);
             Directory.CreateDirectory(backupDir);
+            Directory.CreateDirectory(shadowDir);
             report.BackupDirectory = backupDir;
 
             var trackedRelPaths = new List<string>
@@ -130,43 +132,63 @@ namespace HCGF.Tooling.Core.Upgrade
 
             try
             {
-                // Update any semver-pinned com.hcgf.* dependency inside Packages/manifest.json (leaving file: refs intact)
-                var realManifest = Path.Combine(projectRoot, "Packages", "manifest.json");
-                if (File.Exists(realManifest))
+                // Stage 1: Real Shadow Staging — clone project metadata/settings/sources into .hcgf/upgrade-staging/<txId>
+                // and verify the upgraded manifest + lock + 10-dimension Doctor BEFORE touching the live project!
+                foreach (var dirRel in new[] { "Assets/Game", "Assets/Settings", "ProjectSettings/HCGF", "Sources/ConfigSource" })
                 {
-                    var mText = File.ReadAllText(realManifest);
+                    var srcDir = Path.Combine(projectRoot, dirRel.Replace('/', Path.DirectorySeparatorChar));
+                    if (Directory.Exists(srcDir))
+                        CopyTree(srcDir, Path.Combine(shadowDir, dirRel.Replace('/', Path.DirectorySeparatorChar)));
+                }
+                var srcPkgDir = Path.Combine(projectRoot, "Packages");
+                if (Directory.Exists(srcPkgDir))
+                    CopyTree(srcPkgDir, Path.Combine(shadowDir, "Packages"));
+
+                var shadowManifest = Path.Combine(shadowDir, "Packages", "manifest.json");
+                if (File.Exists(shadowManifest))
+                {
+                    var mText = File.ReadAllText(shadowManifest);
                     var mUpdated = Regex.Replace(
                         mText,
                         @"(""com\.hcgf\.[^""]+""\s*:\s*"")(\d+\.\d+\.\d+[^""]*)("")",
-                        "${1}" + plan.TargetVersion + "${3}");
-                    File.WriteAllText(realManifest, mUpdated, Utf8NoBom);
+                        m => m.Groups[1].Value + plan.TargetVersion + m.Groups[3].Value);
+                    File.WriteAllText(shadowManifest, mUpdated, Utf8NoBom);
                 }
 
                 var histEntry = $"{plan.FromVersion}->{plan.TargetVersion}@{DateTime.UtcNow:yyyyMMdd}";
                 ProjectLockManager.GenerateAndWriteAll(
-                    projectRoot,
+                    shadowDir,
                     profile: null,
                     platforms: null,
                     frameworkVersionOverride: plan.TargetVersion,
                     migrationHistoryEntry: histEntry);
 
-                // Post-upgrade verification: lock integrity + 10-dimension Doctor
-                var verifyErrors = ProjectLockManager.VerifyLockIntegrity(projectRoot);
+                // Stage 2: Verify shadow copy (lock integrity + 10-dimension Doctor)
+                var verifyErrors = ProjectLockManager.VerifyLockIntegrity(shadowDir);
                 report.VerificationErrors.AddRange(verifyErrors);
-                var doc = ProjectDoctorEngine.RunAll(projectRoot);
+                var doc = ProjectDoctorEngine.RunAll(shadowDir);
                 foreach (var f in doc.Findings.Where(x => x.Severity == DoctorSeverity.Error))
                     report.VerificationErrors.Add($"[Doctor/{f.Dimension}] {f.Cause}");
 
                 if (report.VerificationErrors.Count > 0)
                 {
-                    TransactionalPlanExecutor.RestoreFromBackupDir(projectRoot, backupDir);
                     report.Succeeded = false;
-                    report.Summary = $"Upgrade verification failed ({report.VerificationErrors.Count} error(s)) and auto-rolled back to {plan.FromVersion}.";
+                    report.Summary = $"Shadow upgrade verification failed ({report.VerificationErrors.Count} error(s)); live project left untouched at {plan.FromVersion}.";
                     return report;
                 }
 
+                // Stage 3: Atomic promotion from verified shadow copy to live project
+                foreach (var rel in trackedRelPaths)
+                {
+                    var stagedFile = Path.Combine(shadowDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                    if (!File.Exists(stagedFile)) continue;
+                    var liveFile = Path.Combine(projectRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(liveFile));
+                    File.Copy(stagedFile, liveFile, overwrite: true);
+                }
+
                 report.Succeeded = true;
-                report.Summary = $"Upgraded {plan.FromVersion} -> {plan.TargetVersion} cleanly (backup: {txId}).";
+                report.Summary = $"Shadow-verified & promoted upgrade {plan.FromVersion} -> {plan.TargetVersion} cleanly (backup: {txId}).";
                 return report;
             }
             catch (Exception ex)
@@ -175,6 +197,30 @@ namespace HCGF.Tooling.Core.Upgrade
                 report.VerificationErrors.Add(ex.Message);
                 report.Summary = "Upgrade failed and rolled back cleanly: " + ex.Message;
                 return report;
+            }
+            finally
+            {
+                if (Directory.Exists(shadowDir))
+                {
+                    try { Directory.Delete(shadowDir, true); } catch { }
+                }
+            }
+        }
+
+        private static void CopyTree(string srcDir, string dstDir)
+        {
+            Directory.CreateDirectory(dstDir);
+            foreach (var file in Directory.GetFiles(srcDir, "*", SearchOption.AllDirectories))
+            {
+                var rel = FileOwnershipClassifier.GetRelativePathCompat(srcDir, file);
+                var norm = rel.Replace('\\', '/');
+                if (norm.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    norm.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    norm.IndexOf("/Tools/Luban", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+                var dst = Path.Combine(dstDir, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Copy(file, dst, overwrite: true);
             }
         }
 

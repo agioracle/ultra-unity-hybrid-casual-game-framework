@@ -55,9 +55,100 @@ namespace HCGF.Engine.Tests
             Run(nameof(ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck), ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck);
             Run(nameof(ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation), ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation);
             Run(nameof(Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice), Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice);
+            Run(nameof(Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute), Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute);
 
             Console.WriteLine($"HCGF Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute()
+        {
+            // 1. MiniGameSyncBucketStore: no user:1 vs user_1 collision + HostError throws IOException instead of null!
+            var kv = new Dictionary<string, string>(StringComparer.Ordinal);
+            var hostFail = false;
+            var bridge = new DelegateSyncStorageBridge(
+                hasKey: k => hostFail ? throw new InvalidOperationException("host_io") : kv.ContainsKey(k),
+                getString: k => hostFail ? throw new InvalidOperationException("host_io") : kv[k],
+                setString: (k, v) => kv[k] = v,
+                deleteKey: k => kv.Remove(k));
+            var store = new MiniGameSyncBucketStore(bridge);
+            store.WriteSlotBytes("user:1", SaveBucket.HotProgress, 0, new byte[] { 1, 2, 3 });
+            store.WriteSlotBytes("user_1", SaveBucket.HotProgress, 0, new byte[] { 9, 8, 7 });
+            var b1 = store.ReadSlotBytes("user:1", SaveBucket.HotProgress, 0);
+            var b2 = store.ReadSlotBytes("user_1", SaveBucket.HotProgress, 0);
+            Assert(b1 != null && b1[0] == 1 && b2 != null && b2[0] == 9, "MiniGameSyncBucketStore scope hash collision!");
+            hostFail = true;
+            var threwIo = false;
+            try { store.ReadSlotBytes("user:1", SaveBucket.HotProgress, 0); }
+            catch (IOException) { threwIo = true; }
+            Assert(threwIo, "MiniGameSyncBucketStore ReadSlotBytes must throw IOException on HostError!");
+
+            // 2. UIService Close<T>() during async OpenAsync<T>() race + Layer-ordered Fullscreen Culling!
+            using var ui = new UIService();
+            var gate = new UniTaskCompletionSource();
+            ui.RegisterFactory(() => new SlowOpenPresenter(gate));
+            var openTask = ui.OpenAsync<SlowOpenPresenter>();
+            Assert(ui.Close<SlowOpenPresenter>(), "Close during async open should return true");
+            gate.TrySetResult();
+            var cancelled = false;
+            try { openTask.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { cancelled = true; }
+            Assert(cancelled && ui.OpenCount == 0, "Close during async open must cancel and leave OpenCount==0");
+
+            // Layer-ordered fullscreen culling: higher-layer Popup opened FIRST must NOT be culled by lower-layer Fullscreen opened SECOND!
+            ui.RegisterFactory(() => new LayerPopupPresenter());
+            ui.RegisterFactory(() => new LayerMainFullscreenPresenter());
+            var popup = ui.OpenAsync<LayerPopupPresenter>().GetAwaiter().GetResult();
+            var mainFs = ui.OpenAsync<LayerMainFullscreenPresenter>().GetAwaiter().GetResult();
+            Assert(!popup.IsCulledByFullscreen && !mainFs.IsCulledByFullscreen,
+                "Lower-layer Fullscreen window must NEVER cull a higher-layer Popup!");
+
+            // 3. FeedbackService must NOT increment PlayedCueCount when audio is muted and haptic is None!
+            var fb = new FeedbackService { IsAudioMuted = true };
+            Assert(!fb.TryPlay(new FeedbackCue(1, HapticIntensity.None), 100) && fb.PlayedCueCount == 0,
+                "Muted audio with no haptic must not count as played!");
+
+            // 4. PopupQueue fault-isolates throwing popup and drains subsequent popups cleanly!
+            using var pq = new PopupQueueService();
+            var ranSecond = false;
+            pq.Pause();
+            pq.Enqueue(100, () => true, _ => throw new InvalidOperationException("popup_boom"));
+            pq.Enqueue(10, () => true, _ => { ranSecond = true; return UniTask.CompletedTask; });
+            pq.Resume();
+            pq.DrainNowAsync().GetAwaiter().GetResult();
+            Assert(ranSecond, "PopupQueue must fault-isolate throwing popup and still drain remaining entries");
+        }
+
+        private sealed class DummyView : IWindowView
+        {
+            public bool IsVisible { get; private set; }
+            public void SetVisible(bool visible) => IsVisible = visible;
+            public void DestroyView() { }
+        }
+
+        private sealed class SlowOpenPresenter : ReactivePresenterBase<DummyView, object>
+        {
+            private readonly UniTaskCompletionSource _gate;
+            public SlowOpenPresenter(UniTaskCompletionSource gate) { _gate = gate; AttachView(new DummyView()); }
+            protected override async UniTask OnOpenAsync(object args, CancellationToken windowCt)
+            {
+                await _gate.Task;
+                windowCt.ThrowIfCancellationRequested();
+            }
+        }
+
+        private sealed class LayerPopupPresenter : ReactivePresenterBase<DummyView, object>
+        {
+            public override UILayer Layer => UILayer.Popup;
+            public override bool Fullscreen => false;
+            public LayerPopupPresenter() => AttachView(new DummyView());
+        }
+
+        private sealed class LayerMainFullscreenPresenter : ReactivePresenterBase<DummyView, object>
+        {
+            public override UILayer Layer => UILayer.Main;
+            public override bool Fullscreen => true;
+            public LayerMainFullscreenPresenter() => AttachView(new DummyView());
         }
 
         private static void Config_AtomicLoadAndCrossTableRefValidation()
@@ -502,12 +593,56 @@ namespace HCGF.Engine.Tests
                 var both = ConfigPipelineEngine.Export(tmp);
                 Assert(!both.Succeeded && both.Errors.Any(e => e.Contains("Single-ConfigSource")), "Expected Single-ConfigSource error");
 
-                // 2. Remove JSON, plant a mock net10.0 Luban runtimeconfig -> probe catches incompatibility!
+                // 2. Missing sha256.json fails closed; matching sha256 + mock net10.0 runtimeconfig catches net10.0 incompatibility!
                 Directory.Delete(jsonDir, true);
-                File.WriteAllText(Path.Combine(lubanDir, "Tools/Luban.dll"), "placeholder");
+                var dummyDll = Path.Combine(lubanDir, "Tools/Luban.dll");
+                File.WriteAllText(dummyDll, "placeholder");
+                var noSha = ConfigPipelineEngine.Export(tmp);
+                Assert(!noSha.Succeeded && noSha.Errors.Any(e => e.Contains("sha256.json")), "Missing sha256.json must fail closed");
+
+                string shaHex;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    shaHex = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(dummyDll))).Replace("-", "").ToLowerInvariant();
+                File.WriteAllText(Path.Combine(lubanDir, "Tools/sha256.json"), $"{{\"Luban.dll\":\"{shaHex}\"}}");
                 File.WriteAllText(Path.Combine(lubanDir, "Tools/Luban.runtimeconfig.json"), "{ \"runtimeOptions\": { \"tfm\": \"net10.0\" } }");
                 var net10 = ConfigPipelineEngine.Export(tmp);
                 Assert(!net10.Succeeded && net10.Errors.Any(e => e.Contains("net10.0")), "Expected net10.0 compatibility error");
+
+                // 3. REAL bundled Luban 4.12.0 (.NET 8.0) Excel pipeline export + real --check drift verification!
+                var realTmp = Path.Combine(Path.GetTempPath(), "hcgf-luban-real-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    CopyDir(Path.Combine(RepoRoot, "Tools/Templates/ConfigSource/Luban"), Path.Combine(realTmp, "Sources/ConfigSource/Luban"));
+                    var expClient = ConfigPipelineEngine.Export(realTmp, ConfigProjectionTarget.Client, checkOnly: false);
+                    Assert(expClient.Succeeded && expClient.GeneratedFiles.Count >= 10,
+                        "Real Luban client export failed: " + string.Join("; ", expClient.Errors));
+                    Assert(File.Exists(Path.Combine(realTmp, "Assets/Game/Configs/Tables/tbitemconfig.json")),
+                        "Real Luban missing exported tbitemconfig.json");
+                    var itemJson = File.ReadAllText(Path.Combine(realTmp, "Assets/Game/Configs/Tables/tbitemconfig.json"));
+                    Assert(itemJson.Contains("\"coins\"") && !itemJson.Contains("ServerWeight"),
+                        "Luban client projection leaked ServerWeight or missed coins");
+
+                    // Real --check passes immediately after export
+                    var chkOk = ConfigPipelineEngine.Export(realTmp, ConfigProjectionTarget.Client, checkOnly: true);
+                    Assert(chkOk.Succeeded, "Real Luban --check failed right after export: " + string.Join("; ", chkOk.Errors));
+
+                    // Tamper exported file -> Real Luban --check catches drift!
+                    File.AppendAllText(Path.Combine(realTmp, "Assets/Game/Configs/Tables/tbitemconfig.json"), "\n// drift\n");
+                    var chkDrift = ConfigPipelineEngine.Export(realTmp, ConfigProjectionTarget.Client, checkOnly: true);
+                    Assert(!chkDrift.Succeeded && chkDrift.Errors.Any(e => e.Contains("drift")),
+                        "Real Luban --check failed to catch file drift!");
+
+                    // Server projection exports cleanly into Server/Configs/ without touching Assets/Game/!
+                    var expServer = ConfigPipelineEngine.Export(realTmp, ConfigProjectionTarget.Server, checkOnly: false);
+                    Assert(expServer.Succeeded && File.Exists(Path.Combine(realTmp, "Server/Configs/Tables/tbitemconfig.json")),
+                        "Real Luban server projection failed: " + string.Join("; ", expServer.Errors));
+                    Assert(File.ReadAllText(Path.Combine(realTmp, "Server/Configs/Tables/tbitemconfig.json")).Contains("ServerWeight"),
+                        "Luban server projection missing ServerWeight");
+                }
+                finally
+                {
+                    if (Directory.Exists(realTmp)) Directory.Delete(realTmp, true);
+                }
             }
             finally
             {

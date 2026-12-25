@@ -43,6 +43,7 @@ namespace HCGF.Runtime.Bootstrap
         private int _stage0Completed;
         private int _stage1Completed;
         private int _stage2Completed;
+        private int _stage2Skipped;
         private readonly IConsentService _consent;
         private readonly IEventBus _eventBus;
         private readonly List<BootStepOutcome> _outcomes = new List<BootStepOutcome>();
@@ -90,9 +91,19 @@ namespace HCGF.Runtime.Bootstrap
 
         public async UniTask RunStage2CommercialReadyAsync(CancellationToken ct = default)
         {
+            _stage2Skipped = 0;
             await RunWavesAsync(_stage2Waves, throwOnCancel: false, ct);
-            if (!ct.IsCancellationRequested)
+            if (!ct.IsCancellationRequested && _stage2Skipped == 0)
                 CommercialReadyReached = true;
+        }
+
+        /// <summary>
+        /// Runs Stage 1 followed strictly by Stage 2 so any Stage 2 dependency on Stage 1 completes deterministically.
+        /// </summary>
+        public async UniTask RunBackgroundAndCommercialStagesAsync(CancellationToken ct = default)
+        {
+            await RunStage1BackgroundAsync(ct);
+            await RunStage2CommercialReadyAsync(ct);
         }
 
         /// <summary>
@@ -123,6 +134,8 @@ namespace HCGF.Runtime.Bootstrap
                 await ExecuteSingleStepAsync(step, throwOnCancel: false, ct);
                 if (_completedSteps.Contains(step)) executed++;
             }
+            if (!ct.IsCancellationRequested && _stage2Total > 0 && _stage2Completed >= _stage2Total)
+                CommercialReadyReached = true;
             return executed;
         }
 
@@ -169,6 +182,7 @@ namespace HCGF.Runtime.Bootstrap
             if ((step.RequiresPrivacyConsent && !ConsentGranted()) || depSkipped)
             {
                 if (!_consentSkippedSteps.Contains(step)) _consentSkippedSteps.Add(step);
+                if (step.Stage == BootStage.Stage2_CommercialReady) _stage2Skipped++;
                 if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
                     _skippedStepIds.Add(ds.StepId);
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: false, skippedForConsent: true));

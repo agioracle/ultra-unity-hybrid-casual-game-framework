@@ -76,7 +76,9 @@ namespace HCGF.Tooling.Core
 
             foreach (var cs in files)
             {
-                var text = File.ReadAllText(cs);
+                var rawText = File.ReadAllText(cs);
+                if (rawText.IndexOf("[HcgfModule(", StringComparison.Ordinal) < 0) continue;
+                var text = StripComments(rawText);
                 if (text.IndexOf("[HcgfModule(", StringComparison.Ordinal) < 0) continue;
 
                 var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, cs));
@@ -134,7 +136,9 @@ namespace HCGF.Tooling.Core
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var cs in files)
             {
-                var text = File.ReadAllText(cs);
+                var rawText = File.ReadAllText(cs);
+                if (rawText.IndexOf("[HcgfProvider(", StringComparison.Ordinal) < 0) continue;
+                var text = StripComments(rawText);
                 if (text.IndexOf("[HcgfProvider(", StringComparison.Ordinal) < 0) continue;
 
                 var fileUsings = ExtractUsings(text);
@@ -237,6 +241,73 @@ namespace HCGF.Tooling.Core
             var list = new List<string>();
             foreach (Match m in NamespaceRegex.Matches(text)) list.Add(m.Groups[1].Value.Trim());
             return list;
+        }
+
+        internal static string StripComments(string src)
+        {
+            if (string.IsNullOrEmpty(src)) return string.Empty;
+            var sb = new System.Text.StringBuilder(src.Length);
+            var i = 0;
+            var inString = false;
+            var inVerbatim = false;
+            var inChar = false;
+            while (i < src.Length)
+            {
+                var c = src[i];
+                if (inString)
+                {
+                    sb.Append(c);
+                    if (inVerbatim)
+                    {
+                        if (c == '"')
+                        {
+                            if (i + 1 < src.Length && src[i + 1] == '"') { sb.Append('"'); i += 2; continue; }
+                            inString = false; inVerbatim = false;
+                        }
+                    }
+                    else if (c == '\\' && i + 1 < src.Length) { sb.Append(src[i + 1]); i += 2; continue; }
+                    else if (c == '"') inString = false;
+                    i++;
+                    continue;
+                }
+                if (inChar)
+                {
+                    sb.Append(c);
+                    if (c == '\\' && i + 1 < src.Length) { sb.Append(src[i + 1]); i += 2; continue; }
+                    else if (c == '\'') inChar = false;
+                    i++;
+                    continue;
+                }
+                if (c == '/' && i + 1 < src.Length && src[i + 1] == '/')
+                {
+                    i += 2;
+                    while (i < src.Length && src[i] != '\n') i++;
+                    continue;
+                }
+                if (c == '/' && i + 1 < src.Length && src[i + 1] == '*')
+                {
+                    i += 2;
+                    while (i + 1 < src.Length && !(src[i] == '*' && src[i + 1] == '/'))
+                    {
+                        if (src[i] == '\n') sb.Append('\n');
+                        i++;
+                    }
+                    i = Math.Min(src.Length, i + 2);
+                    continue;
+                }
+                if (c == '@' && i + 1 < src.Length && src[i + 1] == '"')
+                {
+                    inString = true; inVerbatim = true;
+                    sb.Append("@\"");
+                    i += 2;
+                    continue;
+                }
+                if (c == '"') { inString = true; inVerbatim = false; }
+                else if (c == '\'') { inChar = true; }
+                sb.Append(c);
+                i++;
+            }
+            return sb.ToString();
         }
 
         private static IEnumerable<string> EnumerateCandidateFilesInDirectory(string dir)

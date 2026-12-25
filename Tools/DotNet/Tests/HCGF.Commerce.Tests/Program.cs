@@ -1,11 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Analytics;
 using HCGF.Commerce.Ads;
 using HCGF.Commerce.Cloud;
+using HCGF.Commerce.Consent;
 using HCGF.Commerce.Network;
 using HCGF.Commerce.Opportunities;
 using HCGF.Commerce.Purchases;
@@ -57,6 +64,10 @@ namespace HCGF.Commerce.Tests
             Run(nameof(Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults), Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults);
             Run(nameof(Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce), Ch18FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce);
             Run(nameof(HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB), HttpBffClient_OverUnityHttpService_Auth_Cas409_FamilyA_FamilyB);
+            Run(nameof(Wave2_FailClosedConsent_LocalConsentPersistence_And_AnalyticsAutoFlush), Wave2_FailClosedConsent_LocalConsentPersistence_And_AnalyticsAutoFlush);
+            Run(nameof(Wave2_HttpBffClient_StatusSemantics_PerScopeTokens_And_Unescape), Wave2_HttpBffClient_StatusSemantics_PerScopeTokens_And_Unescape);
+            Run(nameof(Wave2_PurchaseConcurrencyMutex_AccountSwitchFence_QuoteRetry_And_EconomyIdempotency), Wave2_PurchaseConcurrencyMutex_AccountSwitchFence_QuoteRetry_And_EconomyIdempotency);
+            Run(nameof(Wave2_RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration), Wave2_RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration);
 
             Console.WriteLine($"HCGF Commerce, Economy, LiveOps & Analytics Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -92,7 +103,8 @@ namespace HCGF.Commerce.Tests
 
             var prov = new FakeAdProvider();
             var policy = new AdPolicyConfig { InterstitialCooldownSeconds = 30, InterstitialMaxPerSession = 2, MinLevelForInterstitial = 3 };
-            var ad = new CommercialAdService(prov, save, claims, quotes, ents, clock: clock, eventBus: bus, policy: policy);
+            var ad = new CommercialAdService(prov, save, claims, quotes, ents, consent: new FakeConsent { Allows = true }, clock: clock, eventBus: bus, policy: policy);
+            ad.TutorialCompleted = true;
 
             // Below min level -> rejected with explainable trace
             ad.CurrentPlayerLevel = 1;
@@ -140,7 +152,7 @@ namespace HCGF.Commerce.Tests
 
             var tracer = new OperationTracer(clock);
             var prov = new FakeAdProvider();
-            var ad = new CommercialAdService(prov, save, claims, quotes, clock: clock, tracer: tracer, fulfillment: new EconomyFulfillmentPort(inv, clock));
+            var ad = new CommercialAdService(prov, save, claims, quotes, consent: new FakeConsent { Allows = true }, clock: clock, tracer: tracer, fulfillment: new EconomyFulfillmentPort(inv, clock));
 
             // 1. Quoted rewarded ad: 100 base * 200% + 25 extra = 225 coins frozen BEFORE dispatch
             var op1 = OperationId.Compose("rv", "q1");
@@ -422,6 +434,7 @@ namespace HCGF.Commerce.Tests
             };
             using var ads = new CommercialAdService(
                 simProv, save, claims, quotes,
+                consent: new FakeConsent { Allows = true },
                 clock: clock, policy: policy,
                 fulfillment: new EconomyFulfillmentPort(inv, clock),
                 attributions: new IAttributionProvider[] { attr }, faults: faults);
@@ -549,6 +562,341 @@ namespace HCGF.Commerce.Tests
             transport.ConfirmOrder(pre.Value);
             var pollPaid = client.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
             Assert(pollPaid.Succeeded && !pollPaid.Value.IsPendingServerPush && pollPaid.Value.LocalRewards.Items[0].Amount == 500, "Expected PAID 500 gems after push");
+        }
+
+        private static void Wave2_FailClosedConsent_LocalConsentPersistence_And_AnalyticsAutoFlush()
+        {
+            var clock = new FakeClock { UtcMs = 1_700_000_000_000L, MonoMs = 5_000L };
+            var store = new InMemoryBucketStore();
+            var session = SignIn("consent_u1");
+            var bus = new StructEventBus();
+            var consentPrefs = new ConsentPrefsModel();
+            var claims = new LocalClaimLedgerModel();
+            var quotes = new FrozenQuoteLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { consentPrefs, claims, quotes, inv });
+            save.LoadForCurrentSession();
+
+            // 1. Null consent is STRICT Fail-Closed on BOTH CommercialAdService and AnalyticsPipelineService
+            var adNullConsent = new CommercialAdService(new FakeAdProvider(), save, claims, quotes, consent: null, clock: clock);
+            adNullConsent.TutorialCompleted = true;
+            adNullConsent.CurrentPlayerLevel = 10;
+            Assert(!adNullConsent.EvaluateInterstitial("end", "inter").Allowed, "Null consent must block interstitial");
+            Assert(!adNullConsent.TryShowBanner(), "Null consent must block banner");
+            Assert(!adNullConsent.ShowQuotedRewardedAsync("rv", OperationId.Compose("rv", "nullc"), "coins", 10).GetAwaiter().GetResult().Succeeded,
+                "Null consent must block rewarded ad");
+
+            var recEvents = new List<AnalyticsEvent>();
+            var pipeNull = new AnalyticsPipelineService(new IAnalyticsSink[] { new RecordingSink(recEvents) }, consent: null);
+            Assert(!pipeNull.Track("level_start") && recEvents.Count == 0, "Null consent must block analytics");
+
+            // 2. LocalConsentService defaults Unknown (Fail-Closed), persists GrantedNonPersonalized in Prefs across reload!
+            var localConsent = new LocalConsentService(consentPrefs, save);
+            Assert(localConsent.CurrentState == ConsentState.Unknown && !localConsent.AllowsThirdPartySdks, "LocalConsentService must default to Unknown/false");
+            localConsent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            Assert(localConsent.AllowsThirdPartySdks, "GrantedNonPersonalized must allow third-party SDKs");
+
+            var consentPrefsReload = new ConsentPrefsModel();
+            var saveReload = new ShardedSaveService(store, session, new ISaveableModel[] { consentPrefsReload });
+            saveReload.LoadForCurrentSession();
+            var localConsentReload = new LocalConsentService(consentPrefsReload, saveReload);
+            Assert(localConsentReload.CurrentState == ConsentState.GrantedNonPersonalized && localConsentReload.AllowsThirdPartySdks,
+                "Consent decision did not persist in SaveBucket.Prefs");
+
+            // 3. Analytics: online all-sink failure falls back to offline buffer; AppPauseEvent auto-flushes!
+            var failOnce = true;
+            var flakySink = new ConditionalSink(() => failOnce, recEvents);
+            using var pipe = new AnalyticsPipelineService(new IAnalyticsSink[] { flakySink }, localConsentReload, eventBus: bus);
+            Assert(pipe.Track("level_end", new AnalyticsProperty("msg", "line1\r\nline2")), "Track failed");
+            Assert(pipe.BufferedCount == 1 && recEvents.Count == 0, "All-sink online failure must buffer event for retry");
+            failOnce = false;
+            bus.Publish(new AppPauseEvent(true));
+            Assert(pipe.BufferedCount == 0 && recEvents.Count == 1, "AppPauseEvent must auto-flush buffered analytics");
+        }
+
+        private static void Wave2_HttpBffClient_StatusSemantics_PerScopeTokens_And_Unescape()
+        {
+            var statusToReturn = 401;
+            var seenAuthByScope = new Dictionary<string, string>(StringComparer.Ordinal);
+            var transport = new StubHttpTransport(req =>
+            {
+                if (req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(req.JsonBody ?? "", "\"scopeId\":\"([^\"]+)\"");
+                    var sc = m.Groups[1].Value;
+                    return new HttpResponse(200, "{\"token\":\"tok_" + sc + "\",\"scopeId\":\"" + sc + "\"}");
+                }
+                if (req.Url.EndsWith("/v1/iap/verify-receipt", StringComparison.Ordinal))
+                {
+                    return new HttpResponse(statusToReturn, "{\"error\":\"transient\"}", statusToReturn.ToString());
+                }
+                if (req.Url.EndsWith("/v1/save", StringComparison.Ordinal) && req.Method == "GET")
+                {
+                    req.Headers.TryGetValue("Authorization", out var auth);
+                    var sc = auth?.Replace("Bearer tok_", "") ?? "";
+                    seenAuthByScope[sc] = auth ?? "";
+                    return new HttpResponse(200, "{\"scopeId\":\"" + sc + "\",\"version\":1,\"payloadBase64\":\"a\\\"b\\\\c\"}");
+                }
+                return new HttpResponse(404, "{}", "404");
+            });
+
+            var http = new UnityHttpService("https://bff.hcgf.local", transport, maxGetRetries: 0);
+            var client = new HttpBffClient(http);
+
+            // 401 / 408 / 429 must map to PendingRecovery (NEVER permanent Failure!)
+            foreach (var code in new[] { 401, 408, 429, 503 })
+            {
+                statusToReturn = code;
+                var vr = client.VerifyReceiptAsync("sA", "ord1", "gems_500", "rcpt1", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(vr.IsPendingRecovery, $"HTTP {code} must return PendingRecovery, got {vr.Status}");
+            }
+
+            // Per-scope tokens must NOT clobber each other across interleaved scopes, and ExtractStr must unescape \" and \\
+            var gA = client.GetLatestAsync("scope_A", CancellationToken.None).GetAwaiter().GetResult();
+            var gB = client.GetLatestAsync("scope_B", CancellationToken.None).GetAwaiter().GetResult();
+            var gA2 = client.GetLatestAsync("scope_A", CancellationToken.None).GetAwaiter().GetResult();
+            Assert(gA.Succeeded && gB.Succeeded && gA2.Succeeded, "Per-scope GET failed");
+            Assert(seenAuthByScope["scope_A"] == "Bearer tok_scope_A" && seenAuthByScope["scope_B"] == "Bearer tok_scope_B",
+                "Per-scope Bearer tokens leaked or collided!");
+            Assert(gA.Value.PayloadBase64 == "a\"b\\c", "ExtractStr JSON unescape failed: " + gA.Value.PayloadBase64);
+        }
+
+        private static void Wave2_PurchaseConcurrencyMutex_AccountSwitchFence_QuoteRetry_And_EconomyIdempotency()
+        {
+            var clock = new FakeClock { UtcMs = 1_700_000_000_000L, MonoMs = 10_000L };
+            var store = new InMemoryBucketStore();
+            var session = SignIn("w2_u1");
+            var claims = new LocalClaimLedgerModel();
+            var pending = new CommercialPendingGrantsModel();
+            var quotes = new FrozenQuoteLedgerModel();
+            var orders = new PendingOrderLedgerModel();
+            var ents = new EntitlementLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, pending, quotes, orders, ents, inv });
+            save.LoadForCurrentSession();
+
+            var fulfill = new EconomyFulfillmentPort(inv, clock);
+            var reconciler = new TwoPhaseCommercialReconciler(save, pending, claims, fulfill);
+
+            // 1. FrozenQuote: Cancelled can be retried cleanly with same opId; Unconfirmed never pruned past 32
+            var adProv = new FakeAdProvider { NextRewardedResult = OperationResult.Cancelled("user_closed") };
+            var ads = new CommercialAdService(adProv, save, claims, quotes, ents, consent: new FakeConsent { Allows = true }, clock: clock, fulfillment: fulfill);
+            var retryOp = OperationId.Compose("rv", "retry_same_op");
+            var firstAttempt = ads.ShowQuotedRewardedAsync("rv_slot", retryOp, "coins", 75).GetAwaiter().GetResult();
+            Assert(firstAttempt.IsCancelled && inv.GetTotal("coins") == 0, "Cancelled ad should not grant");
+            adProv.NextRewardedResult = OperationResult.Completed("ok");
+            var retryAttempt = ads.ShowQuotedRewardedAsync("rv_slot", retryOp, "coins", 75).GetAwaiter().GetResult();
+            Assert(retryAttempt.Succeeded && inv.GetTotal("coins") == 75, "Retry of cancelled FrozenQuote failed");
+
+            // 2. Concurrent PurchaseAsync / RecoverPendingAsync mutex blocks double entry
+            var gate = new UniTaskCompletionSource<OperationResult<string>>();
+            var gatedChan = new GatedPurchaseChannel(gate);
+            var iap = new CommercialPurchaseService(gatedChan, new FakeBffClient(), session, save, orders, ents, reconciler);
+            var task1 = iap.PurchaseAsync("no_ads_pack");
+            var concurrentPurchase = iap.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult();
+            var concurrentRecover = iap.RecoverPendingAsync().GetAwaiter().GetResult();
+            Assert(!concurrentPurchase.Succeeded && concurrentPurchase.Reason == ErrorCode.Busy &&
+                   !concurrentRecover.Succeeded && concurrentRecover.Reason == ErrorCode.Busy,
+                "Concurrent PurchaseAsync/RecoverPendingAsync must be serialized by mutex");
+            gate.TrySetResult(OperationResult<string>.Completed("tok_gated"));
+            Assert(task1.GetAwaiter().GetResult().Succeeded, "First gated purchase should complete");
+
+            // 3. EconomyService TrySpend & ClawbackPaid idempotency via LocalClaimLedger + DualLedgerInventoryModel no-dirty on unaffordable regen
+            var basePaid = inv.GetBalance("gems").Paid; // 100 from no_ads_pack above
+            using var econ = new EconomyService(save, inv, claims, clock);
+            Assert(econ.GrantIdempotent("gems", 50, isPaid: true, "iap", OperationId.Compose("ec", "g1")).Succeeded, "Grant failed");
+            var spendOp = OperationId.Compose("ec", "sp1");
+            Assert(econ.TrySpend(new[] { new ItemAmount("gems", 20) }, SpendOrder.PaidOnly, "shop", spendOp).Succeeded, "First spend failed");
+            Assert(econ.TrySpend(new[] { new ItemAmount("gems", 20) }, SpendOrder.PaidOnly, "shop", spendOp).Succeeded, "Duplicate spend must be idempotent");
+            Assert(inv.GetBalance("gems").Paid == basePaid + 30, $"Expected {basePaid + 30} paid gems after idempotent spend, got {inv.GetBalance("gems").Paid}");
+
+            var clawOp = OperationId.Compose("ec", "claw1");
+            var claw1 = econ.ClawbackPaid("gems", 10, "refund", clawOp);
+            Assert(claw1.Succeeded && claw1.Value == 10, "First clawback failed");
+            var claw2 = econ.ClawbackPaid("gems", 10, "refund", clawOp);
+            Assert(claw2.Succeeded && claw2.Value == 0 && inv.GetBalance("gems").Paid == basePaid + 20, "Duplicate clawback must be idempotent");
+
+            // DualLedgerInventoryModel TrySpendBundle must NOT mark dirty on unaffordable spend even with regen config
+            inv.ConfigureOfflineRegen(new RegenResourceConfig("energy", 10, 60_000));
+            var spyBatch = new SpySaveBatch(SaveBucket.HotProgress);
+            var ok = inv.TrySpendBundle(spyBatch, new[] { new ItemAmount("energy", 5) }, SpendOrder.FreeFirst, "play", OperationId.Compose("e", "fail"), 10_000);
+            Assert(!ok && spyBatch.DirtyCalls == 0, "Unaffordable TrySpendBundle must NOT mark inventory dirty!");
+        }
+
+        private static void Wave2_RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration()
+        {
+            // Locate Server/hcgf-bff relative to repo root
+            var dir = AppContext.BaseDirectory;
+            string bffDir = null;
+            while (!string.IsNullOrEmpty(dir))
+            {
+                var cand = Path.Combine(dir, "Server", "hcgf-bff");
+                if (Directory.Exists(cand) && File.Exists(Path.Combine(cand, "go.mod")))
+                {
+                    bffDir = cand;
+                    break;
+                }
+                dir = Directory.GetParent(dir)?.FullName;
+            }
+            Assert(bffDir != null, "Could not locate Server/hcgf-bff directory for real HTTP loopback test");
+
+            int port;
+            using (var l = new TcpListener(IPAddress.Loopback, 0))
+            {
+                l.Start();
+                port = ((IPEndPoint)l.LocalEndpoint).Port;
+            }
+
+            var tmpDb = Path.Combine(Path.GetTempPath(), "hcgf-loopback-" + Guid.NewGuid().ToString("N") + ".db");
+            var baseUrl = $"http://127.0.0.1:{port}";
+            Process proc = null;
+            try
+            {
+                var psi = new ProcessStartInfo("go", "run ./cmd/hcgf-bff")
+                {
+                    WorkingDirectory = bffDir,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false
+                };
+                psi.Environment["PORT"] = port.ToString();
+                psi.Environment["HCGF_BIND_HOST"] = "127.0.0.1";
+                psi.Environment["HCGF_SQLITE_PATH"] = tmpDb;
+                psi.Environment["HCGF_ALLOW_INSECURE_DEV_AUTH"] = "true";
+                psi.Environment["HCGF_WEBHOOK_SECRET"] = "loopback_secret";
+                psi.Environment["GIN_MODE"] = "release";
+
+                proc = Process.Start(psi);
+                Assert(proc != null, "Failed to start go run ./cmd/hcgf-bff");
+
+                var stderrBuf = new StringBuilder();
+                proc.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (stderrBuf) stderrBuf.AppendLine(e.Data); };
+                proc.BeginErrorReadLine();
+
+                using var httpHandler = new HttpClientHandler { UseProxy = false };
+                using var httpClient = new HttpClient(httpHandler) { Timeout = TimeSpan.FromSeconds(5) };
+                var ready = false;
+                string lastHealthErr = null;
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 25_000 && !proc.HasExited)
+                {
+                    try
+                    {
+                        var resp = httpClient.GetAsync(baseUrl + "/healthz").GetAwaiter().GetResult();
+                        if (resp.IsSuccessStatusCode) { ready = true; break; }
+                        lastHealthErr = $"HTTP {(int)resp.StatusCode}";
+                    }
+                    catch (Exception ex) { lastHealthErr = ex.Message; }
+                    Thread.Sleep(150);
+                }
+                Assert(ready, $"Real Go BFF subprocess failed to become healthy within 25s (lastErr={lastHealthErr}). stderr: {stderrBuf}");
+
+                var realTransport = new DotNetHttpTransport(httpClient);
+                var unityHttp = new UnityHttpService(baseUrl, realTransport, maxGetRetries: 1, backoffDelay: (_, __) => UniTask.CompletedTask);
+                var bffClient = new HttpBffClient(unityHttp);
+
+                // 1. /v1/time anchors TrustedClockService!
+                var rawClock = new FakeClock { UtcMs = 1_000_000L, MonoMs = 500L };
+                var trusted = new TrustedClockService(rawClock, bffClient.FetchServerTimeUtcMsAsync);
+                Assert(trusted.RefreshServerAnchorAsync().GetAwaiter().GetResult() && trusted.TrustState == ClockTrustState.ServerAnchored,
+                    "TrustedClockService failed to anchor against real Go BFF /v1/time");
+                Assert(trusted.UtcNowMilliseconds > 1_700_000_000_000L, "Real BFF server time looks invalid: " + trusted.UtcNowMilliseconds);
+
+                // 2. Bucket-scoped Cloud CAS (HotProgress vs ColdArchive independent, CommercialLedger 403!)
+                var scope = "com.studio.ultra|wx|loop_u1";
+                var putHot = bffClient.PutBucketCasAsync(scope, SaveBucket.HotProgress, 0, "SE9UMQ==", null, CancellationToken.None).GetAwaiter().GetResult();
+                var putCold = bffClient.PutBucketCasAsync(scope, SaveBucket.ColdArchive, 0, "Q09MRDE=", null, CancellationToken.None).GetAwaiter().GetResult();
+                Assert(putHot.Succeeded && putHot.Value.Succeeded && putHot.Value.NewVersion == 1, "Real BFF HotProgress PUT failed");
+                Assert(putCold.Succeeded && putCold.Value.Succeeded && putCold.Value.NewVersion == 1, "Real BFF ColdArchive PUT failed");
+                var getHot = bffClient.GetLatestBucketAsync(scope, SaveBucket.HotProgress, CancellationToken.None).GetAwaiter().GetResult();
+                var getCold = bffClient.GetLatestBucketAsync(scope, SaveBucket.ColdArchive, CancellationToken.None).GetAwaiter().GetResult();
+                Assert(getHot.Value.PayloadBase64 == "SE9UMQ==" && getCold.Value.PayloadBase64 == "Q09MRDE=", "Real BFF bucket isolation failed");
+
+                var putComm = bffClient.PutBucketCasAsync(scope, SaveBucket.CommercialLedger, 0, "Q09NTQ==", null, CancellationToken.None).GetAwaiter().GetResult();
+                Assert(!putComm.Succeeded, "Real BFF MUST reject client overwrite of CommercialLedger (403)");
+
+                // 3. Family A IAP verify over real HTTP
+                var fa = bffClient.VerifyReceiptAsync(scope, "loc_loop_1", "no_ads_pack", "rcpt_loop_1", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(fa.Succeeded && fa.Value.EntitlementId == "no_ads" && fa.Value.LocalRewards.Items[0].Amount == 100,
+                    "Real BFF Family A verify failed");
+
+                // 4. Authenticated guest migration (with fromGuestToken proof!)
+                var guestScope = "com.studio.ultra|wx|loop_guest";
+                var authScope = "com.studio.ultra|wx|loop_auth";
+                Assert(bffClient.PutBucketCasAsync(guestScope, SaveBucket.HotProgress, 0, "R1VFU1Q=", null, CancellationToken.None).GetAwaiter().GetResult().Succeeded,
+                    "Real BFF guest PUT failed");
+                var mig = bffClient.MigrateGuestAsync(guestScope, authScope, "mig_loop_1", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(mig.Succeeded, "Real BFF authenticated guest migration failed: " + mig.Reason);
+            }
+            finally
+            {
+                if (proc != null && !proc.HasExited)
+                {
+                    try { proc.Kill(entireProcessTree: true); proc.WaitForExit(3000); } catch { }
+                }
+                if (File.Exists(tmpDb)) { try { File.Delete(tmpDb); } catch { } }
+            }
+        }
+
+        private sealed class SpySaveBatch : ISaveBatch
+        {
+            public SaveBucket Bucket { get; }
+            public int DirtyCalls { get; private set; }
+            public SpySaveBatch(SaveBucket bucket) => Bucket = bucket;
+            public void MarkDirty(ISaveableModel model) => DirtyCalls++;
+            public void Dispose() { }
+        }
+
+        private sealed class ConditionalSink : IAnalyticsSink
+        {
+            private readonly Func<bool> _shouldThrow;
+            private readonly List<AnalyticsEvent> _rec;
+            public ConditionalSink(Func<bool> shouldThrow, List<AnalyticsEvent> rec) { _shouldThrow = shouldThrow; _rec = rec; }
+            public void Track(in AnalyticsEvent evt)
+            {
+                if (_shouldThrow()) throw new InvalidOperationException("transient_sink_fail");
+                _rec.Add(evt);
+            }
+        }
+
+        private sealed class StubHttpTransport : IHttpTransport
+        {
+            private readonly Func<HttpTransportRequest, HttpResponse> _handler;
+            public StubHttpTransport(Func<HttpTransportRequest, HttpResponse> handler) => _handler = handler;
+            public UniTask<HttpResponse> SendAsync(HttpTransportRequest req, CancellationToken ct) => UniTask.FromResult(_handler(req));
+        }
+
+        private sealed class GatedPurchaseChannel : IPurchaseChannel
+        {
+            private readonly UniTaskCompletionSource<OperationResult<string>> _gate;
+            public GatedPurchaseChannel(UniTaskCompletionSource<OperationResult<string>> gate) => _gate = gate;
+            public string StoreId => "apple";
+            public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.ReceiptPull;
+            public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
+            public CapabilityReadiness CheckReadiness(string operation = null) => CapabilityReadiness.Ready();
+            public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string orderId, CancellationToken ct = default) => _gate.Task;
+            public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string token, CancellationToken ct = default) => UniTask.FromResult(OperationResult.Completed());
+        }
+
+        private sealed class DotNetHttpTransport : IHttpTransport
+        {
+            private readonly HttpClient _http;
+            public DotNetHttpTransport(HttpClient http) => _http = http;
+            public UniTask<HttpResponse> SendAsync(HttpTransportRequest request, CancellationToken ct)
+            {
+                using var msg = new HttpRequestMessage(new HttpMethod(request.Method), request.Url);
+                if (request.Headers != null)
+                {
+                    foreach (var kv in request.Headers)
+                        msg.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+                }
+                if (request.JsonBody != null && !string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase))
+                    msg.Content = new StringContent(request.JsonBody, Encoding.UTF8, "application/json");
+                var resp = _http.SendAsync(msg, ct).GetAwaiter().GetResult();
+                var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                var code = (int)resp.StatusCode;
+                return UniTask.FromResult(new HttpResponse(code, body, code >= 400 ? $"HTTP {code}" : null));
+            }
         }
 
         private sealed class ActionDisposable : IDisposable

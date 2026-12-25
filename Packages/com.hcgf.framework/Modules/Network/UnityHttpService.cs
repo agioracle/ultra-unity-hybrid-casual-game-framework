@@ -132,7 +132,7 @@ namespace HCGF.Network
         }
     }
 
-    public sealed class UnityHttpService : IHttpService
+    public sealed class UnityHttpService : IPerRequestHeaderHttpService
     {
         private readonly Uri _baseOrigin;
         private readonly IHttpTransport _transport;
@@ -173,6 +173,9 @@ namespace HCGF.Network
         public UniTask<HttpResponse> GetAsync(string urlOrPath, bool allowRetry = true, CancellationToken ct = default)
             => SendInternalAsync("GET", urlOrPath, null, null, allowRetry ? _maxGetRetries : 0, ct);
 
+        public UniTask<HttpResponse> GetAsync(string urlOrPath, IReadOnlyDictionary<string, string> headers, bool allowRetry = true, CancellationToken ct = default)
+            => SendInternalAsync("GET", urlOrPath, null, headers, allowRetry ? _maxGetRetries : 0, ct);
+
         public UniTask<HttpResponse> PostJsonAsync(
             string urlOrPath,
             string jsonBody,
@@ -198,7 +201,7 @@ namespace HCGF.Network
             {
                 var snap = _faultSource.Current;
                 if (snap.ArtificialLatencyMs > 0)
-                    await UniTask.Delay(TimeSpan.FromMilliseconds(snap.ArtificialLatencyMs), cancellationToken: ct);
+                    await UniTask.Delay(TimeSpan.FromMilliseconds(snap.ArtificialLatencyMs), ignoreTimeScale: true, cancellationToken: ct);
                 if (snap.SimulateOffline)
                     return new HttpResponse(0, string.Empty, "simulated_offline");
                 if (snap.SimulateNetworkTimeout)
@@ -222,7 +225,7 @@ namespace HCGF.Network
                 if (_backoffDelay != null)
                     await _backoffDelay(attempt, ct);
                 else
-                    await UniTask.Delay(TimeSpan.FromMilliseconds(200 * (1 << (attempt - 1))), cancellationToken: ct);
+                    await UniTask.Delay(TimeSpan.FromMilliseconds(200 * (1 << (attempt - 1))), ignoreTimeScale: true, cancellationToken: ct);
             }
         }
 

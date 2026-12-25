@@ -32,12 +32,13 @@ namespace HCGF.UI
         private long _nextSeq;
         private bool _paused;
         private bool _running;
+        private bool _disposed;
 
         public int PendingCount => _queue.Count;
 
         public void Enqueue(int priority, Func<bool> canShow, Func<CancellationToken, UniTask> showAction)
         {
-            if (showAction == null) return;
+            if (_disposed || showAction == null) return;
             _queue.Add(new Entry(priority, _nextSeq++, canShow, showAction));
             _queue.Sort((a, b) =>
             {
@@ -51,6 +52,7 @@ namespace HCGF.UI
 
         public void Resume()
         {
+            if (_disposed) return;
             _paused = false;
             PumpAsync().Forget();
         }
@@ -58,6 +60,7 @@ namespace HCGF.UI
         public void Clear()
         {
             _queue.Clear();
+            if (_disposed) return;
             _cts.Cancel();
             _cts.Dispose();
             _cts = new CancellationTokenSource();
@@ -65,31 +68,44 @@ namespace HCGF.UI
 
         public async UniTask DrainNowAsync(CancellationToken ct = default)
         {
-            if (_running || _paused) return;
+            if (_disposed || _running || _paused) return;
             _running = true;
             try
             {
-                while (!_paused && _queue.Count > 0 && !ct.IsCancellationRequested)
+                while (!_disposed && !_paused && _queue.Count > 0 && !ct.IsCancellationRequested)
                 {
                     var next = _queue[0];
                     _queue.RemoveAt(0);
-                    if (next.CanShow != null && !next.CanShow())
-                        continue;
-                    await next.ShowAction(ct);
+                    try
+                    {
+                        if (next.CanShow != null && !next.CanShow())
+                            continue;
+                        await next.ShowAction(ct);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposed)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        // Fault-isolate individual popup failures so remaining queued popups still drain
+                    }
                 }
             }
             finally
             {
                 _running = false;
+                if (!_disposed && !_paused && _queue.Count > 0 && !ct.IsCancellationRequested && !_cts.IsCancellationRequested)
+                    PumpAsync().Forget();
             }
-            if (!_paused && _queue.Count > 0 && !ct.IsCancellationRequested && !_cts.IsCancellationRequested)
-                PumpAsync().Forget();
         }
 
-        private UniTask PumpAsync() => DrainNowAsync(_cts.Token);
+        private UniTask PumpAsync() => _disposed ? UniTask.CompletedTask : DrainNowAsync(_cts.Token);
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
             _queue.Clear();
             _cts.Cancel();
             _cts.Dispose();

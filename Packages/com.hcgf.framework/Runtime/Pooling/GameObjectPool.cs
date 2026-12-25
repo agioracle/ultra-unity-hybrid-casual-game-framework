@@ -98,7 +98,7 @@ namespace HCGF.Runtime.Pooling
                 handle = _inner.Rent();
                 if (handle.Item == null)
                 {
-                    _inner.Return(in handle);
+                    _inner.Discard(in handle);
                     continue;
                 }
                 break;

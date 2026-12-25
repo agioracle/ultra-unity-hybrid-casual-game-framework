@@ -5,7 +5,10 @@
     "Game.Core",
     "HCGF.Kernel",
     "HCGF.Contracts",
-    "UniTask"
+    "HCGF.UI",
+    "UniTask",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HCGF.Commerce.Ads;
 using HCGF.Commerce.Cloud;
+using HCGF.Commerce.Consent;
 using HCGF.Commerce.Opportunities;
 using HCGF.Commerce.Purchases;
 using HCGF.Contracts.Analytics;
@@ -21,17 +22,27 @@ namespace HCGF.Commerce
 {
     [HcgfModule(Id = "hcgf.commerce.ads", DisplayName = "HCGF Commercial Ads", Order = 110, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Commerce)]
+    [HcgfModuleSave(ConsentPrefsModel.Key, 1)]
     [HcgfModuleSave(FrozenQuoteLedgerModel.Key, 1)]
     [HcgfModuleSave(AdPolicyStateModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
     [HcgfRequiresCapability(typeof(ILocalClaimLedger))]
     [HcgfRequiresCapability(typeof(IAdMediationProvider))]
+    [HcgfProvidesCapability(typeof(IConsentService))]
     [HcgfProvidesCapability(typeof(IAdService))]
     [HcgfProvidesCapability(typeof(ICommercialAdService))]
     internal sealed class CommercialAdsModuleInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            registrar.RegisterSingletonAsSelfAnd<ConsentPrefsModel, ISaveableModel>();
+            registrar.RegisterFactory<LocalConsentService>(r =>
+            {
+                var model = r.Resolve<ConsentPrefsModel>();
+                r.TryResolve<ISaveService>(out var save);
+                return new LocalConsentService(model, save);
+            });
+            registrar.RegisterFactory<IConsentService>(r => r.Resolve<LocalConsentService>());
             registrar.RegisterSingletonAsSelfAnd<FrozenQuoteLedgerModel, ISaveableModel>();
             registrar.RegisterSingletonAsSelfAnd<AdPolicyStateModel, ISaveableModel>();
             registrar.RegisterSingleton<MonetizationOpportunityEvaluator>();
@@ -61,9 +72,26 @@ namespace HCGF.Commerce
             registrar.RegisterFactory<MonetizationOpportunityOrchestrator>(r =>
             {
                 var eval = r.Resolve<MonetizationOpportunityEvaluator>();
+                var save = r.Resolve<ISaveService>();
+                var claims = r.Resolve<ILocalClaimLedger>();
                 r.TryResolve<ICommercialAdService>(out var ads);
                 r.TryResolve<IPurchaseService>(out var purchases);
-                return new MonetizationOpportunityOrchestrator(eval, ads, purchases);
+                r.TryResolve<IRewardFulfillmentPort>(out var fulfill);
+
+                System.Func<RewardSpec, string, HCGF.Kernel.Identity.OperationId, HCGF.Kernel.Results.OperationResult> grantDelegate = null;
+                if (fulfill != null)
+                {
+                    grantDelegate = (reward, source, opId) =>
+                    {
+                        if (claims.HasClaimed(opId)) return HCGF.Kernel.Results.OperationResult.Completed(opId.Value);
+                        using var batch = save.BeginBatch(SaveBucket.HotProgress);
+                        if (!claims.TryReserveOnce(batch, opId)) return HCGF.Kernel.Results.OperationResult.Completed(opId.Value);
+                        var g = fulfill.PrepareGrantLocal(batch, reward, source, opId);
+                        if (!g.Succeeded) return g;
+                        return save.Commit(batch).ToOperationResult(opId.Value);
+                    };
+                }
+                return new MonetizationOpportunityOrchestrator(eval, ads, purchases, grantReward: grantDelegate);
             });
         }
     }
@@ -98,7 +126,8 @@ namespace HCGF.Commerce
                 r.TryResolve<ISimulationFaultSource>(out var faults);
                 r.TryResolve<IRemoteConfigService>(out var rc);
                 r.TryResolve<LifecycleScopeRegistry>(out var scopes);
-                return new CommercialPurchaseService(channel, bff, session, save, orders, ents, reconciler, revHandlers, tracer, attrs, faults, rc, scopes);
+                r.TryResolve<IConsentService>(out var consent);
+                return new CommercialPurchaseService(channel, bff, session, save, orders, ents, reconciler, revHandlers, tracer, attrs, faults, rc, scopes, consent);
             });
             registrar.RegisterFactory<IPurchaseService>(r => r.Resolve<CommercialPurchaseService>());
         }
@@ -119,7 +148,8 @@ namespace HCGF.Commerce
                 var session = r.Resolve<IPlayerSession>();
                 r.TryResolve<ISimulationFaultSource>(out var faults);
                 r.TryResolve<ISaveBucketStore>(out var localStore);
-                return new CloudSyncService(transport, session, faults, localStore);
+                r.TryResolve<ISaveService>(out var save);
+                return new CloudSyncService(transport, session, faults, localStore, save);
             });
         }
     }

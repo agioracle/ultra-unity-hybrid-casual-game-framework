@@ -21,6 +21,7 @@ namespace HCGF.Tooling.Tests
             Run(nameof(LockManifest_GenerateVerifyAndDetectManualTampering), LockManifest_GenerateVerifyAndDetectManualTampering);
             Run(nameof(GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover), GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover);
             Run(nameof(GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection), GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection);
+            Run(nameof(ToolingJson_RejectsMalformedInputsWithoutInfiniteLoop), ToolingJson_RejectsMalformedInputsWithoutInfiniteLoop);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -190,6 +191,32 @@ namespace HCGF.Tooling.Tests
             {
                 if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
             }
+        }
+
+        private static void ToolingJson_RejectsMalformedInputsWithoutInfiniteLoop()
+        {
+            var badInputs = new[]
+            {
+                "[}]",
+                "{\"a\": }",
+                "[1, 2",
+                "{\"a\": \"\\uZZZZ\"}",
+                "{\"a\": 1.}",
+                new string('[', 70) + new string(']', 70),
+                "{ \"a\": 1 } trailing"
+            };
+            foreach (var bad in badInputs)
+            {
+                var threw = false;
+                try { ToolingJson.Parse(bad); }
+                catch (FormatException) { threw = true; }
+                Assert(threw, $"Expected FormatException for malformed JSON: {bad}");
+            }
+
+            var ok = ToolingJson.ParseObject("{\"name\":\"Hi {0}\\u4e2d\",\"n\":42,\"arr\":[\"a\",\"b\"]}");
+            Assert(ToolingJson.GetString(ok, "name") == "Hi {0}中", "Valid unicode/brace JSON parse failed");
+            Assert(ToolingJson.GetInt(ok, "n") == 42, "Valid int parse failed");
+            Assert(ToolingJson.GetStringArray(ok, "arr").Count == 2, "Valid string array parse failed");
         }
 
         private static void CopyFile(string srcRoot, string dstRoot, string rel)

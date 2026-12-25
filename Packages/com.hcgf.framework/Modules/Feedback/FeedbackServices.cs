@@ -43,17 +43,23 @@ namespace HCGF.Feedback
         {
             var playedAny = false;
 
-            if (cue.SoundId != 0 || _soundMap.ContainsKey(cue.SoundId))
+            if (!IsAudioMuted && _audio != null && _soundMap.TryGetValue(cue.SoundId, out var addr))
             {
                 if (!_lastAudioCueMs.TryGetValue(cue.SoundId, out var lastAudio) || nowMonotonicMs - lastAudio >= MinCooldownMs)
                 {
                     _lastAudioCueMs[cue.SoundId] = nowMonotonicMs;
+                    _audio.PlaySfx(addr, cue.Volume <= 0f ? 1f : cue.Volume);
+                    PlayedAudioCount++;
                     playedAny = true;
-                    if (!IsAudioMuted && _audio != null && _soundMap.TryGetValue(cue.SoundId, out var addr))
-                    {
-                        _audio.PlaySfx(addr, cue.Volume <= 0f ? 1f : cue.Volume);
-                        PlayedAudioCount++;
-                    }
+                }
+            }
+            else if (!IsAudioMuted && _audio == null && cue.SoundId != 0)
+            {
+                // Pure headless cue throttling when audio service isn't wired
+                if (!_lastAudioCueMs.TryGetValue(cue.SoundId, out var lastAudio) || nowMonotonicMs - lastAudio >= MinCooldownMs)
+                {
+                    _lastAudioCueMs[cue.SoundId] = nowMonotonicMs;
+                    playedAny = true;
                 }
             }
 

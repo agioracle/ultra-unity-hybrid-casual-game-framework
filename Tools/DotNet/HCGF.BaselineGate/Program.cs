@@ -69,6 +69,8 @@ namespace HCGF.BaselineGate
             "HCGF.Kernel",
             "HCGF.Contracts",
             "HCGF.UI",
+            "R3",
+            "R3.Unity",
             "UniTask",
             "Unity.TextMeshPro",
             "UnityEngine.UI"
@@ -252,21 +254,21 @@ namespace HCGF.BaselineGate
                 }
             }
 
-            // Also audit Assets/Samples for composition-root bypasses outside *LifetimeScope.cs
-            var samplesDir = Path.Combine(RepoRoot, "Assets", "Samples");
-            if (Directory.Exists(samplesDir))
+            // Also audit standalone Samples/ (and any Assets/Samples) for composition-root bypasses with ZERO waivers!
+            foreach (var samplesDir in new[] { Path.Combine(RepoRoot, "Samples"), Path.Combine(RepoRoot, "Assets", "Samples") })
             {
+                if (!Directory.Exists(samplesDir)) continue;
                 foreach (var cs in Directory.GetFiles(samplesDir, "*.cs", SearchOption.AllDirectories))
                 {
                     var norm = cs.Replace('\\', '/');
                     if (norm.IndexOf("/Tests/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                     if (norm.IndexOf("/Editor/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    if (norm.EndsWith("LifetimeScope.cs", StringComparison.OrdinalIgnoreCase) ||
-                        norm.EndsWith("FlagshipSession.cs", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (norm.IndexOf("/Library/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (norm.EndsWith("LifetimeScope.cs", StringComparison.OrdinalIgnoreCase)) continue;
                     var rel = ToRepoRelative(cs);
                     var text = File.ReadAllText(cs);
                     if (Regex.IsMatch(text, @"\bnew\s+(ShardedSaveService|CommercialAdService|CommercialPurchaseService|FileBucketStore)\s*\("))
-                        errors.Add($"Composition root bypass in sample script '{rel}' (wire services via VContainer LifetimeScope).");
+                        errors.Add($"Composition root bypass in sample script '{rel}' (wire services via HcgfGeneratedBootstrap + LifetimeScope).");
                 }
             }
 

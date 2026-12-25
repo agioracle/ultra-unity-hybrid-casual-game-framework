@@ -28,4 +28,12 @@ namespace HCGF.Contracts.Network
         UniTask<HttpResponse> GetAsync(string urlOrPath, bool allowRetry = true, CancellationToken ct = default);
         UniTask<HttpResponse> PostJsonAsync(string urlOrPath, string jsonBody, IReadOnlyDictionary<string, string> headers = null, bool allowRetry = false, CancellationToken ct = default);
     }
+
+    /// <summary>
+    /// Optional additive extension allowing per-request headers on GET requests (prevents shared Authorization header races).
+    /// </summary>
+    public interface IPerRequestHeaderHttpService : IHttpService
+    {
+        UniTask<HttpResponse> GetAsync(string urlOrPath, IReadOnlyDictionary<string, string> headers, bool allowRetry = true, CancellationToken ct = default);
+    }
 }

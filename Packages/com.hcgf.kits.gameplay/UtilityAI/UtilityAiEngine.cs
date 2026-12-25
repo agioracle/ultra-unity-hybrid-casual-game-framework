@@ -1,7 +1,17 @@
 using System;
+using HCGF.Contracts.Modules;
+
+[assembly: HcgfModuleAssembly]
 
 namespace HCGF.Kit.UtilityAI
 {
+    [HcgfModule(Id = "hcgf.kit.utilityai", DisplayName = "HCGF UtilityAI Gameplay Kit", Order = 210, Platforms = HcgfPlatforms.All)]
+    [HcgfModuleCategory(ModuleCategory.Gameplay)]
+    internal sealed class UtilityAiKitInstaller : IHcgfModuleInstaller
+    {
+        public void Install(IServiceRegistrar registrar, IModuleInstallContext context) { }
+    }
+
     public interface IUtilityConsideration<TContext>
     {
         float Evaluate(in TContext context);
@@ -22,28 +32,33 @@ namespace HCGF.Kit.UtilityAI
     /// - 0 / NaN / Infinity short-circuit rejection
     /// - Compensation factor geometric scoring
     /// - Hysteresis bonus to prevent frame-to-frame action thrashing
-    /// - Safe Enter() exception recovery (marks failed action temporarily skipped and retries next best)
+    /// - Safe Enter() exception recovery with backoff cooldown to prevent per-frame thrashing
     /// </summary>
     public sealed class UtilityAiAgent<TContext>
     {
         private readonly IUtilityAction<TContext>[] _actions;
-        private readonly bool[] _failedMask;
+        private readonly int[] _failCooldownRemaining;
         private readonly float _hysteresisBonus;
+        private readonly int _failCooldownTicks;
         private int _currentIndex = -1;
 
         public IUtilityAction<TContext> CurrentAction => _currentIndex >= 0 ? _actions[_currentIndex] : null;
         public int EnterExceptionCount { get; private set; }
 
-        public UtilityAiAgent(IUtilityAction<TContext>[] actions, float hysteresisBonus = 0.05f)
+        public UtilityAiAgent(IUtilityAction<TContext>[] actions, float hysteresisBonus = 0.05f, int failCooldownTicks = 5)
         {
             _actions = actions ?? throw new ArgumentNullException(nameof(actions));
-            _failedMask = new bool[_actions.Length];
-            _hysteresisBonus = hysteresisBonus < 0f ? 0f : hysteresisBonus;
+            _failCooldownRemaining = new int[_actions.Length];
+            _hysteresisBonus = (float.IsNaN(hysteresisBonus) || float.IsInfinity(hysteresisBonus) || hysteresisBonus < 0f) ? 0f : hysteresisBonus;
+            _failCooldownTicks = Math.Max(1, failCooldownTicks);
         }
 
         public void Tick(ref TContext context, float dt)
         {
-            for (var i = 0; i < _failedMask.Length; i++) _failedMask[i] = false;
+            for (var i = 0; i < _failCooldownRemaining.Length; i++)
+            {
+                if (_failCooldownRemaining[i] > 0) _failCooldownRemaining[i]--;
+            }
 
             for (var attempt = 0; attempt < _actions.Length; attempt++)
             {
@@ -71,7 +86,7 @@ namespace HCGF.Kit.UtilityAI
                     catch
                     {
                         EnterExceptionCount++;
-                        _failedMask[bestIdx] = true;
+                        _failCooldownRemaining[bestIdx] = _failCooldownTicks;
                         _currentIndex = -1;
                         continue; // Safely fall through to next-best eligible action!
                     }
@@ -89,7 +104,7 @@ namespace HCGF.Kit.UtilityAI
 
             for (var i = 0; i < _actions.Length; i++)
             {
-                if (_failedMask[i]) continue;
+                if (_failCooldownRemaining[i] > 0) continue;
                 var score = ScoreAction(_actions[i], in context);
                 if (score <= 0f) continue;
                 if (i == _currentIndex) score += _hysteresisBonus;
@@ -112,17 +127,23 @@ namespace HCGF.Kit.UtilityAI
                 return action.Weight;
 
             var combined = 1f;
+            var activeCount = 0;
             for (var i = 0; i < considerations.Length; i++)
             {
-                var v = considerations[i].Evaluate(in context);
+                var c = considerations[i];
+                if (c == null) continue;
+                activeCount++;
+                var v = c.Evaluate(in context);
                 if (float.IsNaN(v) || float.IsInfinity(v) || v <= 0f)
                     return 0f; // Immediate 0/NaN short-circuit
                 if (v > 1f) v = 1f;
                 combined *= v;
             }
 
+            if (activeCount == 0) return action.Weight;
+
             // Geometric compensation so multi-consideration actions are not unfairly penalized
-            var modFactor = 1f - (1f / considerations.Length);
+            var modFactor = 1f - (1f / activeCount);
             var makeup = (1f - combined) * modFactor;
             var compensated = combined + (makeup * combined);
             return compensated * action.Weight;

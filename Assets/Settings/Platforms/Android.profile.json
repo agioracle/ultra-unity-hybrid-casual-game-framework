@@ -1,6 +1,7 @@
 {
   "platform": "Android",
   "threadingModel": "MultiThreaded",
+  "supportsJobsBurst": true,
   "storageBackend": "hcgf.save.file",
   "storageLimitMb": 512,
   "maxMainPackageMb": 150,

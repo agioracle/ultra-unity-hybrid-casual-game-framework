@@ -33,7 +33,8 @@ namespace HCGF.Codegen
             DiagnosticDescriptors.RuntimeReflectionForbidden,
             DiagnosticDescriptors.WallClockInPureCoreForbidden,
             DiagnosticDescriptors.NonDeterministicRandomInPureCoreForbidden,
-            DiagnosticDescriptors.ModuleOrProviderRequiresParameterlessCtor);
+            DiagnosticDescriptors.ModuleOrProviderRequiresParameterlessCtor,
+            DiagnosticDescriptors.NoR3InPureOrHotPathAssembly);
 
         public override void Initialize(AnalysisContext context)
         {
@@ -43,13 +44,6 @@ namespace HCGF.Codegen
             context.RegisterCompilationStartAction(startCtx =>
             {
                 var asmName = startCtx.Compilation.AssemblyName ?? string.Empty;
-                var isPure = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || asmName == "Game.Core" ||
-                             asmName == "HCGF.Tooling.Core" || asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal);
-                var isGameCore = asmName == "Game.Core";
-                var forbidVContainer = asmName == "HCGF.Contracts" || asmName == "Game.Features" ||
-                                       asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) || asmName.Contains(".Kit.");
-                var isFeatures = asmName == "Game.Features";
-                var isBusiness = isFeatures || isGameCore;
                 var isEditorOrToolOrTest =
                     asmName.EndsWith(".Editor", StringComparison.Ordinal) ||
                     asmName.EndsWith(".Tests", StringComparison.Ordinal) ||
@@ -57,6 +51,18 @@ namespace HCGF.Codegen
                     asmName.EndsWith(".PlayModeTests", StringComparison.Ordinal) ||
                     asmName == "HCGF.Tooling.Core" ||
                     asmName.Contains(".Tooling.");
+                var isGameCore = !isEditorOrToolOrTest &&
+                                 (asmName == "Game.Core" || asmName.EndsWith(".Core", StringComparison.Ordinal)) &&
+                                 !asmName.StartsWith("HCGF.", StringComparison.Ordinal);
+                var isPure = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || isGameCore ||
+                             asmName == "HCGF.Tooling.Core" || asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal);
+                var isFeatures = !isEditorOrToolOrTest &&
+                                 (asmName == "Game.Features" || asmName.EndsWith(".Features", StringComparison.Ordinal));
+                var forbidVContainer = asmName == "HCGF.Contracts" || isFeatures ||
+                                       asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) || asmName.Contains(".Kit.");
+                var forbidR3 = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || isGameCore ||
+                               asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) || asmName.Contains(".Kit.");
+                var isBusiness = isFeatures || isGameCore;
                 var isRuntimeAssembly = !isEditorOrToolOrTest &&
                                         (asmName.StartsWith("HCGF.", StringComparison.Ordinal) ||
                                          asmName.StartsWith("Game.", StringComparison.Ordinal));
@@ -90,7 +96,7 @@ namespace HCGF.Codegen
                     }
                 }, SymbolKind.NamedType);
 
-                if (isPure || forbidVContainer || isFeatures || isRuntimeAssembly)
+                if (isPure || forbidVContainer || forbidR3 || isFeatures || isRuntimeAssembly)
                 {
                     startCtx.RegisterSyntaxNodeAction(nodeCtx =>
                     {
@@ -118,6 +124,15 @@ namespace HCGF.Codegen
                         {
                             nodeCtx.ReportDiagnostic(Diagnostic.Create(
                                 DiagnosticDescriptors.NoVContainerInContractsOrKits,
+                                nodeCtx.Node.GetLocation(),
+                                asmName,
+                                typeFull));
+                        }
+
+                        if (forbidR3 && (ns == "R3" || ns.StartsWith("R3.", StringComparison.Ordinal)))
+                        {
+                            nodeCtx.ReportDiagnostic(Diagnostic.Create(
+                                DiagnosticDescriptors.NoR3InPureOrHotPathAssembly,
                                 nodeCtx.Node.GetLocation(),
                                 asmName,
                                 typeFull));

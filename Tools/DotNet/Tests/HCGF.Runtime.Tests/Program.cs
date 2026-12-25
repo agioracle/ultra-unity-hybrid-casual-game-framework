@@ -58,6 +58,7 @@ namespace HCGF.Runtime.Tests
             Run(nameof(TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc), TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc);
             Run(nameof(BootProgressEvent_MainThreadGuard_And_HcgfLog), BootProgressEvent_MainThreadGuard_And_HcgfLog);
             Run(nameof(RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag), RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag);
+            Run(nameof(Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue), Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -882,6 +883,66 @@ namespace HCGF.Runtime.Tests
             // Explicit higher priority overrides specificity
             reg.RegisterOverride(HcgfPlatforms.All, new EndpointSettings { Url = "https://forced.example.com" }, priority: 100);
             Assert(reg.GetOrDefault<EndpointSettings>(HcgfPlatforms.Ios).Url == "https://forced.example.com", "Priority override failed.");
+        }
+
+        private static void Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue()
+        {
+            // 1. BoundedObjectPool.Discard must NOT push discarded slot back to idle stack
+            var seq = 0;
+            var pool = new BoundedObjectPool<object>(maxIdle: 4, factory: () => new object(), onDestroy: _ => seq++);
+            var h1 = pool.Rent();
+            Assert(pool.Discard(in h1) && pool.IdleCount == 0 && pool.ActiveCount == 0 && seq == 1, "Discard should not return to idle.");
+            var h2 = pool.Rent();
+            Assert(!ReferenceEquals(h1.Item, h2.Item), "Discard failed: re-rented discarded instance.");
+
+            // 2. ShardedSaveService.ResetProgress resets HotProgress while preserving CommercialLedger
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("reset_p1")), true);
+            var claims = new LocalClaimLedgerModel();
+            var pending = new CommercialPendingGrantsModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, pending });
+            save.LoadForCurrentSession();
+
+            using (var hb = save.BeginBatch(SaveBucket.HotProgress))
+            {
+                claims.TryReserveOnce(hb, OperationId.Compose("lv", "1"));
+                Assert(save.Commit(hb).Succeeded, "HotProgress commit failed");
+            }
+            using (var cb = save.BeginBatch(SaveBucket.CommercialLedger))
+            {
+                pending.Stage(cb, OperationId.Compose("iap", "o1"), "iap:pack", HCGF.Contracts.Economy.RewardSpec.Local("gems", 10));
+                Assert(save.Commit(cb).Succeeded, "CommercialLedger commit failed");
+            }
+            Assert(save.ResetProgress(preserveCommercialLedger: true).Succeeded, "ResetProgress failed");
+            Assert(!claims.HasClaimed(OperationId.Compose("lv", "1")), "HotProgress was not cleared by ResetProgress");
+            Assert(pending.Entries.Count == 1, "CommercialLedger was unexpectedly wiped by ResetProgress!");
+
+            // 3. RollbackPendingRecovery unlocks Indeterminate bucket cleanly
+            store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;
+            using (var b = save.BeginBatch(SaveBucket.HotProgress))
+            {
+                claims.TryReserveOnce(b, OperationId.Compose("lv", "indet"));
+                var r = save.Commit(b);
+                Assert(r.Status == SaveCommitStatus.Indeterminate && save.RecoveryRequired, "Expected Indeterminate");
+            }
+            save.RollbackPendingRecovery();
+            Assert(!save.RecoveryRequired && !claims.HasClaimed(OperationId.Compose("lv", "indet")), "RollbackPendingRecovery failed");
+
+            // 4. SerialAsyncQueue Cancel + immediate Enqueue must execute newly enqueued step
+            using var queue = new SerialAsyncQueue();
+            var started = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            var ranAfterCancel = false;
+            queue.Enqueue(async ct =>
+            {
+                started.TrySetResult(true);
+                await Cysharp.Threading.Tasks.UniTask.Delay(TimeSpan.FromSeconds(5), ct);
+            });
+            started.Task.GetAwaiter().GetResult();
+            queue.Cancel();
+            queue.Enqueue(_ => { ranAfterCancel = true; return Cysharp.Threading.Tasks.UniTask.CompletedTask; });
+            queue.WaitIdleAsync().AsTask().Wait(2000);
+            Assert(ranAfterCancel, "SerialAsyncQueue dropped item enqueued immediately after Cancel()!");
         }
 
         private static void Run(string name, Action test)

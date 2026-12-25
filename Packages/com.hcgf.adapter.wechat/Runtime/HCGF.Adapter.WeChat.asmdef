@@ -4,6 +4,7 @@
   "references": [
     "HCGF.Kernel",
     "HCGF.Contracts",
+    "HCGF.Runtime",
     "HCGF.Platform",
     "UniTask"
   ],
@@ -15,5 +16,5 @@
   "autoReferenced": false,
   "defineConstraints": [],
   "versionDefines": [],
-  "noEngineReferences": true
+  "noEngineReferences": false
 }

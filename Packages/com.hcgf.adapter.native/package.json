@@ -2,6 +2,6 @@
   "name": "com.hcgf.adapter.native",
   "version": "1.0.0",
   "displayName": "HCGF Native Platform Adapter (Android / iOS)",
-  "description": "Independent native mobile adapter for Android Google Play Billing v7 and Apple StoreKit 2.",
+  "description": "Independent native mobile adapter shell with protocol-compliant Android/iOS channel interfaces and delegate bridges (wire your official Unity IAP / StoreKit 2 / Google Play Billing SDK delegates).",
   "unity": "2022.3"
 }

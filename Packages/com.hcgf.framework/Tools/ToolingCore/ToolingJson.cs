@@ -12,12 +12,18 @@ namespace HCGF.Tooling.Core
     /// </summary>
     public static class ToolingJson
     {
+        private const int MaxDepth = 64;
+
         public static object Parse(string json)
         {
             if (string.IsNullOrWhiteSpace(json)) return null;
             var i = 0;
             SkipWs(json, ref i);
-            return ParseValue(json, ref i);
+            var val = ParseValue(json, ref i, 0);
+            SkipWs(json, ref i);
+            if (i < json.Length)
+                throw new FormatException($"Unexpected trailing character '{json[i]}' at position {i}.");
+            return val;
         }
 
         public static Dictionary<string, object> ParseObject(string json)
@@ -90,13 +96,16 @@ namespace HCGF.Tooling.Core
             return sb.ToString();
         }
 
-        private static object ParseValue(string s, ref int i)
+        private static object ParseValue(string s, ref int i, int depth)
         {
+            if (depth > MaxDepth)
+                throw new FormatException($"JSON nesting depth exceeded maximum limit ({MaxDepth}).");
             SkipWs(s, ref i);
-            if (i >= s.Length) return null;
+            if (i >= s.Length)
+                throw new FormatException("Unexpected end of JSON input.");
             var c = s[i];
-            if (c == '{') return ReadObject(s, ref i);
-            if (c == '[') return ReadArray(s, ref i);
+            if (c == '{') return ReadObject(s, ref i, depth + 1);
+            if (c == '[') return ReadArray(s, ref i, depth + 1);
             if (c == '"') return ReadString(s, ref i);
             if (c == 't' && MatchLiteral(s, ref i, "true")) return true;
             if (c == 'f' && MatchLiteral(s, ref i, "false")) return false;
@@ -104,39 +113,55 @@ namespace HCGF.Tooling.Core
             return ReadNumberToken(s, ref i);
         }
 
-        private static Dictionary<string, object> ReadObject(string s, ref int i)
+        private static Dictionary<string, object> ReadObject(string s, ref int i, int depth)
         {
             var map = new Dictionary<string, object>(StringComparer.Ordinal);
             i++; // '{'
+            SkipWs(s, ref i);
+            if (i < s.Length && s[i] == '}') { i++; return map; }
+
             while (i < s.Length)
             {
                 SkipWs(s, ref i);
-                if (i >= s.Length) break;
-                if (s[i] == '}') { i++; break; }
-                if (s[i] == ',') { i++; continue; }
-                if (s[i] != '"') { i++; continue; }
+                if (i >= s.Length) throw new FormatException("Unterminated JSON object.");
+                if (s[i] != '"')
+                    throw new FormatException($"Expected string key in JSON object at position {i}, found '{s[i]}'.");
                 var key = ReadString(s, ref i);
                 SkipWs(s, ref i);
-                if (i < s.Length && s[i] == ':') i++;
-                var val = ParseValue(s, ref i);
+                if (i >= s.Length || s[i] != ':')
+                    throw new FormatException($"Expected ':' after JSON key '{key}' at position {i}.");
+                i++; // ':'
+                var val = ParseValue(s, ref i, depth);
                 map[key] = val;
+
+                SkipWs(s, ref i);
+                if (i >= s.Length) throw new FormatException("Unterminated JSON object.");
+                if (s[i] == '}') { i++; return map; }
+                if (s[i] == ',') { i++; continue; }
+                throw new FormatException($"Expected ',' or '}}' in JSON object at position {i}, found '{s[i]}'.");
             }
-            return map;
+            throw new FormatException("Unterminated JSON object.");
         }
 
-        private static List<object> ReadArray(string s, ref int i)
+        private static List<object> ReadArray(string s, ref int i, int depth)
         {
             var list = new List<object>();
             i++; // '['
+            SkipWs(s, ref i);
+            if (i < s.Length && s[i] == ']') { i++; return list; }
+
             while (i < s.Length)
             {
                 SkipWs(s, ref i);
-                if (i >= s.Length) break;
-                if (s[i] == ']') { i++; break; }
+                if (i >= s.Length) throw new FormatException("Unterminated JSON array.");
+                list.Add(ParseValue(s, ref i, depth));
+                SkipWs(s, ref i);
+                if (i >= s.Length) throw new FormatException("Unterminated JSON array.");
+                if (s[i] == ']') { i++; return list; }
                 if (s[i] == ',') { i++; continue; }
-                list.Add(ParseValue(s, ref i));
+                throw new FormatException($"Expected ',' or ']' in JSON array at position {i}, found '{s[i]}'.");
             }
-            return list;
+            throw new FormatException("Unterminated JSON array.");
         }
 
         private static string ReadString(string s, ref int i)
@@ -146,9 +171,10 @@ namespace HCGF.Tooling.Core
             while (i < s.Length)
             {
                 var c = s[i++];
-                if (c == '"') break;
-                if (c == '\\' && i < s.Length)
+                if (c == '"') return sb.ToString();
+                if (c == '\\')
                 {
+                    if (i >= s.Length) throw new FormatException("Unterminated escape sequence in JSON string.");
                     var esc = s[i++];
                     switch (esc)
                     {
@@ -161,14 +187,14 @@ namespace HCGF.Tooling.Core
                         case 'r': sb.Append('\r'); break;
                         case 't': sb.Append('\t'); break;
                         case 'u':
-                            if (i + 4 <= s.Length &&
-                                ushort.TryParse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hex))
-                            {
-                                sb.Append((char)hex);
-                                i += 4;
-                            }
+                            if (i + 4 > s.Length ||
+                                !ushort.TryParse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hex))
+                                throw new FormatException($"Invalid \\uXXXX escape sequence at position {i}.");
+                            sb.Append((char)hex);
+                            i += 4;
                             break;
-                        default: sb.Append(esc); break;
+                        default:
+                            throw new FormatException($"Invalid escape character '\\{esc}' at position {i - 1}.");
                     }
                 }
                 else
@@ -176,14 +202,37 @@ namespace HCGF.Tooling.Core
                     sb.Append(c);
                 }
             }
-            return sb.ToString();
+            throw new FormatException("Unterminated JSON string literal.");
         }
 
         private static string ReadNumberToken(string s, ref int i)
         {
             var start = i;
-            while (i < s.Length && s[i] != ',' && s[i] != '}' && s[i] != ']' && !char.IsWhiteSpace(s[i]))
+            if (i < s.Length && s[i] == '-') i++;
+            var digitsStart = i;
+            while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+            if (i == digitsStart)
+                throw new FormatException($"Unexpected JSON token '{(start < s.Length ? s[start].ToString() : "EOF")}' at position {start}.");
+
+            if (i < s.Length && s[i] == '.')
+            {
                 i++;
+                var fracStart = i;
+                while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+                if (i == fracStart)
+                    throw new FormatException($"Invalid decimal number at position {start}.");
+            }
+
+            if (i < s.Length && (s[i] == 'e' || s[i] == 'E'))
+            {
+                i++;
+                if (i < s.Length && (s[i] == '+' || s[i] == '-')) i++;
+                var expStart = i;
+                while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+                if (i == expStart)
+                    throw new FormatException($"Invalid exponent in number at position {start}.");
+            }
+
             return s.Substring(start, i - start);
         }
 

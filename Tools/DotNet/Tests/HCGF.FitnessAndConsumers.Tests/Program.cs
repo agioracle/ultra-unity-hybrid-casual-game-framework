@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using Acme.BattlePass;
 using Cysharp.Threading.Tasks;
+using Game.Core;
 using HCGF.Commerce.Ads;
 using HCGF.Commerce.Cloud;
+using HCGF.Commerce.Consent;
 using HCGF.Commerce.Opportunities;
 using HCGF.Commerce.Purchases;
 using HCGF.Config;
@@ -13,41 +16,29 @@ using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Debug;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
-using HCGF.Kit.Achievement;
-using HCGF.Kit.Attributes;
 using HCGF.Kit.BattlePass;
 using HCGF.Kit.CheckIn;
 using HCGF.Kit.Economy;
-using HCGF.Kit.Energy;
-using HCGF.Kit.Grid;
-using HCGF.Kit.Leaderboard;
 using HCGF.Kit.LimitedEvent;
-using HCGF.Kit.Mail;
 using HCGF.Kit.Offer;
 using HCGF.Kit.Quest;
 using HCGF.Kit.Rewind;
-using HCGF.Kit.Season;
-using HCGF.Kit.Simulation;
-using HCGF.Kit.SpatialQuery;
-using HCGF.Kit.SpawnSystem;
-using HCGF.Kit.Timeline;
 using HCGF.Kit.UtilityAI;
 using HCGF.Runtime.Bootstrap;
 using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
-using HCGF.Samples.OrbitMergeFlagship;
 using HCGF.Tooling.Core;
 using HCGF.Tooling.Core.ConfigPipeline;
 using HCGF.Tooling.Core.Doctor;
 using HCGF.Tooling.Core.Modules;
 using HCGF.Tooling.Core.Upgrade;
-using HCGF.Verification.Consumers;
 
 namespace HCGF.FitnessAndConsumers.Tests
 {
@@ -61,10 +52,10 @@ namespace HCGF.FitnessAndConsumers.Tests
             Run(nameof(GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks), GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks);
             Run(nameof(GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles), GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles);
             Run(nameof(GameplayKit_RewindSeekBranch_And_UndoRedoHistory), GameplayKit_RewindSeekBranch_And_UndoRedoHistory);
-            Run(nameof(GameplayKits_All6NewKits_Functional_And_ZeroGcHotLoops), GameplayKits_All6NewKits_Functional_And_ZeroGcHotLoops);
-            Run(nameof(LiveOpsKits_All10Kits_EndToEnd_And_AntiReplay), LiveOpsKits_All10Kits_EndToEnd_And_AntiReplay);
-            Run(nameof(ScenarioC_FiveGenreConsumers_ReuseSameFrameworkZeroModifications), ScenarioC_FiveGenreConsumers_ReuseSameFrameworkZeroModifications);
-            Run(nameof(FlagshipSample_OrbitMerge_All13CapabilitiesEndToEnd), FlagshipSample_OrbitMerge_All13CapabilitiesEndToEnd);
+            Run(nameof(LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay), LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay);
+            Run(nameof(ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime), ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime);
+            Run(nameof(ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges), ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges);
+            Run(nameof(StandaloneSample_OrbitMergeBoard_RewindAndScoringInvariants), StandaloneSample_OrbitMergeBoard_RewindAndScoringInvariants);
             Run(nameof(Performance_ShardedSaveP95P99_RealDiskFileBucketStore), Performance_ShardedSaveP95P99_RealDiskFileBucketStore);
             Run(nameof(WindowCloseDoesNotCancelCommercialTransaction), WindowCloseDoesNotCancelCommercialTransaction);
             Run(nameof(PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants), PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants);
@@ -237,74 +228,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(!history.CanUndo && !history.CanRedo, "Clear failed");
         }
 
-        private sealed class TickCounter : IFixedTickable
-        {
-            public long Count;
-            public void FixedTick(long tickIndex, float fixedDeltaTime) => Count++;
-        }
-
-        private static void GameplayKits_All6NewKits_Functional_And_ZeroGcHotLoops()
-        {
-            // 1. Grid2D
-            var grid = new Grid2D<int>(4, 4);
-            grid.Set(0, 0, 5); grid.Set(1, 0, 5); grid.Set(1, 1, 5); grid.Set(2, 2, 7);
-            Span<GridCoord> floodBuf = stackalloc GridCoord[16];
-            Func<int, int, bool> matchSame = (a, b) => a == b;
-            Assert(grid.FloodFill(0, 0, matchSame, floodBuf) == 3, "Grid2D flood fill failed");
-
-            // 2. FixedStepSimulationLoop
-            var sim = new FixedStepSimulationLoop(0.02f, maxStepsPerFrame: 4);
-            var counter = new TickCounter();
-            Assert(sim.Step(0.05f, counter) == 2 && counter.Count == 2, "FixedStepSimulationLoop step count wrong");
-
-            // 3. DeterministicTimeline
-            var tl = new DeterministicTimeline(1.0f, loop: true);
-            tl.AddCue(0.3f, 1, 10);
-            tl.AddCue(0.8f, 2, 20);
-            Span<TimelineCue> cues = stackalloc TimelineCue[4];
-            Assert(tl.Advance(0.5f, cues) == 1 && cues[0].CueId == 1, "Timeline cue 1 failed");
-            Assert(tl.Advance(0.6f, cues) == 1 && cues[0].CueId == 2, "Timeline cue 2 failed");
-
-            // 4. SpatialHashGrid2D
-            var spatial = new SpatialHashGrid2D(5f, 64, 32);
-            spatial.Insert(10, 1f, 1f);
-            spatial.Insert(20, 2f, 2f);
-            spatial.Insert(30, 50f, 50f);
-            Span<int> hits = stackalloc int[8];
-            Assert(spatial.QueryRadius(0f, 0f, 4f, hits) == 2, "SpatialHashGrid2D radius query failed");
-
-            // 5. WaveSpawner
-            var spawner = new WaveSpawner(
-                new[] { new WaveDefinition(3, 0.5f, 2) },
-                new[] { new WeightedSpawnEntry(100, 10), new WeightedSpawnEntry(200, 5) },
-                seed: 777UL);
-            Span<int> spawned = stackalloc int[4];
-            Assert(spawner.Tick(1.1f, 0, spawned) == 2, "WaveSpawner active cap failed");
-
-            // 6. AttributeSet
-            var attrs = new AttributeSet(2, 16);
-            attrs.SetBase(0, 100f, 0f, 500f);
-            attrs.AddModifier(0, 1, ModifierOp.FlatAdd, 20f);
-            attrs.AddModifier(0, 2, ModifierOp.PercentAdd, 0.5f, durationSeconds: 1.0f);
-            Assert(Math.Abs(attrs.GetValue(0) - 180f) < 0.001f, $"AttributeSet expected 180, got {attrs.GetValue(0)}");
-            Assert(attrs.Tick(1.1f) == 1 && Math.Abs(attrs.GetValue(0) - 120f) < 0.001f, "Timed buff expiry failed");
-
-            // Zero-GC verification across hot loops
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < 1000; i++)
-            {
-                grid.FloodFill(0, 0, matchSame, floodBuf);
-                sim.Step(0.02f, counter);
-                tl.Advance(0.05f, cues);
-                spatial.QueryRadius(0f, 0f, 4f, hits);
-                attrs.GetValue(0);
-            }
-            var alloc = GC.GetAllocatedBytesForCurrentThread() - before;
-            Console.WriteLine($"    [BENCH] All 6 new Gameplay Kits x 1,000 hot ticks allocated: {alloc} bytes");
-            Assert(alloc == 0, $"New Gameplay Kits allocated {alloc} bytes in hot loop!");
-        }
-
-        private static void LiveOpsKits_All10Kits_EndToEnd_And_AntiReplay()
+        private static void LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay()
         {
             var clock = new ManualClock(86_400_000L * 30, 1000);
             var store = new InMemoryBucketStore();
@@ -318,25 +242,21 @@ namespace HCGF.FitnessAndConsumers.Tests
             var oM = new OfferSaveModel();
             var bpM = new OfficialBattlePassModel();
             var evM = new LimitedEventSaveModel();
-            var achM = new AchievementSaveModel();
-            var seaM = new SeasonSaveModel();
-            var mailM = new MailSaveModel();
-            var lbM = new LeaderboardSaveModel();
-            var enM = new EnergySaveModel();
 
             var save = new ShardedSaveService(store, session, new ISaveableModel[]
             {
-                claims, inv, ciM, qM, oM, bpM, evM, achM, seaM, mailM, lbM, enM
+                claims, inv, ciM, qM, oM, bpM, evM
             });
             save.LoadForCurrentSession();
             var fulfill = new EconomyFulfillmentPort(inv, clock);
 
-            // 1. CheckIn + retroactive Make-Up (补签) blocks future days and allows strictly past missed days
+            // 1. CheckIn + retroactive Make-Up (blocks future days, allows strictly past missed days, never skips unclaimed days!)
             var checkIn = new CheckInService(ciM, save, claims, clock, fulfill);
-            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "1")).Succeeded, "CheckIn failed");
+            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "1")).Succeeded, "CheckIn day 1 failed");
             Assert(!checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 30), OperationId.Compose("ci", "mu_future")).Succeeded, "CheckIn MakeUp MUST reject future day 3 on day 1!");
-            clock.AdvanceMilliseconds(86_400_000L * 3); // jump to day 4 of cycle -> day 2 & 3 are now past missed days
+            clock.AdvanceMilliseconds(86_400_000L * 3); // jump to day 4 of cycle -> day 2 & 3 are past missed days
             Assert(checkIn.ClaimMakeUpDay(2, RewardSpec.Local("coins", 20), OperationId.Compose("ci", "mu2")).Succeeded && checkIn.IsDayClaimed(2), "CheckIn MakeUp for past missed day 2 failed");
+            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 30), OperationId.Compose("ci", "3")).Succeeded && checkIn.IsDayClaimed(3), "Next ClaimToday after MakeUp must claim day 3 cleanly!");
 
             // 2. Quest daily reset
             var quest = new QuestService(qM, save, claims, fulfill, clock);
@@ -352,10 +272,10 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(offer.RedeemOffer("vip_pack", win, 1, RewardSpec.Local("coins", 50), OperationId.Compose("off", "1"), () => true, resetPeriodDays: 1).Succeeded, "Offer redeem failed");
             Assert(!offer.IsOfferAvailable("vip_pack", win, 1, () => true, resetPeriodDays: 1), "Offer cap not enforced");
 
-            // 4. BattlePass + season rotation + entitlement sync
+            // 4. BattlePass + season-scoped entitlement sync + season rotation
             var bp = new OfficialBattlePassService(bpM, save, claims, fulfill);
             bp.AddPoints(150);
-            Assert(bp.SyncPremiumWithEntitlement(id => id == "battlepass_premium").Succeeded && bp.PremiumUnlocked, "BP entitlement sync failed");
+            Assert(bp.SyncPremiumWithEntitlement(id => id == "battlepass_premium_s1").Succeeded && bp.PremiumUnlocked, "Season-scoped BP entitlement sync failed");
             Assert(bp.ClaimTier(1, true, RewardSpec.Local("gems", 10), OperationId.Compose("bp", "s1t1")).Succeeded, "BP premium claim failed");
             Assert(bp.RotateSeason(2).Succeeded && bp.SeasonId == 2 && !bp.PremiumUnlocked && bp.Points == 0, "BP season rotate failed");
 
@@ -368,110 +288,125 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(ev.ClaimMilestone("summer_cup", evWin, 5000, 300, RewardSpec.Local("coins", 100), OperationId.Compose("ev", "brand_new_op")).Succeeded, "Event replay should return Completed");
             Assert(inv.GetTotal("coins") == coinsBefore + 100, "LimitedEvent double-granted milestone with new OperationId!");
 
-            // 6. Achievement
-            var ach = new AchievementService(achM, save, claims, fulfill);
-            ach.RecordProgress("total_merges", 50);
-            Assert(ach.ClaimTier("total_merges", 1, 50, RewardSpec.Local("gems", 25), OperationId.Compose("ach", "1")).Succeeded, "Achievement claim failed");
-
-            // 7. Season lifecycle & settlement
-            var sea = new SeasonService(seaM, save, claims, clock, fulfill);
-            var sWin = new TimeRange(clock.UtcNowMilliseconds - 1000, clock.UtcNowMilliseconds + 5000);
-            Assert(sea.AddSeasonPoints(1, sWin, 600).Succeeded && sea.HighestDivision == 1, "Season add points failed");
-            clock.AdvanceMilliseconds(6000); // enter settlement
-            Assert(sea.ClaimSettlementReward(1, sWin, 10_000, RewardSpec.Local("gems", 40), OperationId.Compose("sea", "1")).Succeeded, "Season settlement failed");
-
-            // 8. Mail inbox + attachment claim + expiry prune
-            var mail = new MailService(mailM, save, claims, clock, fulfill);
-            mail.Deliver("m_welcome", "Welcome", "Gift", "coins", 75, expireUtcMs: clock.UtcNowMilliseconds + 5000);
-            mail.Deliver("m_old", "Old", "Expired", "coins", 10, expireUtcMs: clock.UtcNowMilliseconds - 1);
-            Assert(mail.ClaimAttachment("m_welcome", OperationId.Compose("mail", "1")).Succeeded, "Mail claim failed");
-            Assert(mail.PruneExpired() == 1 && mail.Inbox.Count == 1, "Mail prune failed");
-
-            // 9. Leaderboard ranking & rank reward
-            var lb = new LeaderboardService(lbM, save, claims, fulfill);
-            lb.SubmitScore("weekly_1", "bot_a", 200);
-            lb.SubmitScore("weekly_1", "liveops_p1", 350);
-            Assert(lb.GetPlayerRank("weekly_1", "liveops_p1") == 1, "Leaderboard rank mismatch");
-            Assert(lb.ClaimRankReward("weekly_1", "liveops_p1", maxRankEligible: 3, RewardSpec.Local("gems", 30), OperationId.Compose("lb", "1")).Succeeded, "Leaderboard reward failed");
-
-            // 10. Standalone Energy Kit (spend-from-full anchor reset + regen + unlimited)
-            var energy = new EnergyService(enM, save, clock) { RegenIntervalMs = 60_000 };
-            energy.ConfigureCapacity(5, 5);
-            clock.AdvanceMilliseconds(600_000); // idle while full
-            Assert(energy.TrySpend(1).Succeeded && energy.GetCurrentEnergy() == 4, "Energy spend-from-full failed");
-            // Immediately after spend-from-full, 0ms elapsed -> must NOT instantly regen!
-            Assert(energy.GetCurrentEnergy() == 4 && energy.GetMillisUntilNextRegen() == 60_000, "Energy spend-from-full anchor was not reset!");
-            clock.AdvanceMilliseconds(60_000);
-            Assert(energy.GetCurrentEnergy() == 5, "Energy offline regen failed");
-            energy.GrantUnlimited(120_000);
-            Assert(energy.IsUnlimitedActive && energy.TrySpend(5).Succeeded && energy.GetCurrentEnergy() == 5, "Unlimited energy failed");
+            // 6. Economy dual-ledger + offline energy regen (replaces redundant standalone Energy kit!)
+            inv.ConfigureOfflineRegen(new RegenResourceConfig("energy", 5, 60_000));
+            using (var b = save.BeginBatch(SaveBucket.HotProgress))
+            {
+                inv.Grant(b, "energy", 5, false, "init", OperationId.Compose("en", "0"), clock.UtcNowMilliseconds);
+                inv.TrySpendBundle(b, new[] { new ItemAmount("energy", 2) }, SpendOrder.FreeFirst, "play", OperationId.Compose("en", "1"), clock.UtcNowMilliseconds);
+                save.Commit(b);
+            }
+            clock.AdvanceMilliseconds(120_000);
+            using (var b = save.BeginBatch(SaveBucket.HotProgress))
+            {
+                var gained = inv.SyncOfflineRegen(b, "energy", clock.UtcNowMilliseconds);
+                save.Commit(b);
+                Assert(gained == 2 && inv.GetTotal("energy") == 5, "Economy offline regen failed");
+            }
         }
 
-        private static void ScenarioC_FiveGenreConsumers_ReuseSameFrameworkZeroModifications()
+        private static void ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime()
         {
-            var merge = new MergeConsumerCore();
-            merge.Cells[0] = 1; merge.Cells[1] = 1;
-            Assert(merge.TryMerge(0, 1) && merge.Cells[1] == 2 && merge.Score == 20, "Merge consumer failed");
-            Assert(merge.CountConnectedSameTier(1, 0) == 1, "Merge Grid2D flood-fill failed");
+            // Real Scenario C proof: TWO distinct game genres (Merge + Idle) share the EXACT SAME
+            // ShardedSaveService + LocalConsentService + CommercialAdService + CommercialPurchaseService + Economy + CheckIn + Quest
+            // with ZERO framework modifications!
+            static (long Coins, long PaidGems, bool NoAds) RunGenreSession(string genreId, Action<ISaveService, ILocalClaimLedger, IRewardFulfillmentPort, QuestService> playGenreLoop)
+            {
+                var clock = new ManualClock(86_400_000L * 40, 10_000L);
+                var store = new InMemoryBucketStore();
+                var session = new PlayerSessionService();
+                session.SignIn(new PlatformScope("com.studio." + genreId, "app", PlayerId.Parse("p_" + genreId)), true);
 
-            var idle = new IdleConsumerCore();
-            idle.ApplyBoostBuff(0.5f, 30f);
-            Assert(idle.CollectOfflineProduction(10, 100, 0, 300_000, 60_000) == 5 && idle.Stats.GetValue(IdleConsumerCore.AttrProductionRate) == 15f, "Idle consumer failed");
+                var consentPrefs = new ConsentPrefsModel();
+                var claims = new LocalClaimLedgerModel();
+                var pending = new CommercialPendingGrantsModel();
+                var quotes = new FrozenQuoteLedgerModel();
+                var orders = new PendingOrderLedgerModel();
+                var ents = new EntitlementLedgerModel();
+                var inv = new DualLedgerInventoryModel();
+                var ciM = new CheckInSaveModel();
+                var qM = new QuestSaveModel();
+                var save = new ShardedSaveService(store, session, new ISaveableModel[] { consentPrefs, claims, pending, quotes, orders, ents, inv, ciM, qM });
+                save.LoadForCurrentSession();
 
-            var runner = new RunnerConsumerCore();
-            runner.Obstacles.Insert(1, 0f, 1f);
-            runner.MoveLane(-1);
-            runner.Advance(false);
-            runner.Advance(true);
-            Assert(runner.Lane == 0 && runner.Distance == 10 && !runner.Alive && runner.DetectNearbyObstacles(0f, 0f, 3f) == 1, "Runner consumer failed");
-            runner.Revive();
-            Assert(runner.Alive, "Runner revive failed");
+                var consent = new LocalConsentService(consentPrefs, save);
+                consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+                var fulfill = new EconomyFulfillmentPort(inv, clock);
+                var reconciler = new TwoPhaseCommercialReconciler(save, pending, claims, fulfill);
+                var ads = new CommercialAdService(new SampleAdProvider(), save, claims, quotes, ents, consent: consent, clock: clock, fulfillment: fulfill);
+                var iap = new CommercialPurchaseService(new SamplePurchaseChannel(), new SampleBffClient(), session, save, orders, ents, reconciler);
+                var checkIn = new CheckInService(ciM, save, claims, clock, fulfill);
+                var quest = new QuestService(qM, save, claims, fulfill, clock);
 
-            var puzzle = new PuzzleConsumerCore();
-            puzzle.Move(1, 0);
-            Assert(puzzle.Current.CursorX == 1 && puzzle.Current.MovesLeft == 9, "Puzzle move failed");
-            Assert(puzzle.Undo() && puzzle.Current.CursorX == 0 && puzzle.Current.MovesLeft == 10, "Puzzle undo failed");
+                // Shared LiveOps + Genre Loop + Shared Commerce
+                Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 50), OperationId.Compose("ci", genreId)).Succeeded, genreId + " checkin failed");
+                playGenreLoop(save, claims, fulfill, quest);
+                Assert(ads.ShowQuotedRewardedAsync("rv_double", OperationId.Compose("rv", genreId), "coins", 100).GetAwaiter().GetResult().Succeeded, genreId + " rv failed");
+                Assert(iap.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().Succeeded, genreId + " iap failed");
 
-            var action = new ActionConsumerCore();
-            Assert(action.Decide(hpRatio: 1.0f, distance: 2.0f) == 1, "Action AI should attack when healthy & close");
-            Assert(action.Decide(hpRatio: 0.05f, distance: 20.0f) == 2, "Action AI should retreat when low HP & far");
-            Assert(action.AdvanceAttackTimeline(0.3f) == 1, "Action timeline cue failed");
+                return (inv.GetTotal("coins"), inv.GetBalance("gems").Paid, ents.HasEntitlement("no_ads"));
+            }
+
+            // Genre 1: Orbit Merge (uses real OrbitMergeBoard + Rewind)
+            var mergeRes = RunGenreSession("merge", (save, claims, fulfill, quest) =>
+            {
+                var board = new OrbitMergeBoard();
+                Assert(board.TryMergeFirstMatchingPair(out _, out var pts) && pts > 0, "Merge pair failed");
+                using var b = save.BeginBatch(SaveBucket.HotProgress);
+                var op = OperationId.Compose("merge", "1");
+                if (claims.TryReserveOnce(b, op))
+                    fulfill.PrepareGrantLocal(b, RewardSpec.Local("coins", pts), "merge", op);
+                save.Commit(b);
+                quest.AddProgress("play_core", 1);
+                Assert(quest.Claim("play_core", 1, RewardSpec.Local("coins", 25), OperationId.Compose("q", "merge")).Succeeded, "Merge quest failed");
+            });
+
+            // Genre 2: Idle Factory (uses offline production ticks + Economy)
+            var idleRes = RunGenreSession("idle", (save, claims, fulfill, quest) =>
+            {
+                var offlineGained = OfflineRegenClock.Compute(0, 1000, 0, 600_000, 60_000).Gained * 10; // 100 coins offline production
+                using var b = save.BeginBatch(SaveBucket.HotProgress);
+                var op = OperationId.Compose("idle", "1");
+                if (claims.TryReserveOnce(b, op))
+                    fulfill.PrepareGrantLocal(b, RewardSpec.Local("coins", offlineGained), "idle_collect", op);
+                save.Commit(b);
+                quest.AddProgress("play_core", 1);
+                Assert(quest.Claim("play_core", 1, RewardSpec.Local("coins", 25), OperationId.Compose("q", "idle")).Succeeded, "Idle quest failed");
+            });
+
+            Assert(mergeRes.NoAds && mergeRes.PaidGems == 100 && mergeRes.Coins == 50 + 30 + 25 + 100, $"Merge genre mismatch: {mergeRes}");
+            Assert(idleRes.NoAds && idleRes.PaidGems == 100 && idleRes.Coins == 50 + 100 + 25 + 100, $"Idle genre mismatch: {idleRes}");
         }
 
-        private static void FlagshipSample_OrbitMerge_All13CapabilitiesEndToEnd()
+        private static void ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges()
         {
-            var adProv = new SampleAdProvider();
-            var iapChan = new SamplePurchaseChannel();
-            var bff = new SampleBffClient();
-            var cloud = new SampleCloudTransport();
-            using var game = new OrbitMergeFlagshipSession(adProv, iapChan, bff, cloud);
+            // Real Scenario D runtime proof: execute external third-party com.acme.hcgf.battlepass
+            // directly against framework ISaveService + ILocalClaimLedger + EconomyFulfillmentPort!
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("acme_u1")), true);
+            var claims = new LocalClaimLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var bpModel = new BattlePassSaveModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, inv, bpModel });
+            save.LoadForCurrentSession();
 
-            game.ToggleLanguage();
-            Assert(game.Localization.Get("title").Contains("轨道合成"), "Localization failed");
-            Assert(game.RedDots.GetCount("home") == 1, "CheckIn red dot should be 1");
-            Assert(game.TriggerDailyCheckIn().Succeeded, "CheckIn failed");
-            Assert(game.RedDots.GetCount("home") == 0 && game.Inventory.GetTotal("coins") == 100, "CheckIn grant/RedDot failed");
+            var bpSvc = new BattlePassService(bpModel, save, claims, new EconomyFulfillmentPort(inv));
+            Assert(bpSvc.AddXp(120, OperationId.Compose("acme_xp", "1")).Succeeded, "Third-party AcmeBattlePass AddXp failed");
+            var op = OperationId.Compose("acme_bp", "t1");
+            Assert(bpSvc.ClaimTier(1, op).Succeeded, "Third-party AcmeBattlePass claim failed");
+            Assert(inv.GetTotal("coins") == 50 && bpSvc.IsTierClaimed(1), "Third-party reward/state mismatch");
+            // Replay must be idempotent!
+            Assert(bpSvc.ClaimTier(1, op).Succeeded && inv.GetTotal("coins") == 50,
+                "Third-party AcmeBattlePass claim was not idempotent!");
+        }
 
-            Assert(game.TryMergeCells(0, 1) && game.BoardScore == 20 && game.CurrentLevel == 2, "Flagship merge + level clear failed");
-            Assert(game.TriggerClaimQuest().Succeeded, "Quest claim failed");
-            Assert(game.TryUpgradeHero().Succeeded && game.HeroUpgradeLevel == 2, "Hero upgrade failed");
-
-            Assert(game.TriggerRewardedAdAsync().GetAwaiter().GetResult().Succeeded, "Rewarded ad failed");
-            Assert(!game.Ads.EvaluateInterstitial("level_end", "inter_1").Allowed, "PostRewardedCooldown must suppress immediate interstitial");
-            Assert(game.TriggerInterstitialAsync(advanceCooldown: true).GetAwaiter().GetResult().Succeeded, "Interstitial failed");
-
-            Assert(game.TriggerNoAdsIapAsync().GetAwaiter().GetResult().Succeeded, "IAP failed");
-            Assert(game.Entitlements.HasEntitlement("no_ads") && game.Inventory.GetBalance("gems").Paid == 100, "IAP entitlement/paid gems missing");
-            Assert(!game.Ads.EvaluateInterstitial("level_end", "inter_1").Allowed, "no_ads must suppress interstitial");
-
-            Assert(game.TriggerOfflineRegen3Min() == 3 && game.Inventory.GetTotal("energy") == 3, "Offline energy regen failed");
-
-            var push = game.TriggerCloudSaveCasAsync().GetAwaiter().GetResult();
-            Assert(push.Succeeded && push.Value == 1, "Cloud CAS push failed");
-
-            var coinsBeforeGm = game.Inventory.GetTotal("coins");
-            Assert(game.GmCommands.TryInvoke("GrantDebugCoins") && game.Inventory.GetTotal("coins") == coinsBeforeGm + 1000, "GM command failed");
-            Assert(game.Tracer.GetRecent().Count >= 4, "OperationTracer missing Flagship entries");
+        private static void StandaloneSample_OrbitMergeBoard_RewindAndScoringInvariants()
+        {
+            var board = new OrbitMergeBoard();
+            Assert(board.GetCell(0) == 1 && board.GetCell(1) == 1 && board.Score == 0, "Initial seed mismatch");
+            Assert(board.TryMerge(0, 1, out var tier, out var pts) && tier == 2 && pts == 30 && board.Score == 30, "Merge failed");
+            Assert(board.CanUndo && board.TryUndo() && board.Score == 0 && board.GetCell(0) == 1 && board.GetCell(1) == 1, "Rewind undo failed");
         }
 
         private static void Performance_ShardedSaveP95P99_RealDiskFileBucketStore()
@@ -535,15 +470,18 @@ namespace HCGF.FitnessAndConsumers.Tests
             var ents = new EntitlementLedgerModel();
             var inv = new DualLedgerInventoryModel();
 
-            var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, quotes, pendingGrants, orders, ents, inv });
+            var consentPrefs = new ConsentPrefsModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { consentPrefs, claims, quotes, pendingGrants, orders, ents, inv });
             save.LoadForCurrentSession();
+            var consent = new LocalConsentService(consentPrefs, save);
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
             var fulfill = new EconomyFulfillmentPort(inv, clock);
             var reconciler = new TwoPhaseCommercialReconciler(save, pendingGrants, claims, fulfill);
 
             // Simulate UI Window closing mid-async ad AND mid-async purchase!
             var uiCts = new CancellationTokenSource();
             var delayedAd = new MidFlightCancellingAdProvider(uiCts);
-            var ads = new CommercialAdService(delayedAd, save, claims, quotes, ents, clock: clock, fulfillment: fulfill, scopes: scopes);
+            var ads = new CommercialAdService(delayedAd, save, claims, quotes, ents, consent: consent, clock: clock, fulfillment: fulfill, scopes: scopes);
             var adRes = ads.ShowQuotedRewardedAsync("rv_mid", OperationId.Compose("rv", "mid1"), "coins", 200, 100, 0, uiCts.Token).GetAwaiter().GetResult();
             Assert(uiCts.IsCancellationRequested && adRes.Succeeded && inv.GetTotal("coins") == 200,
                 "Closing UI Window mid-ad must NOT cancel commercial rewarded fulfillment!");
@@ -798,12 +736,21 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(inv.GetBalance("gems").Paid == 70, $"Reconciler skipped entries past prune cap! Expected 70 paid gems, got {inv.GetBalance("gems").Paid}");
 
             // 3. AdService restart UTC cooldown hydration!
+            var consentPrefs = new ConsentPrefsModel();
+            var saveForAd = new ShardedSaveService(store, session, new ISaveableModel[] { consentPrefs, claims, quotes, polState, inv });
+            saveForAd.LoadForCurrentSession();
+            var adConsent = new LocalConsentService(consentPrefs, saveForAd);
+            adConsent.ApplyDecision(ConsentState.GrantedNonPersonalized);
             var adProv = new SampleAdProvider();
-            var ads1 = new CommercialAdService(adProv, save, claims, quotes, clock: clock, fulfillment: fulfill, policyState: polState, session: session);
+            var ads1 = new CommercialAdService(adProv, saveForAd, claims, quotes, consent: adConsent, clock: clock, fulfillment: fulfill, policyState: polState, session: session);
+            ads1.TutorialCompleted = true;
+            ads1.CurrentPlayerLevel = 10;
             Assert(ads1.TryShowInterstitialAsync("end", "inter_1").GetAwaiter().GetResult().Succeeded, "Initial interstitial failed");
             // Cold restart with fresh monotonic clock (0ms) but same UTC clock (+10s < 60s cooldown) -> MUST remain suppressed!
             var restartedClock = new ManualClock(clock.UtcNowMilliseconds + 10_000L, 0L);
-            var ads2 = new CommercialAdService(adProv, save, claims, quotes, clock: restartedClock, fulfillment: fulfill, policyState: polState, session: session);
+            var ads2 = new CommercialAdService(adProv, saveForAd, claims, quotes, consent: adConsent, clock: restartedClock, fulfillment: fulfill, policyState: polState, session: session);
+            ads2.TutorialCompleted = true;
+            ads2.CurrentPlayerLevel = 10;
             Assert(!ads2.EvaluateInterstitial("end", "inter_1").Allowed, "Interstitial cooldown did not survive cold restart!");
 
             // 4. ConfigPipelineEngine with "{0}" braces inside JSON strings (ToolingJson!)

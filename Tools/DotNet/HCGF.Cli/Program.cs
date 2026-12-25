@@ -20,7 +20,8 @@ namespace HCGF.Cli
         private static int Main(string[] args)
         {
             var projectRoot = ResolveProjectRoot(args);
-            var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
+            var positional = CollectPositionalArgs(args);
+            var cmd = positional.Count > 0 ? positional[0].ToLowerInvariant() : "help";
 
             switch (cmd)
             {
@@ -31,19 +32,19 @@ namespace HCGF.Cli
                 case "scan":
                     return RunScan(projectRoot);
                 case "modules":
-                    return RunModules(projectRoot, args);
+                    return RunModules(projectRoot, args, positional);
                 case "config":
-                    return RunConfig(projectRoot, args);
+                    return RunConfig(projectRoot, args, positional);
                 case "create-game":
-                    return RunCreateGame(projectRoot, args);
+                    return RunCreateGame(projectRoot, args, positional);
                 case "create-feature":
-                    return RunCreateFeature(projectRoot, args);
+                    return RunCreateFeature(projectRoot, args, positional);
                 case "doctor":
                     return RunDoctor(projectRoot, args);
                 case "platform":
-                    return RunPlatform(projectRoot, args);
+                    return RunPlatform(projectRoot, args, positional);
                 case "upgrade":
-                    return RunUpgrade(projectRoot, args);
+                    return RunUpgrade(projectRoot, args, positional);
                 default:
                     Console.WriteLine("Usage: hcgf <lock | ownership | scan | modules | config | create-game | create-feature | doctor | platform | upgrade> [--project <path>]");
                     return 0;
@@ -94,9 +95,9 @@ namespace HCGF.Cli
             return 0;
         }
 
-        private static int RunModules(string root, string[] args)
+        private static int RunModules(string root, string[] args, List<string> pos)
         {
-            var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "list";
+            var sub = pos.Count > 1 ? pos[1].ToLowerInvariant() : "list";
             var extraRoots = CollectOptionValues(args, "--extra-root");
             var applyToken = GetOptionValue(args, "--apply-token");
             var confirmData = Array.Exists(args, a => string.Equals(a, "--confirm-data-impact", StringComparison.OrdinalIgnoreCase));
@@ -125,16 +126,16 @@ namespace HCGF.Cli
             }
 
             ModuleMutationPlan plan = null;
-            if (sub == "install" && args.Length > 2)
-                plan = ModulePlanEngine.PlanInstall(root, new[] { args[2] }, extraRoots);
-            else if (sub == "switch-provider" && args.Length > 3)
-                plan = ModulePlanEngine.PlanSwitchProvider(root, args[2], args[3], extraRoots);
-            else if (sub == "deactivate" && args.Length > 2)
-                plan = ModulePlanEngine.PlanDeactivate(root, args[2], extraRoots);
-            else if (sub == "remove" && args.Length > 2)
-                plan = ModulePlanEngine.PlanRemove(root, args[2], confirmData, extraRoots);
-            else if (sub == "upgrade" && args.Length > 3)
-                plan = ModulePlanEngine.PlanUpgradeModule(root, args[2], args[3], extraRoots);
+            if (sub == "install" && pos.Count > 2)
+                plan = ModulePlanEngine.PlanInstall(root, new[] { pos[2] }, extraRoots);
+            else if (sub == "switch-provider" && pos.Count > 3)
+                plan = ModulePlanEngine.PlanSwitchProvider(root, pos[2], pos[3], extraRoots);
+            else if (sub == "deactivate" && pos.Count > 2)
+                plan = ModulePlanEngine.PlanDeactivate(root, pos[2], extraRoots);
+            else if (sub == "remove" && pos.Count > 2)
+                plan = ModulePlanEngine.PlanRemove(root, pos[2], confirmData, extraRoots);
+            else if (sub == "upgrade" && pos.Count > 3)
+                plan = ModulePlanEngine.PlanUpgradeModule(root, pos[2], pos[3], extraRoots);
             else
             {
                 Console.WriteLine("Usage: hcgf modules <list | install <id> | switch-provider <contract> <providerId> | deactivate <id> | remove <id> [--confirm-data-impact] | upgrade <id> <version> | recover> [--extra-root <dir>] [--apply-token <token>]");
@@ -162,9 +163,9 @@ namespace HCGF.Cli
             return 0;
         }
 
-        private static int RunConfig(string root, string[] args)
+        private static int RunConfig(string root, string[] args, List<string> pos)
         {
-            var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "check";
+            var sub = pos.Count > 1 ? pos[1].ToLowerInvariant() : "check";
             var checkOnly = sub == "check" || Array.Exists(args, a => string.Equals(a, "--check", StringComparison.OrdinalIgnoreCase));
             var target = string.Equals(GetOptionValue(args, "--target"), "server", StringComparison.OrdinalIgnoreCase)
                 ? ConfigProjectionTarget.Server
@@ -177,12 +178,12 @@ namespace HCGF.Cli
             return 0;
         }
 
-        private static int RunCreateGame(string root, string[] args)
+        private static int RunCreateGame(string root, string[] args, List<string> pos)
         {
             var req = new CreateGameRequest
             {
-                GameId = args.Length > 1 ? args[1] : "com.studio.game",
-                DisplayName = args.Length > 2 ? args[2] : "New HCGF Game",
+                GameId = pos.Count > 1 ? pos[1] : "com.studio.game",
+                DisplayName = pos.Count > 2 ? pos[2] : "New HCGF Game",
                 Preset = Enum.TryParse<GamePresetKind>(GetOptionValue(args, "--preset") ?? "Casual", true, out var p) ? p : GamePresetKind.Casual,
                 ConfigSource = Enum.TryParse<ConfigSourceKind>(GetOptionValue(args, "--config") ?? "Json", true, out var c) ? c : ConfigSourceKind.Json
             };
@@ -193,18 +194,18 @@ namespace HCGF.Cli
             return 0;
         }
 
-        private static int RunCreateFeature(string root, string[] args)
+        private static int RunCreateFeature(string root, string[] args, List<string> pos)
         {
-            if (args.Length < 2)
+            if (pos.Count < 2)
             {
                 Console.WriteLine("Usage: hcgf create-feature <PascalFeatureName> [--with-ui]");
                 return 2;
             }
             var withUi = Array.Exists(args, a => string.Equals(a, "--with-ui", StringComparison.OrdinalIgnoreCase));
-            var res = GameScaffoldingEngine.CreateFeature(root, args[1], withUi);
+            var res = GameScaffoldingEngine.CreateFeature(root, pos[1], withUi);
             foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
             if (!res.Succeeded) return 1;
-            Console.WriteLine($"[OK] Created feature '{args[1]}' ({res.CreatedFiles.Count} files).");
+            Console.WriteLine($"[OK] Created feature '{pos[1]}' ({res.CreatedFiles.Count} files).");
             return 0;
         }
 
@@ -224,9 +225,9 @@ namespace HCGF.Cli
             return report.Passed ? 0 : 1;
         }
 
-        private static int RunPlatform(string root, string[] args)
+        private static int RunPlatform(string root, string[] args, List<string> pos)
         {
-            var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "validate";
+            var sub = pos.Count > 1 ? pos[1].ToLowerInvariant() : "validate";
             if (sub == "validate")
             {
                 var errs = TargetPlatformSyncEngine.ValidateProfiles(root);
@@ -235,9 +236,9 @@ namespace HCGF.Cli
                 Console.WriteLine("[OK] All 4 platform profiles validated.");
                 return 0;
             }
-            if (sub == "sync" && args.Length > 3)
+            if (sub == "sync" && pos.Count > 3)
             {
-                var rep = TargetPlatformSyncEngine.SyncToTargetPlatform(root, args[2], args[3]);
+                var rep = TargetPlatformSyncEngine.SyncToTargetPlatform(root, pos[2], pos[3]);
                 foreach (var e in rep.Errors) Console.WriteLine("  [FAIL] " + e);
                 if (!rep.Succeeded) return 1;
                 Console.WriteLine($"[OK] Synced {rep.CopiedFiles} files to {rep.TargetDirectory} (preserved {rep.PreservedProtectedFiles.Count} protected items).");
@@ -247,10 +248,10 @@ namespace HCGF.Cli
             return 2;
         }
 
-        private static int RunUpgrade(string root, string[] args)
+        private static int RunUpgrade(string root, string[] args, List<string> pos)
         {
-            var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "plan";
-            var targetVer = args.Length > 2 ? args[2] : "1.1.0";
+            var sub = pos.Count > 1 ? pos[1].ToLowerInvariant() : "plan";
+            var targetVer = pos.Count > 2 ? pos[2] : "1.1.0";
             if (sub == "apply")
             {
                 var rep = FrameworkUpgradeEngine.ExecuteUpgrade(root, targetVer);
@@ -262,6 +263,28 @@ namespace HCGF.Cli
             Console.WriteLine($"Upgrade Plan: {plan.FromVersion} -> {plan.TargetVersion} (canApply={plan.CanApply})");
             foreach (var c in plan.BusinessConflicts) Console.WriteLine("  [CONFLICT] " + c);
             return plan.CanApply ? 0 : 1;
+        }
+
+        private static readonly HashSet<string> ValueFlags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "--project", "--extra-root", "--apply-token", "--target", "--preset", "--config"
+        };
+
+        private static List<string> CollectPositionalArgs(string[] args)
+        {
+            var pos = new List<string>();
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (ValueFlags.Contains(args[i]))
+                {
+                    i++; // skip option value
+                    continue;
+                }
+                if (args[i].StartsWith("--", StringComparison.Ordinal))
+                    continue; // boolean flag
+                pos.Add(args[i]);
+            }
+            return pos;
         }
 
         private static string GetOptionValue(string[] args, string flag)

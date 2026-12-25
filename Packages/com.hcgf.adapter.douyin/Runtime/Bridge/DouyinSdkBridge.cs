@@ -30,27 +30,75 @@ namespace HCGF.Adapter.Douyin
         private readonly DouyinAdapterConfig _config;
         private bool _initialized;
         private TTBannerAd _bannerAd;
+        private string _bannerUnitId;
         private string _lastRecordedVideoPath;
+        private bool _enteredFromSidebar;
+        private bool _lifecycleHooked;
 
         public DouyinSdkBridge(DouyinAdapterConfig config)
             => _config = config ?? new DouyinAdapterConfig();
 
-        public UniTask InitializeAsync(CancellationToken ct = default)
+        public async UniTask InitializeAsync(CancellationToken ct = default)
         {
-            if (_initialized) return UniTask.CompletedTask;
+            if (_initialized) return;
             var tcs = new UniTaskCompletionSource();
             using (ct.Register(() => tcs.TrySetCanceled(ct)))
             {
                 TT.InitSDK((code, env) =>
                 {
-                    _initialized = true;
-                    tcs.TrySetResult();
+                    if (code == 0)
+                    {
+                        _initialized = true;
+                        HookSidebarLifecycle();
+                        tcs.TrySetResult();
+                    }
+                    else
+                    {
+                        tcs.TrySetException(new InvalidOperationException($"TTSDK InitSDK failed with code {code}."));
+                    }
                 });
+                await tcs.Task;
             }
-            return tcs.Task;
         }
 
-        public UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
+        private void HookSidebarLifecycle()
+        {
+            if (_lifecycleHooked) return;
+            _lifecycleHooked = true;
+            var launch = TT.GetLaunchOptionsSync();
+            if (IsSidebarLaunch(launch?.Scene, launch?.LaunchFrom, launch?.Location))
+                _enteredFromSidebar = true;
+
+            var lc = TT.GetAppLifeCycle();
+            if (lc != null)
+            {
+                lc.OnShow += query =>
+                {
+                    if (query == null) return;
+                    query.TryGetValue("scene", out var sc);
+                    query.TryGetValue("launchFrom", out var lf);
+                    query.TryGetValue("location", out var loc);
+                    if (IsSidebarLaunch(sc?.ToString(), lf?.ToString(), loc?.ToString()))
+                        _enteredFromSidebar = true;
+                };
+            }
+        }
+
+        private static bool IsSidebarLaunch(string scene, string launchFrom, string location)
+        {
+            if (string.Equals(scene, "021036", StringComparison.Ordinal)) return true;
+            if (!string.IsNullOrEmpty(launchFrom) && launchFrom.IndexOf("homepage", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (!string.IsNullOrEmpty(location) && location.IndexOf("sidebar", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        public bool IsIosRuntime()
+        {
+            var info = TT.GetSystemInfo();
+            return info != null && string.Equals(info.platform, "ios", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public async UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
         {
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
@@ -70,11 +118,11 @@ namespace HCGF.Adapter.Douyin
                         tcs.TrySetResult(OperationResult<string>.Rejected(reason));
                     },
                     forceLogin: true);
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
 
-        public UniTask<OperationResult> ShareAsync(string title, string imageUrl, CancellationToken ct = default)
+        public async UniTask<OperationResult> ShareAsync(string title, string imageUrl, CancellationToken ct = default)
         {
             var tcs = new UniTaskCompletionSource<OperationResult>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
@@ -91,8 +139,8 @@ namespace HCGF.Adapter.Douyin
                     _ => tcs.TrySetResult(OperationResult.Completed("tt_share")),
                     err => tcs.TrySetResult(OperationResult.Rejected(ErrorCode.NetworkUnavailable)),
                     () => tcs.TrySetResult(OperationResult.Cancelled()));
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
 
         public SafeAreaRect GetSafeArea()
@@ -101,7 +149,14 @@ namespace HCGF.Adapter.Douyin
             if (info != null && info.safeArea != null)
             {
                 var sa = info.safeArea;
-                return new SafeAreaRect(sa.left, sa.top, sa.width, sa.height);
+                var pr = info.pixelRatio > 0f ? info.pixelRatio : 1f;
+                var winH = info.windowHeight > 0f ? info.windowHeight : (Screen.height / pr);
+                // Convert CSS top-down logical pixels into Unity bottom-up physical pixels
+                var x = sa.left * pr;
+                var y = Math.Max(0f, (winH - (sa.top + sa.height)) * pr);
+                var w = sa.width * pr;
+                var h = sa.height * pr;
+                return new SafeAreaRect(x, y, w, h);
             }
             var r = Screen.safeArea;
             return new SafeAreaRect(r.x, r.y, r.width, r.height);
@@ -202,9 +257,15 @@ namespace HCGF.Adapter.Douyin
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
             var tcs = new UniTaskCompletionSource<OperationResult>();
+            Action onLoad = () =>
+            {
+                if (!ct.IsCancellationRequested)
+                    ad.Show();
+            };
             Action onClose = () => tcs.TrySetResult(OperationResult.Completed($"tt_interstitial:{placement}"));
             Action<int, string> onError = (_, __) => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
 
+            ad.OnLoad += onLoad;
             ad.OnClose += onClose;
             ad.OnError += onError;
             try
@@ -212,12 +273,12 @@ namespace HCGF.Adapter.Douyin
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
                     ad.Load();
-                    ad.Show();
                     return await tcs.Task;
                 }
             }
             finally
             {
+                ad.OnLoad -= onLoad;
                 ad.OnClose -= onClose;
                 ad.OnError -= onError;
                 ad.Destroy();
@@ -229,6 +290,14 @@ namespace HCGF.Adapter.Douyin
             var unitId = _config.ResolveAdUnitId(placement, _config.BannerAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId)) return false;
 
+            if (_bannerAd != null && !string.Equals(_bannerUnitId, unitId, StringComparison.Ordinal))
+            {
+                _bannerAd.Hide();
+                _bannerAd.Destroy();
+                _bannerAd = null;
+                _bannerUnitId = null;
+            }
+
             if (_bannerAd == null)
             {
                 _bannerAd = TT.CreateBannerAd(new CreateBannerAdParam
@@ -237,6 +306,7 @@ namespace HCGF.Adapter.Douyin
                     AdIntervals = Math.Max(30, _config.BannerRefreshIntervalsSec),
                     Style = new TTBannerStyle { top = 0, left = 0, width = 300 }
                 });
+                _bannerUnitId = unitId;
             }
             if (_bannerAd == null) return false;
             _bannerAd.Show();
@@ -245,8 +315,13 @@ namespace HCGF.Adapter.Douyin
 
         public void HideBanner() => _bannerAd?.Hide();
 
-        public UniTask<OperationResult<string>> ExecuteGamePaymentAsync(string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
+        public async UniTask<OperationResult<string>> ExecuteGamePaymentAsync(string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {
+            if (IsIosRuntime())
+                return OperationResult<string>.Unavailable(ErrorCode.PlatformUnsupported);
+            if (ct.IsCancellationRequested)
+                return OperationResult<string>.Cancelled();
+
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
             {
@@ -270,8 +345,8 @@ namespace HCGF.Adapter.Douyin
                             ? OperationResult<string>.Cancelled(ErrorCode.Cancelled)
                             : OperationResult<string>.Rejected(ErrorCode.VerificationFailed));
                     });
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
 
         public void StartRecording()
@@ -286,10 +361,10 @@ namespace HCGF.Adapter.Douyin
             recorder?.Stop(videoPath => _lastRecordedVideoPath = videoPath);
         }
 
-        public UniTask<OperationResult> ShareRecordingAsync(CancellationToken ct = default)
+        public async UniTask<OperationResult> ShareRecordingAsync(CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(_lastRecordedVideoPath))
-                return UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+                return OperationResult.Unavailable(ErrorCode.NotReady);
 
             var tcs = new UniTaskCompletionSource<OperationResult>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
@@ -308,26 +383,30 @@ namespace HCGF.Adapter.Douyin
                     _ => tcs.TrySetResult(OperationResult.Completed("tt_video_shared")),
                     _ => tcs.TrySetResult(OperationResult.Rejected(ErrorCode.NetworkUnavailable)),
                     () => tcs.TrySetResult(OperationResult.Cancelled()));
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
 
-        public UniTask<bool> CheckSidebarSupportedAsync(CancellationToken ct = default)
+        public async UniTask<bool> CheckEnteredFromSidebarAsync(CancellationToken ct = default)
         {
+            HookSidebarLifecycle();
+            if (_enteredFromSidebar)
+                return true;
+
             var tcs = new UniTaskCompletionSource<bool>();
             using (ct.Register(() => tcs.TrySetResult(false)))
             {
                 var data = new JsonData { ["scene"] = "sidebar" };
                 TT.CheckScene(
                     data,
-                    success: _ => tcs.TrySetResult(true),
+                    success: _ => tcs.TrySetResult(_enteredFromSidebar),
                     complete: () => { },
                     fail: (_, __) => tcs.TrySetResult(false));
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
 
-        public UniTask<OperationResult> NavigateToSidebarAsync(CancellationToken ct = default)
+        public async UniTask<OperationResult> NavigateToSidebarAsync(CancellationToken ct = default)
         {
             var tcs = new UniTaskCompletionSource<OperationResult>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
@@ -338,9 +417,18 @@ namespace HCGF.Adapter.Douyin
                     success: () => tcs.TrySetResult(OperationResult.Completed("tt_sidebar")),
                     complete: () => { },
                     fail: (_, __) => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.PlatformUnsupported)));
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
+    }
+
+    internal static class DouyinBridgeLocator
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IServiceRegistrar, DouyinSdkBridge> Shared =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<IServiceRegistrar, DouyinSdkBridge>();
+
+        public static DouyinSdkBridge GetOrCreate(IServiceRegistrar registrar, IModuleInstallContext context)
+            => Shared.GetValue(registrar, _ => new DouyinSdkBridge(context.GetSettingsOrDefault<DouyinAdapterConfig>()));
     }
 
     [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.douyin", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.DouyinMiniGame)]
@@ -348,18 +436,14 @@ namespace HCGF.Adapter.Douyin
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<DouyinAdapterConfig>();
-            registrar.RegisterFactory<IPlatformService>(_ =>
-            {
-                var bridge = new DouyinSdkBridge(cfg);
-                return new DouyinPlatformService(
-                    loginBridge: bridge.LoginAsync,
-                    shareBridge: bridge.ShareAsync,
-                    initBridge: bridge.InitializeAsync,
-                    safeAreaBridge: bridge.GetSafeArea,
-                    triggerGcBridge: bridge.TriggerGC,
-                    setFpsBridge: bridge.SetTargetFrameRate);
-            });
+            var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IPlatformService>(_ => new DouyinPlatformService(
+                loginBridge: bridge.LoginAsync,
+                shareBridge: bridge.ShareAsync,
+                initBridge: bridge.InitializeAsync,
+                safeAreaBridge: bridge.GetSafeArea,
+                triggerGcBridge: bridge.TriggerGC,
+                setFpsBridge: bridge.SetTargetFrameRate));
         }
     }
 
@@ -368,12 +452,8 @@ namespace HCGF.Adapter.Douyin
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<DouyinAdapterConfig>();
-            registrar.RegisterFactory<IHapticsService>(_ =>
-            {
-                var bridge = new DouyinSdkBridge(cfg);
-                return new DouyinHapticsService(bridge.Vibrate);
-            });
+            var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IHapticsService>(_ => new DouyinHapticsService(bridge.Vibrate));
         }
     }
 
@@ -382,12 +462,8 @@ namespace HCGF.Adapter.Douyin
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<DouyinAdapterConfig>();
-            registrar.RegisterFactory<ISaveBucketStore>(_ =>
-            {
-                var bridge = new DouyinSdkBridge(cfg);
-                return new MiniGameSyncBucketStore(bridge.CreateStorageBridge());
-            });
+            var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<ISaveBucketStore>(_ => new MiniGameSyncBucketStore(bridge.CreateStorageBridge()));
         }
     }
 
@@ -396,16 +472,12 @@ namespace HCGF.Adapter.Douyin
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<DouyinAdapterConfig>();
-            registrar.RegisterFactory<IAdMediationProvider>(_ =>
-            {
-                var bridge = new DouyinSdkBridge(cfg);
-                return new DouyinAdMediationProvider(
-                    rewardedBridge: bridge.ShowRewardedAdAsync,
-                    interstitialBridge: bridge.ShowInterstitialAdAsync,
-                    showBannerBridge: bridge.ShowBanner,
-                    hideBannerBridge: bridge.HideBanner);
-            });
+            var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IAdMediationProvider>(_ => new DouyinAdMediationProvider(
+                rewardedBridge: bridge.ShowRewardedAdAsync,
+                interstitialBridge: bridge.ShowInterstitialAdAsync,
+                showBannerBridge: bridge.ShowBanner,
+                hideBannerBridge: bridge.HideBanner));
         }
     }
 
@@ -414,12 +486,10 @@ namespace HCGF.Adapter.Douyin
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<DouyinAdapterConfig>();
-            registrar.RegisterFactory<IPurchaseChannel>(_ =>
-            {
-                var bridge = new DouyinSdkBridge(cfg);
-                return new DouyinPurchaseChannel(ttBridge: bridge.ExecuteGamePaymentAsync);
-            });
+            var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IPurchaseChannel>(_ => new DouyinPurchaseChannel(
+                ttBridge: bridge.ExecuteGamePaymentAsync,
+                isIosMiniGame: bridge.IsIosRuntime()));
         }
     }
 
@@ -428,15 +498,11 @@ namespace HCGF.Adapter.Douyin
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<DouyinAdapterConfig>();
-            registrar.RegisterFactory<IGameRecorderService>(_ =>
-            {
-                var bridge = new DouyinSdkBridge(cfg);
-                return new DouyinGameRecorderService(
-                    shareBridge: bridge.ShareRecordingAsync,
-                    startBridge: bridge.StartRecording,
-                    stopBridge: bridge.StopRecording);
-            });
+            var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IGameRecorderService>(_ => new DouyinGameRecorderService(
+                shareBridge: bridge.ShareRecordingAsync,
+                startBridge: bridge.StartRecording,
+                stopBridge: bridge.StopRecording));
         }
     }
 
@@ -445,14 +511,10 @@ namespace HCGF.Adapter.Douyin
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<DouyinAdapterConfig>();
-            registrar.RegisterFactory<ISidebarService>(_ =>
-            {
-                var bridge = new DouyinSdkBridge(cfg);
-                return new DouyinSidebarService(
-                    navigateBridge: bridge.NavigateToSidebarAsync,
-                    checkEnteredBridge: bridge.CheckSidebarSupportedAsync);
-            });
+            var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<ISidebarService>(_ => new DouyinSidebarService(
+                navigateBridge: bridge.NavigateToSidebarAsync,
+                checkEnteredBridge: bridge.CheckEnteredFromSidebarAsync));
         }
     }
 }

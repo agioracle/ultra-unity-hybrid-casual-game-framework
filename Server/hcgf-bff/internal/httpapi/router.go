@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hcgf/hcgf-bff/internal/store"
@@ -41,12 +42,15 @@ func mapStoreErr(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, store.ErrCrossPlatform), errors.Is(err, store.ErrVerificationFailed):
 		return http.StatusForbidden
+	case errors.Is(err, store.ErrVerifierNotConfigured):
+		return http.StatusNotImplemented
 	default:
 		return http.StatusInternalServerError
 	}
 }
 
 func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
+	st.SetAllowInsecureDevReceipts(true)
 	return NewRouterWithConfig(st, RouterConfig{
 		WebhookSecret:        webhookSecret,
 		AllowInsecureDevAuth: true,
@@ -54,12 +58,19 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 }
 
 func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
+	if cfg.AllowInsecureDevAuth {
+		st.SetAllowInsecureDevReceipts(true)
+	}
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "hcgf-bff"})
+	})
+
+	r.GET("/v1/time", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"serverUtcMs": time.Now().UnixMilli()})
 	})
 
 	r.POST("/v1/auth/session", func(c *gin.Context) {
@@ -112,9 +123,10 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		if !ok {
 			return
 		}
-		rec, exists := st.GetSave(scope)
+		bucket := c.DefaultQuery("bucket", "HotProgress")
+		rec, exists := st.GetSaveBucket(scope, bucket)
 		if !exists {
-			c.JSON(http.StatusOK, store.CloudSaveRecord{ScopeID: scope, Version: 0})
+			c.JSON(http.StatusOK, store.CloudSaveRecord{ScopeID: scope, Bucket: bucket, Version: 0})
 			return
 		}
 		c.JSON(http.StatusOK, rec)
@@ -127,6 +139,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20) // 2 MB cap
 		var req struct {
+			Bucket          string `json:"bucket"`
 			ExpectedVersion int64  `json:"expectedVersion"`
 			PayloadBase64   string `json:"payloadBase64"`
 		}
@@ -134,7 +147,15 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
 			return
 		}
-		rec, err := st.PutSaveCAS(scope, req.ExpectedVersion, req.PayloadBase64)
+		bucket := strings.TrimSpace(req.Bucket)
+		if bucket == "" {
+			bucket = c.DefaultQuery("bucket", "HotProgress")
+		}
+		if strings.EqualFold(bucket, "CommercialLedger") {
+			c.JSON(http.StatusForbidden, gin.H{"error": "commercial_ledger_server_authoritative"})
+			return
+		}
+		rec, err := st.PutSaveBucketCAS(scope, bucket, req.ExpectedVersion, req.PayloadBase64)
 		if errors.Is(err, store.ErrVersionConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": "version_conflict", "remote": rec})
 			return
@@ -147,6 +168,14 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 	}
 	r.PUT("/v1/save", putSaveHandler)
 	r.POST("/v1/save", putSaveHandler)
+
+	r.GET("/v1/account/entitlements", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"scopeId": scope, "entitlements": st.ListEntitlements(scope)})
+	})
 
 	r.GET("/v1/wallet/:itemId", func(c *gin.Context) {
 		scope, ok := auth(c)
@@ -165,10 +194,17 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
 			FromGuestScopeID string `json:"fromGuestScopeId"`
+			FromGuestToken   string `json:"fromGuestToken"`
 			MigrationID      string `json:"migrationId"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
+			return
+		}
+		// Anti-takeover guard: caller MUST prove ownership of fromGuestScopeId via a valid session token!
+		guestScope, validGuest := st.ResolveSession(strings.TrimSpace(req.FromGuestToken))
+		if !validGuest || guestScope != strings.TrimSpace(req.FromGuestScopeID) {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "guest_session_proof_required"})
 			return
 		}
 		if err := st.MigrateGuest(req.FromGuestScopeID, toScope, req.MigrationID); err != nil {

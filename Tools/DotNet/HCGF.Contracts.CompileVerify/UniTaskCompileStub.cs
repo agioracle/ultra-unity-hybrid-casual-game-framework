@@ -21,8 +21,15 @@ namespace Cysharp.Threading.Tasks
 
         public static UniTask<T> FromResult<T>(T value) => new UniTask<T>(Task.FromResult(value));
         public static UniTask Yield() => CompletedTask;
+        public static UniTask Yield(PlayerLoopTiming timing, System.Threading.CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return CompletedTask;
+        }
         public static UniTask Delay(int millisecondsDelay) => new UniTask(Task.Delay(millisecondsDelay));
         public static UniTask Delay(TimeSpan delay, System.Threading.CancellationToken cancellationToken = default)
+            => new UniTask(Task.Delay(delay, cancellationToken));
+        public static UniTask Delay(TimeSpan delay, bool ignoreTimeScale, System.Threading.CancellationToken cancellationToken = default)
             => new UniTask(Task.Delay(delay, cancellationToken));
 
         public static UniTask WhenAll(System.Collections.Generic.IEnumerable<UniTask> tasks)
@@ -75,5 +82,46 @@ namespace Cysharp.Threading.Tasks
         public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
             where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine => _inner.AwaitUnsafeOnCompleted(ref awaiter, ref stateMachine);
         public UniTask<T> Task => new UniTask<T>(_inner.Task);
+    }
+
+    [AsyncMethodBuilder(typeof(AsyncUniTaskVoidMethodBuilder))]
+    public readonly struct UniTaskVoid
+    {
+        public void Forget() { }
+    }
+
+    public struct AsyncUniTaskVoidMethodBuilder
+    {
+        private AsyncTaskMethodBuilder _inner;
+        public static AsyncUniTaskVoidMethodBuilder Create() => new AsyncUniTaskVoidMethodBuilder { _inner = AsyncTaskMethodBuilder.Create() };
+        public void Start<TStateMachine>(ref TStateMachine stateMachine) where TStateMachine : IAsyncStateMachine => _inner.Start(ref stateMachine);
+        public void SetStateMachine(IAsyncStateMachine stateMachine) => _inner.SetStateMachine(stateMachine);
+        public void SetException(Exception exception) => _inner.SetException(exception);
+        public void SetResult() => _inner.SetResult();
+        public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+            where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine => _inner.AwaitOnCompleted(ref awaiter, ref stateMachine);
+        public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+            where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine => _inner.AwaitUnsafeOnCompleted(ref awaiter, ref stateMachine);
+        public UniTaskVoid Task => default;
+    }
+
+    public enum PlayerLoopTiming { Initialization = 0, Update = 8 }
+
+    public sealed class UniTaskCompletionSource
+    {
+        private readonly TaskCompletionSource<bool> _tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public UniTask Task => new UniTask(_tcs.Task);
+        public bool TrySetResult() => _tcs.TrySetResult(true);
+        public bool TrySetCanceled(System.Threading.CancellationToken ct = default) => _tcs.TrySetCanceled(ct);
+        public bool TrySetException(Exception ex) => _tcs.TrySetException(ex);
+    }
+
+    public sealed class UniTaskCompletionSource<T>
+    {
+        private readonly TaskCompletionSource<T> _tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public UniTask<T> Task => new UniTask<T>(_tcs.Task);
+        public bool TrySetResult(T value) => _tcs.TrySetResult(value);
+        public bool TrySetCanceled(System.Threading.CancellationToken ct = default) => _tcs.TrySetCanceled(ct);
+        public bool TrySetException(Exception ex) => _tcs.TrySetException(ex);
     }
 }

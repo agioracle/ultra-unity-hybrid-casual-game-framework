@@ -2,6 +2,6 @@
   "name": "com.hcgf.adapter.yooasset",
   "version": "1.0.0",
   "displayName": "HCGF YooAsset 2.x Adapter",
-  "description": "Independent optional YooAsset 2.x asset and scene backend adapter with MiniGame filesystem factory support.",
+  "description": "Independent optional YooAsset 2.x asset, scene, and Stage 0 boot initialization adapter with play-mode selection for Editor, Native, and WebGL/MiniGame.",
   "unity": "2022.3"
 }

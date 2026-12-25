@@ -1,7 +1,17 @@
 using System;
+using HCGF.Contracts.Modules;
+
+[assembly: HcgfModuleAssembly]
 
 namespace HCGF.Kit.Rewind
 {
+    [HcgfModule(Id = "hcgf.kit.rewind", DisplayName = "HCGF Rewind & Undo Gameplay Kit", Order = 215, Platforms = HcgfPlatforms.All)]
+    [HcgfModuleCategory(ModuleCategory.Gameplay)]
+    internal sealed class RewindKitInstaller : IHcgfModuleInstaller
+    {
+        public void Install(IServiceRegistrar registrar, IModuleInstallContext context) { }
+    }
+
     /// <summary>
     /// Zero-GC unmanaged ring-buffer timeline for puzzle undo, replay preview, random-access Seek,
     /// and branch-on-record with monotonic Branch revision tracking.

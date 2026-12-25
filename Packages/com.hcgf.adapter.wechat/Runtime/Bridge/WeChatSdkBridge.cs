@@ -28,13 +28,14 @@ namespace HCGF.Adapter.WeChat
         private readonly WeChatAdapterConfig _config;
         private bool _initialized;
         private WXBannerAd _bannerAd;
+        private string _bannerUnitId;
 
         public WeChatSdkBridge(WeChatAdapterConfig config)
             => _config = config ?? new WeChatAdapterConfig();
 
-        public UniTask InitializeAsync(CancellationToken ct = default)
+        public async UniTask InitializeAsync(CancellationToken ct = default)
         {
-            if (_initialized) return UniTask.CompletedTask;
+            if (_initialized) return;
             var tcs = new UniTaskCompletionSource();
             using (ct.Register(() => tcs.TrySetCanceled(ct)))
             {
@@ -43,11 +44,11 @@ namespace HCGF.Adapter.WeChat
                     _initialized = true;
                     tcs.TrySetResult();
                 });
+                await tcs.Task;
             }
-            return tcs.Task;
         }
 
-        public UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
+        public async UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
         {
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
@@ -67,8 +68,8 @@ namespace HCGF.Adapter.WeChat
                         tcs.TrySetResult(OperationResult<string>.Rejected(reason));
                     }
                 });
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
 
         public UniTask<OperationResult> ShareAsync(string title, string imageUrl, CancellationToken ct = default)
@@ -90,7 +91,14 @@ namespace HCGF.Adapter.WeChat
             if (info != null && info.safeArea != null)
             {
                 var sa = info.safeArea;
-                return new SafeAreaRect((float)sa.left, (float)sa.top, (float)sa.width, (float)sa.height);
+                var pr = info.pixelRatio > 0.0 ? info.pixelRatio : 1.0;
+                var winH = info.windowHeight > 0.0 ? info.windowHeight : (Screen.height / pr);
+                // Convert CSS top-down logical pixels into Unity bottom-up physical pixels
+                var x = (float)(sa.left * pr);
+                var y = (float)Math.Max(0.0, (winH - (sa.top + sa.height)) * pr);
+                var w = (float)(sa.width * pr);
+                var h = (float)(sa.height * pr);
+                return new SafeAreaRect(x, y, w, h);
             }
             var r = Screen.safeArea;
             return new SafeAreaRect(r.x, r.y, r.width, r.height);
@@ -175,9 +183,17 @@ namespace HCGF.Adapter.WeChat
                 {
                     ad.Show(
                         success: null,
-                        failed: _ => ad.Load(
-                            success: _2 => ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable))),
-                            failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable))));
+                        failed: _ =>
+                        {
+                            if (ct.IsCancellationRequested) return;
+                            ad.Load(
+                                success: _2 =>
+                                {
+                                    if (ct.IsCancellationRequested) return;
+                                    ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+                                },
+                                failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+                        });
                     return await tcs.Task;
                 }
             }
@@ -210,9 +226,17 @@ namespace HCGF.Adapter.WeChat
                 {
                     ad.Show(
                         success: null,
-                        failed: _ => ad.Load(
-                            success: _2 => ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable))),
-                            failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable))));
+                        failed: _ =>
+                        {
+                            if (ct.IsCancellationRequested) return;
+                            ad.Load(
+                                success: _2 =>
+                                {
+                                    if (ct.IsCancellationRequested) return;
+                                    ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+                                },
+                                failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+                        });
                     return await tcs.Task;
                 }
             }
@@ -229,6 +253,14 @@ namespace HCGF.Adapter.WeChat
             var unitId = _config.ResolveAdUnitId(placement, _config.BannerAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId)) return false;
 
+            if (_bannerAd != null && !string.Equals(_bannerUnitId, unitId, StringComparison.Ordinal))
+            {
+                _bannerAd.Hide();
+                _bannerAd.Destroy();
+                _bannerAd = null;
+                _bannerUnitId = null;
+            }
+
             if (_bannerAd == null)
             {
                 _bannerAd = WX.CreateBannerAd(new WXCreateBannerAdParam
@@ -237,6 +269,7 @@ namespace HCGF.Adapter.WeChat
                     adIntervals = Math.Max(30, _config.BannerRefreshIntervalsSec),
                     style = new Style { left = 0, top = 0, width = 300 }
                 });
+                _bannerUnitId = unitId;
             }
             if (_bannerAd == null) return false;
             _bannerAd.Show();
@@ -245,8 +278,11 @@ namespace HCGF.Adapter.WeChat
 
         public void HideBanner() => _bannerAd?.Hide();
 
-        public UniTask<OperationResult<string>> ExecuteMidasPaymentAsync(string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
+        public async UniTask<OperationResult<string>> ExecuteMidasPaymentAsync(string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested)
+                return OperationResult<string>.Cancelled();
+
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
             {
@@ -261,14 +297,11 @@ namespace HCGF.Adapter.WeChat
                         success = _ => tcs.TrySetResult(OperationResult<string>.PendingRecovery(ErrorCode.NotReady, serverOrderIdOrNonce, serverOrderIdOrNonce)),
                         fail = _ => tcs.TrySetResult(OperationResult<string>.Cancelled(ErrorCode.Cancelled))
                     });
-                    return tcs.Task;
+                    return await tcs.Task;
                 }
 
                 if (string.IsNullOrWhiteSpace(_config.MidasOfferId))
-                {
-                    tcs.TrySetResult(OperationResult<string>.Unavailable(ErrorCode.NotReady));
-                    return tcs.Task;
-                }
+                    return OperationResult<string>.Unavailable(ErrorCode.NotReady);
 
                 WX.RequestMidasPayment(new RequestMidasPaymentOption
                 {
@@ -288,9 +321,18 @@ namespace HCGF.Adapter.WeChat
                             : OperationResult<string>.Rejected(ErrorCode.VerificationFailed));
                     }
                 });
+                return await tcs.Task;
             }
-            return tcs.Task;
         }
+    }
+
+    internal static class WeChatBridgeLocator
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IServiceRegistrar, WeChatSdkBridge> Shared =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<IServiceRegistrar, WeChatSdkBridge>();
+
+        public static WeChatSdkBridge GetOrCreate(IServiceRegistrar registrar, IModuleInstallContext context)
+            => Shared.GetValue(registrar, _ => new WeChatSdkBridge(context.GetSettingsOrDefault<WeChatAdapterConfig>()));
     }
 
     [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]
@@ -298,18 +340,14 @@ namespace HCGF.Adapter.WeChat
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<WeChatAdapterConfig>();
-            registrar.RegisterFactory<IPlatformService>(_ =>
-            {
-                var bridge = new WeChatSdkBridge(cfg);
-                return new WeChatPlatformService(
-                    loginBridge: bridge.LoginAsync,
-                    shareBridge: bridge.ShareAsync,
-                    initBridge: bridge.InitializeAsync,
-                    safeAreaBridge: bridge.GetSafeArea,
-                    triggerGcBridge: bridge.TriggerGC,
-                    setFpsBridge: bridge.SetTargetFrameRate);
-            });
+            var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IPlatformService>(_ => new WeChatPlatformService(
+                loginBridge: bridge.LoginAsync,
+                shareBridge: bridge.ShareAsync,
+                initBridge: bridge.InitializeAsync,
+                safeAreaBridge: bridge.GetSafeArea,
+                triggerGcBridge: bridge.TriggerGC,
+                setFpsBridge: bridge.SetTargetFrameRate));
         }
     }
 
@@ -318,12 +356,8 @@ namespace HCGF.Adapter.WeChat
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<WeChatAdapterConfig>();
-            registrar.RegisterFactory<IHapticsService>(_ =>
-            {
-                var bridge = new WeChatSdkBridge(cfg);
-                return new WeChatHapticsService(bridge.Vibrate);
-            });
+            var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IHapticsService>(_ => new WeChatHapticsService(bridge.Vibrate));
         }
     }
 
@@ -332,12 +366,8 @@ namespace HCGF.Adapter.WeChat
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<WeChatAdapterConfig>();
-            registrar.RegisterFactory<ISaveBucketStore>(_ =>
-            {
-                var bridge = new WeChatSdkBridge(cfg);
-                return new MiniGameSyncBucketStore(bridge.CreateStorageBridge());
-            });
+            var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<ISaveBucketStore>(_ => new MiniGameSyncBucketStore(bridge.CreateStorageBridge()));
         }
     }
 
@@ -346,16 +376,12 @@ namespace HCGF.Adapter.WeChat
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<WeChatAdapterConfig>();
-            registrar.RegisterFactory<IAdMediationProvider>(_ =>
-            {
-                var bridge = new WeChatSdkBridge(cfg);
-                return new WeChatAdMediationProvider(
-                    rewardedBridge: bridge.ShowRewardedAdAsync,
-                    interstitialBridge: bridge.ShowInterstitialAdAsync,
-                    showBannerBridge: bridge.ShowBanner,
-                    hideBannerBridge: bridge.HideBanner);
-            });
+            var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IAdMediationProvider>(_ => new WeChatAdMediationProvider(
+                rewardedBridge: bridge.ShowRewardedAdAsync,
+                interstitialBridge: bridge.ShowInterstitialAdAsync,
+                showBannerBridge: bridge.ShowBanner,
+                hideBannerBridge: bridge.HideBanner));
         }
     }
 
@@ -364,14 +390,10 @@ namespace HCGF.Adapter.WeChat
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            var cfg = context.GetSettingsOrDefault<WeChatAdapterConfig>();
-            registrar.RegisterFactory<IPurchaseChannel>(_ =>
-            {
-                var bridge = new WeChatSdkBridge(cfg);
-                return new WeChatMidasPurchaseChannel(
-                    isIosMiniGame: bridge.IsIosRuntime(),
-                    midasBridge: bridge.ExecuteMidasPaymentAsync);
-            });
+            var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
+            registrar.RegisterFactory<IPurchaseChannel>(_ => new WeChatMidasPurchaseChannel(
+                isIosMiniGame: bridge.IsIosRuntime(),
+                midasBridge: bridge.ExecuteMidasPaymentAsync));
         }
     }
 }

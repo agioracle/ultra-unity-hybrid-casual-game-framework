@@ -44,7 +44,13 @@ namespace HCGF.Studio.Editor
 
             var privacyManifest = Path.Combine(projectRoot, "Assets", "Plugins", "iOS", "PrivacyInfo.xcprivacy");
             if (!File.Exists(privacyManifest))
-                Debug.LogWarning("[HCGF iOS Postprocess] Assets/Plugins/iOS/PrivacyInfo.xcprivacy not found. Ensure Apple Privacy Manifest is bundled before App Store submission.");
+            {
+                var isRelease = (report.summary.options & BuildOptions.Development) == 0;
+                const string msg = "[HCGF iOS Postprocess] Assets/Plugins/iOS/PrivacyInfo.xcprivacy not found. Bundle an Apple Privacy Manifest before App Store Release submission.";
+                if (isRelease)
+                    throw new BuildFailedException(msg);
+                Debug.LogWarning(msg);
+            }
         }
 
         public static (string AttDescription, List<string> SkAdNetworkIds) LoadIosProfileConfig(string projectRoot)

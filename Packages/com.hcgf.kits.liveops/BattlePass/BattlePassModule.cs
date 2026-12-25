@@ -66,7 +66,10 @@ namespace HCGF.Kit.BattlePass
 
         public OfficialBattlePassService(OfficialBattlePassModel model, ISaveService save, ILocalClaimLedger claims, IRewardFulfillmentPort optionalFulfillment = null)
         {
-            _model = model; _save = save; _claims = claims; _optionalFulfillment = optionalFulfillment;
+            _model = model ?? throw new ArgumentNullException(nameof(model));
+            _save = save ?? throw new ArgumentNullException(nameof(save));
+            _claims = claims ?? throw new ArgumentNullException(nameof(claims));
+            _optionalFulfillment = optionalFulfillment;
         }
 
         public bool IsTierClaimed(int tier, bool premiumTrack)
@@ -106,10 +109,13 @@ namespace HCGF.Kit.BattlePass
             }
         }
 
-        public OperationResult SyncPremiumWithEntitlement(Func<string, bool> hasEntitlement, string entitlementId = "battlepass_premium")
+        public OperationResult SyncPremiumWithEntitlement(Func<string, bool> hasEntitlement, string entitlementId = null)
         {
             if (hasEntitlement == null) return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            var active = hasEntitlement(entitlementId);
+            var effectiveId = string.IsNullOrWhiteSpace(entitlementId)
+                ? "battlepass_premium_s" + _model.SeasonId
+                : entitlementId.Trim();
+            var active = hasEntitlement(effectiveId);
             if (active == _model.PremiumUnlocked) return OperationResult.Completed();
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {

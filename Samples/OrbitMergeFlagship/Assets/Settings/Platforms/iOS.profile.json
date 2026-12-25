@@ -1,0 +1,26 @@
+{
+  "platform": "iOS",
+  "threadingModel": "MultiThreaded",
+  "supportsJobsBurst": true,
+  "storageBackend": "hcgf.save.file",
+  "storageLimitMb": 512,
+  "maxMainPackageMb": 200,
+  "memoryBudgetMb": 512,
+  "iapProtocolFamily": "ReceiptPull",
+  "requiresPrivacyConsent": true,
+  "attUsageDescription": "We use this identifier to deliver relevant ads and measure campaign attribution.",
+  "skAdNetworkIds": [
+    "cstr6suwn9.skadnetwork",
+    "4fzdc2evr5.skadnetwork",
+    "2fnua5tdw4.skadnetwork"
+  ],
+  "supportedCapabilities": ["DirectIap", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share", "Haptics", "ATT"],
+  "sdkRequirements": ["StoreKit2", "AdMediationSDK", "ATT_Consent"],
+  "buildSettings": { "scriptingBackend": "IL2CPP", "stripEngineCode": true, "bitcode": false },
+  "releaseValidators": ["NoDevSimProviders", "LockIntegrity", "ConfigDriftZero", "PrivacyManifestPresent"],
+  "protectedPlatformFiles": [
+    "Packages/manifest.json",
+    "Assets/Plugins/iOS/PrivacyInfo.xcprivacy",
+    "ExportOptions.plist"
+  ]
+}

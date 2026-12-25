@@ -77,15 +77,16 @@ namespace HCGF.Commerce.Ads
 
         private void PruneOldCompletedQuotes()
         {
+            // NEVER prune Pending or Unconfirmed quotes — only terminal Fulfilled / Cancelled entries!
             const int maxCompleted = 64;
             var completedCount = 0;
             for (var i = 0; i < _quotes.Count; i++)
-                if (_quotes[i].State != FrozenQuoteState.Pending) completedCount++;
+                if (IsPrunableTerminal(_quotes[i].State)) completedCount++;
 
             var excess = completedCount - maxCompleted;
             for (var i = 0; i < _quotes.Count && excess > 0;)
             {
-                if (_quotes[i].State != FrozenQuoteState.Pending)
+                if (IsPrunableTerminal(_quotes[i].State))
                 {
                     _quotes.RemoveAt(i);
                     excess--;
@@ -93,6 +94,9 @@ namespace HCGF.Commerce.Ads
                 else i++;
             }
         }
+
+        private static bool IsPrunableTerminal(FrozenQuoteState state)
+            => state == FrozenQuoteState.Fulfilled || state == FrozenQuoteState.Cancelled;
 
         public void ResetToDefault() => _quotes.Clear();
 

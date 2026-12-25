@@ -115,6 +115,16 @@ namespace Game.Core.Configs.Generated
                         case 'n': sb.Append('\n'); break;
                         case 'r': sb.Append('\r'); break;
                         case 't': sb.Append('\t'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'u':
+                            if (i + 4 <= json.Length &&
+                                ushort.TryParse(json.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                            {
+                                sb.Append((char)code);
+                                i += 4;
+                            }
+                            break;
                         default: sb.Append(esc); break;
                     }
                 }
@@ -284,10 +294,16 @@ namespace Game.Core.Configs.Generated
             sb.AppendLine("{");
             sb.AppendLine("    public static class LocalizationKeys");
             sb.AppendLine("    {");
+            var usedIdents = new HashSet<string>(StringComparer.Ordinal);
             foreach (var k in keys)
             {
-                var ident = Regex.Replace(k, @"[^A-Za-z0-9_]", "_");
-                if (ident.Length > 0 && char.IsDigit(ident[0])) ident = "_" + ident;
+                var baseIdent = Regex.Replace(k, @"[^A-Za-z0-9_]", "_");
+                if (baseIdent.Length == 0) baseIdent = "_Empty";
+                if (char.IsDigit(baseIdent[0])) baseIdent = "_" + baseIdent;
+                var ident = baseIdent;
+                var suffix = 2;
+                while (!usedIdents.Add(ident))
+                    ident = baseIdent + "_" + suffix++;
                 sb.AppendLine($"        public const string {ident} = \"{ToolingJson.Escape(k)}\";");
             }
             sb.AppendLine("    }");

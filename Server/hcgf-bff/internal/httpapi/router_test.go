@@ -71,9 +71,17 @@ func TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected(t *testing.T) 
 	guestTok := issueToken(t, r, "com.studio.ultra|wx|guest_1")
 	doJSON(t, r, "PUT", "/v1/save", guestTok, map[string]any{"expectedVersion": 0, "payloadBase64": "R1VFU1Q="})
 
+	// Missing guest token MUST be rejected with 401 Unauthorized (anti-takeover guard!)
+	hijack := doJSON(t, r, "POST", "/v1/account/migrate-guest", issueToken(t, r, "com.studio.ultra|wx|attacker_1"), map[string]any{
+		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "migrationId": "mig_hijack",
+	})
+	if hijack.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when fromGuestToken is missing, got %d", hijack.Code)
+	}
+
 	appTok := issueToken(t, r, "com.studio.ultra|app|auth_1")
 	bad := doJSON(t, r, "POST", "/v1/account/migrate-guest", appTok, map[string]any{
-		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "migrationId": "mig_bad",
+		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "fromGuestToken": guestTok, "migrationId": "mig_bad",
 	})
 	if bad.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 cross-platform forbidden, got %d", bad.Code)
@@ -81,7 +89,7 @@ func TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected(t *testing.T) 
 
 	wxAuthTok := issueToken(t, r, "com.studio.ultra|wx|auth_1")
 	ok := doJSON(t, r, "POST", "/v1/account/migrate-guest", wxAuthTok, map[string]any{
-		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "migrationId": "mig_1",
+		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "fromGuestToken": guestTok, "migrationId": "mig_1",
 	})
 	if ok.Code != http.StatusOK {
 		t.Fatalf("expected 200 migration, got %d", ok.Code)
@@ -94,7 +102,7 @@ func TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected(t *testing.T) 
 	// Tombstoned guest cannot be migrated again to a second account
 	wxAuthTok2 := issueToken(t, r, "com.studio.ultra|wx|auth_2")
 	dup := doJSON(t, r, "POST", "/v1/account/migrate-guest", wxAuthTok2, map[string]any{
-		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "migrationId": "mig_2",
+		"fromGuestScopeId": "com.studio.ultra|wx|guest_1", "fromGuestToken": guestTok, "migrationId": "mig_2",
 	})
 	if dup.Code != http.StatusConflict {
 		t.Fatalf("expected 409 on migrating tombstoned guest to different account, got %d", dup.Code)
@@ -122,7 +130,7 @@ func TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat(t *testing.
 	// Cross-platform with real C# PlatformScope.StorageId delimiter "__" MUST return 403!
 	appTok := issueToken(t, r, "com.studio.ultra__app__auth_99")
 	bad := doJSON(t, r, "POST", "/v1/account/migrate-guest", appTok, map[string]any{
-		"fromGuestScopeId": guestScope, "migrationId": "mig_dunder_bad",
+		"fromGuestScopeId": guestScope, "fromGuestToken": guestTok, "migrationId": "mig_dunder_bad",
 	})
 	if bad.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 cross-platform forbidden for __ scope, got %d %s", bad.Code, bad.Body.String())
@@ -132,7 +140,7 @@ func TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat(t *testing.
 	wxAuthScope := "com.studio.ultra__wx__auth_99"
 	wxTok := issueToken(t, r, wxAuthScope)
 	ok := doJSON(t, r, "POST", "/v1/account/migrate-guest", wxTok, map[string]any{
-		"fromGuestScopeId": guestScope, "migrationId": "mig_dunder_ok",
+		"fromGuestScopeId": guestScope, "fromGuestToken": guestTok, "migrationId": "mig_dunder_ok",
 	})
 	if ok.Code != http.StatusOK {
 		t.Fatalf("expected 200 same-platform __ migration, got %d %s", ok.Code, ok.Body.String())
@@ -343,16 +351,53 @@ func TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachi
 
 	// 5. Self-migration rejected (400) & cross-game migration rejected (403)
 	selfMig := doJSON(t, r, "POST", "/v1/account/migrate-guest", tokA, map[string]any{
-		"fromGuestScopeId": "com.studio.g1__app__playerA", "migrationId": "mig_self",
+		"fromGuestScopeId": "com.studio.g1__app__playerA", "fromGuestToken": tokA, "migrationId": "mig_self",
 	})
 	if selfMig.Code != http.StatusBadRequest {
 		t.Fatalf("self-migration must return 400, got %d", selfMig.Code)
 	}
 	otherGameTok := issueToken(t, r, "com.studio.g2__app__playerA")
 	crossGame := doJSON(t, r, "POST", "/v1/account/migrate-guest", otherGameTok, map[string]any{
-		"fromGuestScopeId": "com.studio.g1__app__playerA", "migrationId": "mig_cross_game",
+		"fromGuestScopeId": "com.studio.g1__app__playerA", "fromGuestToken": tokA, "migrationId": "mig_cross_game",
 	})
 	if crossGame.Code != http.StatusForbidden {
 		t.Fatalf("cross-game migration must return 403, got %d", crossGame.Code)
+	}
+
+	// 6. Production mode without ReceiptVerifier MUST return 501 (never accept forged receipts!)
+	stProd := store.NewMemoryStore()
+	defer func() { _ = stProd.Close() }()
+	rProd := NewRouterWithConfig(stProd, RouterConfig{
+		WebhookSecret:        "prod_sec",
+		AllowInsecureDevAuth: false,
+		IdentityVerifier:     func(scopeID, cred string) (string, error) { return scopeID, nil },
+	})
+	prodTok := issueToken(t, rProd, "com.studio.g1__app__prod_p1")
+	forged := doJSON(t, rProd, "POST", "/v1/iap/verify-receipt", prodTok, map[string]any{
+		"storeId": "apple", "productId": "no_ads_pack", "receiptToken": "forged_rcpt",
+	})
+	if forged.Code != http.StatusNotImplemented {
+		t.Fatalf("production mode without ReceiptVerifier MUST return 501, got %d %s", forged.Code, forged.Body.String())
+	}
+
+	// 7. Bucket-scoped cloud save isolation + CommercialLedger client write rejection + /v1/time + /v1/account/entitlements
+	hotRes := doJSON(t, r, "POST", "/v1/save", tokA, map[string]any{"bucket": "HotProgress", "expectedVersion": 0, "payloadBase64": "SE9U"})
+	coldRes := doJSON(t, r, "POST", "/v1/save", tokA, map[string]any{"bucket": "ColdArchive", "expectedVersion": 0, "payloadBase64": "Q09MRA=="})
+	commRes := doJSON(t, r, "POST", "/v1/save", tokA, map[string]any{"bucket": "CommercialLedger", "expectedVersion": 0, "payloadBase64": "QkFE"})
+	if hotRes.Code != http.StatusOK || coldRes.Code != http.StatusOK || commRes.Code != http.StatusForbidden {
+		t.Fatalf("bucket isolation failed: hot=%d cold=%d comm=%d", hotRes.Code, coldRes.Code, commRes.Code)
+	}
+	getHot := doJSON(t, r, "GET", "/v1/save?bucket=HotProgress", tokA, nil)
+	getCold := doJSON(t, r, "GET", "/v1/save?bucket=ColdArchive", tokA, nil)
+	if !bytes.Contains(getHot.Body.Bytes(), []byte("SE9U")) || !bytes.Contains(getCold.Body.Bytes(), []byte("Q09MRA==")) {
+		t.Fatalf("bucket payloads collided: hot=%s cold=%s", getHot.Body.String(), getCold.Body.String())
+	}
+	timeRes := doJSON(t, r, "GET", "/v1/time", "", nil)
+	if timeRes.Code != http.StatusOK || !bytes.Contains(timeRes.Body.Bytes(), []byte(`"serverUtcMs"`)) {
+		t.Fatalf("GET /v1/time failed: %d %s", timeRes.Code, timeRes.Body.String())
+	}
+	entRes := doJSON(t, r, "GET", "/v1/account/entitlements", tokA, nil)
+	if entRes.Code != http.StatusOK || !bytes.Contains(entRes.Body.Bytes(), []byte(`"entitlements"`)) {
+		t.Fatalf("GET /v1/account/entitlements failed: %d %s", entRes.Code, entRes.Body.String())
 	}
 }

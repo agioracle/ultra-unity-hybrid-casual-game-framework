@@ -256,28 +256,42 @@ namespace HCGF.Adapter.Douyin
     /// <summary>Protocol Family B (OrderPrecreatePushPoll) Douyin GamePay channel.</summary>
     public sealed class DouyinPurchaseChannel : IPurchaseChannel
     {
+        private readonly bool _isIosMiniGame;
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _ttBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
 
         public string StoreId => "douyin_pay";
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.OrderPrecreatePushPoll;
-        public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
+        public StorePaymentCapability PaymentCapability =>
+            _isIosMiniGame ? StorePaymentCapability.Disabled : StorePaymentCapability.DirectIap;
 
         public DouyinPurchaseChannel(
             Func<string, string, CancellationToken, UniTask<OperationResult<string>>> ttBridge = null,
-            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null)
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null,
+            bool isIosMiniGame = false)
         {
+            _isIosMiniGame = isIosMiniGame;
             _ttBridge = ttBridge;
             _ackBridge = ackBridge;
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
-            => _ttBridge != null ? CapabilityReadiness.Ready() : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+        {
+            if (_isIosMiniGame)
+                return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.PlatformUnsupported);
+            return _ttBridge != null
+                ? CapabilityReadiness.Ready()
+                : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+        }
 
         public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
-            => _ttBridge == null
+        {
+            if (_isIosMiniGame)
+                return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.PlatformUnsupported));
+            return _ttBridge == null
                 ? UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady))
                 : _ttBridge(storeSku, serverOrderIdOrNonce, ct);
+        }
 
         public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default)
             => _ackBridge != null

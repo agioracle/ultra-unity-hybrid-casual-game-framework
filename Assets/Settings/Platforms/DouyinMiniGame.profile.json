@@ -1,6 +1,7 @@
 {
   "platform": "DouyinMiniGame",
   "threadingModel": "SingleThreadedWebGL",
+  "supportsJobsBurst": false,
   "storageBackend": "hcgf.save.douyin",
   "storageLimitMb": 10,
   "maxMainPackageMb": 4,

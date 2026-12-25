@@ -1,0 +1,22 @@
+{
+  "name": "Game.Features",
+  "rootNamespace": "Game.Features",
+  "references": [
+    "Game.Core",
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.UI",
+    "UniTask",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

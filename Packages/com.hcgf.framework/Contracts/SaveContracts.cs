@@ -101,6 +101,7 @@ namespace HCGF.Contracts.Save
         ISaveBatch BeginBatch(SaveBucket bucket);
         SaveCommitResult Commit(ISaveBatch batch);
         SaveCommitResult RetryPendingRecovery();
+        SaveCommitResult ResetProgress(bool preserveCommercialLedger = true);
     }
 
     public interface ILocalClaimLedger
@@ -182,6 +183,9 @@ namespace HCGF.Contracts.Save
 
         public SaveByteBufferWriter(int initialCapacity = 128)
             => _buffer = new byte[Math.Max(32, initialCapacity)];
+
+        public ReadOnlySpan<byte> WrittenSpan => new ReadOnlySpan<byte>(_buffer, 0, _written);
+        public void Clear() => _written = 0;
 
         public void Advance(int count)
         {

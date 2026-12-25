@@ -55,6 +55,12 @@ namespace HCGF.Studio.Editor
             }
         }
 
+        public static List<string> ValidateProjectForBuild(string projectRoot, bool isDevelopmentBuild)
+        {
+            var res = ValidateBuild(projectRoot, EditorUserBuildSettings.activeBuildTarget, releaseMode: !isDevelopmentBuild);
+            return res.Errors;
+        }
+
         public static BuildPreflightResult ValidateBuild(string projectRoot, BuildTarget target, bool releaseMode)
         {
             var result = new BuildPreflightResult();

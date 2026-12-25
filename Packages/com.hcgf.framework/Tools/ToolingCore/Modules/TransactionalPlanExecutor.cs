@@ -59,7 +59,7 @@ namespace HCGF.Tooling.Core.Modules
                 "ProjectSettings/HCGF/game-platforms.json",
                 "ProjectSettings/HCGF/hcgf-lock.json"
             };
-            if (plan.AddedManifestPackages.Count > 0)
+            if (plan.AddedManifestPackages.Count > 0 || plan.RemovedManifestPackages.Count > 0)
                 touchedRelPaths.Add("Packages/manifest.json");
 
             var backupRecords = new List<string>();
@@ -88,9 +88,9 @@ namespace HCGF.Tooling.Core.Modules
                     res.ModifiedFiles.Add("Assets/Game/Bootstrap/Game.Bootstrap.asmdef");
                 }
 
-                if (plan.AddedManifestPackages.Count > 0)
+                if (plan.AddedManifestPackages.Count > 0 || plan.RemovedManifestPackages.Count > 0)
                 {
-                    UpdatePackagesManifest(projectRoot, plan.AddedManifestPackages);
+                    UpdatePackagesManifest(projectRoot, plan.AddedManifestPackages, plan.RemovedManifestPackages);
                     res.ModifiedFiles.Add("Packages/manifest.json");
                 }
 
@@ -101,8 +101,22 @@ namespace HCGF.Tooling.Core.Modules
                     res.ModifiedFiles.Add("Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
                 }
 
-                // Refresh ProjectSettings/HCGF lock manifests while preserving game-profile.json & game-platforms.json!
-                ProjectLockManager.GenerateAndWriteAll(projectRoot);
+                // Sync game-profile.json SelectedModules cleanly with active modules while preserving GameId/DisplayName/Preset/ConfigSource
+                var existingProfile = ProjectLockManager.ReadProfile(projectRoot);
+                if (existingProfile != null)
+                {
+                    var selected = new HashSet<string>(existingProfile.SelectedModules ?? new List<string>(), StringComparer.Ordinal);
+                    foreach (var m in plan.AddedModules) selected.Add(m);
+                    foreach (var m in plan.ReactivatedModules) selected.Add(m);
+                    foreach (var m in plan.DeactivatedModules) selected.Remove(m);
+                    foreach (var m in plan.RemovedModules) selected.Remove(m);
+                    existingProfile.SelectedModules = selected.OrderBy(x => x, StringComparer.Ordinal).ToList();
+                    ProjectLockManager.GenerateAndWriteAll(projectRoot, existingProfile, null);
+                }
+                else
+                {
+                    ProjectLockManager.GenerateAndWriteAll(projectRoot);
+                }
                 res.ModifiedFiles.Add("ProjectSettings/HCGF/hcgf-lock.json");
 
                 res.Succeeded = true;
@@ -190,22 +204,34 @@ namespace HCGF.Tooling.Core.Modules
             }
             formatted.Append("  ]");
 
-            var updated = Regex.Replace(text, @"""references""\s*:\s*\[[^\]]*\]", formatted.ToString(), RegexOptions.Singleline);
+            var updated = Regex.Replace(text, @"""references""\s*:\s*\[[^\]]*\]", _ => formatted.ToString(), RegexOptions.Singleline);
             File.WriteAllText(path, updated, Utf8NoBom);
         }
 
-        private static void UpdatePackagesManifest(string projectRoot, Dictionary<string, string> addedPackages)
+        private static void UpdatePackagesManifest(string projectRoot, Dictionary<string, string> addedPackages, List<string> removedPackages)
         {
             var path = Path.Combine(projectRoot, "Packages", "manifest.json");
             if (!File.Exists(path)) throw new FileNotFoundException("Packages/manifest.json missing.", path);
             var text = File.ReadAllText(path);
 
+            if (removedPackages != null)
+            {
+                foreach (var pkg in removedPackages)
+                {
+                    // Remove line with optional trailing comma, or leading comma if last entry
+                    text = Regex.Replace(text, $@"[ \t]*""{Regex.Escape(pkg)}""\s*:\s*""[^""]*""\s*,\r?\n?", string.Empty);
+                    text = Regex.Replace(text, $@",\s*\r?\n?[ \t]*""{Regex.Escape(pkg)}""\s*:\s*""[^""]*""", string.Empty);
+                    text = Regex.Replace(text, $@"[ \t]*""{Regex.Escape(pkg)}""\s*:\s*""[^""]*""\s*", string.Empty);
+                }
+            }
+
             foreach (var kv in addedPackages)
             {
                 var pattern = "\"" + Regex.Escape(kv.Key) + "\"\\s*:\\s*\"[^\"]+\"";
+                var repl = $"\"{kv.Key}\": \"{kv.Value}\"";
                 if (Regex.IsMatch(text, pattern))
                 {
-                    text = Regex.Replace(text, pattern, $"\"{kv.Key}\": \"{kv.Value}\"");
+                    text = Regex.Replace(text, pattern, _ => repl);
                     continue;
                 }
                 var depIdx = text.IndexOf("\"dependencies\"", StringComparison.Ordinal);
@@ -290,9 +316,9 @@ namespace HCGF.Tooling.Core.Modules
                 }
             }
 
+            foreach (var rem in plan.RemovedModules) existingDeactivated.Remove(rem);
             foreach (var d in plan.DeactivatedModules) existingDeactivated.Add(d);
             foreach (var r in plan.ReactivatedModules) existingDeactivated.Remove(r);
-            foreach (var rem in plan.RemovedModules) existingDeactivated.Remove(rem);
             foreach (var kv in plan.UpdatedProviderSelections)
             {
                 var shortKey = ModuleCatalogDiscovery.ShortTypeName(kv.Key);

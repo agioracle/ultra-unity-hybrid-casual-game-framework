@@ -19,6 +19,7 @@ namespace HCGF.Studio.Editor
         private ModuleMutationPlan _pendingPlan;
         private bool _confirmDataImpact;
         private string _upgradeVersion = "1.1.0";
+        private string _externalSearchRoot = string.Empty;
         private string _statusMessage = string.Empty;
         private Vector2 _scroll;
 
@@ -32,11 +33,15 @@ namespace HCGF.Studio.Editor
 
         private string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
 
+        private string[] ActiveExtraRoots => string.IsNullOrWhiteSpace(_externalSearchRoot)
+            ? Array.Empty<string>()
+            : new[] { _externalSearchRoot.Trim() };
+
         private void OnEnable() => RefreshCatalog();
 
         private void RefreshCatalog()
         {
-            _catalog = ModuleCatalogDiscovery.Discover(ProjectRoot);
+            _catalog = ModuleCatalogDiscovery.Discover(ProjectRoot, ActiveExtraRoots);
             _pendingPlan = null;
         }
 
@@ -58,6 +63,17 @@ namespace HCGF.Studio.Editor
             _confirmDataImpact = GUILayout.Toggle(_confirmDataImpact, "Confirm Data Impact (Remove)", EditorStyles.toolbarButton);
             EditorGUILayout.EndHorizontal();
 
+            EditorGUILayout.BeginHorizontal("box");
+            EditorGUILayout.LabelField("External UPM Root:", GUILayout.Width(120));
+            _externalSearchRoot = EditorGUILayout.TextField(_externalSearchRoot);
+            if (GUILayout.Button("Browse...", GUILayout.Width(72)))
+            {
+                var picked = EditorUtility.OpenFolderPanel("Select External UPM Packages Folder", ProjectRoot, string.Empty);
+                if (!string.IsNullOrEmpty(picked)) { _externalSearchRoot = picked; RefreshCatalog(); }
+            }
+            if (GUILayout.Button("Scan", GUILayout.Width(52))) RefreshCatalog();
+            EditorGUILayout.EndHorizontal();
+
             if (_catalog == null) return;
 
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
@@ -73,16 +89,16 @@ namespace HCGF.Studio.Editor
                 if (mod.State == "Installed" || mod.State == "Available" || mod.State == "Deactivated")
                 {
                     if (GUILayout.Button(mod.State == "Deactivated" ? "Plan Reactivate" : "Plan Install", GUILayout.Width(105)))
-                        _pendingPlan = ModulePlanEngine.PlanInstall(ProjectRoot, new[] { mod.Id });
+                        _pendingPlan = ModulePlanEngine.PlanInstall(ProjectRoot, new[] { mod.Id }, ActiveExtraRoots);
                 }
                 else if (mod.State == "Registered" && !string.Equals(mod.Id, "hcgf.runtime.core", StringComparison.Ordinal))
                 {
                     if (GUILayout.Button("Deactivate", GUILayout.Width(80)))
-                        _pendingPlan = ModulePlanEngine.PlanDeactivate(ProjectRoot, mod.Id);
+                        _pendingPlan = ModulePlanEngine.PlanDeactivate(ProjectRoot, mod.Id, ActiveExtraRoots);
                     if (GUILayout.Button("Remove", GUILayout.Width(65)))
-                        _pendingPlan = ModulePlanEngine.PlanRemove(ProjectRoot, mod.Id, _confirmDataImpact);
+                        _pendingPlan = ModulePlanEngine.PlanRemove(ProjectRoot, mod.Id, _confirmDataImpact, ActiveExtraRoots);
                     if (GUILayout.Button("Upgrade", GUILayout.Width(68)))
-                        _pendingPlan = ModulePlanEngine.PlanUpgradeModule(ProjectRoot, mod.Id, _upgradeVersion);
+                        _pendingPlan = ModulePlanEngine.PlanUpgradeModule(ProjectRoot, mod.Id, _upgradeVersion, ActiveExtraRoots);
                 }
                 EditorGUILayout.EndHorizontal();
                 var reqStr = mod.Requires.Count > 0 ? "Requires: " + string.Join(", ", mod.Requires) : "Requires: none";
@@ -101,7 +117,7 @@ namespace HCGF.Studio.Editor
                 foreach (var p in group)
                 {
                     if (GUILayout.Button($"{p.ProviderId} [{p.Kind}]"))
-                        _pendingPlan = ModulePlanEngine.PlanSwitchProvider(ProjectRoot, p.ContractName, p.ProviderId);
+                        _pendingPlan = ModulePlanEngine.PlanSwitchProvider(ProjectRoot, p.ContractName, p.ProviderId, ActiveExtraRoots);
                 }
                 EditorGUILayout.EndHorizontal();
             }

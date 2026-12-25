@@ -205,9 +205,11 @@ namespace HCGF.Config
 
             if (emergencySwitches != null)
             {
+                var nextSwitches = new Dictionary<string, bool>(StringComparer.Ordinal);
                 foreach (var kv in emergencySwitches)
                     if (!string.IsNullOrWhiteSpace(kv.Key))
-                        _emergencySwitches[kv.Key.Trim()] = kv.Value;
+                        nextSwitches[kv.Key.Trim()] = kv.Value;
+                _emergencySwitches = nextSwitches;
             }
             IsFetched = true;
         }
@@ -436,6 +438,7 @@ namespace HCGF.Config
             var trimmed = value.Trim();
             if (string.Equals(trimmed, "NaN", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(trimmed, "Infinity", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "+Infinity", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(trimmed, "-Infinity", StringComparison.OrdinalIgnoreCase))
             {
                 return false;

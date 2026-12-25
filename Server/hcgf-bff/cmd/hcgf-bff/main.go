@@ -47,15 +47,16 @@ func main() {
 		WebhookSecret:        secret,
 		AllowInsecureDevAuth: allowDevAuth,
 	})
+	bindHost := os.Getenv("HCGF_BIND_HOST")
 	srv := &http.Server{
-		Addr:              ":" + port,
+		Addr:              bindHost + ":" + port,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	log.Printf("HCGF Standard Go+Gin BFF listening on :%s", port)
+	log.Printf("HCGF Standard Go+Gin BFF listening on %s:%s", bindHost, port)
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}

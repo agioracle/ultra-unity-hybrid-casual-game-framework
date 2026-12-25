@@ -18,14 +18,16 @@ namespace HCGF.Feedback
     {
         private readonly Stack<RectTransform> _iconPool = new Stack<RectTransform>(16);
         private FlyingRewardService _service;
+        private HCGF.Contracts.Assets.IAssetService _assets;
         private CancellationTokenSource _cts;
 
         public int PooledIconCount => _iconPool.Count;
 
-        public void Bind(FlyingRewardService service)
+        public void Bind(FlyingRewardService service, HCGF.Contracts.Assets.IAssetService assets = null)
         {
             Unbind();
             _service = service;
+            _assets = assets;
             if (_service != null)
             {
                 _cts = new CancellationTokenSource();
@@ -42,6 +44,19 @@ namespace HCGF.Feedback
         private async UniTaskVoid AnimateBurstAsync(FlyingRewardSpec spec, CancellationToken ct)
         {
             if (spec.Count <= 0) return;
+            IDisposable spriteLease = null;
+            Sprite iconSprite = null;
+            if (_assets != null && !string.IsNullOrWhiteSpace(spec.IconAddress) && _assets.ContainsAddress(spec.IconAddress))
+            {
+                try
+                {
+                    var lease = await _assets.LoadAsync<Sprite>(spec.IconAddress, ct);
+                    spriteLease = lease;
+                    iconSprite = lease.Asset;
+                }
+                catch { }
+            }
+
             var count = Math.Min(spec.Count, 24);
             var tasks = new List<UniTask>(count);
             for (var i = 0; i < count; i++)
@@ -49,7 +64,7 @@ namespace HCGF.Feedback
                 var offset = (i - count * 0.5f) * 28f;
                 var ctrl = new Vec2((spec.FromPos.X + spec.ToPos.X) * 0.5f + offset,
                     Math.Max(spec.FromPos.Y, spec.ToPos.Y) + 90f);
-                tasks.Add(AnimateSingleIconAsync(spec.FromPos, ctrl, spec.ToPos, spec.Tint, i * 0.03f, spec.OnEachArrived, ct));
+                tasks.Add(AnimateSingleIconAsync(spec.FromPos, ctrl, spec.ToPos, spec.Tint, iconSprite, i * 0.03f, spec.OnEachArrived, ct));
             }
             try
             {
@@ -57,14 +72,18 @@ namespace HCGF.Feedback
                 spec.OnAllArrived?.Invoke();
             }
             catch (OperationCanceledException) { }
+            finally
+            {
+                spriteLease?.Dispose();
+            }
         }
 
-        private async UniTask AnimateSingleIconAsync(Vec2 p0, Vec2 ctrl, Vec2 p2, ColorRgba32 tint, float delaySec, Action onArrived, CancellationToken ct)
+        private async UniTask AnimateSingleIconAsync(Vec2 p0, Vec2 ctrl, Vec2 p2, ColorRgba32 tint, Sprite sprite, float delaySec, Action onArrived, CancellationToken ct)
         {
             if (delaySec > 0f)
                 await UniTask.Delay(TimeSpan.FromSeconds(delaySec), ignoreTimeScale: true, cancellationToken: ct);
 
-            var icon = RentIcon(tint);
+            var icon = RentIcon(tint, sprite);
             try
             {
                 const float dur = 0.35f;
@@ -72,12 +91,13 @@ namespace HCGF.Feedback
                 while (elapsed < dur)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (icon == null) return;
                     elapsed += Time.unscaledDeltaTime;
                     var pos = FlyingRewardService.EvaluateQuadraticBezier(p0, ctrl, p2, elapsed / dur);
                     icon.anchoredPosition = new Vector2(pos.X, pos.Y);
                     await UniTask.Yield(PlayerLoopTiming.Update, ct);
                 }
-                icon.anchoredPosition = new Vector2(p2.X, p2.Y);
+                if (icon != null) icon.anchoredPosition = new Vector2(p2.X, p2.Y);
                 onArrived?.Invoke();
             }
             finally
@@ -86,7 +106,7 @@ namespace HCGF.Feedback
             }
         }
 
-        private RectTransform RentIcon(ColorRgba32 tint)
+        private RectTransform RentIcon(ColorRgba32 tint, Sprite sprite)
         {
             RectTransform rt;
             if (_iconPool.Count > 0)
@@ -103,6 +123,8 @@ namespace HCGF.Feedback
             var img = rt.GetComponent<Image>();
             if (img != null)
             {
+                img.raycastTarget = false;
+                img.sprite = sprite;
                 var rgba = tint.Value;
                 img.color = new Color32((byte)((rgba >> 24) & 0xFF), (byte)((rgba >> 16) & 0xFF), (byte)((rgba >> 8) & 0xFF), (byte)(rgba & 0xFF));
             }

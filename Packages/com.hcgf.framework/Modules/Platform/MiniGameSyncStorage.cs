@@ -144,6 +144,8 @@ namespace HCGF.Platform
         public byte[] ReadSlotBytes(string scopeId, SaveBucket bucket, int slotIndex)
         {
             var res = _bridge.GetString(MakeKey(scopeId, bucket, slotIndex));
+            if (res.Status == SyncStorageStatus.HostError)
+                throw new System.IO.IOException($"MiniGame sync storage host read error for bucket {bucket} slot {slotIndex}.");
             if (res.Status != SyncStorageStatus.Ok || string.IsNullOrEmpty(res.Value))
                 return null;
             try { return Convert.FromBase64String(res.Value); }
@@ -171,18 +173,24 @@ namespace HCGF.Platform
         public long? GetRemainingCapacityBytes() => _bridge.GetRemainingBytes();
 
         private static string MakeKey(string scopeId, SaveBucket bucket, int slotIndex)
-            => $"hcgf_{Sanitize(scopeId)}_{(int)bucket}_s{slotIndex}";
+            => $"hcgf_{HashScope(scopeId)}_{(int)bucket}_s{slotIndex}";
 
-        private static string Sanitize(string s)
+        private static string HashScope(string scopeId)
         {
-            if (string.IsNullOrEmpty(s)) return "default";
-            var chars = new char[s.Length];
-            for (var i = 0; i < s.Length; i++)
+            var input = string.IsNullOrEmpty(scopeId) ? "default" : scopeId;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
             {
-                var c = s[i];
-                chars[i] = char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_';
+                var hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(input));
+                // 16 bytes (128-bit) hex digest: compact for MiniGame KV key limits, zero delimiter collision (user:1 vs user_1)
+                var chars = new char[32];
+                const string Hex = "0123456789abcdef";
+                for (var i = 0; i < 16; i++)
+                {
+                    chars[i * 2] = Hex[hash[i] >> 4];
+                    chars[i * 2 + 1] = Hex[hash[i] & 0xF];
+                }
+                return new string(chars);
             }
-            return new string(chars);
         }
     }
 }

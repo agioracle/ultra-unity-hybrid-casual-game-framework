@@ -133,7 +133,7 @@ namespace HCGF.Codegen
                 }
             }
 
-            // Safely deactivate requested modules before capability satisfaction & topological install
+            // Safely deactivate requested modules (and any providers matching deactivated IDs) before capability resolution
             var activeModules = new List<ModuleInfo>(modules.Count);
             var activeDeactivated = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var m in modules)
@@ -144,6 +144,8 @@ namespace HCGF.Codegen
                     activeModules.Add(m);
             }
             modules = activeModules;
+            if (deactivatedIds.Count > 0)
+                providers = providers.Where(p => !deactivatedIds.Contains(p.Id)).ToList();
 
             var providersByContract = providers
                 .GroupBy(p => p.Contract.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), StringComparer.Ordinal)

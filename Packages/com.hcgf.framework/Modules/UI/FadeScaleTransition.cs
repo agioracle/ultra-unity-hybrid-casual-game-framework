@@ -25,6 +25,7 @@ namespace HCGF.UI
             while (elapsed < durationSeconds)
             {
                 ct.ThrowIfCancellationRequested();
+                if (group == null || target == null) return;
                 elapsed += Time.unscaledDeltaTime;
                 var t = Mathf.Clamp01(elapsed / durationSeconds);
                 group.alpha = Mathf.Lerp(startAlpha, endAlpha, t);
@@ -32,8 +33,8 @@ namespace HCGF.UI
                 target.localScale = new Vector3(s, s, 1f);
                 await UniTask.Yield(PlayerLoopTiming.Update, ct);
             }
-            group.alpha = endAlpha;
-            target.localScale = new Vector3(endScale, endScale, 1f);
+            if (group != null) group.alpha = endAlpha;
+            if (target != null) target.localScale = new Vector3(endScale, endScale, 1f);
         }
     }
 }

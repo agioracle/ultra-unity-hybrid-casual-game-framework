@@ -16,6 +16,17 @@
   "precompiledReferences": [],
   "autoReferenced": false,
   "defineConstraints": [],
-  "versionDefines": [],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.r3",
+      "expression": "1.0.0",
+      "define": "HCGF_HAS_R3"
+    },
+    {
+      "name": "com.kyrylokuzyk.primetween",
+      "expression": "1.0.0",
+      "define": "HCGF_HAS_PRIMETWEEN"
+    }
+  ],
   "noEngineReferences": false
 }

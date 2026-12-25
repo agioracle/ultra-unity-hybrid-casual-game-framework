@@ -128,6 +128,30 @@ namespace HCGF.Runtime.Pooling
             return true;
         }
 
+        /// <summary>
+        /// Permanently discards a rented slot (e.g. an externally destroyed Unity GameObject)
+        /// without returning it to the idle stack. Prevents infinite-loop re-renting of dead instances.
+        /// </summary>
+        public bool Discard(in PoolHandle<T> handle)
+        {
+            if (!handle.IsValid || (uint)handle.SlotIndex >= (uint)_slots.Count)
+                return false;
+
+            var slot = _slots[handle.SlotIndex];
+            if (!slot.InUse || slot.Generation != handle.Generation || !ReferenceEquals(slot.Item, handle.Item))
+                return false;
+
+            var item = slot.Item;
+            slot.InUse = false;
+            slot.Item = null;
+            slot.Generation++;
+            _slots[handle.SlotIndex] = slot;
+            ActiveCount--;
+            _freeSlotIndices.Push(handle.SlotIndex);
+            _onDestroy?.Invoke(item);
+            return true;
+        }
+
         public void TrimIdle(int keepIdleCount)
         {
             if (keepIdleCount < 0) keepIdleCount = 0;

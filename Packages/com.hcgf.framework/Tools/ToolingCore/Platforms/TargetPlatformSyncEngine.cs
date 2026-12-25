@@ -10,6 +10,7 @@ namespace HCGF.Tooling.Core.Platforms
     {
         public string Platform { get; set; }
         public string ThreadingModel { get; set; }
+        public bool SupportsJobsBurst { get; set; }
         public string StorageBackend { get; set; }
         public int StorageLimitMb { get; set; }
         public int MaxMainPackageMb { get; set; }
@@ -58,6 +59,7 @@ namespace HCGF.Tooling.Core.Platforms
                 {
                     Platform = ToolingJson.GetString(obj, "platform", Path.GetFileNameWithoutExtension(file)),
                     ThreadingModel = ToolingJson.GetString(obj, "threadingModel", string.Empty),
+                    SupportsJobsBurst = ToolingJson.GetBool(obj, "supportsJobsBurst", false),
                     StorageBackend = ToolingJson.GetString(obj, "storageBackend", string.Empty),
                     StorageLimitMb = ToolingJson.GetInt(obj, "storageLimitMb"),
                     MaxMainPackageMb = ToolingJson.GetInt(obj, "maxMainPackageMb"),
@@ -94,6 +96,8 @@ namespace HCGF.Tooling.Core.Platforms
                     errors.Add($"MiniGame Platform Profile '{r}' maxMainPackageMb ({p.MaxMainPackageMb}) exceeds 4 MB main package limit.");
                 if ((r == "WeChatMiniGame" || r == "DouyinMiniGame") && !string.Equals(p.ThreadingModel, "SingleThreadedWebGL", StringComparison.Ordinal))
                     errors.Add($"MiniGame Platform Profile '{r}' must declare threadingModel='SingleThreadedWebGL'.");
+                if (string.Equals(p.ThreadingModel, "SingleThreadedWebGL", StringComparison.Ordinal) && p.SupportsJobsBurst)
+                    errors.Add($"SingleThreadedWebGL Platform Profile '{r}' cannot set supportsJobsBurst=true (use pure-C# fallback for MiniGame/WebGL).");
             }
             return errors;
         }
@@ -135,11 +139,23 @@ namespace HCGF.Tooling.Core.Platforms
                 foreach (var srcFile in Directory.GetFiles(srcDir, "*", SearchOption.AllDirectories))
                 {
                     var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, srcFile));
-                    if (IsProtected(rel, protectedSet)) continue;
                     if (rel.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 || rel.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
-                    expectedRelFiles.Add(rel);
                     var dstFile = Path.Combine(targetDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                    if (IsProtected(rel, protectedSet))
+                    {
+                        // Copy seed protected file ONLY on initial target creation (when destination does not exist yet);
+                        // on subsequent syncs, preserve platform-owned edits untouched!
+                        if (!File.Exists(dstFile))
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(dstFile));
+                            File.Copy(srcFile, dstFile, overwrite: false);
+                            report.CopiedFiles++;
+                        }
+                        continue;
+                    }
+
+                    expectedRelFiles.Add(rel);
                     Directory.CreateDirectory(Path.GetDirectoryName(dstFile));
                     File.Copy(srcFile, dstFile, overwrite: true);
                     report.CopiedFiles++;

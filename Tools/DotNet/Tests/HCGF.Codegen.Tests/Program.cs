@@ -48,6 +48,7 @@ namespace HCGF.Codegen.Tests
             Run(nameof(AndroidDevelopmentBuild_MatchesDevSimProvider), AndroidDevelopmentBuild_MatchesDevSimProvider);
             Run(nameof(SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection), SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection);
             Run(nameof(GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught), GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught);
+            Run(nameof(HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures), HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -572,12 +573,10 @@ using HCGF.Contracts.Modules;
             Assert(econOut.Emit(econMs).Success, "HCGF.Kit.Economy emit failed");
             var econRef = MetadataReference.CreateFromImage(econMs.ToArray());
 
-            // Production ad + IAP + Cloud providers (simulating native adapter installation)
+            // Production ad + IAP providers (BFF HTTP & Cloud HTTP are built-in production providers in HCGF.Commerce!)
             var prodAdapters = CompileWithStageA("Test.ProdAdapters", @"
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Commerce;
-using HCGF.Commerce.Cloud;
-using HCGF.Commerce.Purchases;
 [assembly: HcgfProviderAssembly]
 namespace Test.ProdAdapters
 {
@@ -585,10 +584,6 @@ namespace Test.ProdAdapters
     internal sealed class AdsP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
     [HcgfProvider(Contract = typeof(IPurchaseChannel), Id = ""prod.iap"", Kind = ProviderKind.Production)]
     internal sealed class IapP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
-    [HcgfProvider(Contract = typeof(IBffPurchaseClient), Id = ""prod.bff"", Kind = ProviderKind.Production)]
-    internal sealed class BffP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
-    [HcgfProvider(Contract = typeof(ICloudSaveTransport), Id = ""prod.cloud"", Kind = ProviderKind.Production)]
-    internal sealed class CloudP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }", new[] { rtRef, commRef });
 
             // 1. IAA Composition (deactivate IAP & Cloud, keep Ads + Runtime)
@@ -612,6 +607,8 @@ using HCGF.Contracts.Modules;
             Assert(hybSrc.Contains("InstallModule_hcgf_commerce_iap("), "Hybrid missing iap");
             Assert(hybSrc.Contains("InstallModule_hcgf_commerce_cloud("), "Hybrid missing cloud");
             Assert(hybSrc.Contains("InstallModule_hcgf_kit_economy("), "Hybrid missing economy");
+            Assert(hybSrc.Contains("InstallProvider_hcgf_bff_http("), "Hybrid missing built-in production hcgf.bff.http");
+            Assert(hybSrc.Contains("InstallProvider_hcgf_cloud_http("), "Hybrid missing built-in production hcgf.cloud.http");
         }
 
         private static void DevSimulationProviders_EditorReady_And_ReleaseBlocked()
@@ -785,6 +782,18 @@ namespace Game.Features.Demo { public sealed class Bad { public VContainer.IObje
             list.Add(MetadataReference.CreateFromFile(typeof(OperationResult).Assembly.Location));
             list.Add(MetadataReference.CreateFromFile(typeof(IHcgfModuleInstaller).Assembly.Location));
             return list.ToArray();
+        }
+
+        private static void HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures()
+        {
+            const string src = @"
+namespace R3 { public sealed class ReactiveProperty<T> { } }
+namespace Demo { public sealed class Bad { public R3.ReactiveProperty<int> X = new R3.ReactiveProperty<int>(); } }
+";
+            AssertHasDiag(RunAnalyzer("Game.Core", src), "HCGF014");
+            AssertHasDiag(RunAnalyzer("OrbitMerge.Core", src), "HCGF014");
+            AssertHasDiag(RunAnalyzer("HCGF.Kit.UtilityAI", src), "HCGF014");
+            AssertNoErrors(RunAnalyzer("Game.Features", src));
         }
 
         private static void AssertNoErrors(ImmutableArray<Diagnostic> diags)

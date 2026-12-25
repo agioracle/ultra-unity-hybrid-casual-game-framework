@@ -31,6 +31,14 @@ namespace HCGF.UI
 
         private void Update()
         {
+#if ENABLE_INPUT_SYSTEM
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && kb.escapeKey.wasPressedThisFrame)
+            {
+                DispatchBack();
+                return;
+            }
+#endif
 #if ENABLE_LEGACY_INPUT_MANAGER || !ENABLE_INPUT_SYSTEM
             if (Input.GetKeyDown(KeyCode.Escape))
                 DispatchBack();

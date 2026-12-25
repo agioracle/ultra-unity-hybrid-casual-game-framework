@@ -10,7 +10,6 @@ namespace HCGF.Debug
         public static readonly NullSimulationFaultSource Instance = new NullSimulationFaultSource();
         public bool IsActive => false;
         public SimulationFaultSnapshot Current => default;
-        public bool TryGetActiveFault(string domain, out string faultKey) { faultKey = null; return false; }
     }
 
     /// <summary>
@@ -18,36 +17,19 @@ namespace HCGF.Debug
     /// </summary>
     public sealed class RuntimeSimulationFaultSource : ISimulationFaultSource, IDisposable
     {
-        private readonly Dictionary<string, string> _domainFaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
         public bool IsActive { get; private set; }
         public SimulationFaultSnapshot Current { get; private set; }
 
         public void SetSnapshot(SimulationFaultSnapshot snapshot)
         {
             Current = snapshot;
-            IsActive = snapshot.HasAnyActiveFault || _domainFaults.Count > 0;
-        }
-
-        public void SetFault(string domain, string faultKey)
-        {
-            if (string.IsNullOrWhiteSpace(domain)) return;
-            if (string.IsNullOrWhiteSpace(faultKey)) _domainFaults.Remove(domain.Trim());
-            else _domainFaults[domain.Trim()] = faultKey.Trim();
-            IsActive = _domainFaults.Count > 0 || Current.HasAnyActiveFault;
+            IsActive = snapshot.HasAnyActiveFault;
         }
 
         public void ClearAll()
         {
-            _domainFaults.Clear();
             Current = default;
             IsActive = false;
-        }
-
-        public bool TryGetActiveFault(string domain, out string faultKey)
-        {
-            if (string.IsNullOrWhiteSpace(domain)) { faultKey = null; return false; }
-            return _domainFaults.TryGetValue(domain.Trim(), out faultKey);
         }
 
         public void AttachToLiveDiagnosticsBridge()

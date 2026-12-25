@@ -181,6 +181,93 @@ namespace HCGF.Adapter.YooAsset
         }
     }
 
+    /// <summary>
+    /// Stage 0 blocking boot step that initializes YooAssets, creates/initializes the configured
+    /// ResourcePackage using YooInitParametersFactory.SelectProfile, updates version/manifest,
+    /// and queues BootPreloadTags onto IPreloadService.
+    /// </summary>
+    public sealed class YooAssetBootStep : IDependentBootStep
+    {
+        private readonly YooAssetRuntimeSettings _settings;
+        private readonly IPreloadService _preload;
+        private readonly HcgfPlatforms _platform;
+
+        public string Name => "YooAsset.Initialize";
+        public string Description => "Initialize YooAsset resource package and manifest.";
+        public string StepId => "hcgf.yooasset.init";
+        public BootStage Stage => BootStage.Stage0_Blocking;
+        public int Order => -50;
+        public bool RequiresPrivacyConsent => false;
+        public bool AllowDegradedFailure => false;
+        public IReadOnlyList<string> DependsOn => Array.Empty<string>();
+
+        public YooAssetBootStep(YooAssetRuntimeSettings settings, IPreloadService preload = null, HcgfPlatforms platform = HcgfPlatforms.Editor)
+        {
+            _settings = settings ?? new YooAssetRuntimeSettings();
+            _preload = preload;
+            _platform = platform;
+        }
+
+        public async UniTask ExecuteAsync(CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!global::YooAsset.YooAssets.Initialized)
+                global::YooAsset.YooAssets.Initialize();
+
+            var profile = YooInitParametersFactory.SelectProfile(_platform, _settings);
+            var pkg = global::YooAsset.YooAssets.TryGetPackage(profile.PackageName)
+                ?? global::YooAsset.YooAssets.CreatePackage(profile.PackageName);
+            global::YooAsset.YooAssets.SetDefaultPackage(pkg);
+
+            global::YooAsset.InitializeParameters initParams;
+            switch (profile.PlayMode)
+            {
+                case YooPlayModeChoice.EditorSimulate:
+                    initParams = new global::YooAsset.EditorSimulateModeParameters();
+                    break;
+                case YooPlayModeChoice.WebRemote:
+                    initParams = new global::YooAsset.WebPlayModeParameters();
+                    break;
+                case YooPlayModeChoice.HostRemote:
+                    initParams = new global::YooAsset.HostPlayModeParameters();
+                    break;
+                default:
+                    initParams = new global::YooAsset.OfflinePlayModeParameters();
+                    break;
+            }
+
+            var initOp = pkg.InitializeAsync(initParams);
+            while (!initOp.IsDone)
+            {
+                ct.ThrowIfCancellationRequested();
+                await UniTask.Yield();
+            }
+            if (initOp.Status != global::YooAsset.EOperationStatus.Succeed)
+                throw new InvalidOperationException($"YooAsset package '{profile.PackageName}' init failed: {initOp.Error}");
+
+            var verOp = pkg.RequestPackageVersionAsync();
+            while (!verOp.IsDone)
+            {
+                ct.ThrowIfCancellationRequested();
+                await UniTask.Yield();
+            }
+            if (verOp.Status != global::YooAsset.EOperationStatus.Succeed)
+                throw new InvalidOperationException($"YooAsset package '{profile.PackageName}' version request failed: {verOp.Error}");
+
+            var manOp = pkg.UpdatePackageManifestAsync(verOp.PackageVersion);
+            while (!manOp.IsDone)
+            {
+                ct.ThrowIfCancellationRequested();
+                await UniTask.Yield();
+            }
+            if (manOp.Status != global::YooAsset.EOperationStatus.Succeed)
+                throw new InvalidOperationException($"YooAsset package '{profile.PackageName}' manifest update failed: {manOp.Error}");
+
+            if (_preload != null && _settings.BootPreloadTags != null && _settings.BootPreloadTags.Length > 0)
+                _preload.EnqueueTags(_settings.BootPreloadTags);
+        }
+    }
+
     [HcgfProvider(Contract = typeof(IAssetService), Id = "hcgf.assets.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
     internal sealed class YooAssetProviderInstaller : IHcgfProviderInstaller
     {
@@ -193,6 +280,11 @@ namespace HCGF.Adapter.YooAsset
             registrar.RegisterFactory<IAssetService>(r => r.Resolve<YooAssetService>());
             registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<YooAssetService>());
             registrar.RegisterSingleton<TagPreloadService, IPreloadService>();
+            registrar.RegisterFactory<IBootStep>(r =>
+            {
+                r.TryResolve<IPreloadService>(out var preload);
+                return new YooAssetBootStep(settings, preload, context.ActivePlatform);
+            });
         }
     }
 

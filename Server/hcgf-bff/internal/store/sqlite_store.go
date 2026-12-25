@@ -15,10 +15,11 @@ import (
 // SQLiteStore provides crash-safe durable persistence for the standard HCGF BFF
 // using pure-Go modernc.org/sqlite (zero CGO requirement).
 type SQLiteStore struct {
-	db              *sql.DB
-	mu              sync.Mutex
-	catalog         map[string]ProductCatalogItem
-	receiptVerifier ReceiptVerifier
+	db                       *sql.DB
+	mu                       sync.Mutex
+	catalog                  map[string]ProductCatalogItem
+	receiptVerifier          ReceiptVerifier
+	allowInsecureDevReceipts bool
 }
 
 func NewSQLiteStore(dsn string) (*SQLiteStore, error) {
@@ -42,6 +43,13 @@ func (s *SQLiteStore) SetReceiptVerifier(verifier ReceiptVerifier) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.receiptVerifier = verifier
+}
+
+// SetAllowInsecureDevReceipts allows skipping ReceiptVerifier ONLY when explicitly enabled in local dev mode.
+func (s *SQLiteStore) SetAllowInsecureDevReceipts(allow bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.allowInsecureDevReceipts = allow
 }
 
 func initSQLiteSchema(db *sql.DB) error {
@@ -132,14 +140,27 @@ func (s *SQLiteStore) ResolveSession(token string) (string, bool) {
 	return scope, true
 }
 
+func normalizeBucket(bucket string) string {
+	b := strings.TrimSpace(bucket)
+	if b == "" {
+		return "HotProgress"
+	}
+	return b
+}
+
 func (s *SQLiteStore) GetSave(scopeID string) (CloudSaveRecord, bool) {
+	return s.GetSaveBucket(scopeID, "HotProgress")
+}
+
+func (s *SQLiteStore) GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	b := normalizeBucket(bucket)
 	var rec CloudSaveRecord
 	err := s.db.QueryRow(
-		`SELECT scope_id, version, payload_base64, updated_at_ms FROM cloud_saves WHERE scope_id = ?`,
-		scopeID,
-	).Scan(&rec.ScopeID, &rec.Version, &rec.PayloadBase64, &rec.UpdatedAtMs)
+		`SELECT scope_id, bucket, version, payload_base64, updated_at_ms FROM cloud_saves_v2 WHERE scope_id = ? AND bucket = ?`,
+		scopeID, b,
+	).Scan(&rec.ScopeID, &rec.Bucket, &rec.Version, &rec.PayloadBase64, &rec.UpdatedAtMs)
 	if err != nil {
 		return CloudSaveRecord{}, false
 	}
@@ -147,8 +168,13 @@ func (s *SQLiteStore) GetSave(scopeID string) (CloudSaveRecord, bool) {
 }
 
 func (s *SQLiteStore) PutSaveCAS(scopeID string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error) {
+	return s.PutSaveBucketCAS(scopeID, "HotProgress", expectedVersion, payloadBase64)
+}
+
+func (s *SQLiteStore) PutSaveBucketCAS(scopeID, bucket string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	b := normalizeBucket(bucket)
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -158,26 +184,28 @@ func (s *SQLiteStore) PutSaveCAS(scopeID string, expectedVersion int64, payloadB
 
 	var cur CloudSaveRecord
 	err = tx.QueryRow(
-		`SELECT scope_id, version, payload_base64, updated_at_ms FROM cloud_saves WHERE scope_id = ?`,
-		scopeID,
-	).Scan(&cur.ScopeID, &cur.Version, &cur.PayloadBase64, &cur.UpdatedAtMs)
+		`SELECT scope_id, bucket, version, payload_base64, updated_at_ms FROM cloud_saves_v2 WHERE scope_id = ? AND bucket = ?`,
+		scopeID, b,
+	).Scan(&cur.ScopeID, &cur.Bucket, &cur.Version, &cur.PayloadBase64, &cur.UpdatedAtMs)
 	if err != nil && err != sql.ErrNoRows {
 		return CloudSaveRecord{}, err
 	}
 	if cur.Version != expectedVersion {
+		cur.Bucket = b
 		return cur, ErrVersionConflict
 	}
 
 	next := CloudSaveRecord{
 		ScopeID:       scopeID,
+		Bucket:        b,
 		Version:       cur.Version + 1,
 		PayloadBase64: payloadBase64,
 		UpdatedAtMs:   time.Now().UnixMilli(),
 	}
 	_, err = tx.Exec(
-		`INSERT INTO cloud_saves(scope_id, version, payload_base64, updated_at_ms) VALUES (?, ?, ?, ?)
-		 ON CONFLICT(scope_id) DO UPDATE SET version = excluded.version, payload_base64 = excluded.payload_base64, updated_at_ms = excluded.updated_at_ms`,
-		next.ScopeID, next.Version, next.PayloadBase64, next.UpdatedAtMs,
+		`INSERT INTO cloud_saves_v2(scope_id, bucket, version, payload_base64, updated_at_ms) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(scope_id, bucket) DO UPDATE SET version = excluded.version, payload_base64 = excluded.payload_base64, updated_at_ms = excluded.updated_at_ms`,
+		next.ScopeID, next.Bucket, next.Version, next.PayloadBase64, next.UpdatedAtMs,
 	)
 	if err != nil {
 		return CloudSaveRecord{}, err
@@ -232,20 +260,14 @@ func (s *SQLiteStore) MigrateGuest(fromScope, toScope, migrationID string) error
 		return err
 	}
 
-	var srcPayload string
-	var srcUpdated int64
-	err = tx.QueryRow(`SELECT payload_base64, updated_at_ms FROM cloud_saves WHERE scope_id = ?`, fromScope).Scan(&srcPayload, &srcUpdated)
-	if err == nil {
-		if _, err := tx.Exec(
-			`INSERT OR IGNORE INTO cloud_saves(scope_id, version, payload_base64, updated_at_ms) VALUES (?, 1, ?, ?)`,
-			toScope, srcPayload, srcUpdated,
-		); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`DELETE FROM cloud_saves WHERE scope_id = ?`, fromScope); err != nil {
-			return err
-		}
-	} else if err != sql.ErrNoRows {
+	if _, err := tx.Exec(
+		`INSERT OR IGNORE INTO cloud_saves_v2(scope_id, bucket, version, payload_base64, updated_at_ms)
+		 SELECT ?, bucket, 1, payload_base64, updated_at_ms FROM cloud_saves_v2 WHERE scope_id = ?`,
+		toScope, fromScope,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM cloud_saves_v2 WHERE scope_id = ?`, fromScope); err != nil {
 		return err
 	}
 
@@ -323,6 +345,9 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		if err := s.receiptVerifier(storeID, productID, receiptToken); err != nil {
 			return nil, ErrVerificationFailed
 		}
+	} else if !s.allowInsecureDevReceipts {
+		// Fail CLOSED in production when no Apple/Google ReceiptVerifier is wired!
+		return nil, ErrVerifierNotConfigured
 	}
 
 	rec := &OrderRecord{
@@ -536,8 +561,18 @@ func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool
 		return false, err
 	}
 	if entID != "" {
-		if _, err := tx.Exec(`DELETE FROM entitlements WHERE scope_id = ? AND entitlement_id = ?`, targetScope, entID); err != nil {
+		// Only revoke entitlement if NO other active PAID order grants the same entitlementId!
+		var otherPaid int
+		if err := tx.QueryRow(
+			`SELECT COUNT(1) FROM iap_orders WHERE scope_id = ? AND entitlement_id = ? AND status = 'PAID' AND order_id != ?`,
+			targetScope, entID, orderID,
+		).Scan(&otherPaid); err != nil {
 			return false, err
+		}
+		if otherPaid == 0 {
+			if _, err := tx.Exec(`DELETE FROM entitlements WHERE scope_id = ? AND entitlement_id = ?`, targetScope, entID); err != nil {
+				return false, err
+			}
 		}
 	}
 	if grantItem != "" && grantAmt > 0 {
@@ -563,6 +598,24 @@ func (s *SQLiteStore) HasEntitlement(scopeID, entitlementID string) bool {
 		return false
 	}
 	return cnt > 0
+}
+
+func (s *SQLiteStore) ListEntitlements(scopeID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT entitlement_id FROM entitlements WHERE scope_id = ? ORDER BY entitlement_id ASC`, scopeID)
+	if err != nil {
+		return []string{}
+	}
+	defer func() { _ = rows.Close() }()
+	res := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			res = append(res, id)
+		}
+	}
+	return res
 }
 
 func (s *SQLiteStore) GetWalletBalance(scopeID, itemID string) int64 {

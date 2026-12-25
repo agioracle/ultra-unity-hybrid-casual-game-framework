@@ -6,7 +6,8 @@
     "HCGF.Contracts",
     "HCGF.Runtime",
     "UniTask",
-    "UnityEngine.UI"
+    "UnityEngine.UI",
+    "Unity.TextMeshPro"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
@@ -15,6 +16,12 @@
   "precompiledReferences": [],
   "autoReferenced": false,
   "defineConstraints": [],
-  "versionDefines": [],
+  "versionDefines": [
+    {
+      "name": "com.kyrylokuzyk.primetween",
+      "expression": "1.0.0",
+      "define": "HCGF_HAS_PRIMETWEEN"
+    }
+  ],
   "noEngineReferences": false
 }

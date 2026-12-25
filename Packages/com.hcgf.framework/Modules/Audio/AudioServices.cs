@@ -103,6 +103,7 @@ namespace HCGF.Audio
         private readonly IDisposable _interruptSub;
         private string _activeMusicAddress;
         private bool _musicPlaying;
+        private int _bgmTransitionGeneration;
 #if UNITY_5_3_OR_NEWER
         private UnityEngine.GameObject _unityAudioHost;
         private UnityEngine.AudioSource _unityBgmSource;
@@ -173,6 +174,7 @@ namespace HCGF.Audio
         {
             ct.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(address)) return;
+            var gen = ++_bgmTransitionGeneration;
             _activeMusicAddress = address;
             _musicPlaying = true;
 #if UNITY_5_3_OR_NEWER
@@ -181,6 +183,11 @@ namespace HCGF.Audio
             if (_assets != null && _assets.ContainsAddress(address))
             {
                 var lease = await _assets.LoadAsync<UnityEngine.AudioClip>(address, ct);
+                if (gen != _bgmTransitionGeneration || !_musicPlaying)
+                {
+                    lease.Dispose();
+                    return;
+                }
                 // Cancel any fade that started while loading
                 CancelBgmFade();
 
@@ -210,10 +217,14 @@ namespace HCGF.Audio
                     if (_unityBgmFadeOutSource != null) { _unityBgmFadeOutSource.Stop(); _unityBgmFadeOutSource.clip = null; _unityBgmFadeOutSource.volume = 0f; }
                     _unityBgmSource.volume = 1f;
                 }
-                _unityBgmFadeOutLease?.Dispose();
-                _unityBgmFadeOutLease = null;
+                if (gen == _bgmTransitionGeneration)
+                {
+                    _unityBgmFadeOutLease?.Dispose();
+                    _unityBgmFadeOutLease = null;
+                }
             }
-            SyncUnityBgmPlaybackState();
+            if (gen == _bgmTransitionGeneration)
+                SyncUnityBgmPlaybackState();
 #else
             await UniTask.CompletedTask;
 #endif
@@ -221,6 +232,7 @@ namespace HCGF.Audio
 
         public void StopMusic(float fadeSeconds = 0.25f)
         {
+            _bgmTransitionGeneration++;
             _musicPlaying = false;
             _activeMusicAddress = null;
 #if UNITY_5_3_OR_NEWER
@@ -294,6 +306,10 @@ namespace HCGF.Audio
             {
                 src.pitch = pitch <= 0.05f ? 1f : pitch;
                 src.PlayOneShot(clip, UnityEngine.Mathf.Clamp01(volume));
+            }
+            else if (_assets != null && _assets.ContainsAddress(address))
+            {
+                PreloadSfxAsync(address).Forget();
             }
 #endif
         }
@@ -482,7 +498,7 @@ namespace HCGF.Audio
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<AudioPrefsModel, ISaveableModel>();
-            registrar.RegisterFactory<IAudioService>(r =>
+            registrar.RegisterFactory<AudioService>(r =>
             {
                 var prefs = r.Resolve<AudioPrefsModel>();
                 r.TryResolve<ISaveService>(out var save);
@@ -491,6 +507,8 @@ namespace HCGF.Audio
                 r.TryResolve<IEventBus>(out var bus);
                 return new AudioService(prefs, save, clock, assets, bus);
             });
+            registrar.RegisterFactory<IAudioService>(r => r.Resolve<AudioService>());
+            registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<AudioService>());
         }
     }
 }

@@ -53,7 +53,12 @@ namespace HCGF.Runtime.Assets
                     throw new InvalidOperationException($"Scene '{location}' could not be loaded (check Build Settings).");
                 while (!op.isDone)
                 {
-                    ct.ThrowIfCancellationRequested();
+                    if (ct.IsCancellationRequested)
+                    {
+                        if (mode == SceneLoadMode.Additive)
+                            CleanupCancelledAdditiveSceneAsync(location, op).Forget();
+                        ct.ThrowIfCancellationRequested();
+                    }
                     progress?.Report(op.progress);
                     await UniTask.Yield();
                 }
@@ -68,6 +73,17 @@ namespace HCGF.Runtime.Assets
                 _isTransitioning = false;
             }
         }
+
+#if UNITY_5_3_OR_NEWER
+        private static async UniTaskVoid CleanupCancelledAdditiveSceneAsync(string location, UnityEngine.AsyncOperation loadOp)
+        {
+            while (loadOp != null && !loadOp.isDone)
+                await UniTask.Yield();
+            var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByName(location);
+            if (scene.IsValid() && scene.isLoaded)
+                UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(scene);
+        }
+#endif
 
         public async UniTask UnloadSceneAsync(string location, CancellationToken ct = default)
         {

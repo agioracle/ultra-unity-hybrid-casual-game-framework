@@ -1,0 +1,39 @@
+{
+  "dependencies": {
+    "com.hcgf.framework": "file:../../../Packages/com.hcgf.framework",
+    "com.hcgf.commerce": "file:../../../Packages/com.hcgf.commerce",
+    "com.hcgf.kits.liveops": "file:../../../Packages/com.hcgf.kits.liveops",
+    "com.hcgf.kits.gameplay": "file:../../../Packages/com.hcgf.kits.gameplay",
+    "com.hcgf.adapter.native": "file:../../../Packages/com.hcgf.adapter.native",
+    "com.hcgf.adapter.wechat": "file:../../../Packages/com.hcgf.adapter.wechat",
+    "com.hcgf.adapter.douyin": "file:../../../Packages/com.hcgf.adapter.douyin",
+    "com.hcgf.adapter.yooasset": "file:../../../Packages/com.hcgf.adapter.yooasset",
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0",
+    "com.unity.feature.2d": "2.0.1",
+    "com.unity.render-pipelines.universal": "14.0.12",
+    "com.unity.test-framework": "1.1.33",
+    "com.unity.textmeshpro": "3.0.7",
+    "com.unity.ugui": "1.0.0",
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.ui": "1.0.0",
+    "com.unity.modules.uielements": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.unitywebrequestassetbundle": "1.0.0",
+    "com.unity.modules.unitywebrequestaudio": "1.0.0",
+    "com.unity.modules.unitywebrequesttexture": "1.0.0"
+  },
+  "scopedRegistries": [
+    {
+      "name": "package.openupm.com",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.cysharp.unitask",
+        "jp.hadashikick.vcontainer",
+        "com.tuyoogame.yooasset"
+      ]
+    }
+  ]
+}

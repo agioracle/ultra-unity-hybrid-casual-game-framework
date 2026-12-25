@@ -204,23 +204,31 @@ namespace HCGF.Commerce.Simulation
     }
 
     /// <summary>
-    /// Development-only in-memory CloudSaveTransport honoring live ISimulationFaultSource (Offline / 409 Conflict).
+    /// Development-only in-memory bucket-aware CloudSaveTransport honoring live ISimulationFaultSource (Offline / 409 Conflict).
     /// </summary>
-    public sealed class DevSimCloudSaveTransport : ICloudSaveTransport
+    public sealed class DevSimCloudSaveTransport : IBucketedCloudSaveTransport
     {
         private readonly ISimulationFaultSource _faults;
-        private readonly Dictionary<string, CloudSaveDocument> _docs = new Dictionary<string, CloudSaveDocument>(StringComparer.Ordinal);
+        private readonly Dictionary<(string Scope, HCGF.Contracts.Save.SaveBucket Bucket), CloudSaveDocument> _docs =
+            new Dictionary<(string, HCGF.Contracts.Save.SaveBucket), CloudSaveDocument>();
 
         public DevSimCloudSaveTransport(ISimulationFaultSource faults = null) => _faults = faults;
 
         public UniTask<OperationResult<CloudSaveDocument>> GetLatestAsync(string storageScopeId, CancellationToken ct)
+            => GetLatestBucketAsync(storageScopeId, HCGF.Contracts.Save.SaveBucket.HotProgress, ct);
+
+        public UniTask<OperationResult<CloudSaveDocument>> GetLatestBucketAsync(string storageScopeId, HCGF.Contracts.Save.SaveBucket bucket, CancellationToken ct)
         {
             if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
                 return UniTask.FromResult(OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NetworkUnavailable));
-            return UniTask.FromResult(OperationResult<CloudSaveDocument>.Completed(_docs.TryGetValue(storageScopeId, out var d) ? d : default));
+            return UniTask.FromResult(OperationResult<CloudSaveDocument>.Completed(_docs.TryGetValue((storageScopeId, bucket), out var d) ? d : default));
         }
 
         public UniTask<OperationResult<CloudPutOutcome>> PutCasAsync(string storageScopeId, long expectedVersion, string payloadBase64, CancellationToken ct)
+            => PutBucketCasAsync(storageScopeId, HCGF.Contracts.Save.SaveBucket.HotProgress, expectedVersion, payloadBase64, null, ct);
+
+        public UniTask<OperationResult<CloudPutOutcome>> PutBucketCasAsync(
+            string storageScopeId, HCGF.Contracts.Save.SaveBucket bucket, long expectedVersion, string payloadBase64, string serverAuthorityToken, CancellationToken ct)
         {
             if (_faults != null && _faults.IsActive)
             {
@@ -229,22 +237,26 @@ namespace HCGF.Commerce.Simulation
                 if (_faults.Current.ForceCloud409Conflict)
                 {
                     var forcedRemote = new CloudSaveDocument(expectedVersion + 1, "SIM_CONFLICT_REMOTE");
-                    _docs[storageScopeId] = forcedRemote;
+                    _docs[(storageScopeId, bucket)] = forcedRemote;
                     return UniTask.FromResult(OperationResult<CloudPutOutcome>.Completed(new CloudPutOutcome(false, true, forcedRemote.Version, forcedRemote)));
                 }
             }
-            _docs.TryGetValue(storageScopeId, out var cur);
+            var key = (storageScopeId, bucket);
+            _docs.TryGetValue(key, out var cur);
             if (cur.Version != expectedVersion)
                 return UniTask.FromResult(OperationResult<CloudPutOutcome>.Completed(new CloudPutOutcome(false, true, cur.Version, cur)));
             var next = new CloudSaveDocument(cur.Version + 1, payloadBase64);
-            _docs[storageScopeId] = next;
+            _docs[key] = next;
             return UniTask.FromResult(OperationResult<CloudPutOutcome>.Completed(new CloudPutOutcome(true, false, next.Version, next)));
         }
 
         public UniTask<OperationResult> MigrateGuestAsync(string fromGuestScopeId, string toAuthScopeId, string migrationId, CancellationToken ct)
         {
-            if (_docs.TryGetValue(fromGuestScopeId, out var src) && !_docs.ContainsKey(toAuthScopeId))
-                _docs[toAuthScopeId] = new CloudSaveDocument(1, src.PayloadBase64);
+            foreach (HCGF.Contracts.Save.SaveBucket b in Enum.GetValues(typeof(HCGF.Contracts.Save.SaveBucket)))
+            {
+                if (_docs.TryGetValue((fromGuestScopeId, b), out var src) && !_docs.ContainsKey((toAuthScopeId, b)))
+                    _docs[(toAuthScopeId, b)] = new CloudSaveDocument(1, src.PayloadBase64);
+            }
             return UniTask.FromResult(OperationResult.Completed(migrationId));
         }
     }

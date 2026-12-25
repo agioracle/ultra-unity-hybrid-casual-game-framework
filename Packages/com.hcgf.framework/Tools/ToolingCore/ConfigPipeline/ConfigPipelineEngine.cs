@@ -88,7 +88,7 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             }
 
             if (res.SourceKind == ConfigSourceKind.Luban)
-                return RunLubanPipeline(projectRoot, checkOnly);
+                return RunLubanPipeline(projectRoot, target, checkOnly);
 
             return RunJsonPipeline(projectRoot, target, checkOnly);
         }
@@ -199,9 +199,14 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             if (res.Errors.Count > 0) return res;
 
             // 4. Generate pure POCO C# files + runtime zero-dep JSON parser + separate runtime JSON tables
+            // Strictly isolate Client (Assets/Game/...) vs Server (Server/Configs/...) projections so Server export NEVER clobbers Client!
             var generatedMap = new Dictionary<string, string>(StringComparer.Ordinal);
-            var genDirRel = "Assets/Game/Core/Configs/Generated";
-            var dataDirRel = "Assets/Game/Configs/Tables";
+            var genDirRel = target == ConfigProjectionTarget.Client
+                ? "Assets/Game/Core/Configs/Generated"
+                : "Server/Configs/Generated";
+            var dataDirRel = target == ConfigProjectionTarget.Client
+                ? "Assets/Game/Configs/Tables"
+                : "Server/Configs/Tables";
             var locOutDirRel = "Assets/Game/Configs/Localization";
             var groupTag = target == ConfigProjectionTarget.Client ? "c" : "s";
 
@@ -302,7 +307,7 @@ namespace HCGF.Tooling.Core.ConfigPipeline
             }
         }
 
-        private static ConfigPipelineResult RunLubanPipeline(string projectRoot, bool checkOnly)
+        private static ConfigPipelineResult RunLubanPipeline(string projectRoot, ConfigProjectionTarget target, bool checkOnly)
         {
             var res = new ConfigPipelineResult { SourceKind = ConfigSourceKind.Luban };
             var lubanDir = Path.Combine(projectRoot, "Sources", "ConfigSource", "Luban");
@@ -315,19 +320,24 @@ namespace HCGF.Tooling.Core.ConfigPipeline
                 return res;
             }
 
-            if (File.Exists(shaPath))
+            if (!File.Exists(shaPath))
             {
-                var shaText = File.ReadAllText(shaPath);
-                var m = Regex.Match(shaText, @"""Luban\.dll""\s*:\s*""([0-9a-fA-F]{64})""");
-                if (m.Success)
-                {
-                    var actual = ComputeSha256(lubanDll);
-                    if (!string.Equals(actual, m.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
-                    {
-                        res.Errors.Add($"Luban.dll SHA-256 mismatch (expected {m.Groups[1].Value}, actual {actual}).");
-                        return res;
-                    }
-                }
+                res.Errors.Add("Luban integrity check failed (fail-closed): missing Sources/ConfigSource/Luban/Tools/sha256.json.");
+                return res;
+            }
+
+            var shaText = File.ReadAllText(shaPath);
+            var m = Regex.Match(shaText, @"""Luban\.dll""\s*:\s*""([0-9a-fA-F]{64})""");
+            if (!m.Success)
+            {
+                res.Errors.Add("Luban integrity check failed (fail-closed): sha256.json missing valid 64-hex 'Luban.dll' digest.");
+                return res;
+            }
+            var actualSha = ComputeSha256(lubanDll);
+            if (!string.Equals(actualSha, m.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
+            {
+                res.Errors.Add($"Luban.dll SHA-256 mismatch (expected {m.Groups[1].Value}, actual {actualSha}).");
+                return res;
             }
 
             var runtimeCfg = Path.Combine(lubanDir, "Tools", "Luban.runtimeconfig.json");
@@ -342,37 +352,96 @@ namespace HCGF.Tooling.Core.ConfigPipeline
                 }
             }
 
-            var outCodeDir = Path.Combine(projectRoot, "Assets", "Game", "Core", "Configs", "Generated");
-            var outDataDir = Path.Combine(projectRoot, "Assets", "Game", "Configs", "Tables");
-            var args = $"\"{lubanDll}\" -t client -c cs-simple-json -d json --conf \"{Path.Combine(lubanDir, "luban.conf")}\" -x outputCodeDir=\"{outCodeDir}\" -x outputDataDir=\"{outDataDir}\"";
+            var isClient = target == ConfigProjectionTarget.Client;
+            var targetName = isClient ? "client" : "server";
+            var repoCodeDir = Path.Combine(projectRoot, isClient ? Path.Combine("Assets", "Game", "Core", "Configs", "Generated") : Path.Combine("Server", "Configs", "Generated"));
+            var repoDataDir = Path.Combine(projectRoot, isClient ? Path.Combine("Assets", "Game", "Configs", "Tables") : Path.Combine("Server", "Configs", "Tables"));
+
+            string stagingDir = null;
+            var effCodeDir = repoCodeDir;
+            var effDataDir = repoDataDir;
             if (checkOnly)
             {
-                res.Warnings.Add("Luban --check verified tool manifest & runtime compatibility.");
-                res.Succeeded = true;
+                stagingDir = Path.Combine(Path.GetTempPath(), "hcgf-luban-check-" + Guid.NewGuid().ToString("N"));
+                effCodeDir = Path.Combine(stagingDir, "code");
+                effDataDir = Path.Combine(stagingDir, "data");
+            }
+            Directory.CreateDirectory(effCodeDir);
+            Directory.CreateDirectory(effDataDir);
+
+            try
+            {
+                var args = $"--roll-forward Major \"{lubanDll}\" -t {targetName} -c cs-simple-json -d json --validationFailAsError --conf \"{Path.Combine(lubanDir, "luban.conf")}\" -x outputCodeDir=\"{effCodeDir}\" -x outputDataDir=\"{effDataDir}\"";
+                var psi = new ProcessStartInfo("dotnet", args)
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    WorkingDirectory = lubanDir
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    var stdout = proc.StandardOutput.ReadToEnd();
+                    var stderr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0)
+                    {
+                        res.Errors.Add($"Luban exited with code {proc.ExitCode}: {stderr} {stdout}".Trim());
+                        return res;
+                    }
+                }
+
+                if (checkOnly)
+                {
+                    CompareLubanOutputDir(projectRoot, effCodeDir, repoCodeDir, res);
+                    CompareLubanOutputDir(projectRoot, effDataDir, repoDataDir, res);
+                }
+                else
+                {
+                    CollectGeneratedFiles(projectRoot, effCodeDir, res.GeneratedFiles);
+                    CollectGeneratedFiles(projectRoot, effDataDir, res.GeneratedFiles);
+                }
+
+                res.Succeeded = res.Errors.Count == 0;
                 return res;
             }
-
-            var psi = new ProcessStartInfo("dotnet", args)
+            finally
             {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                WorkingDirectory = lubanDir
-            };
-            using (var proc = Process.Start(psi))
-            {
-                var stdout = proc.StandardOutput.ReadToEnd();
-                var stderr = proc.StandardError.ReadToEnd();
-                proc.WaitForExit();
-                if (proc.ExitCode != 0)
+                if (stagingDir != null && Directory.Exists(stagingDir))
                 {
-                    res.Errors.Add($"Luban exited with code {proc.ExitCode}: {stderr} {stdout}".Trim());
-                    return res;
+                    try { Directory.Delete(stagingDir, true); } catch { }
                 }
             }
+        }
 
-            res.Succeeded = true;
-            return res;
+        private static void CollectGeneratedFiles(string projectRoot, string dir, List<string> outList)
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                if (f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+                outList.Add(FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, f)));
+            }
+        }
+
+        private static void CompareLubanOutputDir(string projectRoot, string expectedDir, string actualDir, ConfigPipelineResult res)
+        {
+            if (!Directory.Exists(expectedDir)) return;
+            foreach (var expFile in Directory.GetFiles(expectedDir, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                var relWithin = FileOwnershipClassifier.GetRelativePathCompat(expectedDir, expFile);
+                var repoFile = Path.Combine(actualDir, relWithin);
+                var relRepo = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, repoFile));
+                res.GeneratedFiles.Add(relRepo);
+                if (!File.Exists(repoFile))
+                {
+                    res.Errors.Add($"Luban config drift: missing generated file '{relRepo}'. Run 'hcgf config export'.");
+                }
+                else if (!string.Equals(NormalizeNewlines(File.ReadAllText(repoFile)), NormalizeNewlines(File.ReadAllText(expFile)), StringComparison.Ordinal))
+                {
+                    res.Errors.Add($"Luban config drift: generated file '{relRepo}' is out of date. Run 'hcgf config export'.");
+                }
+            }
         }
 
         private static List<TableSchema> ParseSchema(string json, List<string> errors)

@@ -18,7 +18,7 @@ namespace HCGF.Kit.Economy
     /// High-level L1 transactional Economy facade wrapping SaveService + LocalClaimLedger + DualLedgerInventoryModel
     /// so game features perform idempotent grants, atomic bundle spends, and refund clawbacks in one call.
     /// </summary>
-    public sealed class EconomyService
+    public sealed class EconomyService : IDisposable
     {
         private readonly ISaveService _save;
         private readonly DualLedgerInventoryModel _inventory;
@@ -31,6 +31,13 @@ namespace HCGF.Kit.Economy
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _claims = claims;
             _clock = clock;
+        }
+
+        public void Dispose()
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            HcgfLiveDiagnosticsBridge.QueryEconomyLedger = null;
+#endif
         }
 
         public DualBalance GetBalance(string itemId) => _inventory.GetBalance(itemId);
@@ -56,9 +63,13 @@ namespace HCGF.Kit.Economy
         {
             if (costs == null || costs.Count == 0 || !opId.IsValid)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims != null && _claims.HasClaimed(opId))
+                return OperationResult.Completed(opId.Value);
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
+                if (_claims != null && !_claims.TryReserveOnce(batch, opId))
+                    return OperationResult.Completed(opId.Value);
                 if (!_inventory.TrySpendBundle(batch, costs, order, source, opId, _clock?.UtcNowMilliseconds ?? 0L))
                     return OperationResult.Rejected(ErrorCode.InsufficientBalance);
                 return _save.Commit(batch).ToOperationResult(opId.Value);
@@ -69,9 +80,13 @@ namespace HCGF.Kit.Economy
         {
             if (string.IsNullOrWhiteSpace(itemId) || amount <= 0 || !revocationId.IsValid)
                 return OperationResult<long>.Rejected(ErrorCode.InvalidArgument);
+            if (_claims != null && _claims.HasClaimed(revocationId))
+                return OperationResult<long>.Completed(0, revocationId.Value);
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
+                if (_claims != null && !_claims.TryReserveOnce(batch, revocationId))
+                    return OperationResult<long>.Completed(0, revocationId.Value);
                 var deducted = _inventory.ClawbackPaid(batch, itemId, amount, source, revocationId, _clock?.UtcNowMilliseconds ?? 0L);
                 var commit = _save.Commit(batch);
                 return commit.Succeeded

@@ -89,7 +89,22 @@ namespace HCGF.Runtime.Assets
         {
             ct.ThrowIfCancellationRequested();
             if (!_registry.TryGetValue(address, out var spec))
+            {
+#if UNITY_5_3_OR_NEWER
+                if (typeof(UnityEngine.Object).IsAssignableFrom(typeof(T)) && !string.IsNullOrWhiteSpace(address))
+                {
+                    var req = UnityEngine.Resources.LoadAsync(address, typeof(T));
+                    while (req != null && !req.isDone)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        await UniTask.Yield();
+                    }
+                    if (req?.asset is T resAsset)
+                        return new AssetLease<T>(address, resAsset, null);
+                }
+#endif
                 throw new KeyNotFoundException($"Logical asset address not found: '{address}'.");
+            }
 
             if (!_cache.TryGetValue(address, out var cached))
             {

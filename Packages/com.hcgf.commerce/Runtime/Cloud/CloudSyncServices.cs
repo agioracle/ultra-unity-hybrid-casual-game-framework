@@ -54,6 +54,16 @@ namespace HCGF.Commerce.Cloud
         UniTask<OperationResult> MigrateGuestAsync(string fromGuestScopeId, string toAuthScopeId, string migrationId, CancellationToken ct);
     }
 
+    /// <summary>
+    /// Extended bucket-aware cloud transport supporting per-bucket CAS isolation (Mode C) and
+    /// server-authority token forwarding (Mode D) while preserving backwards compatibility with ICloudSaveTransport.
+    /// </summary>
+    public interface IBucketedCloudSaveTransport : ICloudSaveTransport
+    {
+        UniTask<OperationResult<CloudSaveDocument>> GetLatestBucketAsync(string storageScopeId, SaveBucket bucket, CancellationToken ct);
+        UniTask<OperationResult<CloudPutOutcome>> PutBucketCasAsync(string storageScopeId, SaveBucket bucket, long expectedVersion, string payloadBase64, string serverAuthorityToken, CancellationToken ct);
+    }
+
     public enum CloudConflictStrategy : byte
     {
         KeepRemote = 0,
@@ -74,10 +84,13 @@ namespace HCGF.Commerce.Cloud
         private readonly IPlayerSession _session;
         private readonly ISimulationFaultSource _faults;
         private readonly ISaveBucketStore _localStore;
+        private readonly ISaveService _saveService;
         private readonly Dictionary<(string ScopeId, SaveBucket Bucket), long> _knownVersions =
             new Dictionary<(string, SaveBucket), long>();
+        private bool _isMigrating;
 
         public DataAuthorityMode Mode { get; set; } = DataAuthorityMode.ModeB_LocalFirstCloudProgress;
+        public CloudSaveDocument LastConflictRemoteDocument { get; private set; }
 
         public long LastKnownServerVersion =>
             _session.Current.IsReady && _knownVersions.TryGetValue((_session.Current.Scope.StorageId, SaveBucket.HotProgress), out var v) ? v : 0L;
@@ -89,15 +102,20 @@ namespace HCGF.Commerce.Cloud
             ICloudSaveTransport transport,
             IPlayerSession session,
             ISimulationFaultSource faults = null,
-            ISaveBucketStore localStore = null)
+            ISaveBucketStore localStore = null,
+            ISaveService saveService = null)
         {
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _faults = faults;
             _localStore = localStore;
+            _saveService = saveService;
         }
 
-        public async UniTask<OperationResult<CloudSaveDocument>> PullAsync(CancellationToken ct = default)
+        public UniTask<OperationResult<CloudSaveDocument>> PullAsync(CancellationToken ct = default)
+            => PullBucketAsync(SaveBucket.HotProgress, ct);
+
+        public async UniTask<OperationResult<CloudSaveDocument>> PullBucketAsync(SaveBucket bucket, CancellationToken ct = default)
         {
             if (Mode == DataAuthorityMode.ModeA_PureOffline)
                 return OperationResult<CloudSaveDocument>.Completed(default, "offline_noop");
@@ -107,9 +125,11 @@ namespace HCGF.Commerce.Cloud
                 return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NotReady);
 
             var snap = _session.Current;
-            var res = await _transport.GetLatestAsync(snap.Scope.StorageId, ct);
+            var res = _transport is IBucketedCloudSaveTransport bucketed
+                ? await bucketed.GetLatestBucketAsync(snap.Scope.StorageId, bucket, ct)
+                : await _transport.GetLatestAsync(snap.Scope.StorageId, ct);
             if (res.Succeeded && _session.IsCurrent(snap))
-                _knownVersions[(snap.Scope.StorageId, SaveBucket.HotProgress)] = res.Value.Version;
+                _knownVersions[(snap.Scope.StorageId, bucket)] = res.Value.Version;
             return res;
         }
 
@@ -147,7 +167,9 @@ namespace HCGF.Commerce.Cloud
             var key = (scopeId, bucket);
             _knownVersions.TryGetValue(key, out var expectedVersion);
 
-            var put = await _transport.PutCasAsync(scopeId, expectedVersion, payloadBase64, ct);
+            var put = _transport is IBucketedCloudSaveTransport bucketedPut
+                ? await bucketedPut.PutBucketCasAsync(scopeId, bucket, expectedVersion, payloadBase64, serverAuthorityToken, ct)
+                : await _transport.PutCasAsync(scopeId, expectedVersion, payloadBase64, ct);
             if (!put.Succeeded)
             {
                 return put.Status == OperationStatus.Unavailable
@@ -165,11 +187,14 @@ namespace HCGF.Commerce.Cloud
 
             if (put.Value.Conflict)
             {
+                LastConflictRemoteDocument = put.Value.RemoteDocument;
                 var remoteVer = put.Value.RemoteDocument.Version;
                 _knownVersions[key] = remoteVer;
                 if (conflictStrategy == CloudConflictStrategy.PreferLocalOverwrite && Mode != DataAuthorityMode.ModeD_ServerAuthoritative)
                 {
-                    var retry = await _transport.PutCasAsync(scopeId, remoteVer, payloadBase64, ct);
+                    var retry = _transport is IBucketedCloudSaveTransport bucketedRetry
+                        ? await bucketedRetry.PutBucketCasAsync(scopeId, bucket, remoteVer, payloadBase64, serverAuthorityToken, ct)
+                        : await _transport.PutCasAsync(scopeId, remoteVer, payloadBase64, ct);
                     if (!_session.IsCurrent(snap))
                         return OperationResult<long>.PendingRecovery(ErrorCode.OwnerChanged);
                     if (retry.Succeeded && retry.Value.Succeeded)
@@ -194,47 +219,80 @@ namespace HCGF.Commerce.Cloud
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (!string.Equals(guestScope.PlatformKey, authScope.PlatformKey, StringComparison.Ordinal))
                 return OperationResult.Rejected(ErrorCode.PlatformUnsupported, "cross_platform_migration_forbidden");
+            if (Mode != DataAuthorityMode.ModeA_PureOffline && _faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                return OperationResult.Unavailable(ErrorCode.NetworkUnavailable);
+            if (_isMigrating)
+                return OperationResult.Unavailable(ErrorCode.Busy);
 
-            // Step 1: Migrate valid highest-sequence local bucket frames if destination auth scope has no existing local progress
-            if (_localStore != null)
+            _isMigrating = true;
+            try
             {
-                foreach (var bucket in new[] { SaveBucket.HotProgress, SaveBucket.ColdArchive, SaveBucket.CommercialLedger })
+                var anySkippedNonEmptyGuestCommercial = false;
+                // Step 1: Migrate valid highest-sequence local bucket frames without ever silently destroying guest CommercialLedger!
+                if (_localStore != null)
                 {
-                    var dstHasData = _localStore.ReadSlotBytes(authScope.StorageId, bucket, 0) != null ||
-                                     _localStore.ReadSlotBytes(authScope.StorageId, bucket, 1) != null;
-                    if (dstHasData) continue;
-
-                    var raw0 = _localStore.ReadSlotBytes(guestScope.StorageId, bucket, 0);
-                    var raw1 = _localStore.ReadSlotBytes(guestScope.StorageId, bucket, 1);
-                    DecodedBucketFrame f0 = default;
-                    DecodedBucketFrame f1 = default;
-                    var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, bucket, out f0);
-                    var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, bucket, out f1);
-
-                    byte[] winningBytes = null;
-                    if (ok0 && ok1) winningBytes = f1.Sequence > f0.Sequence ? raw1 : raw0;
-                    else if (ok0) winningBytes = raw0;
-                    else if (ok1) winningBytes = raw1;
-
-                    if (winningBytes != null)
+                    foreach (var bucket in new[] { SaveBucket.HotProgress, SaveBucket.ColdArchive, SaveBucket.CommercialLedger })
                     {
-                        var wr = _localStore.WriteSlotBytes(authScope.StorageId, bucket, 0, winningBytes);
+                        var guestWinning = SelectBestSlotBytes(_localStore, guestScope.StorageId, bucket, out var guestFrame);
+                        if (guestWinning == null) continue;
+
+                        var dstWinning = SelectBestSlotBytes(_localStore, authScope.StorageId, bucket, out var dstFrame);
+                        // Only skip overwriting destination if destination already has meaningful persisted data (Sequence > 0 & non-empty records)
+                        var dstHasRealData = dstWinning != null && dstFrame.Sequence > 0 && dstFrame.Records != null && dstFrame.Records.Count > 0;
+                        if (dstHasRealData)
+                        {
+                            if (bucket == SaveBucket.CommercialLedger && guestFrame.Records != null && guestFrame.Records.Count > 0)
+                                anySkippedNonEmptyGuestCommercial = true;
+                            continue;
+                        }
+
+                        var wr = _localStore.WriteSlotBytes(authScope.StorageId, bucket, 0, guestWinning);
                         if (wr != BucketWriteOutcome.Succeeded)
                             return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
                     }
                 }
-            }
 
-            // Step 2: Migrate remote cloud scope (skip in Mode A pure offline)
-            if (Mode != DataAuthorityMode.ModeA_PureOffline)
+                // Step 2: Migrate remote cloud scope (skip in Mode A pure offline)
+                if (Mode != DataAuthorityMode.ModeA_PureOffline)
+                {
+                    var remote = await _transport.MigrateGuestAsync(guestScope.StorageId, authScope.StorageId, migrationId.Value, ct);
+                    if (!remote.Succeeded) return remote;
+                }
+
+                // Step 3: Only tombstone local guest scope if no guest CommercialLedger records would be silently destroyed!
+                if (!anySkippedNonEmptyGuestCommercial)
+                    _localStore?.DeleteScope(guestScope.StorageId);
+
+                // Reload SaveService if currently signed into authScope so in-memory models reflect migrated data
+                if (_saveService != null && _session.Current.IsReady && _session.Current.Scope.Equals(authScope))
+                    _saveService.LoadForCurrentSession();
+
+                return OperationResult.Completed(migrationId.Value);
+            }
+            finally
             {
-                var remote = await _transport.MigrateGuestAsync(guestScope.StorageId, authScope.StorageId, migrationId.Value, ct);
-                if (!remote.Succeeded) return remote;
+                _isMigrating = false;
             }
+        }
 
-            // Step 3: Tombstone / clear local guest scope after successful migration
-            _localStore?.DeleteScope(guestScope.StorageId);
-            return OperationResult.Completed(migrationId.Value);
+        private static byte[] SelectBestSlotBytes(ISaveBucketStore store, string scopeId, SaveBucket bucket, out DecodedBucketFrame winningFrame)
+        {
+            winningFrame = default;
+            var raw0 = store.ReadSlotBytes(scopeId, bucket, 0);
+            var raw1 = store.ReadSlotBytes(scopeId, bucket, 1);
+            DecodedBucketFrame f0 = default;
+            DecodedBucketFrame f1 = default;
+            var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, bucket, out f0);
+            var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, bucket, out f1);
+
+            if (ok0 && ok1)
+            {
+                if (f1.Sequence > f0.Sequence) { winningFrame = f1; return raw1; }
+                winningFrame = f0; return raw0;
+            }
+            if (ok0) { winningFrame = f0; return raw0; }
+            if (ok1) { winningFrame = f1; return raw1; }
+            return null;
         }
     }
 }

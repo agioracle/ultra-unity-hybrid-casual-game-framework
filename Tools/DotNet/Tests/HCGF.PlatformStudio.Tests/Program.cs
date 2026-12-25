@@ -6,6 +6,7 @@ using HCGF.Adapter.Douyin;
 using HCGF.Adapter.Native;
 using HCGF.Adapter.WeChat;
 using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Debug;
 using HCGF.Contracts.Platform;
 using HCGF.Debug;
 using HCGF.Platform;
@@ -50,21 +51,27 @@ namespace HCGF.PlatformStudio.Tests
             using (nullReg.Register("Economy", "AddCoins", () => invoked++)) { }
             Assert(invoked == 1, "NullDebugCommandRegistry must not execute");
 
-            // Live runtime Simulation Center playbook
+            // Live runtime Simulation Center playbook using typed 7-domain SimulationFaultSnapshot
             var faultSource = new RuntimeSimulationFaultSource();
             var report = SimulationScenarioRunner.Run("ad_and_storage_outage", faultSource, new[]
             {
                 new SimulationStep(
-                    "InjectAdUnconfirmed",
-                    f => f.SetFault("ads", "unconfirmed"),
-                    () => faultSource.TryGetActiveFault("ads", out var k) && k == "unconfirmed"),
+                    "InjectAdLostCallback",
+                    f => f.SetSnapshot(new SimulationFaultSnapshot(false, 0, false, false, false, 0,
+                        SimulatedIdentityMode.Normal, false, SimulatedAdOutcome.Success, SimulatedAdCallbackMode.Lost,
+                        SimulatedPurchaseOutcome.Success, SimulatedConfirmOutcome.Success, SimulatedStorageCapacity.Normal,
+                        SimulatedStorageCommitMode.Normal, SimulatedRemoteConfigMode.Default)),
+                    () => faultSource.IsActive && faultSource.Current.AdCallbackMode == SimulatedAdCallbackMode.Lost),
                 new SimulationStep(
                     "InjectStorageQuota",
-                    f => f.SetFault("storage", "quota_exceeded"),
-                    () => faultSource.TryGetActiveFault("storage", out var k) && k == "quota_exceeded")
+                    f => f.SetSnapshot(new SimulationFaultSnapshot(false, 0, false, false, false, 0,
+                        SimulatedIdentityMode.Normal, false, SimulatedAdOutcome.Success, SimulatedAdCallbackMode.Normal,
+                        SimulatedPurchaseOutcome.Success, SimulatedConfirmOutcome.Success, SimulatedStorageCapacity.Full,
+                        SimulatedStorageCommitMode.Normal, SimulatedRemoteConfigMode.Default)),
+                    () => faultSource.IsActive && faultSource.Current.StorageCapacity == SimulatedStorageCapacity.Full)
             });
             Assert(report.Succeeded && report.PassedSteps == 2, "SimulationScenarioRunner failed");
-            Assert(!faultSource.TryGetActiveFault("ads", out _), "Runner must clean up active faults in finally");
+            Assert(!faultSource.IsActive, "Runner must clean up active faults in finally");
         }
 
         private static void Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities()

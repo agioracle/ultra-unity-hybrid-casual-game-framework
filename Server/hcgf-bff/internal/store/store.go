@@ -10,17 +10,19 @@ import (
 const SessionTTLMs int64 = 24 * 60 * 60 * 1000 // 24 hours
 
 var (
-	ErrNotFound           = errors.New("not_found")
-	ErrVersionConflict    = errors.New("version_conflict")
-	ErrCrossPlatform      = errors.New("cross_platform_migration_forbidden")
-	ErrInvalidArgument    = errors.New("invalid_argument")
-	ErrDuplicateReceipt   = errors.New("duplicate_receipt")
-	ErrGuestMigrated      = errors.New("guest_already_migrated")
-	ErrVerificationFailed = errors.New("receipt_verification_failed")
+	ErrNotFound             = errors.New("not_found")
+	ErrVersionConflict      = errors.New("version_conflict")
+	ErrCrossPlatform        = errors.New("cross_platform_migration_forbidden")
+	ErrInvalidArgument      = errors.New("invalid_argument")
+	ErrDuplicateReceipt     = errors.New("duplicate_receipt")
+	ErrGuestMigrated        = errors.New("guest_already_migrated")
+	ErrVerificationFailed   = errors.New("receipt_verification_failed")
+	ErrVerifierNotConfigured = errors.New("receipt_verifier_required")
 )
 
 type CloudSaveRecord struct {
 	ScopeID       string `json:"scopeId"`
+	Bucket        string `json:"bucket,omitempty"`
 	Version       int64  `json:"version"`
 	PayloadBase64 string `json:"payloadBase64"`
 	UpdatedAtMs   int64  `json:"updatedAtMs"`
@@ -61,7 +63,9 @@ type Repository interface {
 	IssueSession(scopeID string) (string, error)
 	ResolveSession(token string) (string, bool)
 	GetSave(scopeID string) (CloudSaveRecord, bool)
+	GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool)
 	PutSaveCAS(scopeID string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)
+	PutSaveBucketCAS(scopeID, bucket string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)
 	MigrateGuest(fromScope, toScope, migrationID string) error
 	VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, productID, receiptToken string) (*OrderRecord, error)
 	PrecreateOrderFamilyB(scopeID, storeID, productID string) (*OrderRecord, error)
@@ -69,7 +73,9 @@ type Repository interface {
 	GetOrder(orderID string) (*OrderRecord, bool)
 	ProcessRefund(scopeID, orderID, revocationID string) (bool, error)
 	HasEntitlement(scopeID, entitlementID string) bool
+	ListEntitlements(scopeID string) []string
 	GetWalletBalance(scopeID, itemID string) int64
+	SetAllowInsecureDevReceipts(allow bool)
 	Close() error
 }
 
@@ -107,6 +113,8 @@ func gameAndPlatformOf(scopeID string) (string, string) {
 
 func randomHex(n int) string {
 	b := make([]byte, n)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand failure: " + err.Error())
+	}
 	return hex.EncodeToString(b)
 }

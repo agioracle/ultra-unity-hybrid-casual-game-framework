@@ -107,5 +107,13 @@ namespace HCGF.Codegen
             category: "HCGF.Composition",
             defaultSeverity: DiagnosticSeverity.Error,
             isEnabledByDefault: true);
+
+        public static readonly DiagnosticDescriptor NoR3InPureOrHotPathAssembly = new DiagnosticDescriptor(
+            id: "HCGF014",
+            title: "R3 reactive library is restricted to UI and low-frequency presentation state",
+            messageFormat: "Assembly '{0}' must not reference R3 symbol '{1}'; restrict R3 to UI/Passive MVP layers (Ch 20.3 / Ch 23 / Ch 26 #6)",
+            category: "HCGF.Performance",
+            defaultSeverity: DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
     }
 }

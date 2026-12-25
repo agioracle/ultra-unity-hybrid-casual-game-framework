@@ -1,7 +1,9 @@
 {
   "name": "HCGF.Kit.UtilityAI",
   "rootNamespace": "HCGF.Kit.UtilityAI",
-  "references": [],
+  "references": [
+    "HCGF.Contracts"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

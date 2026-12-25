@@ -1,0 +1,32 @@
+{
+  "name": "Game.Bootstrap",
+  "rootNamespace": "Game.Bootstrap",
+  "references": [
+    "Game.Core",
+    "Game.Features",
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Runtime",
+    "HCGF.Config",
+    "HCGF.UI",
+    "HCGF.Audio",
+    "HCGF.Feedback",
+    "HCGF.Debug",
+    "HCGF.Commerce",
+    "HCGF.Kit.Economy",
+    "HCGF.Kit.CheckIn",
+    "HCGF.Kit.Quest",
+    "HCGF.Kit.Rewind",
+    "UniTask",
+    "VContainer"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

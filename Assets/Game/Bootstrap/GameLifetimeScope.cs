@@ -87,6 +87,9 @@ namespace Game.Bootstrap
         private readonly StagedBootPipeline _pipeline;
         private readonly CapabilityReadinessService _readiness;
         private readonly AppRuntimeSettings _appSettings;
+        private readonly IEventBus _eventBus;
+        private readonly IShutdownCoordinator _shutdown;
+        private readonly HCGF.Contracts.Time.ITimerService _timers;
 
         public bool FirstInteractiveReached => _pipeline.FirstInteractiveReached;
         public bool CommercialReadyReached => _pipeline.CommercialReadyReached;
@@ -94,11 +97,17 @@ namespace Game.Bootstrap
         public GameEntry(
             StagedBootPipeline pipeline,
             CapabilityReadinessService readiness,
-            AppRuntimeSettings appSettings)
+            AppRuntimeSettings appSettings,
+            IEventBus eventBus = null,
+            IShutdownCoordinator shutdown = null,
+            HCGF.Contracts.Time.ITimerService timers = null)
         {
             _pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
             _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
             _appSettings = appSettings ?? new AppRuntimeSettings();
+            _eventBus = eventBus;
+            _shutdown = shutdown;
+            _timers = timers;
         }
 
         public async UniTask StartAsync(CancellationToken cancellation)
@@ -110,6 +119,8 @@ namespace Game.Bootstrap
                 Screen.sleepTimeout = _appSettings.KeepScreenOn
                     ? SleepTimeout.NeverSleep
                     : SleepTimeout.SystemSetting;
+
+                EnsureApplicationLifecycleBridge();
             }
 
             _readiness.SeedFromBootstrap(HcgfGeneratedBootstrap.RegisteredModuleIds, HcgfGeneratedBootstrap.DeactivatedModuleIds);
@@ -117,10 +128,42 @@ namespace Game.Bootstrap
                 _readiness.BindCapability(binding.Capability, binding.ModuleId);
 
             await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, cancellation);
-            _readiness.MarkAllRegisteredReady();
+            // Only mark core/non-commercial modules operational after Stage 0; commercial modules activate after Stage 2!
+            MarkStageReadiness(isCommercialStage: false);
+            RunBackgroundStagesAsync(cancellation).Forget();
+        }
+
+        private async UniTaskVoid RunBackgroundStagesAsync(CancellationToken cancellation)
+        {
+            await _pipeline.RunBackgroundAndCommercialStagesAsync(cancellation);
+            if (!cancellation.IsCancellationRequested && _pipeline.CommercialReadyReached)
+                MarkStageReadiness(isCommercialStage: true);
+        }
+
+        private void MarkStageReadiness(bool isCommercialStage)
+        {
+            var registered = _readiness.GetRegisteredModuleIds();
+            for (var i = 0; i < registered.Count; i++)
+            {
+                var id = registered[i];
+                var isCommerce = id.StartsWith("hcgf.commerce", StringComparison.Ordinal);
+                if (isCommerce != isCommercialStage) continue;
+                if (_readiness.GetModuleState(id) == ModuleLifecycleState.Registered)
+                    _readiness.SetModuleState(id, ModuleLifecycleState.Ready);
+            }
             _readiness.MarkAllReadyEnabled();
-            _pipeline.RunStage1BackgroundAsync(cancellation).Forget();
-            _pipeline.RunStage2CommercialReadyAsync(cancellation).Forget();
+        }
+
+        private void EnsureApplicationLifecycleBridge()
+        {
+            var existing = UnityEngine.Object.FindObjectOfType<ApplicationLifecycleBridge>();
+            if (existing == null)
+            {
+                var go = new GameObject("[HCGF.ApplicationLifecycleBridge]");
+                UnityEngine.Object.DontDestroyOnLoad(go);
+                existing = go.AddComponent<ApplicationLifecycleBridge>();
+            }
+            existing.Bind(_eventBus, _shutdown, _timers);
         }
     }
 

@@ -71,8 +71,8 @@ namespace HCGF.UI
             View?.SetVisible(true);
             if (ct.CanBeCanceled)
             {
-                using (var linked = CancellationTokenSource.CreateLinkedTokenSource(Scope.OpenToken, ct))
-                    await OnOpenAsync(typed, linked.Token);
+                using (ct.Register(() => Scope.CloseAndReset()))
+                    await OnOpenAsync(typed, Scope.OpenToken);
             }
             else
             {
@@ -117,9 +117,13 @@ namespace HCGF.UI
         private readonly Dictionary<Type, IWindowPresenter> _cache = new Dictionary<Type, IWindowPresenter>();
         private readonly List<IWindowPresenter> _openStack = new List<IWindowPresenter>();
         private readonly HashSet<Type> _openingTypes = new HashSet<Type>();
+        private readonly Dictionary<Type, CancellationTokenSource> _openingCts = new Dictionary<Type, CancellationTokenSource>();
+        private readonly HashSet<Type> _pendingCancelOpen = new HashSet<Type>();
         private readonly Dictionary<Type, RegisteredWindowDescriptor> _descriptors = new Dictionary<Type, RegisteredWindowDescriptor>();
         private readonly HCGF.Contracts.Assets.IAssetService _assets;
         private readonly IOperationTracer _tracer;
+        private readonly IViewTransition _transition;
+        private readonly UIRuntimeSettings _settings;
         private Action _acquireInputBlock;
         private Action _releaseInputBlock;
 #if UNITY_5_3_OR_NEWER
@@ -130,11 +134,18 @@ namespace HCGF.UI
 
         public int OpenCount => _openStack.Count;
         public int RegisteredDescriptorCount => _descriptors.Count;
+        public UIRuntimeSettings Settings => _settings;
 
-        public UIService(HCGF.Contracts.Assets.IAssetService assets = null, IOperationTracer tracer = null)
+        public UIService(
+            HCGF.Contracts.Assets.IAssetService assets = null,
+            IOperationTracer tracer = null,
+            IViewTransition transition = null,
+            UIRuntimeSettings settings = null)
         {
             _assets = assets;
             _tracer = tracer;
+            _transition = transition ?? new FadeScaleViewTransition();
+            _settings = settings ?? new UIRuntimeSettings();
         }
 
         public void SetInputBlockerHooks(Action acquire, Action release)
@@ -147,6 +158,8 @@ namespace HCGF.UI
         public void BindUnityHost(UIRoot uiRoot, InputBlocker inputBlocker = null)
         {
             _unityRoot = uiRoot;
+            if (_unityRoot != null && _settings != null)
+                _unityRoot.ApplySettings(_settings);
             if (inputBlocker != null)
                 SetInputBlockerHooks(inputBlocker.Acquire, inputBlocker.Release);
         }
@@ -187,8 +200,30 @@ namespace HCGF.UI
         {
             ct.ThrowIfCancellationRequested();
             var type = typeof(TPresenter);
+
+            // Duplicate-open guard: if already open, re-open cleanly in place without duplicating stack entry
+            for (var i = 0; i < _openStack.Count; i++)
+            {
+                if (_openStack[i].GetType() == type)
+                {
+                    var existing = _openStack[i];
+                    _openStack.RemoveAt(i);
+                    _openStack.Add(existing);
+                    await existing.OpenInternalAsync(args, ct);
+                    RefreshFullscreenCulling();
+                    return (TPresenter)existing;
+                }
+            }
+
             if (!_openingTypes.Add(type))
                 throw new InvalidOperationException($"Window presenter '{type.Name}' is already opening.");
+
+            _pendingCancelOpen.Remove(type);
+            var openCts = ct.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+                : new CancellationTokenSource();
+            _openingCts[type] = openCts;
+            var effCt = openCts.Token;
 
             _acquireInputBlock?.Invoke();
             IWindowPresenter createdPresenter = null;
@@ -209,7 +244,12 @@ namespace HCGF.UI
                         !string.IsNullOrEmpty(desc.Address) &&
                         _assets.ContainsAddress(desc.Address))
                     {
-                        var lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, ct);
+                        var lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, effCt);
+                        if (_pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                        {
+                            lease.Dispose();
+                            throw new OperationCanceledException(effCt);
+                        }
                         if (lease.Asset != null)
                         {
                             var parent = _unityRoot.GetLayerRoot(desc.Layer);
@@ -232,19 +272,27 @@ namespace HCGF.UI
 #endif
                 }
 
+                if (_pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                    throw new OperationCanceledException(effCt);
+
                 if (!_openStack.Contains(presenter))
                 {
                     _openStack.Add(presenter);
                     addedToStack = true;
                 }
 
-                await presenter.OpenInternalAsync(args, ct);
+                await presenter.OpenInternalAsync(args, effCt);
+                if (_pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                    throw new OperationCanceledException(effCt);
+
 #if UNITY_5_3_OR_NEWER
                 if (_spawnedWindowObjects.TryGetValue(presenter, out var openGo) && openGo != null &&
-                    openGo.TryGetComponent<UnityEngine.CanvasGroup>(out var cg) && UnityEngine.Application.isPlaying)
+                    UnityEngine.Application.isPlaying && _transition != null)
                 {
-                    await FadeScaleTransition.PlayAsync(cg, openGo.transform, show: true, durationSeconds: 0.12f, ct: ct);
+                    await _transition.ShowAsync(openGo, effCt);
                 }
+                if (_pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                    throw new OperationCanceledException(effCt);
 #endif
                 if (createdPresenter != null && presenter.CacheOnClose)
                     _cache[type] = presenter;
@@ -273,6 +321,9 @@ namespace HCGF.UI
             finally
             {
                 _openingTypes.Remove(type);
+                _pendingCancelOpen.Remove(type);
+                _openingCts.Remove(type);
+                openCts.Dispose();
                 _releaseInputBlock?.Invoke();
             }
         }
@@ -280,6 +331,16 @@ namespace HCGF.UI
         public bool Close<TPresenter>() where TPresenter : class, IWindowPresenter
         {
             var type = typeof(TPresenter);
+
+            // Handle Close<T>() invoked while OpenAsync<T>() is still mid-flight (P0-12 race fix)
+            if (_openingTypes.Contains(type))
+            {
+                _pendingCancelOpen.Add(type);
+                if (_openingCts.TryGetValue(type, out var cts))
+                    cts.Cancel();
+                return true;
+            }
+
             for (var i = _openStack.Count - 1; i >= 0; i--)
             {
                 if (_openStack[i].GetType() == type)
@@ -337,10 +398,23 @@ namespace HCGF.UI
 
         private void RefreshFullscreenCulling()
         {
-            var occluded = false;
-            for (var i = _openStack.Count - 1; i >= 0; i--)
+            if (_openStack.Count == 0) return;
+
+            // Evaluate fullscreen occlusion ordered by UILayer descending, then stack order descending,
+            // so a lower-layer fullscreen window NEVER culls a higher-layer Popup/Toast/Overlay.
+            var ordered = new List<(IWindowPresenter Presenter, int Layer, int Index)>(_openStack.Count);
+            for (var i = 0; i < _openStack.Count; i++)
+                ordered.Add((_openStack[i], (int)_openStack[i].Layer, i));
+            ordered.Sort((a, b) =>
             {
-                var p = _openStack[i];
+                var lc = b.Layer.CompareTo(a.Layer);
+                return lc != 0 ? lc : b.Index.CompareTo(a.Index);
+            });
+
+            var occluded = false;
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var p = ordered[i].Presenter;
                 if (p is IFullscreenCullable cullable)
                     cullable.SetFullscreenCulled(occluded);
                 if (p.Fullscreen)
@@ -383,11 +457,19 @@ namespace HCGF.UI
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            var settings = context.GetSettingsOrDefault<UIRuntimeSettings>();
+            registrar.RegisterInstance(settings);
+#if UNITY_5_3_OR_NEWER && HCGF_HAS_PRIMETWEEN
+            registrar.RegisterFactory<IViewTransition>(_ => new PrimeTweenViewTransition());
+#else
+            registrar.RegisterFactory<IViewTransition>(_ => new FadeScaleViewTransition());
+#endif
             registrar.RegisterFactory<UIService>(r =>
             {
                 r.TryResolve<HCGF.Contracts.Assets.IAssetService>(out var assets);
                 r.TryResolve<IOperationTracer>(out var tracer);
-                var ui = new UIService(assets, tracer);
+                r.TryResolve<IViewTransition>(out var transition);
+                var ui = new UIService(assets, tracer, transition, settings);
                 if (r.TryResolve<IReadOnlyList<RegisteredWindowDescriptor>>(out var descriptors))
                     ui.RegisterWindowDescriptors(descriptors);
                 return ui;

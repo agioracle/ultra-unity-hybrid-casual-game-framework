@@ -2,10 +2,16 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-UNITY_CONTENTS="${UNITY_CONTENTS:-/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents}"
+if [ -z "${UNITY_CONTENTS:-}" ]; then
+  if [ -d "/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents" ]; then
+    UNITY_CONTENTS="/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents"
+  else
+    UNITY_CONTENTS="$(ls -d /Applications/Unity/Hub/Editor/2022.3.*/Unity.app/Contents 2>/dev/null | tail -n 1 || true)"
+  fi
+fi
 NS21="$UNITY_CONTENTS/NetStandard/ref/2.1.0/netstandard.dll"
 CSC="$UNITY_CONTENTS/DotNetSdkRoslyn/csc.dll"
-NET6="$UNITY_CONTENTS/NetCoreRuntime/shared/Microsoft.NETCore.App/6.0.21"
+NET6="$(ls -d "$UNITY_CONTENTS/NetCoreRuntime/shared/Microsoft.NETCore.App/"* 2>/dev/null | tail -n 1 || true)"
 TMP_OUT="/tmp/hcgf-ultra-verify-$$"
 mkdir -p "$TMP_OUT"
 trap 'rm -rf "$TMP_OUT"' EXIT
@@ -102,7 +108,7 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/HCGF.Commerce.dll" $COMM_SRCS
   fi
 
-  for kit in Economy CheckIn Quest Offer BattlePass LimitedEvent Achievement Season Mail Leaderboard Energy; do
+  for kit in Economy CheckIn Quest Offer BattlePass LimitedEvent; do
     KIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.liveops/$kit" -name '*.cs' 2>/dev/null || true)
     if [ -n "$KIT_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
@@ -111,22 +117,87 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
     fi
   done
 
-  for gkit in UtilityAI Rewind Grid Simulation Timeline SpatialQuery SpawnSystem Attributes; do
+  for gkit in UtilityAI Rewind; do
     GKIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.gameplay/$gkit" -name '*.cs' 2>/dev/null || true)
     if [ -n "$GKIT_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
-        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -analyzer:"$ANALYZER_DLL" \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
         -out:"$TMP_OUT/HCGF.Kit.$gkit.dll" $GKIT_SRCS
     fi
   done
 
-  YOO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.yooasset/Runtime" -name '*.cs' 2>/dev/null || true)
+  YOO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.yooasset/Runtime" -maxdepth 1 -name '*.cs' 2>/dev/null || true)
   if [ -n "$YOO_SRCS" ]; then
     dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
       -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" -analyzer:"$ANALYZER_DLL" \
       -out:"$TMP_OUT/HCGF.Adapter.YooAsset.dll" $YOO_SRCS
   fi
-  echo "  [OK] Unity netstandard2.1 assemblies compiled with 0 warnings."
+
+  # Compile SDK-gated Bridge assemblies against compile-only stubs so #if HCGF_HAS_* code never bitrots!
+  STUB_SRC="$REPO_ROOT/Tools/DotNet/HCGF.BridgeCompileStubs/BridgeCompileStubs.cs"
+  if [ -f "$STUB_SRC" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -define:UNITY_5_3_OR_NEWER \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Contracts.dll" \
+      -out:"$TMP_OUT/HCGF.BridgeStubs.dll" \
+      "$STUB_SRC" "$REPO_ROOT/Packages/com.hcgf.framework/Runtime/Settings/HcgfModuleSettingsAsset.cs"
+
+    WX_BRIDGE_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.wechat/Runtime/Bridge" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$WX_BRIDGE_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -define:UNITY_5_3_OR_NEWER\;HCGF_HAS_WECHAT_SDK \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
+        -r:"$TMP_OUT/HCGF.Platform.dll" -r:"$TMP_OUT/HCGF.Adapter.wechat.dll" -r:"$TMP_OUT/HCGF.BridgeStubs.dll" \
+        -analyzer:"$ANALYZER_DLL" -out:"$TMP_OUT/HCGF.Adapter.WeChat.Bridge.dll" $WX_BRIDGE_SRCS
+    fi
+
+    DY_BRIDGE_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.douyin/Runtime/Bridge" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$DY_BRIDGE_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -define:UNITY_5_3_OR_NEWER\;HCGF_HAS_DOUYIN_SDK \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
+        -r:"$TMP_OUT/HCGF.Platform.dll" -r:"$TMP_OUT/HCGF.Adapter.douyin.dll" -r:"$TMP_OUT/HCGF.BridgeStubs.dll" \
+        -analyzer:"$ANALYZER_DLL" -out:"$TMP_OUT/HCGF.Adapter.Douyin.Bridge.dll" $DY_BRIDGE_SRCS
+    fi
+
+    YOO_BRIDGE_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.yooasset/Runtime/Bridge" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$YOO_BRIDGE_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -define:UNITY_5_3_OR_NEWER\;HCGF_HAS_YOOASSET \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
+        -r:"$TMP_OUT/HCGF.Adapter.YooAsset.dll" -r:"$TMP_OUT/HCGF.BridgeStubs.dll" \
+        -analyzer:"$ANALYZER_DLL" -out:"$TMP_OUT/HCGF.Adapter.YooAsset.Bridge.dll" $YOO_BRIDGE_SRCS
+    fi
+
+    # Compile UI (with R3 + PrimeTween + TMP), Feedback (with TMP), and Audio under UNITY_5_3_OR_NEWER
+    UI_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/UI" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$UI_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -define:UNITY_5_3_OR_NEWER\;HCGF_HAS_R3\;HCGF_HAS_PRIMETWEEN \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
+        -r:"$TMP_OUT/HCGF.BridgeStubs.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/HCGF.UI.UnityR3PrimeTween.dll" $UI_SRCS
+    fi
+
+    FB_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/Feedback" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$FB_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -define:UNITY_5_3_OR_NEWER\;HCGF_HAS_PRIMETWEEN \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
+        -r:"$TMP_OUT/HCGF.BridgeStubs.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/HCGF.Feedback.Unity.dll" $FB_SRCS
+    fi
+
+    AUDIO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/Audio" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$AUDIO_SRCS" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -define:UNITY_5_3_OR_NEWER \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
+        -r:"$TMP_OUT/HCGF.BridgeStubs.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/HCGF.Audio.Unity.dll" $AUDIO_SRCS
+    fi
+  fi
+  echo "  [OK] Unity netstandard2.1 + SDK Bridge assemblies compiled with 0 warnings."
 else
   echo "=== [2/5] Unity netstandard2.1 compilation skipped (Kernel or Codegen missing) ==="
 fi
@@ -161,11 +232,13 @@ if [ -f "$CLI_CSPROJ" ]; then
   if [ -f "$REPO_ROOT/ProjectSettings/HCGF/hcgf-lock.json" ]; then
     dotnet "$CLI_DLL" lock --verify --project "$REPO_ROOT"
   fi
+  dotnet "$CLI_DLL" doctor --project "$REPO_ROOT"
+  dotnet "$CLI_DLL" platform validate --project "$REPO_ROOT"
 fi
 
 if [ -f "$REPO_ROOT/Server/hcgf-bff/go.mod" ]; then
-  echo "=== [5/5] Run Go + Gin BFF Tests ==="
-  (cd "$REPO_ROOT/Server/hcgf-bff" && go test -v ./...)
+  echo "=== [5/5] Run Go + Gin BFF Tests (-race) ==="
+  (cd "$REPO_ROOT/Server/hcgf-bff" && go test -race -v ./...)
 else
   echo "=== [5/5] Go BFF not present; skipping ==="
 fi

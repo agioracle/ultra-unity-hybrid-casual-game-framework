@@ -192,25 +192,33 @@ namespace HCGF.Kit.Economy
                 required[c.ItemId] = SafeMath.SaturatingAdd(acc, c.Amount);
             }
 
-            // Auto-sync any offline-regenerating resources before affordability checks
+            // Phase 1: Pure read-only affordability check (including projected offline regen, ZERO dirty mutation on failure!)
+            foreach (var kv in required)
+            {
+                var bal = GetBalance(kv.Key);
+                var projectedFree = bal.Free;
+                if (_regenConfigs.TryGetValue(kv.Key, out var rcfgCheck) && _regenAnchorMs.TryGetValue(kv.Key, out var anchorCheck))
+                {
+                    var projected = OfflineRegenClock.Compute(bal.Total, rcfgCheck.MaxCap, anchorCheck, nowUtcMs, rcfgCheck.IntervalMs);
+                    if (projected.Gained > 0)
+                        projectedFree = SafeMath.SaturatingAdd(projectedFree, projected.Gained);
+                }
+
+                var projectedTotal = SafeMath.SaturatingAdd(projectedFree, bal.Paid);
+                var available = order == SpendOrder.FreeOnly ? projectedFree
+                    : order == SpendOrder.PaidOnly ? bal.Paid
+                    : projectedTotal;
+                if (available < kv.Value)
+                    return false;
+            }
+
+            // Phase 2: All costs confirmed affordable -> sync offline regen & mark dirty BEFORE mutating
             foreach (var kv in required)
             {
                 if (_regenConfigs.ContainsKey(kv.Key))
                     SyncOfflineRegen(batch, kv.Key, nowUtcMs);
             }
 
-            // Phase 1: All-or-nothing affordability check respecting SpendOrder constraint
-            foreach (var kv in required)
-            {
-                var bal = GetBalance(kv.Key);
-                var available = order == SpendOrder.FreeOnly ? bal.Free
-                    : order == SpendOrder.PaidOnly ? bal.Paid
-                    : bal.Total;
-                if (available < kv.Value)
-                    return false;
-            }
-
-            // Phase 2: Mark dirty BEFORE mutating so rollback restores atomically on any unexpected exception
             batch.MarkDirty(this);
             foreach (var kv in required)
             {

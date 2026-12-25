@@ -27,6 +27,7 @@ namespace HCGF.Tooling.Core.Modules
         public List<string> AddedAssemblyRefs { get; } = new List<string>();
         public List<string> RemovedAssemblyRefs { get; } = new List<string>();
         public Dictionary<string, string> AddedManifestPackages { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public List<string> RemovedManifestPackages { get; } = new List<string>();
         public Dictionary<string, string> UpdatedProviderSelections { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
         public List<string> PreservedSaveKeys { get; } = new List<string>();
         public List<string> Warnings { get; } = new List<string>();
@@ -49,6 +50,8 @@ namespace HCGF.Tooling.Core.Modules
             sb.AppendLine($"REM_REF={string.Join(",", RemovedAssemblyRefs.OrderBy(x => x, StringComparer.Ordinal))}");
             foreach (var kv in AddedManifestPackages.OrderBy(k => k.Key, StringComparer.Ordinal))
                 sb.AppendLine($"PKG={kv.Key}->{kv.Value}");
+            foreach (var remPkg in RemovedManifestPackages.OrderBy(x => x, StringComparer.Ordinal))
+                sb.AppendLine($"REM_PKG={remPkg}");
             foreach (var kv in UpdatedProviderSelections.OrderBy(k => k.Key, StringComparer.Ordinal))
                 sb.AppendLine($"PROV={kv.Key}->{kv.Value}");
             return sb.ToString();
@@ -205,6 +208,13 @@ namespace HCGF.Tooling.Core.Modules
             if (!string.IsNullOrEmpty(match.AssemblyName) && !catalog.BootstrapAssemblyRefs.Contains(match.AssemblyName))
                 AddUnique(plan.AddedAssemblyRefs, match.AssemblyName);
 
+            if (match.IsExternalPackage && !string.IsNullOrEmpty(match.PackageName) && !string.IsNullOrEmpty(match.PackageRoot))
+            {
+                var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(
+                    System.IO.Path.Combine(projectRoot, "Packages"), match.PackageRoot));
+                plan.AddedManifestPackages[match.PackageName] = "file:" + rel;
+            }
+
             if (match.Kind == "DevelopmentSimulation")
                 plan.Warnings.Add($"Selected provider '{providerId}' is a DevelopmentSimulation provider and will be rejected in Release builds (HCGF003).");
 
@@ -288,14 +298,29 @@ namespace HCGF.Tooling.Core.Modules
             if (plan.Blockers.Count > 0) return plan;
 
             plan.RemovedModules.Add(target.Id);
-            if (!string.IsNullOrEmpty(target.AssemblyName))
+            var sharedByActive = !string.IsNullOrEmpty(target.AssemblyName) && catalog.Modules.Any(m =>
+                !string.Equals(m.Id, target.Id, StringComparison.Ordinal) &&
+                m.State == "Registered" &&
+                string.Equals(m.AssemblyName, target.AssemblyName, StringComparison.Ordinal));
+            if (sharedByActive)
             {
-                var sharedByActive = catalog.Modules.Any(m =>
+                // Shared assembly still needed by sibling active module -> keep deactivated in CompositionSelection.g.cs!
+                plan.DeactivatedModules.Add(target.Id);
+                plan.Warnings.Add($"Module '{target.Id}' shares assembly '{target.AssemblyName}' with active sibling module(s); deactivated in CompositionSelection.g.cs instead of stripping the shared assembly reference.");
+            }
+            else if (!string.IsNullOrEmpty(target.AssemblyName) && catalog.BootstrapAssemblyRefs.Contains(target.AssemblyName))
+            {
+                AddUnique(plan.RemovedAssemblyRefs, target.AssemblyName);
+            }
+
+            if (target.IsExternalPackage && !string.IsNullOrEmpty(target.PackageName))
+            {
+                var otherActiveInPkg = catalog.Modules.Any(m =>
                     !string.Equals(m.Id, target.Id, StringComparison.Ordinal) &&
                     m.State == "Registered" &&
-                    string.Equals(m.AssemblyName, target.AssemblyName, StringComparison.Ordinal));
-                if (!sharedByActive && catalog.BootstrapAssemblyRefs.Contains(target.AssemblyName))
-                    AddUnique(plan.RemovedAssemblyRefs, target.AssemblyName);
+                    string.Equals(m.PackageName, target.PackageName, StringComparison.Ordinal));
+                if (!otherActiveInPkg)
+                    AddUnique(plan.RemovedManifestPackages, target.PackageName);
             }
 
             plan.FinalizePreviewToken();

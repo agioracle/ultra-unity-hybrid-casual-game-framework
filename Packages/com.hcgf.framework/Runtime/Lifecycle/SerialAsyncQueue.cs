@@ -116,7 +116,10 @@ namespace HCGF.Runtime.Lifecycle
             finally
             {
                 _isRunning = false;
-                SignalIdleIfDone();
+                if (!_disposed && _queue.Count > 0)
+                    DrainAsync().Forget();
+                else
+                    SignalIdleIfDone();
             }
         }
 

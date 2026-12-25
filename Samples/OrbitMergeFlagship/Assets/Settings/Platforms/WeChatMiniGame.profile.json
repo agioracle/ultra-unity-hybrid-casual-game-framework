@@ -1,0 +1,22 @@
+{
+  "platform": "WeChatMiniGame",
+  "threadingModel": "SingleThreadedWebGL",
+  "supportsJobsBurst": false,
+  "storageBackend": "hcgf.save.wechat",
+  "storageLimitMb": 10,
+  "maxMainPackageMb": 4,
+  "memoryBudgetMb": 256,
+  "iapProtocolFamily": "OrderPrecreatePushPoll",
+  "requiresPrivacyConsent": true,
+  "supportedCapabilities": ["MidasDirectIapAndroid", "CustomerServiceRedirectIos", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share"],
+  "sdkRequirements": ["com.qq.weixin.minigame (WeChatWASM)", "WeChatMidasBFF"],
+  "buildSettings": { "scriptingBackend": "IL2CPP_WASM", "stripEngineCode": true, "compression": "Brotli" },
+  "releaseValidators": ["NoDevSimProviders", "StorageUnder10Mb", "MainPkgUnder4Mb", "IosPaymentPolicyCheck"],
+  "protectedPlatformFiles": [
+    "Packages/manifest.json",
+    "minigame.json",
+    "game.json",
+    "project.config.json",
+    "Assets/WX-WASM-SDK-V2"
+  ]
+}

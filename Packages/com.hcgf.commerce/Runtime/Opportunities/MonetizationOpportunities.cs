@@ -178,11 +178,20 @@ namespace HCGF.Commerce.Opportunities
 
                 case OfferOptionKind.RewardedAd:
                     if (_ads == null) return OperationResult.Unavailable(ErrorCode.NotReady);
-                    if (option.Reward != null && option.Reward.Items.Count > 0)
+                    if (option.Reward != null && option.Reward.Items.Count == 1)
                     {
                         var first = option.Reward.Items[0];
                         return await _ads.ShowQuotedRewardedAsync(
                             option.PlacementOrProductId, operationId, first.ItemId, first.Amount, 100, 0, ct);
+                    }
+                    if (option.Reward != null && option.Reward.Items.Count > 1 && _grantReward != null)
+                    {
+                        var rewardSpec = option.Reward;
+                        return await _ads.ShowRewardedAsync(option.PlacementOrProductId, operationId, batch =>
+                        {
+                            // Multi-item rewarded ad bundle: fulfill via injected reward delegate / port
+                            return _grantReward(rewardSpec, "opportunity:ad:" + option.OptionId, operationId).Succeeded;
+                        }, ct);
                     }
                     return await _ads.ShowRewardedAsync(option.PlacementOrProductId, operationId, null, ct);
 

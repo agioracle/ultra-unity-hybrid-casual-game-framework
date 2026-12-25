@@ -109,8 +109,17 @@ namespace HCGF.Kit.CheckIn
                     return OperationResult.Completed(opId.Value);
 
                 var cycle = Math.Max(1, Math.Min(62, CycleLength));
-                var resetMask = _model.ClaimedDays >= cycle;
-                var nextDay = (_model.ClaimedDays % cycle) + 1;
+                var fullMask = cycle == 62 ? ((1L << 62) - 1L) : ((1L << cycle) - 1L);
+                var resetMask = (_model.ClaimedDayMask & fullMask) == fullMask || _model.ClaimedDays >= cycle;
+                var nextDay = 1;
+                if (!resetMask)
+                {
+                    // Pick first unclaimed day in [1..cycle] so retroactive make-up never causes collisions or skipped days
+                    for (var d = 1; d <= cycle; d++)
+                    {
+                        if (!_model.IsDayClaimed(d)) { nextDay = d; break; }
+                    }
+                }
                 _model.RecordClaim(batch, nextDay, today, resetMask);
                 if (_optionalFulfillment != null && reward != null)
                 {

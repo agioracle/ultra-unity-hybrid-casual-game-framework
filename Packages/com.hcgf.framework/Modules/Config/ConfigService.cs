@@ -4,6 +4,8 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Analytics;
+using HCGF.Contracts.Assets;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Lifecycle;
@@ -47,6 +49,33 @@ namespace HCGF.Config
             _parser = parser ?? throw new ArgumentNullException(nameof(parser));
             _validateReferences = validateReferences;
         }
+
+        public static JsonConfigTableLoader<TTable> FromAssetService<TAsset>(
+            IAssetService assets,
+            string assetAddress,
+            Func<TAsset, string> extractJson,
+            Func<string, TTable> parser,
+            Action<TTable, Func<Type, object>> validateReferences = null) where TAsset : class
+        {
+            if (assets == null) throw new ArgumentNullException(nameof(assets));
+            if (string.IsNullOrWhiteSpace(assetAddress)) throw new ArgumentException("Asset address required.", nameof(assetAddress));
+            if (extractJson == null) throw new ArgumentNullException(nameof(extractJson));
+            return new JsonConfigTableLoader<TTable>(
+                async ct =>
+                {
+                    using (var lease = await assets.LoadAsync<TAsset>(assetAddress, ct))
+                        return lease.Asset != null ? (extractJson(lease.Asset) ?? string.Empty) : string.Empty;
+                },
+                parser,
+                validateReferences);
+        }
+
+        public static JsonConfigTableLoader<TTable> FromAssetService(
+            IAssetService assets,
+            string assetAddress,
+            Func<string, TTable> parser,
+            Action<TTable, Func<Type, object>> validateReferences = null)
+            => FromAssetService<string>(assets, assetAddress, s => s, parser, validateReferences);
 
         public static JsonConfigTableLoader<TTable> FromFile(
             string absoluteFilePath,
@@ -201,7 +230,19 @@ namespace HCGF.Config
                 var expStore = r.Resolve<ExperimentSaveModel>();
                 r.TryResolve<ISaveService>(out var save);
                 r.TryResolve<ISimulationFaultSource>(out var faults);
-                return new FiveLayerRemoteConfigService(experimentStore: expStore, save: save, faults: faults);
+                r.TryResolve<IAnalyticsService>(out var analytics);
+                Action<string, string, string> onExposure = analytics == null
+                    ? (Action<string, string, string>)null
+                    : (expKey, variant, policyVer) => analytics.Track(
+                        "experiment_exposure",
+                        new AnalyticsProperty("experiment_key", expKey),
+                        new AnalyticsProperty("variant", variant),
+                        new AnalyticsProperty("policy_version", policyVer));
+                return new FiveLayerRemoteConfigService(
+                    onExposure: onExposure,
+                    experimentStore: expStore,
+                    save: save,
+                    faults: faults);
             });
             registrar.RegisterFactory<IRemoteConfigService>(r => r.Resolve<FiveLayerRemoteConfigService>());
             registrar.RegisterFactory<IExperimentService>(r => r.Resolve<FiveLayerRemoteConfigService>());

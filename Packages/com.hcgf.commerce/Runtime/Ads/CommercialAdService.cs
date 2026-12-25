@@ -57,8 +57,8 @@ namespace HCGF.Commerce.Ads
 
         public bool IsBannerVisible { get; private set; }
         public AdDecisionTrace LastDecisionTrace { get; private set; }
-        public int CurrentPlayerLevel { get; set; } = 10;
-        public bool TutorialCompleted { get; set; } = true;
+        public int CurrentPlayerLevel { get; set; } = 1;
+        public bool TutorialCompleted { get; set; } = false;
 
         public CommercialAdService(
             IAdMediationProvider provider,
@@ -115,6 +115,8 @@ namespace HCGF.Commerce.Ads
             _dailyBucketDay = -1;
             _lastInterstitialMs = long.MinValue;
             _lastRewardedMs = long.MinValue;
+            CurrentPlayerLevel = 1;
+            TutorialCompleted = false;
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -135,8 +137,11 @@ namespace HCGF.Commerce.Ads
         }
 #endif
 
+        private bool HasPrivacyConsent() => _consent != null && _consent.AllowsThirdPartySdks;
+
         private void OnProviderRevenueObserved(AdRevenueInfo info)
         {
+            if (!HasPrivacyConsent()) return;
             var copy = info;
             MultiProviderFanout.InvokeEach(_attributions, a => a.ReportAdRevenue(in copy));
         }
@@ -155,7 +160,7 @@ namespace HCGF.Commerce.Ads
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.NetworkUnavailable);
             if (_remoteConfig != null && _remoteConfig.IsEmergencyStopped("kill_ads"))
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.Disabled);
-            if (_consent != null && !_consent.AllowsThirdPartySdks)
+            if (!HasPrivacyConsent())
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.ConsentRequired, ErrorCode.ConsentRequired);
             if (_isShowing)
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Busy, ErrorCode.Busy);
@@ -205,7 +210,8 @@ namespace HCGF.Commerce.Ads
             var minLevel = GetRemoteInt("ad.min_level", _policy.MinLevelForInterstitial);
 
             Check("EmergencySwitch", _remoteConfig == null || !_remoteConfig.IsEmergencyStopped("kill_ads"), "kill_ads");
-            Check("PrivacyConsent", _consent == null || _consent.AllowsThirdPartySdks, _consent?.CurrentState.ToString() ?? "Implicit");
+            Check("NetworkOnline", _faults == null || !_faults.IsActive || !_faults.Current.SimulateOffline, "offline_check");
+            Check("PrivacyConsent", HasPrivacyConsent(), _consent?.CurrentState.ToString() ?? "MissingConsentService");
             Check("NoAdsEntitlement", !HasNoAds(), _policy.NoAdsEntitlementId);
             Check("TutorialCompleted", !_policy.RequireTutorialCompleted || TutorialCompleted, TutorialCompleted ? "completed" : "tutorial_active");
             Check("MinLevel", CurrentPlayerLevel >= minLevel, $"level={CurrentPlayerLevel}>={minLevel}");
@@ -214,18 +220,19 @@ namespace HCGF.Commerce.Ads
             var nowMs = _clock?.MonotonicMilliseconds ?? 0L;
             var utcMs = _clock?.UtcNowMilliseconds ?? 0L;
             var cooldownOk = _lastInterstitialMs == long.MinValue || (nowMs - _lastInterstitialMs) >= cooldownSec * 1000L;
-            if (cooldownOk && _clock != null && _policyState != null &&
-                _policyState.LastInterstitialUtcMs != long.MinValue && utcMs >= _policyState.LastInterstitialUtcMs)
+            if (cooldownOk && _clock != null && _policyState != null && _policyState.LastInterstitialUtcMs != long.MinValue)
             {
-                cooldownOk = (utcMs - _policyState.LastInterstitialUtcMs) >= cooldownSec * 1000L;
+                // Fail conservative on wall-clock rollback (utcMs < LastInterstitialUtcMs)
+                cooldownOk = utcMs >= _policyState.LastInterstitialUtcMs &&
+                             (utcMs - _policyState.LastInterstitialUtcMs) >= cooldownSec * 1000L;
             }
             Check("Cooldown", cooldownOk, $"cooldownSec={cooldownSec}");
 
             var postRewardedOk = _lastRewardedMs == long.MinValue || (nowMs - _lastRewardedMs) >= postRewardedSec * 1000L;
-            if (postRewardedOk && _clock != null && _policyState != null &&
-                _policyState.LastRewardedUtcMs != long.MinValue && utcMs >= _policyState.LastRewardedUtcMs)
+            if (postRewardedOk && _clock != null && _policyState != null && _policyState.LastRewardedUtcMs != long.MinValue)
             {
-                postRewardedOk = (utcMs - _policyState.LastRewardedUtcMs) >= postRewardedSec * 1000L;
+                postRewardedOk = utcMs >= _policyState.LastRewardedUtcMs &&
+                                 (utcMs - _policyState.LastRewardedUtcMs) >= postRewardedSec * 1000L;
             }
             Check("PostRewardedCooldown", postRewardedOk, $"postRewardedSec={postRewardedSec}");
 
@@ -249,6 +256,8 @@ namespace HCGF.Commerce.Ads
             if (!trace.Allowed)
                 return OperationResult.Rejected(ErrorCode.PolicySuppressed, trace.PolicyVersion);
 
+            var ownerSnapshot = _session != null ? _session.Current : default;
+            var trackOwner = _session != null;
             _isShowing = true;
             _eventBus?.Publish(new AudioInterruptEvent(true));
             var txToken = _scopes?.TransactionScope?.Token ?? CancellationToken.None;
@@ -257,6 +266,8 @@ namespace HCGF.Commerce.Ads
                 var res = await _provider.ShowInterstitialAsync(placement, txToken);
                 if (res.Succeeded)
                 {
+                    if (trackOwner && !_session.IsCurrent(ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
                     _lastInterstitialMs = _clock?.MonotonicMilliseconds ?? 0L;
                     _sessionInterstitialCount++;
                     _dailyInterstitialCount++;
@@ -343,7 +354,7 @@ namespace HCGF.Commerce.Ads
 
             var policyVersion = GetRemoteString("ad.policy_version", _policy.PolicyVersion);
 
-            // Step 1: Freeze reward quote BEFORE ad dispatch
+            // Step 1: Freeze reward quote BEFORE ad dispatch (or reset Cancelled/Unconfirmed quote back to Pending on retry)
             var quote = _quoteLedger.Find(operationId.Value);
             if (quote == null)
             {
@@ -363,6 +374,15 @@ namespace HCGF.Commerce.Ads
                     _quoteLedger.Freeze(ledBatch, quote);
                     var freezeCommit = _save.Commit(ledBatch);
                     if (!freezeCommit.Succeeded) return freezeCommit.ToOperationResult(operationId.Value);
+                }
+            }
+            else if (quote.State != FrozenQuoteState.Pending && quote.State != FrozenQuoteState.Fulfilled)
+            {
+                using (var ledBatch = _save.BeginBatch(SaveBucket.CommercialLedger))
+                {
+                    _quoteLedger.UpdateState(ledBatch, operationId.Value, FrozenQuoteState.Pending);
+                    var resetCommit = _save.Commit(ledBatch);
+                    if (!resetCommit.Succeeded) return resetCommit.ToOperationResult(operationId.Value);
                 }
             }
             _tracer?.Record(operationId, "quote_frozen", $"{quote.BaseItemId}:{quote.ComputeTotalAmount()}@{quote.PolicyVersion}");
@@ -437,14 +457,27 @@ namespace HCGF.Commerce.Ads
             using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
             {
                 var quotes = _quoteLedger.Quotes;
+                var pendingOps = new List<string>();
                 for (var i = 0; i < quotes.Count; i++)
-                {
                     if (quotes[i].State == FrozenQuoteState.Pending)
+                        pendingOps.Add(quotes[i].OperationId);
+
+                for (var i = 0; i < pendingOps.Count; i++)
+                {
+                    var opStr = pendingOps[i];
+                    var opId = OperationId.Parse(opStr);
+                    // If crash happened after HotProgress commit but before UpdateQuoteState(Fulfilled), converge to Fulfilled!
+                    if (_claims.HasClaimed(opId))
                     {
-                        _quoteLedger.UpdateState(batch, quotes[i].OperationId, FrozenQuoteState.Unconfirmed);
-                        _tracer?.Record(OperationId.Parse(quotes[i].OperationId), "quote_recovered_unconfirmed", quotes[i].Placement);
-                        recovered++;
+                        _quoteLedger.UpdateState(batch, opStr, FrozenQuoteState.Fulfilled);
+                        _tracer?.Record(opId, "quote_recovered_fulfilled", opStr);
                     }
+                    else
+                    {
+                        _quoteLedger.UpdateState(batch, opStr, FrozenQuoteState.Unconfirmed);
+                        _tracer?.Record(opId, "quote_recovered_unconfirmed", opStr);
+                    }
+                    recovered++;
                 }
                 if (recovered > 0) _save.Commit(batch);
             }

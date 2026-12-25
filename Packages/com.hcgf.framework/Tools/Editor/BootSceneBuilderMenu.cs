@@ -16,6 +16,19 @@ namespace HCGF.Studio.Editor
         [MenuItem("HCGF/Setup Boot Scene")]
         public static void CreateOrOpenBootScene()
         {
+            if (File.Exists(BootScenePath))
+            {
+                var overwrite = EditorUtility.DisplayDialog(
+                    "Boot.unity Already Exists",
+                    $"'{BootScenePath}' already exists. Open existing scene instead, or overwrite with a clean Boot scene?",
+                    "Open Existing",
+                    "Overwrite Clean");
+                if (overwrite)
+                {
+                    EditorSceneManager.OpenScene(BootScenePath, OpenSceneMode.Single);
+                    return;
+                }
+            }
             BuildBootSceneInternal();
             Debug.Log($"[HCGF Studio] Clean Boot scene generated at {BootScenePath}.");
         }

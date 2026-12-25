@@ -37,8 +37,8 @@ namespace HCGF.Runtime.Save
         private readonly Dictionary<SaveBucket, BucketState> _buckets = new Dictionary<SaveBucket, BucketState>();
         private readonly Dictionary<string, ISaveableModel> _modelsByKey = new Dictionary<string, ISaveableModel>(StringComparer.Ordinal);
         private readonly Dictionary<(string Key, int FromVersion), ISaveMigrator> _migrators = new Dictionary<(string, int), ISaveMigrator>();
-        private readonly ByteArrayBufferWriter _encodeScratch = new ByteArrayBufferWriter(4096);
-        private readonly ByteArrayBufferWriter _modelScratch = new ByteArrayBufferWriter(1024);
+        private readonly SaveByteBufferWriter _encodeScratch = new SaveByteBufferWriter(4096);
+        private readonly SaveByteBufferWriter _modelScratch = new SaveByteBufferWriter(1024);
 
         private PlayerSessionSnapshot _loadedOwner;
         private ActiveBatch _activeBatch;
@@ -237,7 +237,18 @@ namespace HCGF.Runtime.Save
                 var state = kv.Value;
                 if (state.PendingFrame == null) continue;
 
-                var outcome = _store.WriteSlotBytes(ResolveBucketScope(owner.Scope.StorageId, state.Bucket), state.Bucket, state.PendingSlot, state.PendingFrame);
+                BucketWriteOutcome outcome;
+                if (_faults != null && _faults.IsActive && _faults.Current.StorageCommitMode != SimulatedStorageCommitMode.Normal)
+                {
+                    outcome = _faults.Current.StorageCommitMode == SimulatedStorageCommitMode.Indeterminate
+                        ? BucketWriteOutcome.Indeterminate
+                        : BucketWriteOutcome.Failed;
+                }
+                else
+                {
+                    outcome = _store.WriteSlotBytes(ResolveBucketScope(owner.Scope.StorageId, state.Bucket), state.Bucket, state.PendingSlot, state.PendingFrame);
+                }
+
                 if (outcome != BucketWriteOutcome.Succeeded)
                 {
                     return new SaveCommitResult(
@@ -253,6 +264,73 @@ namespace HCGF.Runtime.Save
                 _bus?.Publish(new SaveBucketCommittedEvent(state.Bucket, state.Sequence));
             }
 
+            return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
+        }
+
+        /// <summary>
+        /// Explicitly rolls back all Indeterminate pending frames back to last committed snapshots and unlocks buckets.
+        /// </summary>
+        public void RollbackPendingRecovery()
+        {
+            foreach (var kv in _buckets)
+            {
+                var state = kv.Value;
+                if (state.PendingFrame == null) continue;
+                for (var i = 0; i < state.Models.Count; i++)
+                {
+                    var m = state.Models[i];
+                    if (state.CommittedSnapshots.TryGetValue(m.SaveKey, out var snap))
+                        m.Deserialize(snap, m.SchemaVersion);
+                    else
+                        m.ResetToDefault();
+                }
+                state.PendingFrame = null;
+                state.PendingRecords = null;
+            }
+        }
+
+        /// <summary>
+        /// Resets ordinary player progress (HotProgress + ColdArchive) while strictly preserving device Prefs
+        /// and (by default) CommercialLedger receipts/entitlements/pending orders (Ch 9.1 / Reference Matrix #11).
+        /// </summary>
+        public SaveCommitResult ResetProgress(bool preserveCommercialLedger = true)
+        {
+            if (!IsLoaded)
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.NotReady);
+            if (_activeBatch != null)
+                throw new InvalidOperationException("Cannot ResetProgress while a SaveBatch is active.");
+
+            var owner = _session.Current;
+            if (!_session.IsCurrent(_loadedOwner) || !owner.Equals(_loadedOwner))
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.OwnerChanged);
+
+            var bucketsToReset = preserveCommercialLedger
+                ? new[] { SaveBucket.HotProgress, SaveBucket.ColdArchive }
+                : new[] { SaveBucket.HotProgress, SaveBucket.ColdArchive, SaveBucket.CommercialLedger };
+
+            long lastSeq = 0;
+            for (var b = 0; b < bucketsToReset.Length; b++)
+            {
+                var bucket = bucketsToReset[b];
+                var state = _buckets[bucket];
+                var savedUnknown = new Dictionary<string, BucketRecordFrame>(state.UnknownRecords, StringComparer.Ordinal);
+                using var batch = BeginBatch(bucket);
+                for (var i = 0; i < state.Models.Count; i++)
+                {
+                    state.Models[i].ResetToDefault();
+                    batch.MarkDirty(state.Models[i]);
+                }
+                state.UnknownRecords.Clear();
+                var res = Commit(batch);
+                if (!res.Succeeded)
+                {
+                    state.UnknownRecords.Clear();
+                    foreach (var kv in savedUnknown) state.UnknownRecords[kv.Key] = kv.Value;
+                    return res;
+                }
+                lastSeq = res.Sequence;
+            }
+            _tracer?.Record(OperationId.Compose("save", "reset_progress"), "progress_reset", $"preserveCommercial={preserveCommercialLedger}");
             return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
         }
 

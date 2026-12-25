@@ -94,8 +94,13 @@ namespace HCGF.Tooling.Core.Doctor
             var lockErrs = ProjectLockManager.VerifyLockIntegrity(projectRoot);
             if (lockErrs.Count > 0)
             {
-                ProjectLockManager.GenerateAndWriteAll(projectRoot);
-                applied.Add("Regenerated ProjectSettings/HCGF/hcgf-lock.json & ModuleChecks.g.cs");
+                // NEVER blindly bless manually tampered ManagedGenerated (*.g.cs) files!
+                var hasTamperedGenerated = lockErrs.Any(e => e.IndexOf("modified outside generator", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (!hasTamperedGenerated)
+                {
+                    ProjectLockManager.GenerateAndWriteAll(projectRoot);
+                    applied.Add("Regenerated ProjectSettings/HCGF/hcgf-lock.json & ModuleChecks.g.cs");
+                }
             }
 
             return applied;
@@ -121,6 +126,23 @@ namespace HCGF.Tooling.Core.Doctor
             {
                 issues++;
                 Add(r, "Architecture", DoctorSeverity.Warning, "Assets/Game/Core", "Game.Core.asmdef not present.", "No pure core assembly.", "Run Create Game.");
+            }
+
+            var featAsm = Path.Combine(root, "Assets/Game/Features/Game.Features.asmdef");
+            if (File.Exists(featAsm))
+            {
+                var featRefs = ToolingJson.GetStringArray(ToolingJson.ParseObject(File.ReadAllText(featAsm)), "references");
+                foreach (var forbidden in new[] { "VContainer", "HCGF.Runtime", "HCGF.Commerce" })
+                {
+                    if (featRefs.Contains(forbidden))
+                    {
+                        issues++;
+                        Add(r, "Architecture", DoctorSeverity.Error, "Assets/Game/Features/Game.Features.asmdef",
+                            $"Game.Features must not reference '{forbidden}'.",
+                            "Breaks L1 UI/Feature boundary isolation.",
+                            $"Remove '{forbidden}' from Game.Features.asmdef and depend on HCGF.Contracts.");
+                    }
+                }
             }
 
             // Audit all LiveOps & Gameplay kits for autoReferenced=false, noEngineReferences=true, and zero kit-to-kit coupling
@@ -199,8 +221,11 @@ namespace HCGF.Tooling.Core.Doctor
             var comp = Path.Combine(root, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
             var bootDir = Path.Combine(root, "Assets/Game/Bootstrap");
             var hasMarker = File.Exists(comp) && File.ReadAllText(comp).IndexOf("HcgfBootstrapAssembly", StringComparison.Ordinal) >= 0;
-            var hasScope = Directory.Exists(bootDir) && Directory.GetFiles(bootDir, "*.cs", SearchOption.AllDirectories)
-                .Any(f => File.ReadAllText(f).IndexOf("LifetimeScope", StringComparison.Ordinal) >= 0);
+            var scopeFiles = Directory.Exists(bootDir)
+                ? Directory.GetFiles(bootDir, "*.cs", SearchOption.AllDirectories)
+                    .Where(f => Regex.IsMatch(File.ReadAllText(f), @"\bclass\s+\w+\s*:\s*[^{]*\bLifetimeScope\b"))
+                    .ToList()
+                : new List<string>();
 
             if (!hasMarker)
             {
@@ -209,7 +234,14 @@ namespace HCGF.Tooling.Core.Doctor
                     "Stage B Roslyn bootstrap generator will not run.",
                     "Run Doctor Auto-Fix or regenerate CompositionSelection.g.cs.");
             }
-            else if (!hasScope)
+            else if (scopeFiles.Count > 1)
+            {
+                Add(r, "DI", DoctorSeverity.Error, "Assets/Game/Bootstrap/",
+                    $"Multiple LifetimeScope roots detected ({scopeFiles.Count}); framework requires a single composition root.",
+                    "Duplicate DI containers cause split singletons and double save commits.",
+                    "Consolidate into a single GameLifetimeScope.");
+            }
+            else if (scopeFiles.Count == 0)
             {
                 Add(r, "DI", DoctorSeverity.Warning, "Assets/Game/Bootstrap/",
                     "No VContainer LifetimeScope class detected in Assets/Game/Bootstrap.",
@@ -315,8 +347,30 @@ namespace HCGF.Tooling.Core.Doctor
                     }
                 }
             }
-            if (profErrs.Count == 0 && ifHits == 0)
-                Pass(r, "Platform", "Assets/Settings/Platforms/", "4 platform profiles valid and 0 platform #if in Game.Features.");
+            // Check optional Jobs/Burst compatibility against SingleThreadedWebGL MiniGame target profiles (Ch 23)
+            var profiles = TargetPlatformSyncEngine.LoadAllProfiles(root);
+            var targetPlatforms = ProjectLockManager.ReadPlatforms(root)?.TargetPlatforms ?? new List<string>();
+            var targetsMiniGame = targetPlatforms.Any(tp => tp.IndexOf("MiniGame", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                  profiles.Any(p => !p.SupportsJobsBurst && string.Equals(p.ThreadingModel, "SingleThreadedWebGL", StringComparison.Ordinal));
+            var jobsViolations = 0;
+            if (targetsMiniGame && Directory.Exists(Path.Combine(root, "Assets")))
+            {
+                foreach (var asmPath in Directory.GetFiles(Path.Combine(root, "Assets"), "*.asmdef", SearchOption.AllDirectories))
+                {
+                    var refs = ToolingJson.GetStringArray(ToolingJson.ParseObject(File.ReadAllText(asmPath)), "references");
+                    if (refs.Any(x => string.Equals(x, "Unity.Burst", StringComparison.Ordinal) || string.Equals(x, "Unity.Jobs", StringComparison.Ordinal)))
+                    {
+                        jobsViolations++;
+                        Add(r, "Platform", DoctorSeverity.Warning, FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(root, asmPath)),
+                            "Assembly references Unity.Burst / Unity.Jobs while targeting SingleThreadedWebGL MiniGame (supportsJobsBurst=false).",
+                            "Jobs/Burst code must provide a pure-C# single-threaded fallback or platform defineConstraint.",
+                            "Guard Burst/Jobs assemblies with defineConstraints or move to a NativeApp-only adapter.");
+                    }
+                }
+            }
+
+            if (profErrs.Count == 0 && ifHits == 0 && jobsViolations == 0)
+                Pass(r, "Platform", "Assets/Settings/Platforms/", "4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.");
         }
 
         private static void Check8_CommercialReadiness(string root, ProjectDoctorReport r, bool releaseMode)

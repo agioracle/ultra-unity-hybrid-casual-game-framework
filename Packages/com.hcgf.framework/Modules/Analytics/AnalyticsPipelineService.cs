@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Collections;
@@ -14,11 +15,11 @@ namespace HCGF.Analytics
 {
     /// <summary>
     /// Full analytics telemetry pipeline implementing contract-layer IAnalyticsService (Ch 16.1):
-    ///   Typed & String Events -> Schema Validation -> Consent Gating -> Event Filter ->
-    ///   Substring PII Redaction -> Bounded Offline Buffer (with optional disk persistence) ->
-    ///   Batch/Single Fault-Isolated 1:N Sink Fanout.
+    ///   Typed & String Events -> Schema Validation -> Strict Fail-Closed Consent Gating -> Event Filter ->
+    ///   Substring PII Redaction -> Bounded Offline Buffer (auto-persisted on AppPause/AppQuit) ->
+    ///   Batch/Single Fault-Isolated 1:N Sink Fanout (with offline fallback on total sink failure).
     /// </summary>
-    public sealed class AnalyticsPipelineService : IAnalyticsService
+    public sealed class AnalyticsPipelineService : IAnalyticsService, IDisposable
     {
         private static readonly string[] SensitiveKeyFragments =
         {
@@ -35,6 +36,8 @@ namespace HCGF.Analytics
         private readonly Func<string, bool> _eventFilter;
         private readonly ISaveBucketStore _optionalPersistStore;
         private readonly string _persistScopeId;
+        private readonly IDisposable _pauseSub;
+        private readonly IDisposable _quitSub;
         private int _unpersistedOfflineCount;
 
         public int BufferedCount => _offlineBuffer.Count;
@@ -51,7 +54,8 @@ namespace HCGF.Analytics
             Action<IAnalyticsSink, Exception> sinkErrorHandler = null,
             Func<string, bool> eventFilter = null,
             ISaveBucketStore optionalPersistStore = null,
-            string persistScopeId = "__hcgf_analytics__")
+            string persistScopeId = "__hcgf_analytics__",
+            IEventBus eventBus = null)
         {
             _sinks = sinks == null ? Array.Empty<IAnalyticsSink>() : new List<IAnalyticsSink>(sinks);
             _consent = consent;
@@ -61,6 +65,27 @@ namespace HCGF.Analytics
             _optionalPersistStore = optionalPersistStore;
             _persistScopeId = persistScopeId;
             LoadPersistedBuffer();
+            if (eventBus != null)
+            {
+                _pauseSub = eventBus.Subscribe<AppPauseEvent>(e =>
+                {
+                    if (!e.IsPaused) return;
+                    if (IsOnline && _offlineBuffer.Count > 0) FlushBuffered();
+                    if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
+                });
+                _quitSub = eventBus.Subscribe<AppQuitEvent>(_ =>
+                {
+                    if (IsOnline && _offlineBuffer.Count > 0) FlushBuffered();
+                    if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
+                });
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
+            _pauseSub?.Dispose();
+            _quitSub?.Dispose();
         }
 
         public bool Track<TEvent>(in TEvent typedEvent) where TEvent : struct, ITypedAnalyticsEvent
@@ -74,7 +99,8 @@ namespace HCGF.Analytics
                 return false;
             }
 
-            if (_consent != null && !_consent.AllowsThirdPartySdks)
+            // Strict Fail-Closed privacy gate (Ch 10 / Ch 16.1): missing or ungranted consent NEVER transmits telemetry!
+            if (_consent == null || !_consent.AllowsThirdPartySdks)
                 return false;
 
             var trimmed = eventName.Trim();
@@ -109,7 +135,7 @@ namespace HCGF.Analytics
 
         public int FlushBuffered()
         {
-            if (!IsOnline || (_consent != null && !_consent.AllowsThirdPartySdks)) return 0;
+            if (!IsOnline || _consent == null || !_consent.AllowsThirdPartySdks) return 0;
             var count = _offlineBuffer.Count;
             if (count == 0) return 0;
 
@@ -144,7 +170,18 @@ namespace HCGF.Analytics
         {
             var copy = evt;
             var ok = MultiProviderFanout.InvokeEach(_sinks, s => s.Track(in copy), _sinkErrorHandler);
-            if (ok > 0) DeliveredEventCount++;
+            if (ok > 0)
+            {
+                DeliveredEventCount++;
+            }
+            else if (_sinks.Count > 0)
+            {
+                // Preserve event in offline buffer if all configured sinks threw while online
+                _offlineBuffer.Push(in evt);
+                _unpersistedOfflineCount++;
+                if (_unpersistedOfflineCount >= OfflinePersistBatchThreshold || _offlineBuffer.Count == _offlineBuffer.Capacity)
+                    FlushBufferToDisk();
+            }
         }
 
         private void PersistBuffer()
@@ -158,7 +195,8 @@ namespace HCGF.Analytics
                 if (e.Properties != null)
                 {
                     for (var p = 0; p < e.Properties.Count; p++)
-                        sb.Append('\t').Append(e.Properties[p].Key).Append('=').Append(e.Properties[p].Value.Replace('\n', ' ').Replace('\t', ' '));
+                        sb.Append('\t').Append(e.Properties[p].Key).Append('=').Append(
+                            e.Properties[p].Value.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' '));
                 }
                 sb.Append('\n');
             }
@@ -248,7 +286,8 @@ namespace HCGF.Analytics
                 r.TryResolve<IEnumerable<IAnalyticsSink>>(out var sinks);
                 r.TryResolve<IConsentService>(out var consent);
                 r.TryResolve<ISaveBucketStore>(out var store);
-                return new AnalyticsPipelineService(sinks, consent, optionalPersistStore: store);
+                r.TryResolve<IEventBus>(out var bus);
+                return new AnalyticsPipelineService(sinks, consent, optionalPersistStore: store, eventBus: bus);
             });
             registrar.RegisterFactory<IAnalyticsService>(r => r.Resolve<AnalyticsPipelineService>());
         }

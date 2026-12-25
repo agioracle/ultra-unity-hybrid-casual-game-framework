@@ -176,11 +176,29 @@ namespace HCGF.Tooling.Core.Modules
             var compPath = Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "Generated", "CompositionSelection.g.cs");
             if (File.Exists(compPath))
             {
-                var text = File.ReadAllText(compPath);
-                foreach (Match m in DeactivateAttrRegex.Matches(text))
-                    snap.DeactivatedModuleIds.Add(m.Groups[1].Value.Trim());
-                foreach (Match m in SelectProviderAttrRegex.Matches(text))
-                    snap.SelectedProvidersByContract[ShortTypeName(m.Groups[1].Value.Trim())] = m.Groups[2].Value.Trim();
+                var stripped = SourceMetadataScanner.StripComments(File.ReadAllText(compPath));
+                var condDepth = 0;
+                foreach (var rawLine in stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var line = rawLine.Trim();
+                    if (line.StartsWith("#if", StringComparison.Ordinal)) { condDepth++; continue; }
+                    if (line.StartsWith("#endif", StringComparison.Ordinal)) { if (condDepth > 0) condDepth--; continue; }
+                    if (line.StartsWith("#elif", StringComparison.Ordinal) || line.StartsWith("#else", StringComparison.Ordinal)) continue;
+
+                    // Top-level unconditional attributes always govern active catalog state;
+                    // platform-guarded #if blocks are only recorded as fallback if no unconditional override exists.
+                    var dm = DeactivateAttrRegex.Match(line);
+                    if (dm.Success && condDepth == 0)
+                        snap.DeactivatedModuleIds.Add(dm.Groups[1].Value.Trim());
+
+                    var sm = SelectProviderAttrRegex.Match(line);
+                    if (sm.Success)
+                    {
+                        var key = ShortTypeName(sm.Groups[1].Value.Trim());
+                        if (condDepth == 0 || !snap.SelectedProvidersByContract.ContainsKey(key))
+                            snap.SelectedProvidersByContract[key] = sm.Groups[2].Value.Trim();
+                    }
+                }
             }
         }
 

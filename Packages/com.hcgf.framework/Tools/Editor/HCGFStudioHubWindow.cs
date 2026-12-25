@@ -158,6 +158,23 @@ namespace HCGF.Studio.Editor
             var go = new GameObject(featureName + "View", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
             try
             {
+                var viewType = Type.GetType($"Game.Features.{featureName}.{featureName}ViewBehaviour, Game.Features");
+                Component viewComp = viewType != null ? go.AddComponent(viewType) : null;
+
+                var titleGo = new GameObject("Title", typeof(RectTransform));
+                titleGo.transform.SetParent(go.transform, false);
+                var tmpType = Type.GetType("TMPro.TextMeshProUGUI, Unity.TextMeshPro");
+                Component titleComp = tmpType != null ? titleGo.AddComponent(tmpType) : null;
+                if (viewComp != null && titleComp != null)
+                {
+                    var so = new SerializedObject(viewComp);
+                    var prop = so.FindProperty("_titleTmpText");
+                    if (prop != null)
+                    {
+                        prop.objectReferenceValue = titleComp;
+                        so.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                }
                 PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
             }
             finally
@@ -236,13 +253,15 @@ namespace HCGF.Studio.Editor
 
             EditorGUILayout.Space(8);
             EditorGUILayout.LabelField("Build & Release Preflight Gate", EditorStyles.boldLabel);
-            if (GUILayout.Button("Run Release Preflight (Doctor Release Mode + Lock + Config + Profiles)", GUILayout.Height(26)))
+            if (GUILayout.Button("Run Release Preflight (Doctor Release Mode + Build Preprocessor + Config + Profiles)", GUILayout.Height(26)))
             {
                 var doc = ProjectDoctorEngine.RunAll(ProjectRoot, releaseMode: true);
                 _doctorReport = doc;
-                _status = doc.Passed
-                    ? $"Release Preflight PASSED (0 errors, {doc.WarningCount} warnings)."
-                    : $"Release Preflight BLOCKED ({doc.ErrorCount} errors). Open Doctor tab for details.";
+                var prepErrors = HcgfBuildPreprocessor.ValidateProjectForBuild(ProjectRoot, isDevelopmentBuild: false);
+                if (doc.Passed && prepErrors.Count == 0)
+                    _status = $"Release Preflight PASSED (0 errors, {doc.WarningCount} warnings).";
+                else
+                    _status = $"Release Preflight BLOCKED ({doc.ErrorCount + prepErrors.Count} errors). Open Doctor tab for details.";
             }
         }
 

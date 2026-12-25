@@ -7,55 +7,6 @@ using HCGF.Contracts.Save;
 
 namespace HCGF.Runtime.Save
 {
-    public sealed class ByteArrayBufferWriter : IBufferWriter<byte>
-    {
-        private byte[] _buffer;
-        private int _written;
-
-        public ByteArrayBufferWriter(int initialCapacity = 1024)
-        {
-            _buffer = new byte[Math.Max(64, initialCapacity)];
-        }
-
-        public ReadOnlySpan<byte> WrittenSpan => new ReadOnlySpan<byte>(_buffer, 0, _written);
-        public void Clear() => _written = 0;
-
-        public void Advance(int count)
-        {
-            if (count < 0 || _written + count > _buffer.Length)
-                throw new ArgumentOutOfRangeException(nameof(count));
-            _written += count;
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return new Memory<byte>(_buffer, _written, _buffer.Length - _written);
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return new Span<byte>(_buffer, _written, _buffer.Length - _written);
-        }
-
-        public byte[] ToArray()
-        {
-            var copy = new byte[_written];
-            Buffer.BlockCopy(_buffer, 0, copy, 0, _written);
-            return copy;
-        }
-
-        private void EnsureCapacity(int sizeHint)
-        {
-            var need = Math.Max(sizeHint, 1);
-            if (_written + need <= _buffer.Length) return;
-            var next = _buffer.Length;
-            while (next < _written + need) next *= 2;
-            Array.Resize(ref _buffer, next);
-        }
-    }
-
     public readonly struct BucketRecordFrame
     {
         public string SaveKey { get; }
@@ -100,7 +51,7 @@ namespace HCGF.Runtime.Save
         private const int HeaderSize = 18;
         private const int FooterSize = 4;
 
-        public static void Encode(ByteArrayBufferWriter writer, SaveBucket bucket, long sequence, IReadOnlyList<BucketRecordFrame> records)
+        public static void Encode(SaveByteBufferWriter writer, SaveBucket bucket, long sequence, IReadOnlyList<BucketRecordFrame> records)
         {
             writer.Clear();
             var h = writer.GetSpan(HeaderSize);

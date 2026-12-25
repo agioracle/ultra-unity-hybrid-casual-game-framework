@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Assets;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Lifecycle;
 
@@ -13,6 +16,35 @@ namespace HCGF.Config
     /// </summary>
     public static class LocalizationJsonLoader
     {
+        public static async UniTask<bool> LoadFromAssetAsync<TAsset>(
+            LocalizationService service,
+            IAssetService assets,
+            string languageCode,
+            string assetAddress,
+            Func<TAsset, string> extractJson,
+            CancellationToken ct = default) where TAsset : class
+        {
+            if (service == null || assets == null || extractJson == null ||
+                string.IsNullOrWhiteSpace(languageCode) || string.IsNullOrWhiteSpace(assetAddress))
+                return false;
+            if (!assets.ContainsAddress(assetAddress))
+                return false;
+            using (var lease = await assets.LoadAsync<TAsset>(assetAddress, ct))
+            {
+                if (lease.Asset == null) return false;
+                LoadJsonInto(service, languageCode, extractJson(lease.Asset));
+                return true;
+            }
+        }
+
+        public static UniTask<bool> LoadFromAssetAsync(
+            LocalizationService service,
+            IAssetService assets,
+            string languageCode,
+            string assetAddress,
+            CancellationToken ct = default)
+            => LoadFromAssetAsync<string>(service, assets, languageCode, assetAddress, s => s, ct);
+
         public static void LoadJsonInto(LocalizationService service, string languageCode, string jsonText)
         {
             if (service == null || string.IsNullOrWhiteSpace(languageCode)) return;

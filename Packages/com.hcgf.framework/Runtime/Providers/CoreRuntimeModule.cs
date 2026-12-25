@@ -46,7 +46,26 @@ namespace HCGF.Runtime.Providers
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterSingletonAsSelfAnd<LocalAssetService, IAssetService, IMemoryPressureResponder>();
+            registrar.RegisterFactory<LocalAssetService>(_ =>
+            {
+                var svc = new LocalAssetService();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                HcgfLiveDiagnosticsBridge.QueryAssetLeases = () =>
+                {
+                    var active = svc.GetActiveLeaseDiagnostics();
+                    var lines = new List<string>(active.Count);
+                    for (var i = 0; i < active.Count; i++)
+                    {
+                        var a = active[i];
+                        lines.Add($"{a.Address} | refs={a.RefCount} | owners=[{string.Join(", ", a.Owners)}]");
+                    }
+                    return lines;
+                };
+#endif
+                return svc;
+            });
+            registrar.RegisterFactory<IAssetService>(r => r.Resolve<LocalAssetService>());
+            registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<LocalAssetService>());
         }
     }
 
@@ -128,7 +147,23 @@ namespace HCGF.Runtime.Providers
             registrar.RegisterFactory<IOperationTracer>(resolver =>
             {
                 resolver.TryResolve<IClock>(out var clock);
-                return new OperationTracer(clock);
+                var tracer = new OperationTracer(clock);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                HcgfLiveDiagnosticsBridge.QueryOperationTraces = filter =>
+                {
+                    var entries = !string.IsNullOrWhiteSpace(filter) && HCGF.Kernel.Identity.OperationId.TryParse(filter, out var opId)
+                        ? tracer.GetEntries(opId)
+                        : tracer.GetRecent(64);
+                    var lines = new List<string>(entries.Count);
+                    for (var i = 0; i < entries.Count; i++)
+                    {
+                        var e = entries[i];
+                        lines.Add($"[{e.TimestampUtcMs}] {e.OperationId} | {e.Stage} | {e.Detail}");
+                    }
+                    return lines;
+                };
+#endif
+                return tracer;
             });
 
             registrar.RegisterFactory<IMemoryPressureService>(resolver =>

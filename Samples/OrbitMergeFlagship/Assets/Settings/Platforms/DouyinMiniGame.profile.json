@@ -1,0 +1,21 @@
+{
+  "platform": "DouyinMiniGame",
+  "threadingModel": "SingleThreadedWebGL",
+  "supportsJobsBurst": false,
+  "storageBackend": "hcgf.save.douyin",
+  "storageLimitMb": 10,
+  "maxMainPackageMb": 4,
+  "memoryBudgetMb": 256,
+  "iapProtocolFamily": "OrderPrecreatePushPoll",
+  "requiresPrivacyConsent": true,
+  "supportedCapabilities": ["ByteGameIap", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share", "SidebarReward"],
+  "sdkRequirements": ["TTSDK >= 6.0.0 (com.bytedance.ttsdk / ByteGame)", "DouyinOrderBFF"],
+  "buildSettings": { "scriptingBackend": "IL2CPP_WASM", "stripEngineCode": true, "compression": "Brotli" },
+  "releaseValidators": ["NoDevSimProviders", "StorageUnder10Mb", "MainPkgUnder4Mb"],
+  "protectedPlatformFiles": [
+    "Packages/manifest.json",
+    "game.json",
+    "project.config.json",
+    "Assets/ByteGame"
+  ]
+}
