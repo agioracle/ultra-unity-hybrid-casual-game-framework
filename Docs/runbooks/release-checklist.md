@@ -1,0 +1,42 @@
+# 发版与热更前强制检查清单（Release Checklist）
+
+> 任何发版（Android / iOS / 微信小游戏 / 抖音小游戏）或线上热更前，必须完成本清单的**机器门禁**与**真机人工核验**两部分。
+
+## 1. 机器门禁（100% 自动通过，0 豁免）
+
+```bash
+# 1) 全量编译、Roslyn HCGF001-HCGF014、纯.NET测试、BaselineGate、Go BFF -race
+./Tools/Scripts/verify_all.sh
+
+# 2) 严格发布态 10 维体检（阻断任何 DevelopmentSimulation 提供者进入 Release）
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- doctor --release --project .
+
+# 3) 配置零漂移 + 锁清单 + 文件所有权 + 四端 Profile 校验
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- config check --project .
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- lock --verify --project .
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- ownership --project .
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- platform validate --project .
+
+# 4) 隔离 Unity EditMode + PlayMode + 旗舰样本全绿
+./Tools/Scripts/run_unity_tests.sh all
+```
+
+## 2. 商业化与合规核验
+
+- [ ] **隐私门控（Fail-Closed）**：冷启动未点击同意前抓包验证，0 次三方广告、归因、埋点 SDK 请求发出；同意后 `ResumeConsentGatedStepsAsync` 正常恢复并到达 `CommercialReadyReached == true`。
+- [ ] **Simulation 零残留**：确认 `HCGF.Monetization.Simulation` / `HCGF.Online.Simulation` 未打入 Release 包，且 `CompositionSelection.g.cs` 中全部能力均绑定 `ProviderKind.Production`（`HCGF003` 0 报错）。
+- [ ] **双协议 IAP 与补单**：
+  - [ ] App（iOS/Android）：沙盒实测购买 → 杀进程重进 → Confirm-Only 补单不重复发货 → 退款扣回 `Paid` 余额。
+  - [ ] 小游戏（微信米大师 / 抖音）：实测预下单 → S2S Webhook（`X-Webhook-Secret` Fail-Closed）→ 轮询发货；微信 iOS 端遵守客服跳转支付合规策略。
+- [ ] **`NoAds` 权益**：购买去广告后，插屏与横幅立即被拦截/隐藏，激励视频仍正常可用；`ResetProgress(preserveCommercialLedger: true)` 后权益不丢失。
+- [ ] **存档兼容**：使用上一线上版本真实 `.hcgf` 覆盖安装，所有 `ISaveMigrator` 链式升级成功，无数据损坏或降级崩溃。
+
+## 3. 分端发行核验（在 `TargetPlatforms/<slug>_<Platform>/` 隔离工程中确认）
+
+- [ ] 已执行 `hcgf platform sync <slug> <Platform>`，且 `protectedPlatformFiles`（签名、Manifest、`PrivacyInfo.xcprivacy`、`game.json`、原生 SDK 目录）完整保留。
+- [ ] **Android**：IL2CPP + `stripEngineCode: true` + AAB 产物；首包 ≤ 150 MB；Google Play Billing / UMP 实机拉起正常。
+- [ ] **iOS**：IL2CPP + `bitcode: false`；`Info.plist` 含 `NSUserTrackingUsageDescription` 与最新 `SKAdNetworkItems`；`Assets/Plugins/iOS/PrivacyInfo.xcprivacy` 存在；StoreKit2 沙盒正常。
+- [ ] **微信小游戏 / 抖音小游戏**：
+  - [ ] IL2CPP WASM + Brotli；首包严格 **≤ 4 MB**；本地存储占用严格 **≤ 10 MB**；运行内存峰值控制在 **≤ 256 MB** 内。
+  - [ ] `threadingModel == SingleThreadedWebGL` 且 `supportsJobsBurst == false`；无任何同步文件 IO 或 `HttpClient` 调用。
+  - [ ] 抖音小游戏核验 `TTSDK >= 6.0.0`、录屏与侧边栏复访奖励通路。

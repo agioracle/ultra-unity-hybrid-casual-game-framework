@@ -1,35 +1,71 @@
-# HCGF Ultra — 开发与 AI 协同守则（AGENTS.md）
+# AGENTS.md — HCGF Ultra 工程与 AI 协同规格书
 
-本文件是所有人类开发者与 AI Agent 在 `ultra-unity-hybrid-casual-game-framework` 工作的硬性执行守则。任何提交若违反以下约束，一律拒绝合并。
+> 本文档是 `ultra-unity-hybrid-casual-game-framework` 的**强制入口规格**（面向 AI Agent 与人类开发者）。
+> 禁止读取 `Docs/_archive/` 作为实现依据；按文末**按需路由表**加载专题文档，避免上下文稀释。
 
-## 1. 唯一真相源
+## 1. 不可违背的 10 条硬红线（编译期 + 门禁强制）
 
-- 目录结构与 8 包边界：[Docs/DIRECTORY_STRUCTURE.md](Docs/DIRECTORY_STRUCTURE.md)
-- 核心架构决议：[Docs/ADR/ADR-001-Contracts-Save-Codec-Abstraction.md](Docs/ADR/ADR-001-Contracts-Save-Codec-Abstraction.md) · [Docs/ADR/ADR-002-Eight-Package-Topology-Roslyn-And-Pure-CSharp-Tooling.md](Docs/ADR/ADR-002-Eight-Package-Topology-Roslyn-And-Pure-CSharp-Tooling.md) · [Docs/ADR/ADR-003-Monetization-Online-Economy-Privacy-Boundary.md](Docs/ADR/ADR-003-Monetization-Online-Economy-Privacy-Boundary.md)
-- 27 章全量需求追溯矩阵（62 条）：[Docs/RTM_IDEAL_FRAMEWORK.md](Docs/RTM_IDEAL_FRAMEWORK.md)
-- 参考项目 14 大能力迁移与避坑矩阵：[Docs/REFERENCE_MIGRATION_MATRIX.md](Docs/REFERENCE_MIGRATION_MATRIX.md)
-- 质量门禁、反 Stub 铁律与 M0–M6 路线图：[Docs/GOVERNANCE.md](Docs/GOVERNANCE.md)
-- M0 + M1 执行方案：[Docs/RFC/RFC-001-M0-And-M1-Foundation-Plan.md](Docs/RFC/RFC-001-M0-And-M1-Foundation-Plan.md)
+1. **零 JSON 模块双轨**：禁止创建 `hcgf.module.json`；模块/提供者/窗口元数据唯一真相源为 C# Attribute（`[HcgfModule]` / `[HcgfProvider]` / `[HcgfWindow]`）+ Roslyn 4.3.1 两段式代码生成（`Tools/DotNet/HCGF.Codegen`）。
+2. **零 Python 工具链**：所有建项、模块管理、导表、Doctor、多平台同步与升级逻辑统一归入单一纯 C# 源码 `Packages/com.hcgf.framework/Tools/ToolingCore/`（由 Unity `HCGF.Studio.Editor` 与 `Tools/DotNet/HCGF.Cli` 共享）。
+3. **8 包隔离 + 零强制税**：`com.hcgf.framework` 禁止强依赖 YooAsset / R3 / PrimeTween / Newtonsoft；所有 `Modules/*`、可选领域包与适配器包 `.asmdef` 必须 `"autoReferenced": false`；`com.hcgf.monetization` 内 `Ads` / `Purchases` / `Opportunities` 零横向编译引用。
+4. **纯核纯净度**：`HCGF.Kernel`、`HCGF.Contracts`、`Game.Core`、`com.hcgf.monetization`、`com.hcgf.online`、`com.hcgf.algorithms` 强制 `"noEngineReferences": true`（由 `HCGF001` 与 `HCGF.BaselineGate` 守护）；`Game.Core` 禁止直接读系统当前时间/`TickCount`（注入 `IClock`，`HCGF010`）与 `System.Random`（改用 `DeterministicRng`，`HCGF011`）。
+5. **业务层仅依赖契约**：`Game.Features` 仅允许引用 `Game.Core`、`HCGF.Kernel`、`HCGF.Contracts`、`HCGF.UI`、`R3`/`R3.Unity`、`UniTask`、`Unity.TextMeshPro`、`UnityEngine.UI`；严禁 `using` 第三方 SDK 或绕过组合根手动 `new` 框架服务；严禁在 `Features/` 使用 `OnGUI()` 或跨切片访问兄弟 Feature 非契约类型（`HCGF007`）。
+6. **限域 R3 与异步规范**：R3 仅允许用于 UI / Passive MVP 表现层，禁止进入纯核或高频热路径（`HCGF014`）；异步统一使用 `UniTask`，禁止业务写 `Coroutine` 或在运行期做反射扫描/`Activator`（`HCGF009`）。
+7. **商业与隐私 Fail-Closed**：`IConsentService.AllowsThirdPartySdks == false` 时，0 次三方广告/归因/埋点 SDK 初始化与上报；本地软货币与远端权威付费货币禁止假原子混合提交（必须经 `MonetizationFulfillmentService` 两阶段幂等收敛）；`ILocalClaimLedger`（`LocalClaimLedgerModel`）必须内嵌于 `HotProgress` 单桶原子提交。
+8. **多端零 `#if` 与网络禁令**：业务代码禁止平台 `#if` 宏（`HCGF008`），平台差异一律下沉至 `com.hcgf.adapter.*`；网络层统一走 `IHttpService`/`UnityHttpService`，严禁 `System.Net.Http.HttpClient`；小游戏单线程/4MB 首包/10MB 存储硬上限不可突破。
+9. **反 Stub / 零假闭环**：`ProviderKind.Production` 禁止 `throw new NotSupportedException`；Release 构建严禁选中 `DevelopmentSimulation` 提供者（`HCGF003`）；`Sources/ConfigSource/` 严禁混放 `.json` 与 `.xlsx`。
+10. **防锁冲突与 GUID 冻结**：已发布 `.meta` GUID 永久冻结（`Docs/baselines/meta-guids-v1.json`）；禁止对已打开 Unity Editor（存在 `Temp/UnityLockfile`）的主工程直接运行 Unity Batchmode，必须走 `./Tools/Scripts/run_unity_tests.sh`。
 
-## 2. 不可违背的架构铁律
+## 2. 修改权限边界与 Unity 非代码资产护栏
 
-1. **零 JSON 模块双轨漂移**：绝不引入 `hcgf.module.json` 或自研 JSON 包/依赖求解器；一切模块声明、能力提供/需求与数据归属以 C# 强类型 Attribute + Roslyn 4.3 两段式编译期装配为唯一真相。
-2. **零 Python 门槛**：所有工程生成、模块管理、Luban/JSON 导表编排、Project Doctor、多平台同步与升级工具一律归入单一源码纯 C# `HCGF.Tooling.Core`（`Packages/com.hcgf.framework/Tools/ToolingCore/`），由 `HCGF.Studio.Editor` 与 `Tools/DotNet/HCGF.Cli` 共享。
-3. **8 包黄金拓扑 + 零强制税**：
-   - 核心包 `com.hcgf.framework` 绝不强绑定 `YooAsset`、`R3`、`PrimeTween` 等重型外部依赖；
-   - `com.hcgf.framework/Modules/*` 及可选领域包（`com.hcgf.monetization`、`com.hcgf.online`、`com.hcgf.algorithms`）内所有 `.asmdef` 强制 **`"autoReferenced": false`**；
-   - `com.hcgf.monetization` 内 `Ads`、`Purchases`、`Opportunities` 程序集间 **0 直接编译耦合**，统一经 `HCGF.Contracts` 通信。
-4. **业务程序集收敛与垂直切片**：游戏工程默认仅 3 个程序集（`Game.Core` `noEngineReferences: true`、`Game.Features` 仅引用 `Game.Core + HCGF.Kernel + HCGF.Contracts + 可选 HCGF.UI + UniTask`、`Game.Bootstrap` 唯一组合根）；功能专属 Prefab 与功能代码同目录存放，跨功能共享资产统一归 `Assets/Art/`。
-5. **四条反 Stub / 反假闭环零容忍**：
-   - 禁止在 `Assets/Game/Features/` 中使用 `OnGUI()` 或绕开 `GameLifetimeScope` 手动 `new` 框架服务；
-   - 禁止 `ProviderKind.Production` 核心路径使用 `throw new NotSupportedException` 等占位异常；
-   - 禁止“只写 JSON 无人读取”的断链空壳模拟器/工具；
-   - 禁止用纯 `.NET` 测试冒充 Unity 真实场景与 PlayMode 闭环。
-6. **商业与数据可靠性底线**：
-   - 隐私同意（Consent Gate）完成前 0 次三方广告/埋点/归因 SDK 初始化；
-   - `LocalClaimLedger` 必须内嵌于 `HotProgress` 保证单桶原子提交；
-   - 本地软货币与远端权威付费货币严禁混在一次假原子提交（必须走跨桶两阶段幂等收敛）；
-   - 四端支付严格区分拉取族 A（Apple/Google）与预下单回调族 B（微信米大师/抖音），承认离线时钟与无凭证崩溃恢复的物理边界；
-   - 业务代码 0 处平台 `#if` 宏（`HCGF008`），网络层严禁使用 `System.Net.Http.HttpClient`。
-7. **架构克制**：绝不设计万能 `GameManager`/`BaseGame`/全局服务定位器/全局可变静态状态，绝不强迫高频热路径走事件总线/Command/R3，绝不预建未经两品类复证的空壳玩法套件。
-8. **GUID 冻结与防锁冲突**：对外发布后的 `.meta` GUID 永久冻结；禁止对正在被 Unity Editor 打开（存在 `Temp/UnityLockfile`）的主工程目录直接启动 Unity Batchmode，必须经 `Tools/Scripts/run_unity_tests.sh` 在隔离副本执行。
+| 路径范围 | 所有权类 | 执行**业务需求**时 | 执行**框架迭代**时 |
+| :--- | :--- | :--- | :--- |
+| `Assets/Game/Core/`、`Assets/Game/Features/` | `GameCode` | ✅ 自由读写（垂直切片，含专属 Prefab） | ✅ 可维护示例 |
+| `Assets/Game/Bootstrap/Generated/`、`*.g.cs` | `Generated` | ❌ 严禁手改（须以 `// <auto-generated` 开头，由工具再生） | 通过 `ToolingCore` 生成 |
+| `Packages/com.hcgf.*` | `FrameworkPackage` | ❌ **只读禁止修改**（缺能力须先提方案获批） | ✅ 修改须同步更新文档与门禁 |
+| `Sources/ConfigSource/`、`Assets/Settings/` | `GameConfig` | ✅ 修改后必须跑 `hcgf config check` / `platform validate` | ✅ 同左 |
+| `TargetPlatforms/` | `PlatformSdk` | ❌ 禁止手改受保护 SDK/签名文件，统一走 `hcgf platform sync` | ✅ 同左 |
+| `*.prefab` / `*.unity` / `*.asset` / `*.meta` | Unity 资产 | ⚠️ 禁止盲改复杂 YAML 或伪造 `.meta`；重命名序列化字段必须加 `[FormerlySerializedAs]` | ⚠️ 禁止破坏已冻结 GUID |
+
+## 3. 权威黄金样板（Canonical Reference）
+
+新增业务功能、UI 窗口、存档模型或商业接入前，**先读取活代码样板**，严禁凭空编造框架 API：
+- 独立旗舰工程（已通过完整 Unity PlayMode 闭环）：`Samples/OrbitMergeFlagship/Assets/Game/`
+  - 组合根：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`
+  - 纯核玩法：`Samples/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs`
+  - 契约级 UseCase + 存档：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`
+  - Passive MVP + R3：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs` & `OrbitMergeHudViewBehaviour.cs`
+- 可复用垂直切片模板：`Tools/Templates/Features/{BattlePass,CheckIn,LimitedEvent,Offer,Quest}/`
+
+## 4. 机器可执行验证闭环（改完代码必跑）
+
+```bash
+# 1. 全量离线门禁（重建 Roslyn 分析器 + netstandard2.1 编译 + 全部 .NET 测试 + BaselineGate + CLI Doctor/Lock/Ownership/Platform + Go BFF -race）
+./Tools/Scripts/verify_all.sh
+
+# 2. 隔离副本运行 Unity EditMode / PlayMode / 旗舰样本测试（绝不触碰 Editor 锁）
+./Tools/Scripts/run_unity_tests.sh all      # 可选：edit | play | sample | all
+
+# 3. 高频单步 CLI 自检（无需打开 Unity）
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- doctor --release --project .
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- lock --verify --project .
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- config check --project .
+```
+
+> **人类验收边界（Human-in-the-Loop）**：凡涉及 Unity Prefab 节点拖拽绑定、真机广告/支付回调、微信/抖音开发者工具真机包体与内存实测的环节，AI 必须明确列出待人验收项，**禁止声称已在真机/Editor 实测通过**。
+
+## 5. 按需文档路由表（Progressive Disclosure）
+
+| 当前任务 | 必读文档（仅加载相关条目） |
+| :--- | :--- |
+| 了解 8 包拓扑、`.asmdef` 白名单、`HCGF001–HCGF014` 规则 | [Docs/architecture/boundaries-and-asmdef.md](Docs/architecture/boundaries-and-asmdef.md) |
+| 修改启动流程、切场景、切前后台、切号或释放生命周期 | [Docs/architecture/lifecycle.md](Docs/architecture/lifecycle.md) |
+| 评估重大架构变更（防止回退已定决策） | [Docs/architecture/adr/ADR-001](Docs/architecture/adr/ADR-001-contracts-save-codec.md) · [ADR-002](Docs/architecture/adr/ADR-002-eight-package-roslyn-tooling.md) · [ADR-003](Docs/architecture/adr/ADR-003-monetization-online-privacy-boundary.md) |
+| 接入广告、内购、隐私同意、冻结报价、商业履约或 Mock | [Docs/modules/monetization-sdk.md](Docs/modules/monetization-sdk.md) |
+| 编写 `ISaveableModel`、存档迁移、云存档 CAS 或 Go BFF | [Docs/modules/save-and-data.md](Docs/modules/save-and-data.md) |
+| 开发 UI 界面、弹窗队列、红点、安全区或 R3 绑定 | [Docs/modules/ui-system.md](Docs/modules/ui-system.md) |
+| 资源加载/释放、YooAsset、JSON/Luban 导表、5 层远程配置 | [Docs/modules/resource-and-config.md](Docs/modules/resource-and-config.md) |
+| 双账本经济（Free/Paid）、离线体力恢复、埋点脱敏与离线缓冲 | [Docs/modules/economy-and-analytics.md](Docs/modules/economy-and-analytics.md) |
+| 适配 Android / iOS / 微信小游戏 / 抖音小游戏与隔离同步 | [Docs/modules/platform-matrix.md](Docs/modules/platform-matrix.md) |
+| 按确定性步骤落地高频任务（新增 UI / 广告 / IAP / 配置表 / 迁移 / 模块管理） | [Docs/recipes/](Docs/recipes/add-ui-feature.md)（`add-ui-feature` / `add-ad-placement` / `add-iap-product` / `add-config-table` / `migrate-save-schema` / `manage-modules-and-platforms`） |
+| 排查报错码、CI 门禁、发版前 Checklist 或冷启动 Agent 验收 | [Docs/runbooks/verification-and-ci.md](Docs/runbooks/verification-and-ci.md) · [release-checklist.md](Docs/runbooks/release-checklist.md) · [troubleshooting.md](Docs/runbooks/troubleshooting.md) |
