@@ -1,12 +1,29 @@
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.UI;
 using HCGF.Kernel.Results;
 
 namespace HCGF.Contracts.Platform
 {
+    public enum HapticIntensity : byte
+    {
+        None = 0,
+        Light = 1,
+        Medium = 2,
+        Heavy = 3,
+        Success = 4,
+        Warning = 5,
+        Failure = 6
+    }
+
+    public enum HapticStrength : byte
+    {
+        Weak = 0,
+        Normal = 1,
+        Strong = 2
+    }
+
     public enum PlatformKind : byte
     {
         Editor = 0,
@@ -32,9 +49,16 @@ namespace HCGF.Contracts.Platform
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
+    public interface IHapticsDriver
+    {
+        void Trigger(HapticIntensity intensity);
+    }
+
+    [HcgfCapability(ProviderCardinality.Single)]
     public interface IHapticsService
     {
         bool Enabled { get; set; }
+        HapticStrength Strength { get; set; }
         void Play(HapticIntensity intensity);
     }
 

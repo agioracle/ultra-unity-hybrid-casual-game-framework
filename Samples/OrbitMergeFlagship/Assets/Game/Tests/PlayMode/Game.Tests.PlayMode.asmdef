@@ -9,7 +9,6 @@
     "HCGF.Contracts",
     "HCGF.Runtime",
     "HCGF.Commerce",
-    "HCGF.Kit.Economy",
     "UniTask",
     "VContainer",
     "UnityEngine.UI",

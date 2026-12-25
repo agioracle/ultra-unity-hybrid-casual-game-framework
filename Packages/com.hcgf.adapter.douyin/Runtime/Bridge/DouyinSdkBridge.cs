@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Commerce;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
@@ -447,13 +446,13 @@ namespace HCGF.Adapter.Douyin
         }
     }
 
-    [HcgfProvider(Contract = typeof(IHapticsService), Id = "hcgf.haptics.douyin", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.DouyinMiniGame)]
-    internal sealed class DouyinHapticsProviderInstaller : IHcgfProviderInstaller
+    [HcgfProvider(Contract = typeof(IHapticsDriver), Id = "hcgf.haptics.driver.douyin", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.DouyinMiniGame)]
+    internal sealed class DouyinHapticsDriverProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IHapticsService>(_ => new DouyinHapticsService(bridge.Vibrate));
+            registrar.RegisterFactory<IHapticsDriver>(_ => new DouyinHapticsDriver(bridge.Vibrate));
         }
     }
 

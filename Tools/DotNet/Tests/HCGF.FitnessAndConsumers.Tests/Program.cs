@@ -17,20 +17,21 @@ using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using Game.Features.BattlePass;
+using Game.Features.CheckIn;
+using Game.Features.LimitedEvent;
+using Game.Features.Offer;
+using Game.Features.Quest;
+using HCGF.Algorithms.UtilityAI;
+using HCGF.Commerce.Economy;
 using HCGF.Contracts.Save;
 using HCGF.Debug;
+using HCGF.Kernel.Collections;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
-using HCGF.Kit.BattlePass;
-using HCGF.Kit.CheckIn;
-using HCGF.Kit.Economy;
-using HCGF.Kit.LimitedEvent;
-using HCGF.Kit.Offer;
-using HCGF.Kit.Quest;
-using HCGF.Kit.Rewind;
-using HCGF.Kit.UtilityAI;
 using HCGF.Runtime.Bootstrap;
+using HCGF.Runtime.Commands;
 using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
@@ -203,9 +204,9 @@ namespace HCGF.FitnessAndConsumers.Tests
             var alloc = GC.GetAllocatedBytesForCurrentThread() - before;
             Assert(alloc == 0, $"RewindBuffer.Seek allocated {alloc} bytes!");
 
-            // 2. UndoRedoHistory bounded ring + branch-on-execute + Changed event
+            // 2. CommandHistory bounded ring + branch-on-execute + Changed event
             var board = new int[4];
-            var history = new UndoRedoHistory(capacity: 3);
+            var history = new CommandHistory(capacity: 3);
             var changes = 0;
             history.Changed += () => changes++;
 

@@ -3,7 +3,6 @@ using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Commerce;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
@@ -351,13 +350,13 @@ namespace HCGF.Adapter.WeChat
         }
     }
 
-    [HcgfProvider(Contract = typeof(IHapticsService), Id = "hcgf.haptics.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]
-    internal sealed class WeChatHapticsProviderInstaller : IHcgfProviderInstaller
+    [HcgfProvider(Contract = typeof(IHapticsDriver), Id = "hcgf.haptics.driver.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]
+    internal sealed class WeChatHapticsDriverProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IHapticsService>(_ => new WeChatHapticsService(bridge.Vibrate));
+            registrar.RegisterFactory<IHapticsDriver>(_ => new WeChatHapticsDriver(bridge.Vibrate));
         }
     }
 

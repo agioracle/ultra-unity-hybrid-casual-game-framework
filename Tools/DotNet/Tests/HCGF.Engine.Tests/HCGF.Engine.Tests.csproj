@@ -18,7 +18,6 @@
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Platform/*.cs" Link="Modules/Platform/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/UI/*.cs" Link="Modules/UI/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Audio/*.cs" Link="Modules/Audio/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Feedback/*.cs" Link="Modules/Feedback/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.adapter.yooasset/Runtime/*.cs" Link="Adapters/YooAsset/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

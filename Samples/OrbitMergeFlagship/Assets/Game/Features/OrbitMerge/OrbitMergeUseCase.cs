@@ -8,7 +8,6 @@ using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
 using HCGF.Kernel.Identity;
@@ -119,7 +118,7 @@ namespace Game.Features.OrbitMerge
         private readonly IPurchaseService _purchases;
         private readonly Func<string, CancellationToken, UniTask<OperationResult<long>>> _pushCloudCas;
         private readonly IRedDotService _redDots;
-        private readonly IToastService _toast;
+        private readonly Action<string> _showToast;
         private readonly IDisposable _gmReg;
         private readonly ReactiveProperty<OrbitMergeHudState> _hudState;
         private string _status = "Ready";
@@ -143,7 +142,7 @@ namespace Game.Features.OrbitMerge
             IPurchaseService purchases,
             Func<string, CancellationToken, UniTask<OperationResult<long>>> pushCloudCas,
             IRedDotService redDots,
-            IToastService toast,
+            Action<string> showToast = null,
             IDebugCommandRegistry debugCommands = null)
         {
             _saveModel = saveModel ?? throw new ArgumentNullException(nameof(saveModel));
@@ -161,7 +160,7 @@ namespace Game.Features.OrbitMerge
             _purchases = purchases;
             _pushCloudCas = pushCloudCas;
             _redDots = redDots;
-            _toast = toast;
+            _showToast = showToast;
 
             _hudState = new ReactiveProperty<OrbitMergeHudState>(BuildSnapshot());
             _gmReg = debugCommands?.Register("Flagship", "GrantDebugCoins", () => GrantBonusCoins("gm", 500));
@@ -194,7 +193,7 @@ namespace Game.Features.OrbitMerge
                     _fulfillment?.PrepareGrantLocal(batch, RewardSpec.Local("coins", pts), "merge:t" + tier, opId);
                 _save.Commit(batch);
             }
-            _toast?.Show($"Merged Tier {tier}! +{pts} Coins");
+            _showToast?.Invoke($"Merged Tier {tier}! +{pts} Coins");
             PublishState($"Merged -> Tier {tier} (+{pts} coins)");
             return true;
         }

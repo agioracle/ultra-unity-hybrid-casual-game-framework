@@ -8,7 +8,6 @@
     "HCGF.Config",
     "HCGF.UI",
     "HCGF.Audio",
-    "HCGF.Feedback",
     "HCGF.Network",
     "HCGF.Platform",
     "HCGF.Tooling.Core",

@@ -105,10 +105,11 @@ namespace HCGF.PlatformStudio.Tests
             Assert(wxStore.WriteSlotBytes("u1", HCGF.Contracts.Save.SaveBucket.Prefs, 0, new byte[] { 1, 2, 3 }) == HCGF.Contracts.Save.BucketWriteOutcome.Succeeded, "WeChatStorageBridge write failed");
             Assert(wxStore.ReadSlotBytes("u1", HCGF.Contracts.Save.SaveBucket.Prefs, 0)?.Length == 3 && wxStore.GetRemainingCapacityBytes() == 5120L, "WeChatStorageBridge read/quota failed");
 
-            var wxVibrated = HCGF.Contracts.Feedback.HapticIntensity.None;
-            var wxHaptics = new WeChatHapticsService(i => wxVibrated = i);
-            wxHaptics.Play(HCGF.Contracts.Feedback.HapticIntensity.Medium);
-            Assert(wxVibrated == HCGF.Contracts.Feedback.HapticIntensity.Medium, "WeChatHapticsService bridge failed");
+            var wxVibrated = HCGF.Contracts.Platform.HapticIntensity.None;
+            var wxDriver = new WeChatHapticsDriver(i => wxVibrated = i);
+            var wxHaptics = new HapticsService(driver: wxDriver);
+            wxHaptics.Play(HCGF.Contracts.Platform.HapticIntensity.Medium);
+            Assert(wxVibrated == HCGF.Contracts.Platform.HapticIntensity.Medium, "WeChatHapticsDriver bridge failed");
 
             var wxBannerVisible = false;
             var wxAds = new WeChatAdMediationProvider(

@@ -2,8 +2,7 @@
   "name": "Game.Core",
   "rootNamespace": "Game.Core",
   "references": [
-    "HCGF.Kernel",
-    "HCGF.Kit.Rewind"
+    "HCGF.Kernel"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

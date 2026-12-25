@@ -1,7 +1,0 @@
-{
-  "name": "com.hcgf.kits.liveops",
-  "version": "1.0.0",
-  "displayName": "HCGF Economy & LiveOps Kits",
-  "description": "Optional pure-C# reusable economy and LiveOps kits (Rules, Economy, CheckIn, Quest, Offer, BattlePass, LimitedEvent) with independent opt-in assemblies and zero kit-to-kit coupling.",
-  "unity": "2022.3"
-}

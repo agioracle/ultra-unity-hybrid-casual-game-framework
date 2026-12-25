@@ -8,20 +8,19 @@ using Game.Features.OrbitMerge;
 using HCGF.Commerce.Ads;
 using HCGF.Commerce.Cloud;
 using HCGF.Commerce.Consent;
+using HCGF.Commerce.Economy;
 using HCGF.Commerce.Purchases;
 using HCGF.Config;
 using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Economy;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
 using HCGF.Generated;
 using HCGF.Kernel.Identity;
-using HCGF.Kit.Economy;
 using HCGF.Runtime.Bootstrap;
 using HCGF.Runtime.DI;
 using HCGF.Runtime.Lifecycle;
@@ -90,7 +89,7 @@ namespace Game.Bootstrap
                     r.Resolve<IPurchaseService>(),
                     (payload, ct) => cloud.PushWithCasAsync(payload, CloudConflictStrategy.PreferLocalOverwrite, ct),
                     r.Resolve<IRedDotService>(),
-                    r.Resolve<IToastService>(),
+                    msg => Debug.Log($"[Toast] {msg}"),
                     gm);
             });
             registrar.RegisterFactory<OrbitMergeHudPresenter>(r => new OrbitMergeHudPresenter(r.Resolve<OrbitMergeUseCase>()));

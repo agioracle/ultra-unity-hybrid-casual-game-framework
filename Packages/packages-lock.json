@@ -31,6 +31,12 @@
       "source": "embedded",
       "dependencies": {}
     },
+    "com.hcgf.algorithms": {
+      "version": "file:com.hcgf.algorithms",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
+    },
     "com.hcgf.commerce": {
       "version": "file:com.hcgf.commerce",
       "depth": 0,
@@ -45,18 +51,6 @@
         "com.cysharp.unitask": "2.5.10",
         "jp.hadashikick.vcontainer": "1.17.0"
       }
-    },
-    "com.hcgf.kits.gameplay": {
-      "version": "file:com.hcgf.kits.gameplay",
-      "depth": 0,
-      "source": "embedded",
-      "dependencies": {}
-    },
-    "com.hcgf.kits.liveops": {
-      "version": "file:com.hcgf.kits.liveops",
-      "depth": 0,
-      "source": "embedded",
-      "dependencies": {}
     },
     "com.unity.2d.animation": {
       "version": "9.2.0",

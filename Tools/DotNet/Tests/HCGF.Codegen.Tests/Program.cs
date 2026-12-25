@@ -541,7 +541,7 @@ using HCGF.Contracts.Modules;
             Assert(dir != null, "Could not locate repo root");
             var repoRoot = dir.FullName;
 
-            // Compile real HCGF.Runtime, HCGF.Commerce, and HCGF.Kit.Economy via Stage A
+            // Compile real HCGF.Runtime and HCGF.Commerce (which includes Dual-Ledger Economy foundation) via Stage A
             var rtFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), "*.cs", SearchOption.AllDirectories);
             var rtComp = CSharpCompilation.Create("HCGF.Runtime",
                 rtFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
@@ -563,16 +563,6 @@ using HCGF.Contracts.Modules;
             Assert(commEmit.Success, "HCGF.Commerce emit failed:\n" + string.Join("\n", commEmit.Diagnostics));
             var commRef = MetadataReference.CreateFromImage(commMs.ToArray());
 
-            var econFiles = Directory.GetFiles(Path.Combine(repoRoot, "Packages/com.hcgf.kits.liveops/Economy"), "*.cs", SearchOption.AllDirectories);
-            var econComp = CSharpCompilation.Create("HCGF.Kit.Economy",
-                econFiles.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f)),
-                BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            CSharpGeneratorDriver.Create(new HcgfAssemblyManifestGenerator()).RunGeneratorsAndUpdateCompilation(econComp, out var econOut, out var econDiags);
-            AssertNoErrors(econDiags);
-            using var econMs = new MemoryStream();
-            Assert(econOut.Emit(econMs).Success, "HCGF.Kit.Economy emit failed");
-            var econRef = MetadataReference.CreateFromImage(econMs.ToArray());
-
             // Production ad + IAP providers (BFF HTTP & Cloud HTTP are built-in production providers in HCGF.Commerce!)
             var prodAdapters = CompileWithStageA("Test.ProdAdapters", @"
 using HCGF.Contracts.Modules;
@@ -586,27 +576,29 @@ namespace Test.ProdAdapters
     internal sealed class IapP : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }", new[] { rtRef, commRef });
 
-            // 1. IAA Composition (deactivate IAP & Cloud, keep Ads + Runtime)
+            // 1. IAA Composition (deactivate IAP, Cloud, & Economy; keep Ads + Runtime)
             var (iaaSrc, iaaDiags) = RunStageB("Game.Bootstrap", @"
 using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 [assembly: HcgfDeactivateModule(""hcgf.commerce.iap"")]
 [assembly: HcgfDeactivateModule(""hcgf.commerce.cloud"")]
+[assembly: HcgfDeactivateModule(""hcgf.commerce.economy"")]
 ", new[] { rtRef, commRef, prodAdapters }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(iaaDiags);
             Assert(iaaSrc.Contains("InstallModule_hcgf_commerce_ads("), "IAA missing ads module");
             Assert(!iaaSrc.Contains("InstallModule_hcgf_commerce_iap("), "IAA must not install IAP");
+            Assert(!iaaSrc.Contains("InstallModule_hcgf_commerce_economy("), "IAA must not install Economy");
 
-            // 2. Hybrid Composition (add Economy + enable IAP & Cloud -> ZERO Game.Core / Game.Features changes!)
+            // 2. Hybrid Composition (enable IAP, Cloud, & Economy -> ZERO Game.Core / Game.Features changes!)
             var (hybSrc, hybDiags) = RunStageB("Game.Bootstrap", @"
 using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
-", new[] { rtRef, commRef, econRef, prodAdapters }, new[] { "UNITY_ANDROID" });
+", new[] { rtRef, commRef, prodAdapters }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(hybDiags);
             Assert(hybSrc.Contains("InstallModule_hcgf_commerce_ads("), "Hybrid missing ads");
             Assert(hybSrc.Contains("InstallModule_hcgf_commerce_iap("), "Hybrid missing iap");
             Assert(hybSrc.Contains("InstallModule_hcgf_commerce_cloud("), "Hybrid missing cloud");
-            Assert(hybSrc.Contains("InstallModule_hcgf_kit_economy("), "Hybrid missing economy");
+            Assert(hybSrc.Contains("InstallModule_hcgf_commerce_economy("), "Hybrid missing economy");
             Assert(hybSrc.Contains("InstallProvider_hcgf_bff_http("), "Hybrid missing built-in production hcgf.bff.http");
             Assert(hybSrc.Contains("InstallProvider_hcgf_cloud_http("), "Hybrid missing built-in production hcgf.cloud.http");
         }

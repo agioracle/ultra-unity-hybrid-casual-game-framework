@@ -83,7 +83,7 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/Acme.BattlePass.dll" $ACME_BP_SRCS
   fi
 
-  for mod in Config Network Platform UI Audio Feedback Analytics Debug; do
+  for mod in Config Network Platform UI Audio Analytics Debug; do
     MOD_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/$mod" -name '*.cs' 2>/dev/null || true)
     if [ -n "$MOD_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
@@ -108,23 +108,19 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/HCGF.Commerce.dll" $COMM_SRCS
   fi
 
-  for kit in Economy CheckIn Quest Offer BattlePass LimitedEvent; do
-    KIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.liveops/$kit" -name '*.cs' 2>/dev/null || true)
-    if [ -n "$KIT_SRCS" ]; then
-      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
-        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
-        -out:"$TMP_OUT/HCGF.Kit.$kit.dll" $KIT_SRCS
-    fi
-  done
+  ALGO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.algorithms/Runtime" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$ALGO_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/HCGF.Algorithms.dll" $ALGO_SRCS
+  fi
 
-  for gkit in UtilityAI Rewind; do
-    GKIT_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.kits.gameplay/$gkit" -name '*.cs' 2>/dev/null || true)
-    if [ -n "$GKIT_SRCS" ]; then
-      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
-        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
-        -out:"$TMP_OUT/HCGF.Kit.$gkit.dll" $GKIT_SRCS
-    fi
-  done
+  FEAT_TPL_SRCS=$(find "$REPO_ROOT/Tools/Templates/Features" -name '*.cs' 2>/dev/null || true)
+  if [ -n "$FEAT_TPL_SRCS" ]; then
+    dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+      -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -analyzer:"$ANALYZER_DLL" \
+      -out:"$TMP_OUT/Game.FeatureTemplates.Verify.dll" $FEAT_TPL_SRCS
+  fi
 
   YOO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.yooasset/Runtime" -maxdepth 1 -name '*.cs' 2>/dev/null || true)
   if [ -n "$YOO_SRCS" ]; then
@@ -169,7 +165,7 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
         -analyzer:"$ANALYZER_DLL" -out:"$TMP_OUT/HCGF.Adapter.YooAsset.Bridge.dll" $YOO_BRIDGE_SRCS
     fi
 
-    # Compile UI (with R3 + PrimeTween + TMP), Feedback (with TMP), and Audio under UNITY_5_3_OR_NEWER
+    # Compile UI (with R3 + PrimeTween + TMP) and Audio under UNITY_5_3_OR_NEWER
     UI_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/UI" -name '*.cs' 2>/dev/null || true)
     if [ -n "$UI_SRCS" ]; then
       dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
@@ -177,15 +173,6 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
         -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
         -r:"$TMP_OUT/HCGF.BridgeStubs.dll" -analyzer:"$ANALYZER_DLL" \
         -out:"$TMP_OUT/HCGF.UI.UnityR3PrimeTween.dll" $UI_SRCS
-    fi
-
-    FB_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/Feedback" -name '*.cs' 2>/dev/null || true)
-    if [ -n "$FB_SRCS" ]; then
-      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
-        -define:UNITY_5_3_OR_NEWER\;HCGF_HAS_PRIMETWEEN \
-        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.Runtime.dll" \
-        -r:"$TMP_OUT/HCGF.BridgeStubs.dll" -analyzer:"$ANALYZER_DLL" \
-        -out:"$TMP_OUT/HCGF.Feedback.Unity.dll" $FB_SRCS
     fi
 
     AUDIO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.framework/Modules/Audio" -name '*.cs' 2>/dev/null || true)

@@ -2,8 +2,7 @@
   "dependencies": {
     "com.hcgf.framework": "file:../../../Packages/com.hcgf.framework",
     "com.hcgf.commerce": "file:../../../Packages/com.hcgf.commerce",
-    "com.hcgf.kits.liveops": "file:../../../Packages/com.hcgf.kits.liveops",
-    "com.hcgf.kits.gameplay": "file:../../../Packages/com.hcgf.kits.gameplay",
+    "com.hcgf.algorithms": "file:../../../Packages/com.hcgf.algorithms",
     "com.hcgf.adapter.native": "file:../../../Packages/com.hcgf.adapter.native",
     "com.hcgf.adapter.wechat": "file:../../../Packages/com.hcgf.adapter.wechat",
     "com.hcgf.adapter.douyin": "file:../../../Packages/com.hcgf.adapter.douyin",

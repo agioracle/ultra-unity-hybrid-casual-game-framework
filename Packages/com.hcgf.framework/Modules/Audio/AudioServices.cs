@@ -22,37 +22,53 @@ namespace HCGF.Audio
         public const string Key = "hcgf.audio.prefs";
         public bool MusicEnabled { get; private set; } = true;
         public bool SfxEnabled { get; private set; } = true;
+        public float MusicVolume { get; private set; } = 1f;
+        public float SfxVolume { get; private set; } = 1f;
 
         public string SaveKey => Key;
         public int SchemaVersion => 1;
         public SaveBucket Bucket => SaveBucket.Prefs;
 
         public void SetPreferences(ISaveBatch prefsBatch, bool musicEnabled, bool sfxEnabled)
+            => SetPreferences(prefsBatch, musicEnabled, sfxEnabled, MusicVolume, SfxVolume);
+
+        public void SetPreferences(ISaveBatch prefsBatch, bool musicEnabled, bool sfxEnabled, float musicVolume, float sfxVolume)
         {
             if (prefsBatch == null) throw new ArgumentNullException(nameof(prefsBatch));
             if (prefsBatch.Bucket != SaveBucket.Prefs)
                 throw new InvalidOperationException("AudioPrefsModel must mutate in SaveBucket.Prefs.");
             MusicEnabled = musicEnabled;
             SfxEnabled = sfxEnabled;
+            MusicVolume = Clamp01(musicVolume);
+            SfxVolume = Clamp01(sfxVolume);
             prefsBatch.MarkDirty(this);
         }
 
         public void SetVolatile(bool musicEnabled, bool sfxEnabled)
+            => SetVolatile(musicEnabled, sfxEnabled, MusicVolume, SfxVolume);
+
+        public void SetVolatile(bool musicEnabled, bool sfxEnabled, float musicVolume, float sfxVolume)
         {
             MusicEnabled = musicEnabled;
             SfxEnabled = sfxEnabled;
+            MusicVolume = Clamp01(musicVolume);
+            SfxVolume = Clamp01(sfxVolume);
         }
 
         public void ResetToDefault()
         {
             MusicEnabled = true;
             SfxEnabled = true;
+            MusicVolume = 1f;
+            SfxVolume = 1f;
         }
 
         public void Serialize(IBufferWriter<byte> writer)
         {
             SaveBinaryIO.WriteBool(writer, MusicEnabled);
             SaveBinaryIO.WriteBool(writer, SfxEnabled);
+            SaveBinaryIO.WriteSingle(writer, MusicVolume);
+            SaveBinaryIO.WriteSingle(writer, SfxVolume);
         }
 
         public void Deserialize(ReadOnlySpan<byte> payload, int schemaVersion)
@@ -61,7 +77,11 @@ namespace HCGF.Audio
             var off = 0;
             if (SaveBinaryIO.TryReadBool(payload, ref off, out var m)) MusicEnabled = m;
             if (SaveBinaryIO.TryReadBool(payload, ref off, out var s)) SfxEnabled = s;
+            if (SaveBinaryIO.TryReadSingle(payload, ref off, out var mv)) MusicVolume = Clamp01(mv);
+            if (SaveBinaryIO.TryReadSingle(payload, ref off, out var sv)) SfxVolume = Clamp01(sv);
         }
+
+        private static float Clamp01(float v) => float.IsNaN(v) ? 1f : (v < 0f ? 0f : (v > 1f ? 1f : v));
     }
 
     /// <summary>
@@ -133,7 +153,7 @@ namespace HCGF.Audio
             set
             {
                 if (_prefs.MusicEnabled == value) return;
-                PersistPrefs(value, _prefs.SfxEnabled);
+                PersistPrefs(value, _prefs.SfxEnabled, _prefs.MusicVolume, _prefs.SfxVolume);
             }
         }
 
@@ -143,7 +163,29 @@ namespace HCGF.Audio
             set
             {
                 if (_prefs.SfxEnabled == value) return;
-                PersistPrefs(_prefs.MusicEnabled, value);
+                PersistPrefs(_prefs.MusicEnabled, value, _prefs.MusicVolume, _prefs.SfxVolume);
+            }
+        }
+
+        public float MusicVolume
+        {
+            get => _prefs.MusicVolume;
+            set
+            {
+                var clamped = float.IsNaN(value) ? 1f : (value < 0f ? 0f : (value > 1f ? 1f : value));
+                if (Math.Abs(_prefs.MusicVolume - clamped) < 0.0001f) return;
+                PersistPrefs(_prefs.MusicEnabled, _prefs.SfxEnabled, clamped, _prefs.SfxVolume);
+            }
+        }
+
+        public float SfxVolume
+        {
+            get => _prefs.SfxVolume;
+            set
+            {
+                var clamped = float.IsNaN(value) ? 1f : (value < 0f ? 0f : (value > 1f ? 1f : value));
+                if (Math.Abs(_prefs.SfxVolume - clamped) < 0.0001f) return;
+                PersistPrefs(_prefs.MusicEnabled, _prefs.SfxEnabled, _prefs.MusicVolume, clamped);
             }
         }
 
@@ -203,7 +245,7 @@ namespace HCGF.Audio
                 _bgmHasStartedPlayback = false;
                 if (IsMusicActive && _unityBgmSource.clip != null)
                 {
-                    _unityBgmSource.volume = fadeSeconds > 0.01f && UnityEngine.Application.isPlaying ? 0f : 1f;
+                    _unityBgmSource.volume = fadeSeconds > 0.01f && UnityEngine.Application.isPlaying ? 0f : MusicVolume;
                     _unityBgmSource.Play();
                     _bgmHasStartedPlayback = true;
                 }
@@ -215,7 +257,7 @@ namespace HCGF.Audio
                 else
                 {
                     if (_unityBgmFadeOutSource != null) { _unityBgmFadeOutSource.Stop(); _unityBgmFadeOutSource.clip = null; _unityBgmFadeOutSource.volume = 0f; }
-                    _unityBgmSource.volume = 1f;
+                    _unityBgmSource.volume = MusicVolume;
                 }
                 if (gen == _bgmTransitionGeneration)
                 {
@@ -305,7 +347,7 @@ namespace HCGF.Audio
             if (src != null && _unitySfxClips.TryGetValue(address, out var clip) && clip != null)
             {
                 src.pitch = pitch <= 0.05f ? 1f : pitch;
-                src.PlayOneShot(clip, UnityEngine.Mathf.Clamp01(volume));
+                src.PlayOneShot(clip, UnityEngine.Mathf.Clamp01(volume) * SfxVolume);
             }
             else if (_assets != null && _assets.ContainsAddress(address))
             {
@@ -358,6 +400,8 @@ namespace HCGF.Audio
             if (_unityBgmSource != null)
             {
                 _unityBgmSource.mute = !MusicEnabled || suspended;
+                if (_bgmFadeCts == null)
+                    _unityBgmSource.volume = MusicVolume;
                 if (IsMusicActive)
                 {
                     if (_unityBgmSource.clip != null && !_unityBgmSource.isPlaying)
@@ -417,7 +461,7 @@ namespace HCGF.Audio
             _unityBgmFadeOutSource.playOnAwake = false;
         }
 
-        private static async UniTask CrossfadeBgmAsync(UnityEngine.AudioSource fadeOut, UnityEngine.AudioSource fadeIn, float duration, CancellationToken ct)
+        private async UniTask CrossfadeBgmAsync(UnityEngine.AudioSource fadeOut, UnityEngine.AudioSource fadeIn, float duration, CancellationToken ct)
         {
             var elapsed = 0f;
             var startOut = fadeOut != null ? fadeOut.volume : 0f;
@@ -427,11 +471,11 @@ namespace HCGF.Audio
                 elapsed += UnityEngine.Time.unscaledDeltaTime;
                 var t = UnityEngine.Mathf.Clamp01(elapsed / duration);
                 if (fadeOut != null) fadeOut.volume = UnityEngine.Mathf.Lerp(startOut, 0f, t);
-                if (fadeIn != null) fadeIn.volume = UnityEngine.Mathf.Lerp(0f, 1f, t);
+                if (fadeIn != null) fadeIn.volume = UnityEngine.Mathf.Lerp(0f, MusicVolume, t);
                 await UniTask.Yield(PlayerLoopTiming.Update);
             }
             if (fadeOut != null) { fadeOut.Stop(); fadeOut.clip = null; fadeOut.volume = 0f; }
-            if (fadeIn != null) fadeIn.volume = 1f;
+            if (fadeIn != null) fadeIn.volume = MusicVolume;
         }
 
         private static async UniTaskVoid FadeOutAndStopAsync(UnityEngine.AudioSource src, float duration, IDisposable leaseToRelease, CancellationToken ct)
@@ -471,19 +515,19 @@ namespace HCGF.Audio
         }
 #endif
 
-        private void PersistPrefs(bool music, bool sfx)
+        private void PersistPrefs(bool music, bool sfx, float musicVolume, float sfxVolume)
         {
             if (_save != null && _save.IsLoaded)
             {
                 using (var batch = _save.BeginBatch(SaveBucket.Prefs))
                 {
-                    _prefs.SetPreferences(batch, music, sfx);
+                    _prefs.SetPreferences(batch, music, sfx, musicVolume, sfxVolume);
                     _save.Commit(batch);
                 }
             }
             else
             {
-                _prefs.SetVolatile(music, sfx);
+                _prefs.SetVolatile(music, sfx, musicVolume, sfxVolume);
             }
             SyncUnityBgmPlaybackState();
         }

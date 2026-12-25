@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Commerce;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.UI;
@@ -115,17 +114,16 @@ namespace HCGF.Adapter.WeChat
             => _setFpsBridge?.Invoke(Math.Max(15, fps));
     }
 
-    public sealed class WeChatHapticsService : IHapticsService
+    public sealed class WeChatHapticsDriver : IHapticsDriver
     {
         private readonly Action<HapticIntensity> _vibrateBridge;
-        public bool Enabled { get; set; } = true;
 
-        public WeChatHapticsService(Action<HapticIntensity> vibrateBridge = null)
+        public WeChatHapticsDriver(Action<HapticIntensity> vibrateBridge = null)
             => _vibrateBridge = vibrateBridge;
 
-        public void Play(HapticIntensity intensity)
+        public void Trigger(HapticIntensity intensity)
         {
-            if (!Enabled || intensity == HapticIntensity.None) return;
+            if (intensity == HapticIntensity.None) return;
             _vibrateBridge?.Invoke(intensity);
         }
     }

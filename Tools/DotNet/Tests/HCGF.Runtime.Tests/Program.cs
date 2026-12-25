@@ -17,6 +17,7 @@ using HCGF.Kernel.Results;
 using HCGF.Kernel.Time;
 using HCGF.Runtime.Assets;
 using HCGF.Runtime.Bootstrap;
+using HCGF.Runtime.Commands;
 using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Events;
 using HCGF.Runtime.Lifecycle;
@@ -59,9 +60,135 @@ namespace HCGF.Runtime.Tests
             Run(nameof(BootProgressEvent_MainThreadGuard_And_HcgfLog), BootProgressEvent_MainThreadGuard_And_HcgfLog);
             Run(nameof(RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag), RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag);
             Run(nameof(Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue), Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue);
+            Run(nameof(Commands_Composite_HistoryTransactions_Queue_And_Buffer), Commands_Composite_HistoryTransactions_Queue_And_Buffer);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private sealed class AddValueCmd : IUndoableCommand, IConditionalCommand
+        {
+            private readonly int[] _state;
+            private readonly int _delta;
+            private readonly bool _canRun;
+            private readonly bool _throwOnExec;
+
+            public AddValueCmd(int[] state, int delta, bool canRun = true, bool throwOnExec = false)
+            {
+                _state = state;
+                _delta = delta;
+                _canRun = canRun;
+                _throwOnExec = throwOnExec;
+            }
+
+            public bool CanExecute() => _canRun;
+            public void Execute()
+            {
+                if (_throwOnExec) throw new InvalidOperationException("cmd_boom");
+                _state[0] += _delta;
+            }
+            public void Undo() => _state[0] -= _delta;
+        }
+
+        private sealed class AsyncAddValueCmd : IAsyncUndoableCommand
+        {
+            private readonly int[] _state;
+            private readonly int _delta;
+            private readonly bool _throwOnExec;
+
+            public AsyncAddValueCmd(int[] state, int delta, bool throwOnExec = false)
+            {
+                _state = state;
+                _delta = delta;
+                _throwOnExec = throwOnExec;
+            }
+
+            public async UniTask ExecuteAsync(CancellationToken ct = default)
+            {
+                await UniTask.Yield();
+                ct.ThrowIfCancellationRequested();
+                if (_throwOnExec) throw new InvalidOperationException("async_cmd_boom");
+                _state[0] += _delta;
+            }
+
+            public async UniTask UndoAsync(CancellationToken ct = default)
+            {
+                await UniTask.Yield();
+                _state[0] -= _delta;
+            }
+        }
+
+        private static void Commands_Composite_HistoryTransactions_Queue_And_Buffer()
+        {
+            // 1. CompositeCommand atomic rollback on mid-step exception
+            var state = new[] { 0 };
+            var failingMacro = new CompositeCommand(new IUndoableCommand[]
+            {
+                new AddValueCmd(state, 10),
+                new AddValueCmd(state, 5, throwOnExec: true)
+            });
+            var threw = false;
+            try { failingMacro.Execute(); } catch (InvalidOperationException) { threw = true; }
+            Assert(threw && state[0] == 0, $"CompositeCommand must rollback on failure, state={state[0]}");
+
+            // 2. AsyncCompositeCommand atomic rollback on mid-step exception
+            var asyncMacro = new AsyncCompositeCommand(new IAsyncUndoableCommand[]
+            {
+                new AsyncAddValueCmd(state, 7),
+                new AsyncAddValueCmd(state, 3, throwOnExec: true)
+            });
+            var asyncThrew = false;
+            try { asyncMacro.ExecuteAsync().GetAwaiter().GetResult(); } catch (InvalidOperationException) { asyncThrew = true; }
+            Assert(asyncThrew && state[0] == 0, $"AsyncCompositeCommand must rollback on failure, state={state[0]}");
+
+            // 3. CommandHistory: CanExecute skip + Transaction grouping + Rollback on dispose + Observed hook
+            var history = new CommandHistory(capacity: 8);
+            var observedKinds = new List<CommandExecutionKind>();
+            history.Observed += e => observedKinds.Add(e.Kind);
+
+            Assert(!history.Execute(new AddValueCmd(state, 99, canRun: false)) && state[0] == 0 && history.UndoCount == 0,
+                "CanExecute()==false command must be skipped");
+            Assert(observedKinds.Contains(CommandExecutionKind.Skipped), "Skipped event not observed");
+
+            using (var tx = history.BeginTransaction())
+            {
+                history.Execute(new AddValueCmd(state, 10));
+                history.Execute(new AddValueCmd(state, 20));
+                tx.Commit();
+            }
+            Assert(state[0] == 30 && history.UndoCount == 1, "Committed transaction must group into 1 Undo entry");
+            Assert(history.Undo() && state[0] == 0, "Single Undo must revert whole transaction");
+            Assert(history.Redo() && state[0] == 30, "Single Redo must reapply whole transaction");
+
+            using (var txRollback = history.BeginTransaction())
+            {
+                history.Execute(new AddValueCmd(state, 50));
+                // Dispose without Commit -> automatic rollback
+            }
+            Assert(state[0] == 30 && history.UndoCount == 1, "Uncommitted transaction must rollback on Dispose");
+
+            // 4. CommandQueue: sequential sync + async + pause/resume + fault isolation
+            using var queue = new CommandQueue { ContinueOnFault = true };
+            var log = new List<string>();
+            queue.Enqueue(new AddValueCmd(state, 1));
+            queue.Enqueue(new AsyncAddValueCmd(state, 2, throwOnExec: true));
+            queue.Enqueue(new AsyncAddValueCmd(state, 4));
+            queue.Pause();
+            queue.DrainAsync().GetAwaiter().GetResult();
+            Assert(queue.PendingCount == 3 && state[0] == 30, "Paused CommandQueue must not drain");
+            queue.Resume();
+            queue.DrainAsync().GetAwaiter().GetResult();
+            Assert(queue.PendingCount == 0 && state[0] == 35, $"CommandQueue drain mismatch: state={state[0]}");
+
+            // 5. CommandBuffer: TTL expiration and earliest valid consumption
+            var clock = new ManualClock(0, 1000);
+            var buffer = new CommandBuffer(clock, capacity: 4);
+            buffer.Buffer(new AddValueCmd(state, 100), ttlMs: 50);
+            buffer.Buffer(new AddValueCmd(state, 200), ttlMs: 200);
+            clock.AdvanceMilliseconds(60); // first expires, second still valid
+            Assert(buffer.TryConsumeAndExecute() && state[0] == 235 && buffer.Count == 0,
+                $"CommandBuffer TTL consume failed: state={state[0]}, count={buffer.Count}");
+            Assert(!buffer.TryConsumeAndExecute(), "Empty CommandBuffer must return false");
         }
 
         private static void Save_DualSlotCorruptionSelfHeals()

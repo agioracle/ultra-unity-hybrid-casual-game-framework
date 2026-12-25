@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Commerce;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.UI;
@@ -112,17 +111,16 @@ namespace HCGF.Adapter.Douyin
             => _setFpsBridge?.Invoke(Math.Max(15, fps));
     }
 
-    public sealed class DouyinHapticsService : IHapticsService
+    public sealed class DouyinHapticsDriver : IHapticsDriver
     {
         private readonly Action<HapticIntensity> _vibrateBridge;
-        public bool Enabled { get; set; } = true;
 
-        public DouyinHapticsService(Action<HapticIntensity> vibrateBridge = null)
+        public DouyinHapticsDriver(Action<HapticIntensity> vibrateBridge = null)
             => _vibrateBridge = vibrateBridge;
 
-        public void Play(HapticIntensity intensity)
+        public void Trigger(HapticIntensity intensity)
         {
-            if (!Enabled || intensity == HapticIntensity.None) return;
+            if (intensity == HapticIntensity.None) return;
             _vibrateBridge?.Invoke(intensity);
         }
     }

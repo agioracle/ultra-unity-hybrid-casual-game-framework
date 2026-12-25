@@ -1,5 +1,5 @@
 using System;
-using HCGF.Kit.Rewind;
+using HCGF.Kernel.Collections;
 
 namespace Game.Core
 {

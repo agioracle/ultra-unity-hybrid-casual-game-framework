@@ -24,6 +24,7 @@ namespace HCGF.Tooling.Core.Scaffolding
         public GamePresetKind Preset { get; set; } = GamePresetKind.Casual;
         public ConfigSourceKind ConfigSource { get; set; } = ConfigSourceKind.Json;
         public List<string> CustomModules { get; set; } = new List<string>();
+        public List<string> FeatureTemplates { get; set; } = new List<string>();
         public List<string> TargetPlatforms { get; set; } = new List<string> { "Android", "iOS", "WeChatMiniGame", "DouyinMiniGame" };
     }
 
@@ -60,13 +61,13 @@ namespace HCGF.Tooling.Core.Scaffolding
                 case GamePresetKind.Minimal:
                     break;
                 case GamePresetKind.Casual:
-                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.feedback" });
+                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics" });
                     break;
                 case GamePresetKind.Iaa:
-                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.feedback", "hcgf.commerce.ads" });
+                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.commerce.ads" });
                     break;
                 case GamePresetKind.Hybrid:
-                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.feedback", "hcgf.commerce.ads", "hcgf.commerce.iap", "hcgf.commerce.cloud", "hcgf.kit.economy" });
+                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.commerce.ads", "hcgf.commerce.iap", "hcgf.commerce.cloud", "hcgf.commerce.economy" });
                     break;
                 case GamePresetKind.Custom:
                     if (customModules != null)
@@ -101,6 +102,15 @@ namespace HCGF.Tooling.Core.Scaffolding
                 preview.PlannedFiles.Add("Sources/ConfigSource/JSON/schema.json");
             else if (req.ConfigSource == ConfigSourceKind.Luban)
                 preview.PlannedFiles.Add("Sources/ConfigSource/Luban/luban.conf");
+
+            if (req.FeatureTemplates != null)
+            {
+                foreach (var tpl in req.FeatureTemplates)
+                {
+                    if (!string.IsNullOrWhiteSpace(tpl))
+                        preview.PlannedFiles.Add($"Assets/Game/Features/{tpl.Trim()}/{tpl.Trim()}Feature.cs");
+                }
+            }
 
             if (req.Preset == GamePresetKind.Iaa || req.Preset == GamePresetKind.Hybrid)
                 preview.Warnings.Add("Commercial presets require real production SDK adapters before Release builds (HCGF003 blocks DevelopmentSimulation providers in Release).");
@@ -216,6 +226,19 @@ namespace HCGF.Tooling.Core.Scaffolding
             File.WriteAllText(compPath, compSb.ToString(), Utf8NoBom);
             res.CreatedFiles.Add("Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
 
+            // Copy selected copyable Feature Templates into Assets/Game/Features/<Name>/
+            if (req.FeatureTemplates != null && req.FeatureTemplates.Count > 0)
+            {
+                var featureTplRoot = ResolveFeatureTemplateRoot(projectRoot, templateRoot);
+                var importRes = ImportFeatureTemplates(projectRoot, req.FeatureTemplates, featureTplRoot);
+                res.CreatedFiles.AddRange(importRes.CreatedFiles);
+                if (!importRes.Succeeded)
+                {
+                    res.Errors.AddRange(importRes.Errors);
+                    return res;
+                }
+            }
+
             ProjectLockManager.GenerateAndWriteAll(projectRoot, profile, platforms);
             res.CreatedFiles.Add("ProjectSettings/HCGF/game-profile.json");
             res.CreatedFiles.Add("ProjectSettings/HCGF/game-platforms.json");
@@ -223,6 +246,67 @@ namespace HCGF.Tooling.Core.Scaffolding
 
             res.Succeeded = true;
             return res;
+        }
+
+        public static IReadOnlyList<string> ListAvailableFeatureTemplates(string featureTemplateRoot)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrWhiteSpace(featureTemplateRoot) || !Directory.Exists(featureTemplateRoot))
+                return list;
+            foreach (var dir in Directory.GetDirectories(featureTemplateRoot))
+                list.Add(Path.GetFileName(dir));
+            list.Sort(StringComparer.Ordinal);
+            return list;
+        }
+
+        public static ScaffoldResult ImportFeatureTemplates(string projectRoot, IEnumerable<string> templateNames, string featureTemplateRoot = null)
+        {
+            var res = new ScaffoldResult();
+            if (string.IsNullOrWhiteSpace(projectRoot) || templateNames == null)
+            {
+                res.Succeeded = true;
+                return res;
+            }
+
+            var root = featureTemplateRoot ?? Path.Combine(projectRoot, "Tools", "Templates", "Features");
+            foreach (var rawName in templateNames)
+            {
+                if (string.IsNullOrWhiteSpace(rawName)) continue;
+                var name = rawName.Trim();
+                if (!PascalRegex.IsMatch(name))
+                {
+                    res.Errors.Add($"Feature template name '{name}' must be PascalCase alphanumeric.");
+                    return res;
+                }
+
+                var src = Path.Combine(root, name);
+                if (!Directory.Exists(src))
+                {
+                    res.Errors.Add($"Feature template '{name}' not found under '{root}'.");
+                    return res;
+                }
+
+                var dst = Path.Combine(projectRoot, "Assets", "Game", "Features", name);
+                CopyDirectory(src, dst, projectRoot, res.CreatedFiles);
+            }
+
+            res.Succeeded = true;
+            return res;
+        }
+
+        private static string ResolveFeatureTemplateRoot(string projectRoot, string configTemplateRoot)
+        {
+            if (!string.IsNullOrWhiteSpace(configTemplateRoot))
+            {
+                var trimmed = configTemplateRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var parent = Path.GetDirectoryName(trimmed);
+                if (!string.IsNullOrWhiteSpace(parent))
+                {
+                    var sibling = Path.Combine(parent, "Features");
+                    if (Directory.Exists(sibling)) return sibling;
+                }
+            }
+            return Path.Combine(projectRoot, "Tools", "Templates", "Features");
         }
 
         public static ScaffoldResult CreateFeature(string projectRoot, string featureName, bool withUiWindow = true, string uiLayer = "Popup")

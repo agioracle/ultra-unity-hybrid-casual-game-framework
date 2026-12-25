@@ -12,14 +12,12 @@
     <ProjectReference Include="../../HCGF.Kernel/HCGF.Kernel.csproj" />
     <ProjectReference Include="../../HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj" />
     <ProjectReference Include="../../HCGF.Runtime.PureVerify/HCGF.Runtime.PureVerify.csproj" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.gameplay/UtilityAI/*.cs" Link="Gameplay/UtilityAI/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.gameplay/Rewind/*.cs" Link="Gameplay/Rewind/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Economy/*.cs" Link="LiveOps/Economy/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/CheckIn/*.cs" Link="LiveOps/CheckIn/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Quest/*.cs" Link="LiveOps/Quest/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Offer/*.cs" Link="LiveOps/Offer/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/BattlePass/*.cs" Link="LiveOps/BattlePass/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/LimitedEvent/*.cs" Link="LiveOps/LimitedEvent/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Packages/com.hcgf.algorithms/Runtime/**/*.cs" Link="Algorithms/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/CheckIn/*.cs" Link="Templates/CheckIn/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/Quest/*.cs" Link="Templates/Quest/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/Offer/*.cs" Link="Templates/Offer/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/BattlePass/*.cs" Link="Templates/BattlePass/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/LimitedEvent/*.cs" Link="Templates/LimitedEvent/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.commerce/Runtime/**/*.cs" Link="Commerce/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Config/*.cs" Link="Modules/Config/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/UI/*.cs" Link="Modules/UI/%(Filename)%(Extension)" />

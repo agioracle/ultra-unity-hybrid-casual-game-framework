@@ -9,13 +9,12 @@ using HCGF.Audio;
 using HCGF.Config;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
-using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Network;
+using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
-using HCGF.Feedback;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Time;
 using HCGF.Network;
@@ -50,7 +49,7 @@ namespace HCGF.Engine.Tests
             Run(nameof(UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration), UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration);
             Run(nameof(Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose), Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose);
             Run(nameof(Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory), Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory);
-            Run(nameof(Feedback_Throttle_ToastQueue_And_BezierFlight), Feedback_Throttle_ToastQueue_And_BezierFlight);
+            Run(nameof(Haptics_PrefsBucket_Throttle_And_StrengthMapping), Haptics_PrefsBucket_Throttle_And_StrengthMapping);
             Run(nameof(YooAsset_InitProfileSelector_And_TagPreloadPauseResume), YooAsset_InitProfileSelector_And_TagPreloadPauseResume);
             Run(nameof(ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck), ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck);
             Run(nameof(ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation), ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation);
@@ -103,10 +102,13 @@ namespace HCGF.Engine.Tests
             Assert(!popup.IsCulledByFullscreen && !mainFs.IsCulledByFullscreen,
                 "Lower-layer Fullscreen window must NEVER cull a higher-layer Popup!");
 
-            // 3. FeedbackService must NOT increment PlayedCueCount when audio is muted and haptic is None!
-            var fb = new FeedbackService { IsAudioMuted = true };
-            Assert(!fb.TryPlay(new FeedbackCue(1, HapticIntensity.None), 100) && fb.PlayedCueCount == 0,
-                "Muted audio with no haptic must not count as played!");
+            // 3. HapticsService must NOT increment PlayedCount when disabled or intensity is None!
+            var hapticsDisabled = new HapticsService { Enabled = false };
+            hapticsDisabled.Play(HapticIntensity.Medium);
+            Assert(hapticsDisabled.PlayedCount == 0, "Disabled haptics must not count as played!");
+            hapticsDisabled.Enabled = true;
+            hapticsDisabled.Play(HapticIntensity.None);
+            Assert(hapticsDisabled.PlayedCount == 0, "None intensity haptics must not count as played!");
 
             // 4. PopupQueue fault-isolates throwing popup and drains subsequent popups cleanly!
             using var pq = new PopupQueueService();
@@ -479,9 +481,19 @@ namespace HCGF.Engine.Tests
             bus.Publish(new AppPauseEvent(false));
             Assert(!audio.IsSuspended && audio.IsMusicActive, "Should resume only when BOTH flags clear");
 
-            // Prefs persisted in SaveBucket.Prefs
+            // Prefs persisted in SaveBucket.Prefs (switches + volumes)
             audio.MusicEnabled = false;
-            Assert(!prefs.MusicEnabled && save.GetSequence(SaveBucket.Prefs) == 1, "Audio prefs must persist to SaveBucket.Prefs");
+            audio.MusicVolume = 0.4f;
+            audio.SfxVolume = 0.75f;
+            Assert(!prefs.MusicEnabled && Math.Abs(prefs.MusicVolume - 0.4f) < 0.001f && Math.Abs(prefs.SfxVolume - 0.75f) < 0.001f && save.GetSequence(SaveBucket.Prefs) == 3,
+                "Audio prefs (switches & volumes) must persist to SaveBucket.Prefs");
+
+            // Reload into fresh AudioPrefsModel verifies binary round-trip
+            var reloadedPrefs = new AudioPrefsModel();
+            var save2 = new ShardedSaveService(store, session, new ISaveableModel[] { reloadedPrefs });
+            save2.LoadForCurrentSession();
+            Assert(!reloadedPrefs.MusicEnabled && reloadedPrefs.SfxEnabled && Math.Abs(reloadedPrefs.MusicVolume - 0.4f) < 0.001f && Math.Abs(reloadedPrefs.SfxVolume - 0.75f) < 0.001f,
+                "AudioPrefsModel round-trip mismatch");
 
             // Preload + low-memory eviction
             audio.PreloadSfxAsync("sfx/click").GetAwaiter().GetResult();
@@ -490,25 +502,52 @@ namespace HCGF.Engine.Tests
             Assert(audio.CachedSfxCount == 0, "TrimMemoryAsync must release SFX cache");
         }
 
-        private static void Feedback_Throttle_ToastQueue_And_BezierFlight()
+        private sealed class RecordingHapticsDriver : IHapticsDriver
         {
-            var fb = new FeedbackService();
-            Assert(fb.TryPlay(new FeedbackCue(1, HapticIntensity.Light), 100), "First cue must play");
-            Assert(!fb.TryPlay(new FeedbackCue(1, HapticIntensity.Light), 120), "Cue within 50ms must throttle");
-            Assert(fb.TryPlay(new FeedbackCue(1, HapticIntensity.Light), 160), "Cue after 50ms must play");
+            public readonly List<HapticIntensity> Triggered = new List<HapticIntensity>();
+            public void Trigger(HapticIntensity intensity) => Triggered.Add(intensity);
+        }
 
-            var toast = new ToastService();
-            toast.Show("Saved!");
-            Assert(toast.TryDequeue(out var t) && t.Message == "Saved!", "Toast dequeue failed");
+        private static void Haptics_PrefsBucket_Throttle_And_StrengthMapping()
+        {
+            var clock = new ManualClock(0, 100);
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("p1")), true);
+            var prefs = new HapticsPrefsModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { prefs });
+            save.LoadForCurrentSession();
 
-            var mid = FlyingRewardService.EvaluateQuadraticBezier(new Vec2(0, 0), new Vec2(50, 100), new Vec2(100, 0), 0.5f);
-            Assert(Math.Abs(mid.X - 50f) < 0.01f && Math.Abs(mid.Y - 50f) < 0.01f, $"Unexpected Bezier midpoint ({mid.X},{mid.Y})");
+            var driver = new RecordingHapticsDriver();
+            var haptics = new HapticsService(prefs, driver, save, clock);
 
-            var eachCount = 0;
-            var allDone = false;
-            var fly = new FlyingRewardService();
-            fly.PlayBurst(new FlyingRewardSpec(new Vec2(0, 0), new Vec2(10, 10), ColorRgba32.White, 5, "icons/coin", () => eachCount++, () => allDone = true));
-            Assert(eachCount == 5 && allDone, "FlyingReward burst callbacks failed");
+            // 50ms throttle
+            haptics.Play(HapticIntensity.Light);
+            clock.AdvanceMilliseconds(20);
+            haptics.Play(HapticIntensity.Light);
+            clock.AdvanceMilliseconds(40);
+            haptics.Play(HapticIntensity.Medium);
+            Assert(haptics.PlayedCount == 2 && driver.Triggered.Count == 2 && driver.Triggered[0] == HapticIntensity.Light && driver.Triggered[1] == HapticIntensity.Medium,
+                "Haptics 50ms throttle failed");
+
+            // Strength mapping: Weak downgrades Heavy -> Medium; Strong upgrades Light -> Medium
+            haptics.Strength = HapticStrength.Weak;
+            clock.AdvanceMilliseconds(60);
+            haptics.Play(HapticIntensity.Heavy);
+            Assert(driver.Triggered[driver.Triggered.Count - 1] == HapticIntensity.Medium, "Weak strength must downgrade Heavy to Medium");
+
+            haptics.Strength = HapticStrength.Strong;
+            clock.AdvanceMilliseconds(60);
+            haptics.Play(HapticIntensity.Light);
+            Assert(driver.Triggered[driver.Triggered.Count - 1] == HapticIntensity.Medium, "Strong strength must upgrade Light to Medium");
+
+            // Persisted in SaveBucket.Prefs across reload
+            haptics.Enabled = false;
+            var reloadedPrefs = new HapticsPrefsModel();
+            var save2 = new ShardedSaveService(store, session, new ISaveableModel[] { reloadedPrefs });
+            save2.LoadForCurrentSession();
+            Assert(!reloadedPrefs.Enabled && reloadedPrefs.Strength == HapticStrength.Strong,
+                "HapticsPrefsModel must persist Enabled and Strength to SaveBucket.Prefs");
         }
 
         private static void YooAsset_InitProfileSelector_And_TagPreloadPauseResume()
@@ -670,6 +709,16 @@ namespace HCGF.Engine.Tests
                 Assert(created.Succeeded && File.Exists(Path.Combine(tmp, "ProjectSettings/HCGF/game-profile.json")), "ApplyCreateGame failed");
                 Assert(File.Exists(Path.Combine(tmp, "Sources/ConfigSource/JSON/schema.json")), "JSON template not copied");
                 Assert(!Directory.Exists(Path.Combine(tmp, "Sources/ConfigSource/Luban")), "Must not copy both config sources");
+
+                var featureTplRoot = Path.Combine(RepoRoot, "Tools/Templates/Features");
+                var availTpls = GameScaffoldingEngine.ListAvailableFeatureTemplates(featureTplRoot);
+                Assert(availTpls.Count == 5 && availTpls.Contains("CheckIn") && availTpls.Contains("BattlePass"),
+                    $"Expected 5 feature templates, got {availTpls.Count}");
+                var imp = GameScaffoldingEngine.ImportFeatureTemplates(tmp, new[] { "CheckIn", "Quest" }, featureTplRoot);
+                Assert(imp.Succeeded &&
+                       File.Exists(Path.Combine(tmp, "Assets/Game/Features/CheckIn/CheckInFeature.cs")) &&
+                       File.Exists(Path.Combine(tmp, "Assets/Game/Features/Quest/QuestFeature.cs")),
+                    "ImportFeatureTemplates failed to copy CheckIn/Quest templates");
 
                 var feat = GameScaffoldingEngine.CreateFeature(tmp, "DailyBonus", withUiWindow: true);
                 Assert(feat.Succeeded && feat.CreatedFiles.Count == 5,

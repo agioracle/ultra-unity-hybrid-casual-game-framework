@@ -1,0 +1,7 @@
+{
+  "name": "com.hcgf.algorithms",
+  "version": "1.0.0",
+  "displayName": "HCGF Pure-C# Algorithms",
+  "description": "Standalone, zero-GC pure-C# algorithm libraries (UtilityAI and future general algorithms) decoupled from HCGF framework runtime and UnityEngine.",
+  "unity": "2022.3"
+}

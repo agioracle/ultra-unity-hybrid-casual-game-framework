@@ -145,12 +145,12 @@ namespace HCGF.Tooling.Core.Doctor
                 }
             }
 
-            // Audit all LiveOps & Gameplay kits for autoReferenced=false, noEngineReferences=true, and zero kit-to-kit coupling
-            foreach (var pkgRel in new[] { "Packages/com.hcgf.kits.liveops", "Packages/com.hcgf.kits.gameplay" })
+            // Audit standalone pure-C# algorithm packages for autoReferenced=false and noEngineReferences=true
+            foreach (var pkgRel in new[] { "Packages/com.hcgf.algorithms" })
             {
                 var pkgDir = Path.Combine(root, pkgRel.Replace('/', Path.DirectorySeparatorChar));
                 if (!Directory.Exists(pkgDir)) continue;
-                foreach (var asmPath in Directory.GetFiles(pkgDir, "HCGF.Kit.*.asmdef", SearchOption.AllDirectories))
+                foreach (var asmPath in Directory.GetFiles(pkgDir, "HCGF.*.asmdef", SearchOption.AllDirectories))
                 {
                     var obj = ToolingJson.ParseObject(File.ReadAllText(asmPath));
                     var rel = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(root, asmPath));

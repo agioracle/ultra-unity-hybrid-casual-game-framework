@@ -10,13 +10,8 @@
     "HCGF.Config",
     "HCGF.UI",
     "HCGF.Audio",
-    "HCGF.Feedback",
     "HCGF.Debug",
     "HCGF.Commerce",
-    "HCGF.Kit.Economy",
-    "HCGF.Kit.CheckIn",
-    "HCGF.Kit.Quest",
-    "HCGF.Kit.Rewind",
     "UniTask",
     "VContainer"
   ],

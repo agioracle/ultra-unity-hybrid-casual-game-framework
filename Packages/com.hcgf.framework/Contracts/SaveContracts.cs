@@ -119,6 +119,7 @@ namespace HCGF.Contracts.Save
         public static void WriteBool(IBufferWriter<byte> w, bool v) => WriteByte(w, v ? (byte)1 : (byte)0);
         public static void WriteInt32(IBufferWriter<byte> w, int v) { var s = w.GetSpan(4); BinaryPrimitives.WriteInt32LittleEndian(s, v); w.Advance(4); }
         public static void WriteInt64(IBufferWriter<byte> w, long v) { var s = w.GetSpan(8); BinaryPrimitives.WriteInt64LittleEndian(s, v); w.Advance(8); }
+        public static void WriteSingle(IBufferWriter<byte> w, float v) => WriteInt32(w, BitConverter.SingleToInt32Bits(v));
 
         public static void WriteString(IBufferWriter<byte> w, string value)
         {
@@ -158,6 +159,13 @@ namespace HCGF.Contracts.Save
             if (off + 8 > p.Length) { v = 0; return false; }
             v = BinaryPrimitives.ReadInt64LittleEndian(p.Slice(off));
             off += 8;
+            return true;
+        }
+
+        public static bool TryReadSingle(ReadOnlySpan<byte> p, ref int off, out float v)
+        {
+            if (!TryReadInt32(p, ref off, out var bits)) { v = 0f; return false; }
+            v = BitConverter.Int32BitsToSingle(bits);
             return true;
         }
 

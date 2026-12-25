@@ -47,8 +47,7 @@ namespace HCGF.BaselineGate
         {
             "com.hcgf.framework",
             "com.hcgf.commerce",
-            "com.hcgf.kits.liveops",
-            "com.hcgf.kits.gameplay",
+            "com.hcgf.algorithms",
             "com.hcgf.adapter.native",
             "com.hcgf.adapter.wechat",
             "com.hcgf.adapter.douyin",

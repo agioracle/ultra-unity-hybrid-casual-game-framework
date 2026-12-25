@@ -16,11 +16,10 @@
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Analytics/*.cs" Link="Analytics/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Network/*.cs" Link="Network/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Debug/*.cs" Link="Debug/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Economy/*.cs" Link="Kits/Economy/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/CheckIn/*.cs" Link="Kits/CheckIn/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Quest/*.cs" Link="Kits/Quest/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/Offer/*.cs" Link="Kits/Offer/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/LimitedEvent/*.cs" Link="Kits/LimitedEvent/%(Filename)%(Extension)" />
-    <Compile Include="../../../../Packages/com.hcgf.kits.liveops/BattlePass/*.cs" Link="Kits/BattlePass/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/CheckIn/*.cs" Link="Templates/CheckIn/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/Quest/*.cs" Link="Templates/Quest/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/Offer/*.cs" Link="Templates/Offer/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/LimitedEvent/*.cs" Link="Templates/LimitedEvent/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Tools/Templates/Features/BattlePass/*.cs" Link="Templates/BattlePass/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
