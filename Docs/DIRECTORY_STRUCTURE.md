@@ -12,8 +12,8 @@
 | `Packages/` | `FrameworkPackage` | **8 个高内聚本地 UPM 包**：核心框架 1 + 可选业务领域 3 + 平台/SDK 适配器 4 |
 | `ProjectSettings/HCGF/` | 受管清单 | `game-profile.json`、`game-platforms.json`、`hcgf-lock.json` |
 | `Sources/` | `GameConfig` | `ConfigSource/`（当前工程唯一生效的单一配置源，严禁混放 JSON 与 Luban）与 `ArtSource/`（不进 Unity） |
-| `Server/hcgf-bff/` | 标准商业后端 | Go + Gin 标准开源商业后端（SQLite 本地零中间件 / PG+Redis 生产） |
-| `Samples/` | 参考工程 | 1 个独立完整的旗舰商业可玩参考工程 |
+| `Server/hcgf-bff/` | 标准商业后端 | Go + Gin 标准开源商业后端（`api/openapi.yaml` 契约 + `migrations/*.sql` 独立迁移 + SQLite 本地零中间件 / PG+Redis 生产） |
+| `Assets/Samples/` | 参考工程 | 1 个独立完整的旗舰商业可玩参考工程（`OrbitMergeFlagship`，含 `Core/` 纯 C# 会话隔离层） |
 | `TargetPlatforms/` | `PlatformSdk` | 隔离的多平台输出工程（保护平台 SDK、签名与渠道配置不被覆盖） |
 | `Tools/` | 工具与验证 | `DotNet/`（Roslyn 4.3 Codegen / 纯 `.NET` 桥接工程 `HCGF.Kernel`·`HCGF.Contracts.CompileVerify`·`HCGF.Runtime.PureVerify` / 链接单一源码的 ToolingCore / CLI / BaselineGate / Tests，全部零 NuGet 离线可编）、`Templates/ConfigSource/{JSON,Luban}/`（建项模板与内置 `Luban.dll`）、`Verification/`（多品类轻量消费者 + 场景 D 外部包夹具）、`Scripts/` |
 | `Docs/` | 治理真相源 | `ADR/`、`RFC/`、`baselines/`、RTM 需求追溯矩阵与参考迁移矩阵 |
@@ -25,10 +25,10 @@
 | 分组 | UPM 包名 | 内部结构与 `.asmdef` 原则 | 安装策略 |
 |---|---|---|---|
 | **核心框架（1 包）** | `Packages/com.hcgf.framework` | • `Kernel/`（`HCGF.Kernel`，纯 `.NET`，0 依赖）<br>• `Contracts/`（`HCGF.Contracts`，15 个单域 `*Contracts.cs` 平铺，零引擎/零 DI）<br>• `Runtime/`（`HCGF.Runtime`，极简必装运行底座）<br>• `Modules/{UI,Audio,Feedback,Config,Network,Platform,Analytics,Debug}/`（全部 **`autoReferenced: false`**）<br>• `Tools/{Analyzers,ToolingCore,Editor}/`（单一纯 C# 源码供 Editor 与 CLI 共用）<br>• `Tests/{Editor,PlayMode}/` | 所有游戏必装（仅 ~12 个精炼 `.asmdef`，零外部重 SDK 依赖） |
-| **可选领域包（3 包）** | `Packages/com.hcgf.commerce` | `Runtime/{Consent,Clock,Opportunities,Ads,Purchases,Entitlements,Cloud,Network}/`（全部 **`autoReferenced: false`**） | 纯离线原型不安装（0 编译、0 `.csproj`、0 包体负担）；进入 IAA/Hybrid 按需安装 |
-| | `Packages/com.hcgf.kits.liveops` | `{Rules,Economy,CheckIn,Quest,Offer,BattlePass,LimitedEvent}/`（全纯 C# `noEngineReferences: true`、各自独立 **`autoReferenced: false`**、Kit 间 0 编译互依） | 需要经济或运营活动时按需安装与勾选 |
-| | `Packages/com.hcgf.kits.gameplay` | `{UtilityAI,Rewind}/`（全纯 C# 零 GC、`noEngineReferences: true`、**`autoReferenced: false`**；后续新玩法库须经两品类复证后按需新增） | 需要通用玩法算法库时按需安装 |
-| **平台/SDK 适配器（4 包）** | `Packages/com.hcgf.adapter.native`<br>`Packages/com.hcgf.adapter.wechat`<br>`Packages/com.hcgf.adapter.douyin`<br>`Packages/com.hcgf.adapter.yooasset` | 独立隔离重型平台 SDK 与资源热更后端 | 按目标发行平台与资源方案安装 |
+| **可选领域包（3 包）** | `Packages/com.hcgf.commerce` | `Runtime/{Ads,Cloud,Network,Opportunities,Purchases,Simulation}/` + `CommerceModules.cs`（全部 **`autoReferenced: false`**） | 纯离线原型不安装（0 编译、0 `.csproj`、0 包体负担）；进入 IAA/Hybrid 按需安装 |
+| | `Packages/com.hcgf.kits.liveops` | `{Economy,CheckIn,Quest,Offer,BattlePass,LimitedEvent,Achievement,Season,Mail,Leaderboard,Energy}/`（全纯 C# `noEngineReferences: true`、各自独立 **`autoReferenced: false`**、Kit 间 0 编译互依；通用时间/安全数学沉淀于 `HCGF.Kernel`） | 需要经济或运营活动时按需安装与勾选 |
+| | `Packages/com.hcgf.kits.gameplay` | `{UtilityAI,Rewind,Grid,Simulation,Timeline,SpatialQuery,SpawnSystem,Attributes}/`（全纯 C# 零 GC、`noEngineReferences: true`、**`autoReferenced: false`**） | 需要通用玩法算法库时按需安装 |
+| **平台/SDK 适配器（4 包）** | `Packages/com.hcgf.adapter.native`<br>`Packages/com.hcgf.adapter.wechat`<br>`Packages/com.hcgf.adapter.douyin`<br>`Packages/com.hcgf.adapter.yooasset` | 纯 C# Core + 可选条件编译 `Runtime/Bridge/` 直连官方 SDK（微信 `WeChatWASM` / 抖音 `TTSDK` / `YooAsset`，零 `.jslib`） | 按目标发行平台与资源方案安装 |
 
 ---
 

@@ -2,10 +2,13 @@ package store
 
 import (
 	"database/sql"
+	"io/fs"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/hcgf/hcgf-bff/migrations"
 	_ "modernc.org/sqlite"
 )
 
@@ -42,68 +45,52 @@ func (s *SQLiteStore) SetReceiptVerifier(verifier ReceiptVerifier) {
 }
 
 func initSQLiteSchema(db *sql.DB) error {
-	stmts := []string{
+	pragmas := []string{
 		`PRAGMA busy_timeout=5000;`,
 		`PRAGMA journal_mode=WAL;`,
-		`CREATE TABLE IF NOT EXISTS sessions (
-			token TEXT PRIMARY KEY,
-			scope_id TEXT NOT NULL,
-			created_at_ms INTEGER NOT NULL
-		);`,
-		`CREATE TABLE IF NOT EXISTS cloud_saves (
-			scope_id TEXT PRIMARY KEY,
-			version INTEGER NOT NULL,
-			payload_base64 TEXT NOT NULL,
-			updated_at_ms INTEGER NOT NULL
-		);`,
-		`CREATE TABLE IF NOT EXISTS guest_migrations (
-			migration_id TEXT PRIMARY KEY,
-			from_scope TEXT NOT NULL,
-			to_scope TEXT NOT NULL,
-			created_at_ms INTEGER NOT NULL
-		);`,
-		`CREATE TABLE IF NOT EXISTS migrated_guests (
-			from_scope TEXT PRIMARY KEY,
-			to_scope TEXT NOT NULL,
-			migrated_at_ms INTEGER NOT NULL
-		);`,
-		`CREATE TABLE IF NOT EXISTS iap_orders (
-			order_id TEXT PRIMARY KEY,
-			client_order_id TEXT NOT NULL DEFAULT '',
-			scope_id TEXT NOT NULL,
-			product_id TEXT NOT NULL,
-			store_id TEXT NOT NULL,
-			protocol_family TEXT NOT NULL,
-			receipt_token TEXT NOT NULL DEFAULT '',
-			status TEXT NOT NULL,
-			entitlement_id TEXT NOT NULL DEFAULT '',
-			grant_item_id TEXT NOT NULL DEFAULT '',
-			grant_amount INTEGER NOT NULL DEFAULT 0,
-			price_usd REAL NOT NULL DEFAULT 0,
-			currency TEXT NOT NULL DEFAULT 'USD',
-			updated_at_ms INTEGER NOT NULL
-		);`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_iap_receipt ON iap_orders(store_id, receipt_token) WHERE receipt_token != '';`,
-		`CREATE TABLE IF NOT EXISTS entitlements (
-			scope_id TEXT NOT NULL,
-			entitlement_id TEXT NOT NULL,
-			PRIMARY KEY (scope_id, entitlement_id)
-		);`,
-		`CREATE TABLE IF NOT EXISTS wallets (
-			scope_id TEXT NOT NULL,
-			item_id TEXT NOT NULL,
-			balance INTEGER NOT NULL DEFAULT 0,
-			PRIMARY KEY (scope_id, item_id)
-		);`,
-		`CREATE TABLE IF NOT EXISTS revocations (
-			revocation_id TEXT PRIMARY KEY,
-			scope_id TEXT NOT NULL,
-			order_id TEXT NOT NULL,
-			created_at_ms INTEGER NOT NULL
+		`CREATE TABLE IF NOT EXISTS schema_migrations (
+			version TEXT PRIMARY KEY,
+			applied_at_ms INTEGER NOT NULL
 		);`,
 	}
-	for _, stmt := range stmts {
+	for _, stmt := range pragmas {
 		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+
+	entries, err := fs.Glob(migrations.Files, "*.sql")
+	if err != nil {
+		return err
+	}
+	sort.Strings(entries)
+
+	for _, name := range entries {
+		var alreadyApplied int
+		if err := db.QueryRow(`SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, name).Scan(&alreadyApplied); err != nil {
+			return err
+		}
+		if alreadyApplied > 0 {
+			continue
+		}
+
+		raw, err := fs.ReadFile(migrations.Files, name)
+		if err != nil {
+			return err
+		}
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(string(raw)); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at_ms) VALUES (?, ?)`, name, time.Now().UnixMilli()); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
 			return err
 		}
 	}

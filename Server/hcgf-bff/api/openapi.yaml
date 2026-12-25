@@ -1,0 +1,531 @@
+openapi: 3.0.3
+info:
+  title: HCGF Commercial BFF API
+  version: 1.0.0
+  description: >
+    Standard open-source hybrid-casual game BFF (Go + Gin + SQLite) covering session issuance,
+    CAS cloud save synchronization, same-platform guest account migration, server-side wallet queries,
+    Dual-Protocol IAP (Family A ReceiptPull & Family B OrderPrecreatePushPoll), and idempotent refund revocations.
+servers:
+  - url: http://localhost:8080
+    description: Local development BFF
+tags:
+  - name: Health
+  - name: Auth
+  - name: CloudSave
+  - name: Account
+  - name: Wallet
+  - name: IAP
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Service liveness check
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: hcgf-bff
+
+  /v1/auth/session:
+    post:
+      tags: [Auth]
+      summary: Exchange platform credential for a 24h Bearer session token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scopeId]
+              properties:
+                scopeId:
+                  type: string
+                  example: orbit__android__p1
+                credential:
+                  type: string
+                  description: Platform auth credential (WeChat code, Apple/Google ID token, etc.)
+      responses:
+        "200":
+          description: Session token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, scopeId]
+                properties:
+                  token:
+                    type: string
+                  scopeId:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "501":
+          description: Production mode requires configured IdentityVerifier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/save:
+    get:
+      tags: [CloudSave]
+      summary: Fetch current player cloud save document
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current cloud save record (version=0 if none exists yet)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudSaveRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [CloudSave]
+      summary: Compare-and-swap (CAS) cloud save upload
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutSaveRequest"
+      responses:
+        "200":
+          description: Save updated with incremented version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudSaveRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: CAS version conflict; returns authoritative remote record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, remote]
+                properties:
+                  error:
+                    type: string
+                    example: version_conflict
+                  remote:
+                    $ref: "#/components/schemas/CloudSaveRecord"
+    post:
+      tags: [CloudSave]
+      summary: Compare-and-swap (CAS) cloud save upload (POST alias for MiniGame HTTP compatibility)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutSaveRequest"
+      responses:
+        "200":
+          description: Save updated with incremented version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudSaveRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: CAS version conflict; returns authoritative remote record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, remote]
+                properties:
+                  error:
+                    type: string
+                    example: version_conflict
+                  remote:
+                    $ref: "#/components/schemas/CloudSaveRecord"
+
+  /v1/wallet/{itemId}:
+    get:
+      tags: [Wallet]
+      summary: Query authoritative server wallet balance for an item
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Wallet balance
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopeId, itemId, balance]
+                properties:
+                  scopeId:
+                    type: string
+                  itemId:
+                    type: string
+                  balance:
+                    type: integer
+                    format: int64
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/account/migrate-guest:
+    post:
+      tags: [Account]
+      summary: Idempotent same-platform guest account migration (cross-platform forbidden)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromGuestScopeId, migrationId]
+              properties:
+                fromGuestScopeId:
+                  type: string
+                migrationId:
+                  type: string
+      responses:
+        "200":
+          description: Guest data, entitlements, wallet, and orders migrated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, migrationId]
+                properties:
+                  status:
+                    type: string
+                    example: migrated
+                  migrationId:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Cross-platform migration forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Guest already migrated to a different destination account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/iap/verify-receipt:
+    post:
+      tags: [IAP]
+      summary: Protocol Family A (ReceiptPull) store receipt verification and fulfillment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [storeId, productId, receiptToken]
+              properties:
+                storeId:
+                  type: string
+                  example: apple
+                clientOrderId:
+                  type: string
+                productId:
+                  type: string
+                  example: no_ads_pack
+                receiptToken:
+                  type: string
+      responses:
+        "200":
+          description: Verified order record (idempotent for same owner)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Store receipt verification failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Receipt already redeemed by a different account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/iap/precreate:
+    post:
+      tags: [IAP]
+      summary: Protocol Family B (OrderPrecreatePushPoll) order pre-creation for WeChat Midas / Douyin
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [storeId, productId]
+              properties:
+                storeId:
+                  type: string
+                  example: wechat_midas
+                productId:
+                  type: string
+                  example: starter_pack
+      responses:
+        "200":
+          description: Pending order created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/iap/webhook/push:
+    post:
+      tags: [IAP]
+      summary: Protocol Family B server-to-server payment confirmation webhook
+      security:
+        - webhookSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId]
+              properties:
+                orderId:
+                  type: string
+      responses:
+        "200":
+          description: Order confirmed as PAID and server grants applied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Missing or invalid webhook secret (fail-closed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/iap/orders/{orderId}:
+    get:
+      tags: [IAP]
+      summary: Poll order status (owner-fenced)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Order record owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/iap/refund:
+    post:
+      tags: [IAP]
+      summary: Server-to-server idempotent refund revocation and paid balance clawback
+      security:
+        - webhookSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId, revocationId]
+              properties:
+                scopeId:
+                  type: string
+                orderId:
+                  type: string
+                revocationId:
+                  type: string
+      responses:
+        "200":
+          description: Refund processed idempotently
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, newlyRevoked]
+                properties:
+                  status:
+                    type: string
+                    example: refunded
+                  newlyRevoked:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Missing or invalid webhook secret (fail-closed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    webhookSecret:
+      type: apiKey
+      in: header
+      name: X-Webhook-Secret
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    PutSaveRequest:
+      type: object
+      required: [expectedVersion, payloadBase64]
+      properties:
+        expectedVersion:
+          type: integer
+          format: int64
+        payloadBase64:
+          type: string
+    CloudSaveRecord:
+      type: object
+      required: [scopeId, version, payloadBase64, updatedAtMs]
+      properties:
+        scopeId:
+          type: string
+        version:
+          type: integer
+          format: int64
+        payloadBase64:
+          type: string
+        updatedAtMs:
+          type: integer
+          format: int64
+    OrderRecord:
+      type: object
+      required: [orderId, scopeId, productId, storeId, protocolFamily, status, updatedAtMs]
+      properties:
+        orderId:
+          type: string
+        clientOrderId:
+          type: string
+        scopeId:
+          type: string
+        productId:
+          type: string
+        storeId:
+          type: string
+        protocolFamily:
+          type: string
+          enum: [ReceiptPull, OrderPrecreatePushPoll]
+        receiptToken:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, PAID, REFUNDED, CANCELLED]
+        entitlementId:
+          type: string
+        grantItemId:
+          type: string
+        grantAmount:
+          type: integer
+          format: int64
+        priceUsd:
+          type: number
+          format: double
+        currency:
+          type: string
+        updatedAtMs:
+          type: integer
+          format: int64
+
+  responses:
+    BadRequest:
+      description: Malformed request body or invalid argument
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing, invalid, or expired Bearer session token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Requested resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
