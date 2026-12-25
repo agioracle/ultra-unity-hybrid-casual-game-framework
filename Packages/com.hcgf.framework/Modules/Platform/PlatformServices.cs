@@ -1,8 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Feedback;
@@ -44,180 +40,105 @@ namespace HCGF.Platform
     }
 
     /// <summary>
-    /// Real WebGL P/Invoke bridge over HcgfSyncStorage.jslib (hostKind 0 = wx, 1 = tt) with
-    /// deterministic WASM heap cleanup via HcgfFree and strict JSON status parsing.
-    /// Never coerces HostError (-2) into NotFound (1) or Ok (0).
+    /// Pure-C# delegate bridge for MiniGame official SDK synchronous KV storage APIs
+    /// (e.g. WeChatWASM.WX.Storage*Sync, TTSDK.TT.PlayerPrefs.*).
+    /// Zero custom .jslib / P/Invoke; never coerces host exceptions into NotFound or Ok.
     /// </summary>
-    public class JslibSyncStorageBridge : ISyncStorageBridge
+    public class DelegateSyncStorageBridge : ISyncStorageBridge
     {
-        private readonly int _hostKind;
-        private readonly Func<int, int, string, string, string> _invoker;
+        private readonly Func<string, bool> _hasKey;
+        private readonly Func<string, string> _getString;
+        private readonly Action<string, string> _setString;
+        private readonly Action<string> _deleteKey;
+        private readonly Func<long?> _getRemainingBytes;
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-        [DllImport("__Internal")]
-        private static extern IntPtr HcgfStorageCall(int hostKind, int operation, string key, string value);
-
-        [DllImport("__Internal")]
-        private static extern void HcgfFree(IntPtr ptr);
-#endif
-
-        public JslibSyncStorageBridge(int hostKind, Func<int, int, string, string, string> customInvoker = null)
+        public DelegateSyncStorageBridge(
+            Func<string, bool> hasKey = null,
+            Func<string, string> getString = null,
+            Action<string, string> setString = null,
+            Action<string> deleteKey = null,
+            Func<long?> getRemainingBytes = null)
         {
-            _hostKind = hostKind;
-            _invoker = customInvoker;
+            _hasKey = hasKey;
+            _getString = getString;
+            _setString = setString;
+            _deleteKey = deleteKey;
+            _getRemainingBytes = getRemainingBytes;
         }
 
         public SyncStorageResult GetString(string key)
-            => ParseJslibJson(InvokeJslib(0, key ?? string.Empty, string.Empty));
-
-        public SyncStorageStatus SetString(string key, string value)
-            => ParseJslibJson(InvokeJslib(1, key ?? string.Empty, value ?? string.Empty)).Status;
-
-        public SyncStorageStatus Remove(string key)
-            => ParseJslibJson(InvokeJslib(2, key ?? string.Empty, string.Empty)).Status;
-
-        public long? GetRemainingBytes()
         {
-            var res = ParseJslibJson(InvokeJslib(5, string.Empty, string.Empty));
-            if (res.Status != SyncStorageStatus.Ok || string.IsNullOrEmpty(res.Value)) return null;
-            return long.TryParse(res.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bytes) ? bytes : (long?)null;
-        }
-
-        public static SyncStorageResult ParseJslibJson(string json)
-        {
-            if (string.IsNullOrWhiteSpace(json))
+            if (_getString == null)
                 return new SyncStorageResult(SyncStorageStatus.Unsupported);
 
-            if (!TryReadIntField(json, "status", out var code))
-                return new SyncStorageResult(SyncStorageStatus.HostError);
-
-            var status = code == 0 ? SyncStorageStatus.Ok
-                : code == 1 ? SyncStorageStatus.NotFound
-                : code == -1 ? SyncStorageStatus.Unsupported
-                : SyncStorageStatus.HostError;
-
-            if (status != SyncStorageStatus.Ok)
-                return new SyncStorageResult(status);
-
-            return TryReadStringField(json, "value", out var val)
-                ? new SyncStorageResult(SyncStorageStatus.Ok, val)
-                : new SyncStorageResult(SyncStorageStatus.Ok, null);
-        }
-
-        private static int FindJsonFieldValueStart(string json, string fieldName)
-        {
-            var needle = "\"" + fieldName + "\"";
-            var idx = json.IndexOf(needle, StringComparison.Ordinal);
-            while (idx >= 0)
-            {
-                var p = idx + needle.Length;
-                while (p < json.Length && char.IsWhiteSpace(json[p])) p++;
-                if (p < json.Length && json[p] == ':')
-                {
-                    p++;
-                    while (p < json.Length && char.IsWhiteSpace(json[p])) p++;
-                    return p;
-                }
-                idx = json.IndexOf(needle, idx + needle.Length, StringComparison.Ordinal);
-            }
-            return -1;
-        }
-
-        private static bool TryReadIntField(string json, string fieldName, out int value)
-        {
-            value = 0;
-            var p = FindJsonFieldValueStart(json, fieldName);
-            if (p < 0 || p >= json.Length) return false;
-            var start = p;
-            if (json[p] == '-') p++;
-            var digitsStart = p;
-            while (p < json.Length && json[p] >= '0' && json[p] <= '9') p++;
-            if (p == digitsStart) return false;
-            return int.TryParse(json.Substring(start, p - start), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
-        }
-
-        private static bool TryReadStringField(string json, string fieldName, out string value)
-        {
-            value = null;
-            var p = FindJsonFieldValueStart(json, fieldName);
-            if (p < 0 || p >= json.Length || json[p] != '"') return false;
-            p++;
-            var sb = new StringBuilder();
-            while (p < json.Length)
-            {
-                var c = json[p++];
-                if (c == '"')
-                {
-                    value = sb.ToString();
-                    return true;
-                }
-                if (c == '\\' && p < json.Length)
-                {
-                    var next = json[p++];
-                    switch (next)
-                    {
-                        case '"': sb.Append('"'); break;
-                        case '\\': sb.Append('\\'); break;
-                        case '/': sb.Append('/'); break;
-                        case 'b': sb.Append('\b'); break;
-                        case 'f': sb.Append('\f'); break;
-                        case 'n': sb.Append('\n'); break;
-                        case 'r': sb.Append('\r'); break;
-                        case 't': sb.Append('\t'); break;
-                        case 'u':
-                            if (p + 4 <= json.Length &&
-                                ushort.TryParse(json.Substring(p, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
-                            {
-                                sb.Append((char)code);
-                                p += 4;
-                            }
-                            break;
-                        default: sb.Append(next); break;
-                    }
-                }
-                else sb.Append(c);
-            }
-            return false;
-        }
-
-        private string InvokeJslib(int operation, string key, string value)
-        {
-            if (_invoker != null)
-                return _invoker(_hostKind, operation, key, value);
-#if UNITY_WEBGL && !UNITY_EDITOR
-            var ptr = IntPtr.Zero;
+            var k = key ?? string.Empty;
             try
             {
-                ptr = HcgfStorageCall(_hostKind, operation, key, value);
-                return ReadUtf8NullTerminated(ptr);
+                if (_hasKey != null && !_hasKey(k))
+                    return new SyncStorageResult(SyncStorageStatus.NotFound);
+
+                var val = _getString(k);
+                if (val == null)
+                    return new SyncStorageResult(SyncStorageStatus.NotFound);
+
+                return new SyncStorageResult(SyncStorageStatus.Ok, val);
             }
             catch
             {
-                return "{\"status\":-2}";
+                return new SyncStorageResult(SyncStorageStatus.HostError);
             }
-            finally
-            {
-                if (ptr != IntPtr.Zero) HcgfFree(ptr);
-            }
-#else
-            return "{\"status\":-1}";
-#endif
         }
 
-        private static string ReadUtf8NullTerminated(IntPtr ptr)
+        public SyncStorageStatus SetString(string key, string value)
         {
-            if (ptr == IntPtr.Zero) return null;
-            var len = 0;
-            while (Marshal.ReadByte(ptr, len) != 0) len++;
-            if (len == 0) return string.Empty;
-            var buf = new byte[len];
-            Marshal.Copy(ptr, buf, 0, len);
-            return Encoding.UTF8.GetString(buf);
+            if (_setString == null)
+                return SyncStorageStatus.Unsupported;
+
+            try
+            {
+                _setString(key ?? string.Empty, value ?? string.Empty);
+                return SyncStorageStatus.Ok;
+            }
+            catch
+            {
+                return SyncStorageStatus.HostError;
+            }
+        }
+
+        public SyncStorageStatus Remove(string key)
+        {
+            if (_deleteKey == null)
+                return SyncStorageStatus.Unsupported;
+
+            try
+            {
+                _deleteKey(key ?? string.Empty);
+                return SyncStorageStatus.Ok;
+            }
+            catch
+            {
+                return SyncStorageStatus.HostError;
+            }
+        }
+
+        public long? GetRemainingBytes()
+        {
+            if (_getRemainingBytes == null)
+                return null;
+
+            try
+            {
+                return _getRemainingBytes();
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 
     /// <summary>
-    /// Bridges MiniGame synchronous key-value storage (wx/tt via HcgfSyncStorage.jslib) cleanly into
+    /// Bridges MiniGame official SDK synchronous key-value storage (WeChatWASM.WX / TTSDK.TT) cleanly into
     /// HCGF's 4-bucket dual-slot A/B CRC32 ISaveBucketStore without single-JSON overwrite risk.
     /// </summary>
     public sealed class MiniGameSyncBucketStore : ISaveBucketStore

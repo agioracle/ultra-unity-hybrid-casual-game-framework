@@ -8,7 +8,7 @@
   "iapProtocolFamily": "OrderPrecreatePushPoll",
   "requiresPrivacyConsent": true,
   "supportedCapabilities": ["ByteGameIap", "RewardedAd", "InterstitialAd", "BannerAd", "CloudSave", "Share", "SidebarReward"],
-  "sdkRequirements": ["ByteGameSDK", "DouyinOrderBFF"],
+  "sdkRequirements": ["TTSDK >= 6.0.0 (com.bytedance.ttsdk / ByteGame)", "DouyinOrderBFF"],
   "buildSettings": { "scriptingBackend": "IL2CPP_WASM", "stripEngineCode": true, "compression": "Brotli" },
   "releaseValidators": ["NoDevSimProviders", "StorageUnder10Mb", "MainPkgUnder4Mb"],
   "protectedPlatformFiles": [

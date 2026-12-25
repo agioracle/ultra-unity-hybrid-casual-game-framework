@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HCGF.Adapter.Douyin;
@@ -7,6 +8,7 @@ using HCGF.Adapter.WeChat;
 using HCGF.Contracts.Commerce;
 using HCGF.Contracts.Platform;
 using HCGF.Debug;
+using HCGF.Platform;
 using HCGF.Tooling.Core;
 using HCGF.Tooling.Core.Doctor;
 using HCGF.Tooling.Core.Modules;
@@ -72,6 +74,7 @@ namespace HCGF.M5StudioPlatform.Tests
             var nativeIap = new NativeReceiptPullPurchaseChannel("apple");
             Assert(!nativeUnbridged.IsMiniGame && nativeIap.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull, "Native adapter mismatch");
 
+            // WeChat MiniGame core adapters (direct official WeChatWASM C# bridge delegates, zero .jslib)
             var wxUnbridged = new WeChatPlatformService();
             Assert(!wxUnbridged.LoginAsync().GetAwaiter().GetResult().Succeeded, "Unbridged WeChatPlatformService must fail honestly (NotReady)");
             var wxIosIap = new WeChatMidasPurchaseChannel(isIosMiniGame: true);
@@ -80,15 +83,68 @@ namespace HCGF.M5StudioPlatform.Tests
             Assert(wxIosIap.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll && wxIosIap.PaymentCapability == StorePaymentCapability.CustomerServiceRedirect, "WeChat iOS capability mismatch");
             Assert(wxAndIap.PaymentCapability == StorePaymentCapability.DirectIap, "WeChat Android capability mismatch");
 
+            var wxCfg = new WeChatAdapterConfig { RewardedAdUnitId = "wx_rv_default", MidasOfferId = "offer_1" };
+            wxCfg.PlacementAdUnitOverrides["revive"] = "wx_rv_revive";
+            wxCfg.SkuBuyQuantities["pack_60"] = 60;
+            Assert(wxCfg.ResolveAdUnitId("revive", wxCfg.RewardedAdUnitId) == "wx_rv_revive" && wxCfg.ResolveBuyQuantity("pack_60") == 60, "WeChatAdapterConfig resolution failed");
+
+            var wxKv = new Dictionary<string, string>(StringComparer.Ordinal);
+            var wxStore = new MiniGameSyncBucketStore(new WeChatStorageBridge(
+                hasKey: k => wxKv.ContainsKey(k),
+                getString: k => wxKv[k],
+                setString: (k, v) => wxKv[k] = v,
+                deleteKey: k => wxKv.Remove(k),
+                getRemainingBytes: () => 5120L));
+            Assert(wxStore.WriteSlotBytes("u1", HCGF.Contracts.Save.SaveBucket.Prefs, 0, new byte[] { 1, 2, 3 }) == HCGF.Contracts.Save.BucketWriteOutcome.Succeeded, "WeChatStorageBridge write failed");
+            Assert(wxStore.ReadSlotBytes("u1", HCGF.Contracts.Save.SaveBucket.Prefs, 0)?.Length == 3 && wxStore.GetRemainingCapacityBytes() == 5120L, "WeChatStorageBridge read/quota failed");
+
+            var wxVibrated = HCGF.Contracts.Feedback.HapticIntensity.None;
+            var wxHaptics = new WeChatHapticsService(i => wxVibrated = i);
+            wxHaptics.Play(HCGF.Contracts.Feedback.HapticIntensity.Medium);
+            Assert(wxVibrated == HCGF.Contracts.Feedback.HapticIntensity.Medium, "WeChatHapticsService bridge failed");
+
+            var wxBannerVisible = false;
+            var wxAds = new WeChatAdMediationProvider(
+                rewardedBridge: (p, op, ct) => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed($"wx_rv:{p}")),
+                interstitialBridge: (p, ct) => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed($"wx_int:{p}")),
+                showBannerBridge: _ => { wxBannerVisible = true; return true; },
+                hideBannerBridge: () => wxBannerVisible = false);
+            Assert(wxAds.CheckReadiness().IsReady && wxAds.ShowBanner("hud") && wxBannerVisible, "WeChatAdMediationProvider banner show failed");
+            wxAds.HideBanner();
+            Assert(!wxBannerVisible && wxAds.ShowRewardedAsync("revive", HCGF.Kernel.Identity.OperationId.Parse("op_wx_rv_1")).GetAwaiter().GetResult().Succeeded, "WeChatAdMediationProvider rewarded/hide failed");
+
+            // Douyin MiniGame core adapters (direct official TTSDK C# bridge delegates, zero .jslib)
             var tt = new DouyinPlatformService();
-            var rec = new DouyinGameRecorderService(_ => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed("tt_video")));
+            var recStarted = false;
+            var recStopped = false;
+            var rec = new DouyinGameRecorderService(
+                shareBridge: _ => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed("tt_video")),
+                startBridge: () => recStarted = true,
+                stopBridge: () => recStopped = true);
             var side = new DouyinSidebarService(_ => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed("tt_sidebar"))) { EnteredFromSidebar = true };
             var ttIap = new DouyinPurchaseChannel();
             Assert(tt.IsMiniGame && rec.IsSupported && side.IsSupported && ttIap.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll, "Douyin adapter mismatch");
             rec.StartRecording();
-            Assert(rec.IsRecording, "Douyin recorder start failed");
+            Assert(rec.IsRecording && recStarted, "Douyin recorder start failed");
             rec.StopRecording();
-            Assert(!rec.IsRecording && side.CheckEnteredFromSidebarAsync().GetAwaiter().GetResult(), "Douyin sidebar/recorder failed");
+            Assert(!rec.IsRecording && recStopped && side.CheckEnteredFromSidebarAsync().GetAwaiter().GetResult(), "Douyin sidebar/recorder failed");
+
+            var ttCfg = new DouyinAdapterConfig { RewardedAdUnitId = "tt_rv_default", ZoneId = "1" };
+            ttCfg.SkuBuyQuantities["pack_120"] = 120;
+            Assert(ttCfg.ResolveAdUnitId("other", ttCfg.RewardedAdUnitId) == "tt_rv_default" && ttCfg.ResolveBuyQuantity("pack_120") == 120, "DouyinAdapterConfig resolution failed");
+
+            var ttKv = new Dictionary<string, string>(StringComparer.Ordinal);
+            var ttStore = new MiniGameSyncBucketStore(new DouyinStorageBridge(
+                hasKey: k => ttKv.ContainsKey(k),
+                getString: k => ttKv[k],
+                setString: (k, v) => ttKv[k] = v,
+                deleteKey: k => ttKv.Remove(k)));
+            Assert(ttStore.WriteSlotBytes("u2", HCGF.Contracts.Save.SaveBucket.HotProgress, 1, new byte[] { 9, 8 }) == HCGF.Contracts.Save.BucketWriteOutcome.Succeeded, "DouyinStorageBridge write failed");
+            Assert(ttStore.ReadSlotBytes("u2", HCGF.Contracts.Save.SaveBucket.HotProgress, 1)?.Length == 2, "DouyinStorageBridge read failed");
+
+            var ttAds = new DouyinAdMediationProvider(
+                rewardedBridge: (p, op, ct) => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed($"tt_rv:{p}")));
+            Assert(ttAds.CheckReadiness().IsReady && ttAds.ShowRewardedAsync("bonus", HCGF.Kernel.Identity.OperationId.Parse("op_tt_rv_1")).GetAwaiter().GetResult().Succeeded, "DouyinAdMediationProvider failed");
         }
 
         private static void Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles()

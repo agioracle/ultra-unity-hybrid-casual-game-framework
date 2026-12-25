@@ -12,8 +12,8 @@
    - `GMDebugOverlay`（游戏内轻量 FPS/MB 浮窗 + 命令执行 + 低内存触发，严格由 `UNITY_EDITOR || DEVELOPMENT_BUILD` 隔离）。
 2. **三端独立平台适配包 (`com.hcgf.adapter.{native,wechat,douyin}`, 均 `autoReferenced: false`)**：
    - `Native`: Android/iOS 平台服务与 Family A (`ReceiptPull`) 渠道适配器。
-   - `WeChat`: 微信小游戏 `WeChatPlatformService`、`HcgfSyncStorage.jslib` (hostKind=0) 四桶 A/B 桥、米大师 Family B 支付通道。
-   - `Douyin`: 抖音小游戏 `DouyinPlatformService`、`HcgfSyncStorage.jslib` (hostKind=1) 桥、录屏 (`IGameRecorderService`)、侧边栏 (`ISidebarService`) 与 Family B 支付通道。
+   - `WeChat`: 微信小游戏纯 C# 核心适配器 + 条件编译 `HCGF.Adapter.WeChat.Bridge`（`versionDefines` 自动探测 `com.qq.weixin.minigame`，直调 `WeChatWASM.WX.*` C# API 覆盖平台/同步存储/震动/激励插屏Banner广告/米大师 Family B 支付，零 `.jslib`）。
+   - `Douyin`: 抖音小游戏纯 C# 核心适配器 + 条件编译 `HCGF.Adapter.Douyin.Bridge`（`defineConstraints: HCGF_HAS_DOUYIN_SDK`，直调 `TTSDK.TT.*` C# API 覆盖平台/`TT.PlayerPrefs` 同步存储/震动/广告/GamePay Family B 支付/录屏/侧边栏，零 `.jslib`）。
 3. **四端 Platform Profile 与 `TargetPlatforms/` 隔离同步 (`ToolingCore/Platforms`)**：
    - `Assets/Settings/Platforms/{Android,iOS,WeChatMiniGame,DouyinMiniGame}.profile.json` 明确能力、线程模型、存储/包体/内存预算与发布门禁。
    - `TargetPlatformSyncEngine` 同步主工程核心目录至隔离平台工程，同时严格保护平台专属 SDK 配置、签名密钥与 `minigame.json` / `game.json`。

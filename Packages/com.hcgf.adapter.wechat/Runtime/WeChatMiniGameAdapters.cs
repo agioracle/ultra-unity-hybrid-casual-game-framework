@@ -1,38 +1,99 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Commerce;
+using HCGF.Contracts.Feedback;
 using HCGF.Contracts.Lifecycle;
-using HCGF.Contracts.Modules;
 using HCGF.Contracts.Platform;
-using HCGF.Contracts.Save;
 using HCGF.Contracts.UI;
+using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Platform;
 
-[assembly: HcgfProviderAssembly]
-
 namespace HCGF.Adapter.WeChat
 {
+    /// <summary>
+    /// Configuration for WeChat MiniGame official SDK (com.qq.weixin.minigame / WeChatWASM.WX) integration.
+    /// Registered via IModuleInstallContext settings or constructed directly in tests.
+    /// </summary>
+    public sealed class WeChatAdapterConfig
+    {
+        public string RewardedAdUnitId { get; set; } = string.Empty;
+        public string InterstitialAdUnitId { get; set; } = string.Empty;
+        public string BannerAdUnitId { get; set; } = string.Empty;
+        public int BannerRefreshIntervalsSec { get; set; } = 30;
+
+        public string MidasOfferId { get; set; } = string.Empty;
+        public string MidasZoneId { get; set; } = "1";
+        /// <summary>0 = production, 1 = sandbox (WeChat Midas virtual payment).</summary>
+        public int MidasEnv { get; set; } = 0;
+
+        public bool ForceIosCustomerServiceRedirect { get; set; }
+        public string CustomerServiceTitle { get; set; } = "Contact Customer Service";
+
+        public Dictionary<string, string> PlacementAdUnitOverrides { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public Dictionary<string, int> SkuBuyQuantities { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        public string ResolveAdUnitId(string placement, string fallbackUnitId)
+        {
+            if (!string.IsNullOrWhiteSpace(placement) &&
+                PlacementAdUnitOverrides != null &&
+                PlacementAdUnitOverrides.TryGetValue(placement, out var mapped) &&
+                !string.IsNullOrWhiteSpace(mapped))
+            {
+                return mapped;
+            }
+            return fallbackUnitId ?? string.Empty;
+        }
+
+        public int ResolveBuyQuantity(string storeSku)
+        {
+            if (!string.IsNullOrWhiteSpace(storeSku))
+            {
+                if (SkuBuyQuantities != null && SkuBuyQuantities.TryGetValue(storeSku, out var qty) && qty > 0)
+                    return qty;
+                if (int.TryParse(storeSku, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+                    return parsed;
+            }
+            return 1;
+        }
+    }
+
     public sealed class WeChatPlatformService : IPlatformService
     {
+        private readonly Func<CancellationToken, UniTask> _initBridge;
         private readonly Func<CancellationToken, UniTask<OperationResult<string>>> _loginBridge;
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult>> _shareBridge;
+        private readonly Func<SafeAreaRect> _safeAreaBridge;
+        private readonly Action _triggerGcBridge;
+        private readonly Action<int> _setFpsBridge;
 
         public PlatformKind Kind => PlatformKind.WeChatMiniGame;
         public bool IsMiniGame => true;
 
         public WeChatPlatformService(
             Func<CancellationToken, UniTask<OperationResult<string>>> loginBridge = null,
-            Func<string, string, CancellationToken, UniTask<OperationResult>> shareBridge = null)
+            Func<string, string, CancellationToken, UniTask<OperationResult>> shareBridge = null,
+            Func<CancellationToken, UniTask> initBridge = null,
+            Func<SafeAreaRect> safeAreaBridge = null,
+            Action triggerGcBridge = null,
+            Action<int> setFpsBridge = null)
         {
             _loginBridge = loginBridge;
             _shareBridge = shareBridge;
+            _initBridge = initBridge;
+            _safeAreaBridge = safeAreaBridge;
+            _triggerGcBridge = triggerGcBridge;
+            _setFpsBridge = setFpsBridge;
         }
 
-        public SafeAreaRect GetSafeArea() => new SafeAreaRect(0f, 0f, 750f, 1334f);
+        public SafeAreaRect GetSafeArea()
+            => _safeAreaBridge != null ? _safeAreaBridge() : new SafeAreaRect(0f, 0f, 750f, 1334f);
 
-        public UniTask InitializeAsync(CancellationToken ct = default) => UniTask.CompletedTask;
+        public UniTask InitializeAsync(CancellationToken ct = default)
+            => _initBridge != null ? _initBridge(ct) : UniTask.CompletedTask;
 
         public UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
             => _loginBridge != null
@@ -44,8 +105,92 @@ namespace HCGF.Adapter.WeChat
                 ? _shareBridge(title, imageUrl, ct)
                 : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
 
-        public void TriggerGC() => GC.Collect();
-        public void SetTargetFrameRate(int fps) { }
+        public void TriggerGC()
+        {
+            if (_triggerGcBridge != null) _triggerGcBridge();
+            else GC.Collect();
+        }
+
+        public void SetTargetFrameRate(int fps)
+            => _setFpsBridge?.Invoke(Math.Max(15, fps));
+    }
+
+    public sealed class WeChatHapticsService : IHapticsService
+    {
+        private readonly Action<HapticIntensity> _vibrateBridge;
+        public bool Enabled { get; set; } = true;
+
+        public WeChatHapticsService(Action<HapticIntensity> vibrateBridge = null)
+            => _vibrateBridge = vibrateBridge;
+
+        public void Play(HapticIntensity intensity)
+        {
+            if (!Enabled || intensity == HapticIntensity.None) return;
+            _vibrateBridge?.Invoke(intensity);
+        }
+    }
+
+    /// <summary>
+    /// Synchronous storage bridge backed by official WeChatWASM.WX.Storage*Sync C# APIs (zero custom .jslib).
+    /// </summary>
+    public sealed class WeChatStorageBridge : DelegateSyncStorageBridge
+    {
+        public WeChatStorageBridge(
+            Func<string, bool> hasKey = null,
+            Func<string, string> getString = null,
+            Action<string, string> setString = null,
+            Action<string> deleteKey = null,
+            Func<long?> getRemainingBytes = null)
+            : base(hasKey, getString, setString, deleteKey, getRemainingBytes)
+        {
+        }
+    }
+
+    /// <summary>WeChat MiniGame ad provider covering Rewarded Video, Interstitial, and Banner formats.</summary>
+    public sealed class WeChatAdMediationProvider : IAdMediationProvider, IBannerAdProvider
+    {
+        private readonly Func<string, OperationId, CancellationToken, UniTask<OperationResult>> _rewardedBridge;
+        private readonly Func<string, CancellationToken, UniTask<OperationResult>> _interstitialBridge;
+        private readonly Func<string, bool> _showBannerBridge;
+        private readonly Action _hideBannerBridge;
+
+        public event Action<AdRevenueInfo> RevenueObserved;
+
+        public WeChatAdMediationProvider(
+            Func<string, OperationId, CancellationToken, UniTask<OperationResult>> rewardedBridge = null,
+            Func<string, CancellationToken, UniTask<OperationResult>> interstitialBridge = null,
+            Func<string, bool> showBannerBridge = null,
+            Action hideBannerBridge = null)
+        {
+            _rewardedBridge = rewardedBridge;
+            _interstitialBridge = interstitialBridge;
+            _showBannerBridge = showBannerBridge;
+            _hideBannerBridge = hideBannerBridge;
+        }
+
+        public CapabilityReadiness CheckReadiness(string operation = null)
+            => (_rewardedBridge != null || _interstitialBridge != null || _showBannerBridge != null)
+                ? CapabilityReadiness.Ready()
+                : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+
+        public UniTask<OperationResult> ShowInterstitialAsync(string placement, CancellationToken ct = default)
+            => _interstitialBridge != null
+                ? _interstitialBridge(placement, ct)
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+
+        public UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, CancellationToken ct = default)
+            => _rewardedBridge != null
+                ? _rewardedBridge(placement, operationId, ct)
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+
+        public bool ShowBanner(string placement)
+            => _showBannerBridge != null && _showBannerBridge(placement);
+
+        public void HideBanner()
+            => _hideBannerBridge?.Invoke();
+
+        public void NotifyRevenueObserved(AdRevenueInfo info)
+            => RevenueObserved?.Invoke(info);
     }
 
     /// <summary>Protocol Family B (OrderPrecreatePushPoll) WeChat Midas payment channel.</summary>
@@ -84,26 +229,5 @@ namespace HCGF.Adapter.WeChat
                 : (_midasBridge != null
                     ? UniTask.FromResult(OperationResult.Completed(storeTransactionToken))
                     : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady)));
-    }
-
-    /// <summary>Calls HcgfSyncStorage.jslib (hostKind=0 for wx) on WebGL MiniGame with WASM heap cleanup.</summary>
-    public sealed class WeChatJslibStorageBridge : JslibSyncStorageBridge
-    {
-        public WeChatJslibStorageBridge(Func<int, int, string, string, string> customInvoker = null)
-            : base(hostKind: 0, customInvoker: customInvoker) { }
-    }
-
-    [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]
-    internal sealed class WeChatPlatformProviderInstaller : IHcgfProviderInstaller
-    {
-        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
-            => registrar.RegisterSingleton<WeChatPlatformService, IPlatformService>();
-    }
-
-    [HcgfProvider(Contract = typeof(ISaveBucketStore), Id = "hcgf.save.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]
-    internal sealed class WeChatSaveStoreProviderInstaller : IHcgfProviderInstaller
-    {
-        public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
-            => registrar.RegisterInstance<ISaveBucketStore>(new MiniGameSyncBucketStore(new WeChatJslibStorageBridge()));
     }
 }

@@ -1,0 +1,29 @@
+{
+  "name": "HCGF.Adapter.WeChat.Bridge",
+  "rootNamespace": "HCGF.Adapter.WeChat",
+  "references": [
+    "wx-runtime",
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Platform",
+    "HCGF.Adapter.WeChat",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "HCGF_HAS_WECHAT_SDK"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.qq.weixin.minigame",
+      "expression": "0.1.0",
+      "define": "HCGF_HAS_WECHAT_SDK"
+    }
+  ],
+  "noEngineReferences": false
+}

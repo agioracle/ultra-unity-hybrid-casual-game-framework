@@ -32,7 +32,7 @@
 |---|---|---:|:---:|
 | **L1 纯核与玩法规则** | `HCGF.Kernel.Tests` (11) + 全部 8 个 Gameplay Kit 零 GC 实测 (3) + 5 大品类独立 Consumer（`Merge`/`Idle`/`Runner`/`Puzzle`/`Action`）(1) | 15 | PASS |
 | **L2 核心服务与商业契约** | `HCGF.Runtime.Tests` (18) + `HCGF.M3Engine.Tests` (17) + `HCGF.M4Commerce.Tests` (13) + 全部 10 个 LiveOps Kit & 商业抗取消/防重发/权威模式/配置管线加固测试 (6) | 54 | PASS |
-| **L3 行为契约与多端适配** | `FileBucketStore`/`InMemoryBucketStore` 双实现契约、WebGL `HcgfSyncStorage.jslib` P/Invoke+`HcgfFree` 解析、Native（真 `Screen.safeArea`/`Application.targetFrameRate`）/WeChat/Douyin 适配、1:N 扇出隔离 | 已含 L2/M5 | PASS |
+| **L3 行为契约与多端适配** | `FileBucketStore`/`InMemoryBucketStore` 双实现契约、`DelegateSyncStorageBridge` 宿主机异常隔离、Native（真 `Screen.safeArea`/`Application.targetFrameRate`）/WeChat（官方 `WeChatWASM.WX` 桥）/Douyin（官方 `TTSDK.TT` 桥）零 `.jslib` 适配、1:N 扇出隔离 | 已含 L2/M5 | PASS |
 | **L4 编译期架构/零税/工具引擎** | `HCGF.Codegen.Tests` (23，含 DevSim Release `HCGF003/006` 拦截) + `HCGF.Tooling.Tests` (6) + `HCGF.M5StudioPlatform.Tests` (5) + ToolingCore 保留 profile/条件编译/升级回归 (1) + `BaselineGate` (0 违规, API breaking=0) + 10 维 Doctor (0 error / 0 warning) | 36+ | PASS |
 | **L5 Unity 真实引擎 EditMode + PlayMode** | `HCGF.Framework.EditorTests` (7) + `Game.Tests.PlayMode` (`StarterPlayTests` + 生成的 `GeneratedModuleChecksTests`) + `OrbitMergeFlagshipPlayTests`（通过真 VContainer `OrbitMergeFlagshipLifetimeScope` + Passive MVP `UIService` + `ConfigService` + `Grid2D` 启动的 13 能力闭环）+ 真实 `Boot.unity` 与 `OrbitMergeFlagship.unity` | 10 | PASS |
 | **L6 故障恢复与 Go+Gin+SQLite BFF 集成** | 双槽损坏自愈、`Indeterminate` 锁定恢复、两阶段崩溃收敛、关窗不取消商业交易、Ack 失败重试零重复验单/发放、Ch 18 多步故障剧本、`HttpBffClient` 协议闭环、Go Gin+SQLite BFF（含 `__`/`|` 双分隔符跨端拦截、24h 会话过期、恒定时间 Webhook 鉴权、服务端钱包入账与退款扣回、游客迁移墓碑化 + 订单转移） | 5 Go + 10 .NET | PASS |
@@ -61,6 +61,6 @@
 
 以下 4 类验证依赖外部商业二进制、真机环境或人工操作，**未在本地离线仓库内伪造通过**：
 1. **Excel / Luban 真实导表执行**：`ConfigPipelineEngine` 已完整实装单一源检测、`.NET 8/9` 运行时探针与 `Luban.dll` 编排调用，接入 Excel 方案时需团队放入与本机 `.NET` 匹配的 `Luban.dll` 二进制。
-2. **外部商业 SDK 真包接入**：`com.hcgf.adapter.{native,wechat,douyin}` 已提供完整协议族与能力边界（含真 `Screen.safeArea`、`Application.targetFrameRate`、`WeChatMidasPurchaseChannel`、`DouyinPurchaseChannel`、`JslibSyncStorageBridge`），接入正式 AppLovin MAX / Google Play Billing / Apple StoreKit 2 / 微信米大师 / 抖音小游戏 SDK 时需按渠道账号配置具体 SDK 包与签名。
+2. **外部商业 SDK 真包接入**：`com.hcgf.adapter.{native,wechat,douyin}` 已提供完整协议族、能力边界与官方 C# SDK 条件桥接（微信 `HCGF.Adapter.WeChat.Bridge` 直调 `WeChatWASM.WX.*`，抖音 `HCGF.Adapter.Douyin.Bridge` 直调 `TTSDK.TT.*`，零 `.jslib`），在目标工程安装官方 `com.qq.weixin.minigame` / `TTSDK >= 6.0.0` / AppLovin MAX / Google Play Billing / Apple StoreKit 2 并配置渠道账号与广告位 ID 即可直接编译生效。
 3. **L7 真机/小游戏平台实测**：仓库已内置四端增强 `PlatformProfile` 与 `TargetPlatforms/` 隔离同步校验；真机冷启动时间、微信/抖音小游戏真实包体体积、真机内存峰值与帧耗时需在目标设备与小游戏开发者工具中实测采数。
 4. **7 项新手任务真人计时验收**：自动化 CLI/Studio 流程实测均 `< 1s`；Ch 22.3 要求的"不了解源码的新人按文档完成 7 项任务并记录人工耗时"需由团队成员在真实 onboarding 环节计时记录。

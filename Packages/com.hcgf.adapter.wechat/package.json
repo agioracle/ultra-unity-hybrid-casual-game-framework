@@ -2,6 +2,6 @@
   "name": "com.hcgf.adapter.wechat",
   "version": "1.0.0",
   "displayName": "HCGF WeChat MiniGame Adapter",
-  "description": "Independent WeChat MiniGame adapter (Midas 2.0 Protocol B, 10MB quota dual-slot store bridge, iOS payment policy).",
+  "description": "Independent WeChat MiniGame adapter directly bridging official WeChatWASM.WX C# APIs (zero .jslib; platform, sync dual-slot storage, haptics, ads, Midas 2.0 Protocol B).",
   "unity": "2022.3"
 }

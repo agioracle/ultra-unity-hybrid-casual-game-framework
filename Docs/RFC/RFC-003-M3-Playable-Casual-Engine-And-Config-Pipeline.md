@@ -16,7 +16,7 @@
    - `UnityHttpService`（WebGL 安全 `UnityWebRequest` + `UniTask`、GET 退避重试、非幂等 POST 默认禁重试、支持可测 `IHttpTransport`）
 3. `Packages/com.hcgf.framework/Modules/Platform` (`HCGF.Platform.asmdef`, `autoReferenced: false`)：
    - `DefaultPlatformService` / `DefaultHapticsService` / `NullGameRecorderService` / `NullSidebarService`
-   - `Plugins/HcgfSyncStorage.jslib` + `MiniGameSyncBucketStore : ISaveBucketStore`（将小游戏同步存储接入四桶 A/B CRC32 体系，附带剩余配额查询）
+   - `DelegateSyncStorageBridge` + `MiniGameSyncBucketStore : ISaveBucketStore`（零自定义 `.jslib`，由微信/抖音官方 SDK C# 同步存储 API 直接驱动四桶 A/B CRC32 体系，附带剩余配额查询与宿主机异常隔离）
 4. `Packages/com.hcgf.framework/Modules/UI` (`HCGF.UI.asmdef`, `autoReferenced: false`)：
    - `ViewBase`（Canvas/CanvasGroup 显隐防重建）、`WindowPresenterBase<TView, TArgs>`（内置 `WindowScope`）、`UIService`（8 层管理 + `[HcgfWindow]` 元数据 + 返回键栈）、`RedDotService`（前缀树聚合）、`PopupQueueService`（优先级条件排队）、`UIRoot`/`SafeAreaFitter`/`InputBlocker`/`LocalizedTextView`/`FadeScaleTransition`
 5. `Packages/com.hcgf.framework/Modules/Audio` (`HCGF.Audio.asmdef`, `autoReferenced: false`)：

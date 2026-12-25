@@ -45,7 +45,7 @@ namespace HCGF.M3Engine.Tests
             Run(nameof(Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry), Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry);
             Run(nameof(Network_UnityHttpService_HonorsLiveSimulationFaultSource), Network_UnityHttpService_HonorsLiveSimulationFaultSource);
             Run(nameof(Platform_MiniGameSyncBucketStore_RoundTripAndHostError), Platform_MiniGameSyncBucketStore_RoundTripAndHostError);
-            Run(nameof(Platform_JslibSyncStorageBridge_JsonParsing_And_HostErrorPreservation), Platform_JslibSyncStorageBridge_JsonParsing_And_HostErrorPreservation);
+            Run(nameof(Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation), Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation);
             Run(nameof(UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue), UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue);
             Run(nameof(UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration), UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration);
             Run(nameof(Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose), Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose);
@@ -242,26 +242,35 @@ namespace HCGF.M3Engine.Tests
                 "Host storage error must map to Indeterminate");
         }
 
-        private static void Platform_JslibSyncStorageBridge_JsonParsing_And_HostErrorPreservation()
+        private static void Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation()
         {
-            var ok = JslibSyncStorageBridge.ParseJslibJson("{\"status\":0,\"value\":\"SGVsbG8=\\n\"}");
-            Assert(ok.Status == SyncStorageStatus.Ok && ok.Value == "SGVsbG8=\n", "Jslib Ok JSON parse failed");
-            Assert(JslibSyncStorageBridge.ParseJslibJson("{\"status\":1}").Status == SyncStorageStatus.NotFound, "NotFound parse failed");
-            Assert(JslibSyncStorageBridge.ParseJslibJson("{\"status\":-1}").Status == SyncStorageStatus.Unsupported, "Unsupported parse failed");
-            Assert(JslibSyncStorageBridge.ParseJslibJson("{\"status\":-2}").Status == SyncStorageStatus.HostError, "HostError parse failed");
+            var unbridged = new DelegateSyncStorageBridge();
+            Assert(unbridged.GetString("k").Status == SyncStorageStatus.Unsupported, "Unbridged GetString must return Unsupported");
+            Assert(unbridged.SetString("k", "v") == SyncStorageStatus.Unsupported, "Unbridged SetString must return Unsupported");
+            Assert(unbridged.Remove("k") == SyncStorageStatus.Unsupported, "Unbridged Remove must return Unsupported");
+            Assert(unbridged.GetRemainingBytes() == null, "Unbridged GetRemainingBytes must return null");
 
             var storeKv = new Dictionary<string, string>(StringComparer.Ordinal);
-            var bridge = new JslibSyncStorageBridge(0, (host, op, k, v) =>
-            {
-                if (op == 1) { storeKv[k] = v; return "{\"status\":0}"; }
-                if (op == 0) return storeKv.TryGetValue(k, out var val) ? "{\"status\":0,\"value\":\"" + val + "\"}" : "{\"status\":1}";
-                if (op == 2) { storeKv.Remove(k); return "{\"status\":0}"; }
-                if (op == 5) return "{\"status\":0,\"value\":\"8192\"}";
-                return "{\"status\":-1}";
-            });
+            var throwOnHost = false;
+            var bridge = new DelegateSyncStorageBridge(
+                hasKey: k => { if (throwOnHost) throw new InvalidOperationException("host_io"); return storeKv.ContainsKey(k); },
+                getString: k => { if (throwOnHost) throw new InvalidOperationException("host_io"); return storeKv.TryGetValue(k, out var val) ? val : null; },
+                setString: (k, v) => { if (throwOnHost) throw new InvalidOperationException("quota_exceeded"); storeKv[k] = v; },
+                deleteKey: k => { if (throwOnHost) throw new InvalidOperationException("host_io"); storeKv.Remove(k); },
+                getRemainingBytes: () => throwOnHost ? throw new InvalidOperationException("host_io") : 8192L);
+
+            Assert(bridge.GetString("k1").Status == SyncStorageStatus.NotFound, "Missing key must return NotFound");
             Assert(bridge.SetString("k1", "v1") == SyncStorageStatus.Ok, "SetString failed");
-            Assert(bridge.GetString("k1").Value == "v1" && bridge.GetRemainingBytes() == 8192, "GetString/Quota failed");
+            Assert(bridge.GetString("k1").Value == "v1" && bridge.GetRemainingBytes() == 8192L, "GetString/Quota failed");
+            Assert(bridge.SetString("empty", string.Empty) == SyncStorageStatus.Ok && bridge.GetString("empty").Status == SyncStorageStatus.Ok && bridge.GetString("empty").Value == string.Empty,
+                "Empty string value must remain Ok when hasKey is true");
             Assert(bridge.Remove("k1") == SyncStorageStatus.Ok && bridge.GetString("k1").Status == SyncStorageStatus.NotFound, "Remove failed");
+
+            throwOnHost = true;
+            Assert(bridge.GetString("empty").Status == SyncStorageStatus.HostError, "Host exception on GetString must map to HostError");
+            Assert(bridge.SetString("empty", "x") == SyncStorageStatus.HostError, "Host exception on SetString must map to HostError");
+            Assert(bridge.Remove("empty") == SyncStorageStatus.HostError, "Host exception on Remove must map to HostError");
+            Assert(bridge.GetRemainingBytes() == null, "Host exception on GetRemainingBytes must return null");
         }
 
         private static void UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration()

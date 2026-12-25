@@ -1,0 +1,34 @@
+{
+  "name": "HCGF.Adapter.Douyin.Bridge",
+  "rootNamespace": "HCGF.Adapter.Douyin",
+  "references": [
+    "TTSDK",
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Platform",
+    "HCGF.Adapter.Douyin",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "HCGF_HAS_DOUYIN_SDK"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.bytedance.ttsdk",
+      "expression": "6.0.0",
+      "define": "HCGF_HAS_DOUYIN_SDK"
+    },
+    {
+      "name": "com.bytedance.starksdk",
+      "expression": "6.0.0",
+      "define": "HCGF_HAS_DOUYIN_SDK"
+    }
+  ],
+  "noEngineReferences": false
+}
