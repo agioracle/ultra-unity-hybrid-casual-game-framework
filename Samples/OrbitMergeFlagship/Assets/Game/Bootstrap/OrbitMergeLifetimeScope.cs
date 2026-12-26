@@ -540,7 +540,7 @@ namespace Game.Bootstrap
                 var ui = r.Resolve<IUIService>();
                 return new OrbitMergeHudPresenter(r.Resolve<OrbitMergeUseCase>(),
                     new GuideTour(r.Resolve<IPopupQueue>(), ui), new DuelPresenter(), new StagePresenter(),
-                    ct => ui.OpenAsync<SampleMenuPresenter>(ct).Forget());
+                    ct => ui.OpenAsync<SampleMenuPresenter>(ct).Forget(), ui);
             });
 
             if (_hudView != null) builder.RegisterInstance(_hudView);
@@ -668,6 +668,13 @@ namespace Game.Bootstrap
                 var guide = new GuidePresenter(_ui);
                 guide.AttachView(_hudView.CreateGuide(_uiRoot.GetLayerRoot(UILayer.Popup)));
                 return guide;
+            });
+
+            _ui.RegisterFactory(() =>
+            {
+                var privacy = new PrivacyChoicePresenter(_ui, _useCase);
+                privacy.AttachView(_hudView.CreatePrivacyChoice(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return privacy;
             });
 
             _useCase.HydrateFromSave();

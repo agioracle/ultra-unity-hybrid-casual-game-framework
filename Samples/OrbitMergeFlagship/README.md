@@ -821,7 +821,7 @@ Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcg
 - 点击 Buzz 切换振动，点强度按钮依次切换 Normal、Strong、Weak。开启时点击强度会请求一次 Medium 触感。开发者工具只能检验调用和回调，触感需真机确认。
 - Inbox 和 News 表示两个本地演示计数，初值为 2 和 1。每次点击阅读一条，归零后再点新增一条。标题 Home 显示红点树汇总，重新进入场景后重新初始化。
 - EN / 中文 将选择写入设备 Prefs 桶，演示 `OrbitPreferences` 与隐私、触觉偏好共存。只在提交成功后切换语言。
-- 点击 Grant Consent 再点 Withdraw Consent，验证广告被拒且没有发奖。重新授权后可继续模拟。此开关仅演示本地同意状态，不代表已经完成真实平台合规流程。
+- 点 Privacy 打开[隐私选择页](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)。仅打开、按返回或点 Decline 都不会启用广告或分析。点 Allow 后授予非个性化授权，主页按钮变为 Withdraw Consent。撤回只需一次点击，再点激励广告应被拒且没有发奖。测试包默认使用模拟服务。上线前需按实际提供者、用途及平台要求设计告知和授权流程，不能直接复用示例文案。
 
 ### 本地化字体
 
@@ -834,7 +834,7 @@ hb-subset 'NotoSansSC[wght].ttf' --instance=wght=500 --unicodes=20-7E --text+=�
 ## 在本地检查埋点脱敏
 
 1. 确认 HUD 显示 Consent=False，点 Queue，应看到 Event rejected。点 Flush，批次为 0。
-2. 点 Grant Consent 后连点两次 Queue。每次应提示 Queued offline。点 Flush，预期 Local batch 为 2，Redacted 为 2。再点一次，两项都应归零。
+2. 点 Privacy → Allow 后连点两次 Queue。每次应提示 Queued offline。点 Flush，预期 Local batch 为 2，Redacted 为 2。再点一次，两项都应归零。
 3. 保持授权，连续点 16 次 Queue，达到落盘阈值。重启游戏后点 Flush，批次与脱敏计数都应为 16。
 4. 完成后可撤销授权。该操作也影响模拟广告。
 

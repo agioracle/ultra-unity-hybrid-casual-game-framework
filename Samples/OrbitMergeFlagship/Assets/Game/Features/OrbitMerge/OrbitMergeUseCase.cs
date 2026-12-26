@@ -909,14 +909,13 @@ namespace Game.Features.OrbitMerge
             PublishState(_haptics.Enabled ? "Haptics: " + _haptics.Strength : "Haptics off");
         }
 
-        public void ToggleConsent()
+        public bool ConsentGranted => _consent.AllowsThirdPartySdks;
+
+        public void DenyPrivacyConsent()
         {
-            if (!_consent.AllowsThirdPartySdks) GrantPrivacyConsent(false);
-            else
-            {
-                _consent.ApplyDecision(ConsentState.Denied);
-                PublishState("Consent withdrawn");
-            }
+            var withdrawing = ConsentGranted;
+            _consent.ApplyDecision(ConsentState.Denied);
+            PublishState(withdrawing ? "Consent withdrawn" : "Ads and analytics declined");
         }
 
         public void GrantPrivacyConsent(bool personalized)

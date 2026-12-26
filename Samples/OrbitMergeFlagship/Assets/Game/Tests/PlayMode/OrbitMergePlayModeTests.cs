@@ -2490,7 +2490,7 @@ namespace Game.Tests.PlayMode
             Click(view.VibrationButton);
             Assert.IsTrue(haptics.Enabled);
 
-            // 1. Fail-Closed Consent: before clicking Grant Consent, Rewarded Ad is blocked!
+            // 1. Fail-Closed Consent: before explicitly allowing ads, Rewarded Ad is blocked!
             Assert.IsFalse(consent.AllowsThirdPartySdks, "Consent must default Fail-Closed (Unknown)");
             var registry = scope.Container.Resolve<IModuleReadinessRegistry>();
             Assert.AreEqual("runtime_gate_closed", registry.QueryCapability<IRewardedAdService>().Reason);
@@ -2653,10 +2653,29 @@ namespace Game.Tests.PlayMode
             Assert.AreEqual(mergeStats, view.RenderedStatsText);
 
             yield return null; // Rewarded has been reactivated after Cargo.
-            // 3. Click Grant Consent -> Click Rewarded Ad -> +200 Coins!
+            // 3. A stray tap must not authorize SDKs. Back and decline both leave the gate closed.
+            var ui = scope.Container.Resolve<IUIService>();
             Click(view.ConsentButton);
             yield return null;
-            Assert.IsTrue(consent.AllowsThirdPartySdks, "Grant Consent button failed");
+            Assert.IsFalse(consent.AllowsThirdPartySdks, "Opening privacy choices must not grant consent");
+            Assert.AreEqual("runtime_gate_closed", registry.QueryCapability<IRewardedAdService>().Reason);
+            var staleAllow = GameObject.Find("PrivacyAllow").GetComponent<Button>();
+            Assert.IsTrue(ui.HandleBackPressed());
+            staleAllow.onClick.Invoke();
+            Assert.IsFalse(consent.AllowsThirdPartySdks);
+            Assert.IsNull(GameObject.Find("PrivacyMask"));
+            Click(view.ConsentButton);
+            yield return null;
+            Click(GameObject.Find("PrivacyDecline").GetComponent<Button>());
+            Assert.AreEqual(ConsentState.Denied, consent.CurrentState);
+            Assert.IsFalse(consent.AllowsThirdPartySdks);
+            Assert.IsNull(GameObject.Find("PrivacyMask"));
+            Click(view.ConsentButton);
+            yield return null;
+            Assert.IsFalse(consent.AllowsThirdPartySdks);
+            Click(GameObject.Find("PrivacyAllow").GetComponent<Button>());
+            Assert.AreEqual(ConsentState.GrantedNonPersonalized, consent.CurrentState);
+            Assert.IsNull(GameObject.Find("PrivacyMask"));
             Assert.IsTrue(registry.QueryCapability<IRewardedAdService>().IsOperational);
 
             Click(view.ConsentButton);
@@ -2667,6 +2686,8 @@ namespace Game.Tests.PlayMode
             yield return null;
             Assert.AreEqual(revokedBalance, inv.GetTotal("coins"));
             Click(view.ConsentButton);
+            yield return null;
+            Click(GameObject.Find("PrivacyAllow").GetComponent<Button>());
             Assert.IsTrue(consent.AllowsThirdPartySdks);
 
             // Simulate a synchronous withdrawal after readiness, just before the provider call.
@@ -2685,6 +2706,8 @@ namespace Game.Tests.PlayMode
                 Assert.AreEqual("runtime_gate_closed", registry.QueryCapability<IRewardedAdService>().Reason);
             }
             Click(view.ConsentButton);
+            yield return null;
+            Click(GameObject.Find("PrivacyAllow").GetComponent<Button>());
             Assert.IsTrue(consent.AllowsThirdPartySdks);
             Click(view.QueueButton);
             Click(view.QueueButton);

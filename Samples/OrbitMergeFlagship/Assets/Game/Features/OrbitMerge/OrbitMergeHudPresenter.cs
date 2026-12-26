@@ -47,12 +47,14 @@ namespace Game.Features.OrbitMerge
 
         private readonly Action<CancellationToken> _openSamples;
         private readonly GuideTour _tour;
+        private readonly IUIService _ui;
         private readonly IStagePresenter _stages;
         private readonly IDuelPresenter _duel;
 
         public OrbitMergeHudPresenter(OrbitMergeUseCase useCase, GuideTour tour, IDuelPresenter duel, IStagePresenter stages,
-            Action<CancellationToken> openSamples)
+            Action<CancellationToken> openSamples, IUIService ui)
         {
+            _ui = ui ?? throw new ArgumentNullException(nameof(ui));
             _tour = tour;
             _openSamples = openSamples ?? throw new ArgumentNullException(nameof(openSamples));
             _stages = stages ?? throw new ArgumentNullException(nameof(stages));
@@ -87,7 +89,11 @@ namespace Game.Features.OrbitMerge
                 Action onProbe = () => _tour.Probe(windowCt);
                 Action onMerge = _useCase.PrimaryAction;
                 Action onUndo = _useCase.UndoAction;
-                Action onConsent = _useCase.ToggleConsent;
+                void OnConsent()
+                {
+                    if (_useCase.ConsentGranted) _useCase.DenyPrivacyConsent();
+                    else _ui.OpenAsync<PrivacyChoicePresenter>(windowCt).Forget();
+                }
                 Action onRv = () => _useCase.WatchRewardedDoubleCoinsAsync(windowCt).Forget();
                 Action onInter = () => _useCase.TryInterstitialAsync(windowCt).Forget();
                 Action onBuy = () => _useCase.BuyNoAdsPackAsync(windowCt).Forget();
@@ -103,7 +109,7 @@ namespace Game.Features.OrbitMerge
                 View.MergeClicked += onMerge;
                 View.UndoClicked += onUndo;
                 View.RedoClicked += _useCase.RedoAction;
-                View.ConsentClicked += onConsent;
+                View.ConsentClicked += OnConsent;
                 View.RewardedAdClicked += onRv;
                 View.InterstitialClicked += onInter;
                 View.BuyNoAdsClicked += onBuy;
@@ -122,7 +128,8 @@ namespace Game.Features.OrbitMerge
                     View.MergeClicked -= onMerge;
                     View.UndoClicked -= onUndo;
                     View.RedoClicked -= _useCase.RedoAction;
-                    View.ConsentClicked -= onConsent;
+                    View.ConsentClicked -= OnConsent;
+                    _ui.Close<PrivacyChoicePresenter>();
                     View.RewardedAdClicked -= onRv;
                     View.InterstitialClicked -= onInter;
                     View.BuyNoAdsClicked -= onBuy;

@@ -122,6 +122,7 @@ namespace Game.Features.OrbitMerge
         private string _interText;
         private TMP_Text _rewardLabel;
         private string _rewardText;
+        public PrivacyChoiceView CreatePrivacyChoice(RectTransform parent) => new PrivacyChoiceView(parent, _headerLabel.font);
         public GuideView CreateGuide(RectTransform parent) => new GuideView(parent, _headerLabel.font);
         public event Action SamplesClicked;
         public event Action GuideClicked;
@@ -375,7 +376,7 @@ namespace Game.Features.OrbitMerge
             _inboxButton.image.color = state.Inbox > 0 ? new Color(.61f,.18f,.26f) : new Color(.16f,.24f,.34f);
             _newsButton.image.color = state.News > 0 ? new Color(.61f,.18f,.26f) : new Color(.16f,.24f,.34f);
             var forge = state.Mode == BoardMode.Forge;
-            _consentLabel.text = state.Mode == BoardMode.Live ? "Forge Duel" : state.ConsentGranted ? "Withdraw Consent" : "Grant Consent";
+            _consentLabel.text = state.Mode == BoardMode.Live ? "Forge Duel" : state.ConsentGranted ? "Withdraw Consent" : "Privacy";
             var config = state.Mode == BoardMode.Config;
             var sound = state.Mode == BoardMode.Sound;
             var live = state.Mode == BoardMode.Live;
