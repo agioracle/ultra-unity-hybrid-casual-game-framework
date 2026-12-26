@@ -559,6 +559,8 @@ Sync Refunds 使用成交订单的 localPaid 明细。整份礼包用同一订�
 
 [GrantIntent](Assets/Game/Bootstrap/OrderLab.cs) 在第一次请求前将操作号和两种奖励数额提交至 ColdArchive。v1 固定来源、币种和权威归属。先调用 FulfillAuthoritativeIfNeededAsync，故意停在本地暂存之前。重启后用原记录调用 FulfillRewardAsync，Go 按操作号重放，CommercialLedger 记录待发奖，本地领取凭证与星星同批提交到 HotProgress。[启动入口](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在商业阶段就绪后执行一次恢复检查，首屏不等待网络。没有记录时不新建奖励。操作已完成、本地有对应领取凭证且星星为 4 时不再联网。已完成记录与本地凭证或星星冲突时显示 Ledger mismatch，需排查存档。该固定余额校验只适用于此独立实验，不能用于会消费星星的真实账户。
 
+若 Mixed 显示 PendingRecovery verification_failed，先检查 [Go 回执](../../Server/hcgf-bff/api/openapi.yaml)是否完整、账户和奖励是否匹配。保持页面和账户，修复服务后再点 Mixed，沿用原操作号。即使服务端已入账，未确认前本地星星仍应为 0。[真实回环测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)在首笔成功后丢弃响应正文，再向本机 Go 重试两次，核对远端 7、本地 4。
+
 Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 Go 确认后、本地 HotProgress 提交前主动抛出实验异常，验证本地回滚。Reload 只重读内存桶。后续点击使用同一操作号和同一份奖励重试。退出页面或 Reset 会更换实验账户，不能用来模拟进程重启。开发 BFF 允许无平台证明的请求，生产环境必须配置服务端验奖，禁止将客户端传入的数量当作可信凭据。
 
 #### 原生商店确认实验

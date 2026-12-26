@@ -55,6 +55,9 @@ namespace HCGF.Monetization.Core.Fulfillment
             {
                 if (i > 0) sb.Append(',');
                 var it = authoritativeItems.Items[i];
+                if (it.Authority != AssetAuthority.Authoritative || string.IsNullOrWhiteSpace(it.ItemId) || it.Amount <= 0 ||
+                    (it.Origin != CurrencyOrigin.Free && it.Origin != CurrencyOrigin.Paid))
+                    return OperationResult.Rejected(ErrorCode.InvalidArgument);
                 sb.Append("{\"itemId\":\"").Append(MiniJsonReader.EscapeString(it.ItemId))
                   .Append("\",\"amount\":").Append(it.Amount)
                   .Append(",\"origin\":\"").Append(it.Origin == CurrencyOrigin.Paid ? "Paid" : "Free")
@@ -74,7 +77,37 @@ namespace HCGF.Monetization.Core.Fulfillment
             if (!resp.IsSuccess)
                 return OperationResult.PendingRecovery(ErrorCode.NetworkUnavailable, operationId.Value);
 
+            // An empty, stale or partial 2xx may follow a committed grant. Retry the same
+            // operation instead of allowing its local half to commit without confirmation.
+            if (resp.StatusCode != 200 || !MatchesReceipt(resp.Body, snap.Scope.StorageId, operationId.Value,
+                    source, authoritativeItems.Items))
+                return OperationResult.PendingRecovery(ErrorCode.VerificationFailed, operationId.Value);
+
             return OperationResult.Completed(operationId.Value);
+        }
+
+        private static bool MatchesReceipt(string body, string owner, string operation, string source,
+            IReadOnlyList<ItemAmount> expected)
+        {
+            var receipt = MiniJsonReader.ParseObject(body);
+            if (!receipt.TryGetString("scopeId", out var scope) || scope != owner ||
+                !receipt.TryGetString("operationId", out var id) || id != operation ||
+                !receipt.TryGetString("source", out var label) || label != (source ?? string.Empty).Trim() ||
+                !receipt.TryGetBool("newlyGranted", out _) || !receipt.TryGetInt64("createdAtMs", out _) ||
+                !receipt.TryGetObjectArray("grants", out var grants) || grants.Count != expected.Count)
+                return false;
+
+            for (var i = 0; i < grants.Count; i++)
+            {
+                var grant = grants[i];
+                var item = expected[i];
+                if (!grant.TryGetString("itemId", out var key) || key != item.ItemId.Trim() ||
+                    !grant.TryGetInt64("amount", out var amount) || amount != item.Amount ||
+                    !grant.TryGetString("origin", out var origin) || origin != item.Origin.ToString() ||
+                    !grant.TryGetString("authority", out var authority) || authority != "Authoritative")
+                    return false;
+            }
+            return true;
         }
     }
 }

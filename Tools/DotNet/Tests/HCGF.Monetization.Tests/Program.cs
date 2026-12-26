@@ -69,6 +69,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(RefundSync_MatchesLocalOrder), RefundSync_MatchesLocalOrder);
             Run(nameof(RefundSync_StopsOnSwitch), RefundSync_StopsOnSwitch);
             Run(nameof(RefundSync_RejectsForeignState), RefundSync_RejectsForeignState);
+            Run(nameof(Mixed_HttpReceiptMustMatchBeforeLocalCommit), Mixed_HttpReceiptMustMatchBeforeLocalCommit);
             Run(nameof(Mixed_AccountSwitch), Mixed_AccountSwitch);
             Run(nameof(Mixed_MissingPort), Mixed_MissingPort);
             Run(nameof(Mixed_RemoteRetry), Mixed_RemoteRetry);
@@ -237,6 +238,50 @@ namespace HCGF.Monetization.Tests
                     rights.HasEntitlement("bundle") && changes == previous, "Replay revoked a later grant");
                 if (bundle) Assert(inv.GetBalance("gems").Paid == 80 && inv.GetBalance("coins").Paid == 10, "Replay double debit");
             }
+        }
+
+        private static void Mixed_HttpReceiptMustMatchBeforeLocalCommit()
+        {
+            var session = SignIn("mixed_http");
+            var owner = session.Current.Scope.StorageId;
+            var id = OperationId.Compose("mixed", "receipt");
+            var claims = new LocalClaimLedgerModel();
+            var pending = new PendingFulfillmentLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var save = new ShardedSaveService(new InMemoryBucketStore(), session, new ISaveableModel[] { claims, pending, inv });
+            save.LoadForCurrentSession();
+            var code = 200;
+            var body = "";
+            var transport = new StubHttpTransport(req => req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal)
+                ? new HttpResponse(200, "{\"scopeId\":\"" + owner + "\",\"token\":\"test\"}")
+                : new HttpResponse(code, body));
+            var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+            var service = new MonetizationFulfillmentService(save, pending, claims, new EconomyFulfillmentPort(inv),
+                new HttpRemoteRewardFulfillmentPort(client, session), session);
+            var spec = new RewardSpec(new ItemAmount("coins", 4), new ItemAmount("vip", 7, AssetAuthority.Authoritative),
+                new ItemAmount("ticket", 2, AssetAuthority.Authoritative, CurrencyOrigin.Paid));
+            int applied = 0;
+            OperationResult Submit() => service.FulfillRewardAsync(id, "rv", spec, default, null, _ => applied++).GetAwaiter().GetResult();
+            const string first = "{\"itemId\":\"vip\",\"amount\":7,\"origin\":\"Free\",\"authority\":\"Authoritative\"}";
+            const string second = "{\"itemId\":\"ticket\",\"amount\":2,\"origin\":\"Paid\",\"authority\":\"Authoritative\"}";
+            var valid = "{\"scopeId\":\"" + owner + "\",\"operationId\":\"" + id.Value +
+                "\",\"source\":\"rv\",\"newlyGranted\":false,\"createdAtMs\":123,\"grants\":[" + first + "," + second + "]}";
+            foreach (var invalid in new[] { "", "{}", valid + "x", valid.Replace(owner, "other"), valid.Replace(id.Value, "other"),
+                valid.Replace("\"rv\"", "\"other\""), valid.Replace("false", "\"false\""), valid.Replace("123,", "null,"),
+                valid.Replace(first + "," + second, second + "," + first), valid.Replace("," + second, ""),
+                valid.Replace(second, "null"), valid.Replace("ticket", "other"), valid.Replace("Paid", "Free"),
+                valid.Replace("Authoritative", "Local"), valid.Replace(":7,", ":8,"), valid.Replace(":7,", ":\"7\",") })
+            {
+                body = invalid;
+                Assert(Submit().IsPendingRecovery && !claims.HasClaimed(id) && pending.Entries.Count == 0 &&
+                    inv.GetBalance("coins").Free == 0 && applied == 0, "Unconfirmed HTTP 200 must not grant local coins: " + invalid);
+            }
+            body = valid;
+            code = 202;
+            Assert(Submit().IsPendingRecovery && !claims.HasClaimed(id), "Accepted is not confirmation");
+            code = 200;
+            Assert(Submit().Succeeded && Submit().Succeeded && inv.GetBalance("coins").Free == 4 && applied == 1,
+                "Confirmed replay must release local rewards exactly once");
         }
 
         private enum MixedCase { MissingPort, RemoteRetry, IsolateCallbacks, AccountSwitch }
@@ -2166,6 +2211,29 @@ namespace HCGF.Monetization.Tests
                 var wResp = bffSession.GetAuthenticatedAsync(scopeObj.StorageId, "/v1/wallet/vip_gems").GetAwaiter().GetResult();
                 Assert(wResp.IsSuccess && HCGF.Kernel.Serialization.MiniJsonReader.ParseObject(wResp.Body).GetInt64("balance") == 30,
                     "Authoritative remote reward wallet balance mismatch: " + wResp.Body);
+
+                // Strip one real success body after the server has committed. Replay must
+                // release the local half without crediting the server wallet again.
+                var replies = 0;
+                var interrupted = new AsyncStubHttpTransport(async (req, ct) =>
+                {
+                    var response = await realTransport.SendAsync(req, ct);
+                    if (req.Url.EndsWith("/v1/monetization/rewards/fulfill", StringComparison.Ordinal) &&
+                        response.StatusCode == 200 && ++replies == 1) return new HttpResponse(200, "");
+                    return response;
+                });
+                var retryClient = new BffSessionClient(new UnityHttpService(baseUrl, interrupted));
+                var mixed = new MonetizationFulfillmentService(loopSave, loopPending, loopClaims, new EconomyFulfillmentPort(loopInv),
+                    new HttpRemoteRewardFulfillmentPort(retryClient, loopSess2), loopSess2);
+                var mixedId = OperationId.Compose("rv_loop", "lost_ack");
+                var mixedSpec = new RewardSpec(new ItemAmount("stars", 4), new ItemAmount("bonus", 7, AssetAuthority.Authoritative));
+                OperationResult RetryMixed() => mixed.FulfillRewardAsync(mixedId, "rv", mixedSpec).GetAwaiter().GetResult();
+                long RemoteBonus() => HCGF.Kernel.Serialization.MiniJsonReader.ParseObject(
+                    bffSession.GetAuthenticatedAsync(scopeObj.StorageId, "/v1/wallet/bonus").GetAwaiter().GetResult().Body).GetInt64("balance");
+                Assert(RetryMixed().IsPendingRecovery && replies == 1 && RemoteBonus() == 7 &&
+                    loopInv.GetBalance("stars").Free == 0 && !loopClaims.HasClaimed(mixedId), "Unconfirmed server grant must wait");
+                Assert(RetryMixed().Succeeded && RetryMixed().Succeeded && RemoteBonus() == 7 &&
+                    loopInv.GetBalance("stars").Free == 4 && loopClaims.HasClaimed(mixedId), "Lost receipt recovery duplicated a grant");
 
                 // 4. Authenticated guest migration (with fromGuestToken proof!)
                 var guestScope = "com.studio.ultra|wx|loop_guest";

@@ -62,6 +62,8 @@ Go 针对同一订单仅同步第一条撤销事件，其他有效付费订单�
 
 业务统一调用 `FulfillRewardAsync`。混合奖励要求注入 `IPlayerSession` 和远端端口，默认模块会从容器解析。缺少必要依赖返回 Unavailable。远端先按操作号确认权威项，回到原会话后才进入下图的本地流程。切号返回 PendingRecovery，不能给新账户写入。只有当前操作能触发随附的冷却与报价回调，其他积压记录由 `ReconcileAllPending` 单独恢复。
 
+[HTTP 履约端口](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/HttpRemoteRewardFulfillmentPort.cs) 只接受符合[回执契约](../../Server/hcgf-bff/api/openapi.yaml)的 HTTP 200。账户、操作号、来源以及每一项的顺序、物品、整数数量、来源账本和 Authoritative 标记均须匹配。newlyGranted 必须是布尔值，首次发放和已发放重放都可确认。createdAtMs 必须是整数。自定义 BFF 升级时先补齐响应字段。若响应为空、错单、缺项或仅返回 202，客户端返回 PendingRecovery(VerificationFailed)，不写本地奖励。使用原操作号和原始明细重试，避免重复远端入账。回执匹配不能代替服务端渠道验奖。
+
 调用方须持久保存操作号和原始奖励以便断点重试。Go BFF 对同一操作号校验账户、来源与规范化后的有序权威奖励列表，冲突返回 409。远端确认与本地暂存之间仍有中断窗口，本地账本无法独自恢复未暂存的内容。广告仅剩未确认报价时不能据此推断平台已验奖。[Order Lab 的 Resume Grant](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrderLab.cs) 在首次远程请求前持久化单笔操作的 v1 奖励，再用相同操作号和原始明细补发。生产项目应按账户隔离每笔记录，保留来源、奖励版本及验证所需凭据，并在重登后从未完成记录恢复。对照 [Order Lab 的 Mixed](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 ```mermaid

@@ -347,7 +347,14 @@ paths:
                   grants:
                     type: array
                     items:
-                      $ref: "#/components/schemas/RewardGrant"
+                      allOf:
+                        - $ref: "#/components/schemas/RewardGrant"
+                        - type: object
+                          required: [origin, authority]
+                          properties:
+                            authority:
+                              type: string
+                              enum: [Authoritative]
                   newlyGranted:
                     type: boolean
                   createdAtMs:

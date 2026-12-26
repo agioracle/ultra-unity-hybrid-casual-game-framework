@@ -76,6 +76,14 @@ namespace HCGF.Kernel.Serialization
             return true;
         }
 
+        public bool TryGetBool(string key, out bool value)
+        {
+            value = default;
+            if (!_fields.TryGetValue(key, out var raw) || !(raw is bool flag)) return false;
+            value = flag;
+            return true;
+        }
+
         public bool TryGetInt64(string key, out long value)
         {
             value = default;
