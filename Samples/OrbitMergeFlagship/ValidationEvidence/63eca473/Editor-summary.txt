@@ -1,0 +1,16 @@
+Orbit baseline Editor 63eca473990cfd1e6e01fc5121aa6db84c826aabe34443db31e60fb2a73ffcd2
+  Result (Host/EditMode): <test-run id="2" testcasecount="11" result="Passed" total="11" passed="11" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 06:13:28Z" end-time="2026-12-26 06:13:28Z" duration="0.7259355">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 06:13:39Z" end-time="2026-12-26 06:13:39Z" duration="0.1720276">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="42" result="Passed" total="42" passed="42" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 06:14:15Z" end-time="2026-12-26 06:14:41Z" duration="26.0337417">
+[OrbitMerge] Debug Lab inspected 13 registered and 0 disabled modules
+[OrbitMerge] Storage outage preserved paid balance and rights
+[OrbitMerge] Refund replay retained repurchase and wallet matched
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: Local
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 06:14:49Z" end-time="2026-12-26 06:14:49Z" duration="0.3066517">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 06:14:59Z" end-time="2026-12-26 06:14:59Z" duration="0.3101436">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 06:15:07Z" end-time="2026-12-26 06:15:07Z" duration="0.2827296">
+  GrantDone grant operations|gems|sessions = 1|7|2
+Orbit evidence Editor changed paths: 2 output files: 6
+=== ALL ISOLATED UNITY TESTS PASSED ===

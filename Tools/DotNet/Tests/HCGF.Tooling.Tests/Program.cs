@@ -22,9 +22,97 @@ namespace HCGF.Tooling.Tests
             Run(nameof(GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover), GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover);
             Run(nameof(GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection), GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection);
             Run(nameof(ToolingJson_RejectsMalformedInputsWithoutInfiniteLoop), ToolingJson_RejectsMalformedInputsWithoutInfiniteLoop);
+            Run(nameof(StandaloneSample_ResolvesLocalUpmSources), StandaloneSample_ResolvesLocalUpmSources);
+            Run(nameof(StandaloneSample_TracksFeatureTemplates), StandaloneSample_TracksFeatureTemplates);
+            Run(nameof(SampleIndex_TracksModuleAndProviderSources), SampleIndex_TracksModuleAndProviderSources);
+            Run(nameof(MiniGameSelection_SwitchesIsolatedBridge), MiniGameSelection_SwitchesIsolatedBridge);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void StandaloneSample_ResolvesLocalUpmSources()
+        {
+            var sample = Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship");
+            var expected = SourceMetadataScanner.ScanModules(RepoRoot).Select(m => m.Id).ToHashSet();
+            var actual = SourceMetadataScanner.ScanModules(sample).Select(m => m.Id).ToList();
+            Assert(expected.Count > 0 && actual.Count == expected.Count && expected.SetEquals(actual),
+                "Standalone package graph differs from framework");
+            var catalog = ModuleCatalogDiscovery.Discover(sample);
+            Assert(catalog.Modules.Any(m => m.Id == "hcgf.ui" && m.State == "Registered"), "Missing registered UI");
+            Assert(catalog.Providers.Any(p => p.ProviderId == "hcgf.platform.douyin"), "Missing local adapter");
+            var report = HCGF.Tooling.Core.Doctor.ProjectDoctorEngine.RunAll(sample);
+            Assert(report.Passed && report.Findings.Any(f => f.Dimension == "AssetAddress" &&
+                f.Severity == HCGF.Tooling.Core.Doctor.DoctorSeverity.Ok), "Standalone doctor must resolve local YooAsset adapter");
+            Assert(ProjectLockManager.VerifyLockIntegrity(sample).Count == 0, "Standalone managed files drifted");
+        }
+
+        private static void StandaloneSample_TracksFeatureTemplates()
+        {
+            var templates = Path.Combine(RepoRoot, "Tools/Templates/Features");
+            var sample = Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship");
+            var guide = File.ReadAllText(Path.Combine(sample, "Validation.md"));
+            var files = Directory.GetFiles(templates, "*Feature.cs", SearchOption.AllDirectories);
+            Assert(files.Length > 0, "Missing feature templates");
+            foreach (var source in files)
+            {
+                var name = Path.GetRelativePath(templates, source).Replace('\\', '/');
+                var copy = Path.Combine(sample, "Assets/Game/Features", name);
+                Assert(File.Exists(copy) && File.ReadAllLines(source).SequenceEqual(File.ReadAllLines(copy)),
+                    "Sample feature differs from template: " + name);
+                Assert(guide.Contains("Features/" + name, StringComparison.Ordinal),
+                    "Missing feature instructions in sample validation guide: " + name);
+            }
+        }
+
+        private static void SampleIndex_TracksModuleAndProviderSources()
+        {
+            // Documentation coverage only. A row is not evidence of device acceptance.
+            var rows = File.ReadAllLines(Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship/Validation.md"))
+                .Where(line => line.StartsWith("| [`hcgf.", StringComparison.Ordinal)).ToList();
+            var registrations = SourceMetadataScanner.ScanModules(RepoRoot).Select(m => (m.Id, m.SourcePath))
+                .Concat(SourceMetadataScanner.ScanProviders(RepoRoot).Select(p => (Id: p.ProviderId, p.SourcePath)));
+            foreach (var item in registrations)
+            {
+                var prefix = $"| [`{item.Id}`](../../{item.SourcePath.Replace('\\', '/')}) | ";
+                var index = rows.FindIndex(row => row.StartsWith(prefix, StringComparison.Ordinal));
+                Assert(index >= 0, "Missing sample validation entry: " + prefix);
+                rows.RemoveAt(index);
+            }
+            Assert(rows.Count == 0, "Stale or duplicate sample validation entry: " + rows.FirstOrDefault());
+        }
+
+        private static void MiniGameSelection_SwitchesIsolatedBridge()
+        {
+            var root = Directory.CreateTempSubdirectory("hcgf-game-").FullName;
+            try
+            {
+                const string bootstrap = "Assets/Game/Bootstrap";
+                Directory.CreateDirectory(Path.Combine(root, bootstrap));
+                var target = Path.Combine(root, bootstrap, "Game.Bootstrap.asmdef");
+                File.Copy(Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship", bootstrap, "Game.Bootstrap.asmdef"), target);
+                foreach (var platform in new[] { "Douyin", "WeChat", "WeChat", "Douyin" })
+                {
+                    TransactionalPlanExecutor.ConfigureMiniGameDevelopmentPlayer(root, platform);
+                    var asm = File.ReadAllText(target);
+                    Assert(asm.Contains($"HCGF.Adapter.{platform}.Bridge") && asm.Split(".Bridge\"").Length == 2, "Exactly one bridge required");
+                    var file = Path.Combine(root, bootstrap, "Generated/MiniGameDevelopment.g.cs");
+                    var src = File.ReadAllText(file);
+                    Assert(src.Contains("#if !UNITY_EDITOR && DEVELOPMENT_BUILD && " + platform.ToUpperInvariant() + "_MINIGAME"), "Development player only");
+                    Assert(src.Contains("hcgf.save." + platform.ToLowerInvariant()), "Missing platform storage");
+                    Assert(src.Contains("hcgf.monetization.iap.gateway.sim") && src.Contains("hcgf.online.cloud.sim"), "Ambiguous simulation choices");
+                    TransactionalPlanExecutor.ConfigureMiniGameDevelopmentPlayer(root, platform, useLocalCloud: true);
+                    var local = File.ReadAllText(file);
+                    Assert(local == src.Replace("hcgf.online.cloud.sim", "hcgf.online.cloud.http"),
+                        "Local BFF must only change the cloud transport");
+                    Assert(src.Contains("hcgf.monetization.ads.sim"), "Default export must simulate ads");
+                    TransactionalPlanExecutor.ConfigureMiniGameDevelopmentPlayer(root, platform, useLocalCloud: true, usePlatformAds: true);
+                    Assert(File.ReadAllText(file) == local.Replace("hcgf.monetization.ads.sim", "hcgf.ads." + platform.ToLowerInvariant()),
+                        "Platform ads must not switch payments or change cloud selection");
+                    Assert(src.Contains("hcgf.recorder.douyin") == (platform == "Douyin"), "Stale recorder selection");
+                }
+            }
+            finally { Directory.Delete(root, recursive: true); }
         }
 
         private static void Ownership_EightClassesClassifiedDeterministically()

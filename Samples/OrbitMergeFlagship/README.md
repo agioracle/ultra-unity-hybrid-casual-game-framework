@@ -3,6 +3,83 @@
 > 本工程是 `ultra-unity-hybrid-casual-game-framework` 的**独立可运行旗舰样本与权威活代码样板（Canonical Reference Implementation）**。
 > AI Agent 与开发者新增 UI 功能、存档模型、配置表或商业接入前，应优先阅读本工程源码，而非凭空猜测框架用法。
 
+首次从源码检出时，先在仓库根目录运行 `./Tools/Scripts/verify_all.sh`，再用 Unity 2022.3.62f3 打开 `Samples/OrbitMergeFlagship`。该脚本从源码重建 Roslyn 分析器。若直接沿用旧 DLL，DebugLab 依赖的 GetSelectedProviders() 可能尚未生成。运行验收记录见 [Validation.md](Validation.md)。
+
+## Forge Expedition 综合示例
+
+点 Samples 底部的 **Play Forge Expedition**。每场消耗 1 点体力，上限 3，每分钟恢复 1 点，进入窗口或操作时刷新。战斗中可返回大厅，下次进入继续上一步。每做 3 个动作，首领反击一次。Charge 回 2 能量，Cut 花 1 点打 4，Fire 花 3 点打 10，Shield 抵挡本轮 5 点伤害。
+
+| 关卡 | 可复现的打法 | 结算 |
+| --- | --- | --- |
+| 1 | Fight → Charge → Fire → Charge → Charge → Fire | 获得 20 免费金币，点 Armor 花 20 金币永久增加 2 点起始生命，上限三级 |
+| 2 | Fight → Charge → Fire → Charge → Charge → Fire → Cut | 获得 40 金币。同一 UTC 日胜两场后点 Daily chest 领 50 金币，每日一次 |
+| 3 | Fight → Charge → Fire → Shield → Charge → Charge → Shield → Fire → Charge → Fire | 获得 60 金币，进入下一轮，保留护甲。首次游玩并按表操作，净增 150 金币 |
+
+Video 复用主界面的激励入口和同意状态，拒绝时不增加金币。开发模拟成功加 200 金币，通关无需观看。返回主界面再进入可检查余额。这里的每日活动和体力基于注入时钟与本地存档，未实现服务器防作弊或跨设备恢复。
+
+从 [ForgeRound](Assets/Game/Core/ForgeRound.cs) 看战斗规则，从 [ExpeditionUseCase](Assets/Game/Features/Expedition/ExpeditionUseCase.cs) 看体力、结算和免费币兑换。[ExpeditionProgress](Assets/Game/Features/Expedition/ExpeditionProgress.cs) 与背包共享 HotProgress 批次。[Presenter](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) 负责事件和异步反馈，[View](Assets/Game/Features/Expedition/ExpeditionView.cs) 负责绘制。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 绑定跨功能回调。
+
+## Samples 示例大厅
+
+运行 OrbitMergeFlagship 场景，点标题左边的 **Samples**。先选分类，再点一行进入对应页面。每行第二行是相对 `Assets/Game` 的源码位置。在同一页面重新选择当前玩法会保留棋局，选择其他玩法会离开当前局。Back 或系统返回键只关闭大厅。Beacon 会暂停，回到原局后点 Resume。进入独立 Slide 场景后，先点 Merge 返回主场景。
+
+| 分类 | 可以直接打开的内容 | 建议先试 |
+| --- | --- | --- |
+| Puzzles | 合成、三连棋、记忆配对、关灯、推箱、光路、连锁引爆 | Line Duel 点 1、2、3 获胜，再打开大厅切到 Store → Live Ops 查看进度 |
+| Arcade | Meteor、Snake、Beacon、Forge Duel、Rail Yard、Summit、Number Rush | Beacon 途中打开大厅，关闭后检查计时仍暂停 |
+| Systems | 模块就绪、弹窗、音频、资源与附加场景、单场景切换、配置、触感 | Runtime and debug → Modules 看模块状态，Boot 看选中的提供者。Slide 行打开 Trail 后还需点 Slide |
+| Store | 运营活动、双账本、模拟广告、测试订单、混合履约、机会选择 | Ads → Deny，再看激励拒绝结果。Order Lab 的 Mixed 用于测试两阶段履约 |
+| Online | 云档、切号、埋点、本机校时、远程配置、存档故障 | 先看构建配置。Accounts 和 Analytics 是本地演示，服务端请求见[本机联调](#连接本机-go-bff) |
+
+[入口目录](Assets/Game/Features/SampleMenu/SampleCatalog.cs) 只描述目标页面、操作提示与源码路径。[视图](Assets/Game/Features/SampleMenu/SampleMenuView.cs) 发送选择事件，[Presenter](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs) 在关闭弹窗后交给[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入的导航回调。由 [NavigateToSample](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 复用既有退出清理流程。大厅不会代点购买、领奖、授权或分享。具体提供者的模拟范围、外部依赖和实测版本见[能力矩阵](Validation.md#模块与提供者源码索引)。
+
+## 从一局游戏走到奖励结算
+
+1. 启动后先点 Merge Pair、Undo、Merge Pair，观察分数和金币。回放相同合成不会重复发放金币。
+2. 在棋盘上方选 Lights Out，点左上角和第三行第三格。再选 Cargo，点第二行第二、第三格。两局都获胜后打开 Live Ops，检查 Quest 进度、战令 XP 和活动分。在新档中依次领 Quest、Pass 和 Prize，查看 Bag。
+3. 在 Live Ops → Save Lab 点 [Prism](#prism-镜面光路) 体验光线反射，点 [Pulse](#pulse-连锁引爆) 体验限步消除，点 [Rail Yard](#rail-yard-装货调度) 按订单移箱。在 Live Ops → Debug Lab 点 [Summit](#summit-登山与机会选择) 体验登山路线规划。在 Live Ops → Trail 点 Load 体验一笔走遍地图，或点 [Slide](#slide-数字滑块与单场景替换) 挑战限步数字滑块，点 Forge Duel 挑战三关首领，点 Beacon 体验限时追踪。在 Live Ops 右下角点 Snake 观察对象池复用。切到 Meteor 体验分波防守，或在 Line Duel 和 Memory 中分别体验人机对弈与记忆配对。再次点当前玩法位置的 Merge 回到合成盘。Snake 通过 Live Ops 返回。
+4. 查阅[逐项验收表](Validation.md)查看各入口的代码、步骤、运行环境和未覆盖项。开发包默认使用本地模拟广告、支付和云服务。连接本地 Go 需要单独启用联调配置。
+
+## Trail 切换到 YooAsset
+
+独立工程默认走 LocalAssetService 和本地场景。要运行可选示例，请在该样本中安装 `com.tuyoogame.yooasset` 2.3.18，在非播放状态选中 **HCGF → Orbit Merge → Use YooAsset for Trail**，再播放 OrbitMergeFlagship 场景。此开关只保留在本次 Editor 会话中。关闭开关再进 Play 可回到本地加载。
+
+1. 打开 Live Ops → Trail。统计栏应有 Yoo。首次点 Abort 会用 SDK 的 EditorSimulate 模式建立清单，查找标记预制体与附加场景，检查 trail 标签含两项，再取消附加场景加载。等 Cancelled，确认 Scenes 0。
+2. 点 Load。检查 Scenes 1 和 Pool 0/4，走一步后检查标记。按下文路径通关，再点 Unload。重进关卡并切走，检查附加场景与标记都已释放。
+3. [可选 Editor 组合代码](Assets/Game/Optional/YooTrail/YooTrail.cs)临时注册 OrbitTrailDemo 采集包。首次使用时 SDK 可能在 Assets 下创建设置资产。请保留同名采集包给示例使用。[场景切片](Assets/Game/Bootstrap/TrailStage.cs)与[预制体池](Assets/Game/Bootstrap/TrailMarkers.cs)共用本地版的玩法代码。
+
+自动验证无需改动工作工程的 manifest。在仓库根目录将 HCGF_YOOASSET_SOURCE 指向已解包的 YooAsset SDK 根目录，运行 `./Tools/Scripts/run_unity_tests.sh sample`。脚本仅将 SDK 复制到隔离副本。默认验证 Editor 模拟包。若要从实体资源包加载，请使用下方离线模式。
+
+### Trail 离线实体包
+
+在 Unity Editor 选择与本机匹配的 Standalone 构建目标，保存场景并退出播放模式。选择 **HCGF → Orbit Merge → Build and use offline Trail bundles**。构建完成后播放样本，沿用上面的 Trail 操作。重新构建会替换 Library 下此目标的示例内置包。仅资源包的脚本编译采用 DevelopmentBuild，游戏发布配置不变。取消勾选 Use YooAsset for Trail 返回本地模式，再次勾选进入模拟模式。
+
+隔离验证时，在已设置 HCGF_YOOASSET_SOURCE 的终端执行 `HCGF_YOOASSET_OFFLINE=1 ./Tools/Scripts/run_unity_tests.sh sample`。脚本先生成 LZ4 包，再以新 Unity 进程运行样本。缺包测试临时移走标记文件，预期点击 Load 提示 Trail bundle missing，场景数与租约保持不变。还原后重试，测试直接检查已加载分包内的场景路径和预制体名称，避免本地 Resources 回退掩盖问题。此流程不下载远程资源，不修改 StreamingAssets。
+
+### Trail 本机下载与缓存
+
+先按上节生成实体包。在仓库根目录启动[示例资源服务器](../../Server/hcgf-bff/cmd/trail-assets/main.go)。以下命令适用于 macOS，其他 Standalone 目标请替换目录名。
+
+```sh
+go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Library/OrbitTrailBundles/StandaloneOSX/BuiltIn/OrbitTrailDemo"
+```
+
+1. 保持终端运行。退出播放模式，选择 **HCGF → Orbit Merge → Connect Trail to local server**，将日志中 127.0.0.1 后的端口填入[连接窗口](Assets/Game/Optional/YooTrail/TrailServerWindow.cs)，点击 **Use server for Trail**。
+2. 播放样本，进入 Live Ops → Trail → Load。首次下载时，服务器会刻意让两个包的主地址返回 503。检查终端中每个包各有一行 primary 503 和 backup serve，Unity 输出 Remote Trail two bundles cached。按上节操作通关并卸载。
+3. 重启 Editor，重新填写端口并加载同一关。完整缓存会输出 Remote Trail cache reused。允许检查版本，但不应再次请求分包。缺一个包时应仅补齐该包，输出 Remote Trail one bundle restored。测试后取消勾选 Use YooAsset for Trail，用 Ctrl+C 停止服务。重新构建后需要重启资源服务并填写新端口。
+
+**复现主备同时不可用**。首次下载前，在传给资源服务器的目录里新建空文件 `backup.offline`。该文件只控制本机测试服务器的分包响应，清单仍可读取。在 Trail 点 Load，观察主备请求都返回 503，界面提示 Trail download failed. Tap Load to retry.，Yoo、Pool、Refs 均为零。移走刚创建的空文件，再点 Load，应能直接进关。若缓存已完整，请使用下面的隔离脚本，避免清理工作工程缓存。
+
+运行 `HCGF_YOOASSET_SOURCE=/path/to/com.tuyoogame.yooasset HCGF_YOOASSET_REMOTE=1 ./Tools/Scripts/run_unity_tests.sh sample` 可在隔离工程中验证。脚本会将生成的内置包移出工程，用独立进程提供本机 HTTP 下载。此服务与用户数据 BFF 分开运行。请勿同时启用 HCGF_YOOASSET_OFFLINE。此例不覆盖公网 CDN 或小游戏文件系统。
+
+## Device 与 Number Rush
+
+打开 Live Ops，点底部原 Inbox 位置的 Device。下方两排按 1 到 8 依次点击，点错重置，成功显示 Win。点 Merge 返回原棋盘。此挑战不发奖、不写入合成进度。
+
+- Area 显示平台返回的安全区原点和尺寸。Sidebar 查询是否确认侧边栏进入，未确认不代表平台不支持。30 FPS 和 60 FPS 只设置目标值，本次运行中有效。
+- 录屏不可用时显示 Rec N/A。抖音允许录屏时，点 Record 主动申请最多 30 秒的静音游戏录制，再体验数字挑战。点 Stop 后用 Status 刷新，只有 Ready 表示收到了非空片段路径。若 SDK 没有返回停止回调，10 秒后再点 Status 应显示 Failed (-4)。Discard 或退出会放弃该路径，不保证删除平台文件。示例不会分享视频。
+- [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入三个平台契约。[面板](Assets/Game/Features/OrbitMerge/DevicePanel.cs)只调用契约。[录屏适配器](../../Packages/com.hcgf.adapter.douyin/Runtime/DouyinMiniGameAdapters.cs)按会话隔离回调。
+
 ## 架构与核心切片索引
 
 本工程作为独立 Unity 2022.3 LTS 项目通过 `Packages/manifest.json` 引用仓库内 `com.hcgf.*` 包，100% 遵循组合根与契约隔离铁律（0 手动 `new` 服务旁路、0 业务层商业具体类强转）：
@@ -12,7 +89,7 @@
 | **组合根 (`Game.Bootstrap`)** | `Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs` | `HcgfGeneratedBootstrap.InstallAll` + `StagedBootPipeline` + `IAdContextProvider` + `IProductCatalogSource` + JSON 配置表与外键校验注册 |
 | **纯核玩法 (`Game.Core`)** | `Assets/Game/Core/OrbitMergeBoard.cs` | `noEngineReferences: true` 4x4 合成棋盘与撤回栈 |
 | **生成配置 (`Game.Core`)** | `Assets/Game/Core/Configs/Generated/*.g.cs` | 纯 C# POCO 配置表（`ItemConfig` / `LevelConfig` / `ProductConfig` / `LocalizationKeys`），源文件位于 `Sources/ConfigSource/JSON/` |
-| **契约级 UseCase (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs` | `OrbitMergeSaveModel`（`SaveBinaryIO`）、`ILocalClaimLedger` 单桶防重、`IRewardFulfillmentPort`、隐私同意、冻结报价激励广告、12 规则插屏、去广告内购、云存档 CAS、多语言切换与 GM 指令注册 |
+| **契约级 UseCase (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs` | `OrbitMergeSaveModel`（`SaveBinaryIO`）、`ILocalClaimLedger` 单桶防重、`IRewardFulfillmentPort`、隐私同意、冻结报价激励广告、12 规则插屏、去广告内购、云存档 CAS、多语言切换与调试面板调度 |
 | **Passive MVP + R3 (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs` | `[HcgfWindow]` 元数据、`ReactivePresenterBase`、`WindowScope` 内全量 `BindDisposable` 防泄漏 |
 | **Passive View (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs` | 零业务逻辑 uGUI + `TMP_Text` 视图（纯事件转发 + `Render(in OrbitMergeHudState)`） |
 | **场景生成 (`Game.Editor`)** | `Assets/Game/Editor/OrbitMergeSceneBuilder.cs` | 以脚本化方式构建 `Assets/Game/Scenes/OrbitMergeFlagship.unity`（避免手改复杂 `.unity` YAML） |
@@ -30,3 +107,643 @@
 1. 使用 Unity 2022.3 LTS 打开 `Samples/OrbitMergeFlagship/` 工程目录。
 2. 打开场景 `Assets/Game/Scenes/OrbitMergeFlagship.unity`（如需脚本重建，点击菜单 **HCGF -> Sample -> Build OrbitMergeFlagship Scene**）。
 3. 点击 **Play**，在 Game View 中直接体验合成、撤回、隐私授权、激励广告、插屏决策、去广告内购、云同步与中英切换；配合 **HCGF -> Studio -> Open HCGF Studio**（Simulation & Diagnostics 面板）可实时注入故障并查看 `AdDecisionTrace`。
+
+### 本机 Go 联调
+
+从仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`，需要 Go 与 Unity。脚本启动临时 SQLite 实例和只监听 127.0.0.1 的开发服务。PlayMode 用 UnityWebRequest 验证鉴权、校时、版本冲突、账号隔离，并在合成、撤回和重放后通过 Cloud Sync 按钮提交棋盘、分数与合成次数，随后读取服务端数据并核对。重放相同进度只发一次金币。重载场景会检查本地隐私、钱包和去广告权益。
+
+脚本还会执行 [LocalGoBff 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，用 HttpPurchaseVerificationGateway 在临时库中对 wechat_midas 和 douyin_pay 预创建 gems_500 订单，重复相同请求须返回同一订单。轮询 PENDING 不得给出可发放奖励，切换账号查询他人订单和提交空收据都应被拒。此测试不拉起支付，不向外部渠道发请求。
+
+直接按 Play 仍使用开发模拟服务。Test Runner 未设置脚本提供的端口时跳过独立 Go 用例。广告与购买使用模拟渠道。开发模拟云档只在当前进程有效。详见[验证范围](../../Docs/AI/UnityProjectContext.md)。
+
+### 跨设备恢复合成棋盘
+
+1. 在 Merge 点 Merge Pair，再点 Cloud Sync CAS，记录版本号。用空的本地存档、同一测试账号和同一个 BFF 进入 Live Ops → Save Lab → Restore Board。隔离脚本会为第二台模拟设备创建独立文件目录，无须清空现有存档。若只想在模拟服务试用，从初始棋盘合成一次、同步、Undo 回初始棋盘，再点 Restore Board。
+2. 恢复成功后点 Back to Merge，首次合成后第一行应为 T1、T2、T1、T2，分数 30。Undo 历史不会跨设备迁移。恢复不发金币，不改付费资产、权益、隐私或其他玩法。继续合成至 60 分，再次恢复旧版时应提示 Local board differs。此后上传会返回 restore_required，防止误覆盖。若两端完全一致，Restore Board 只确认版本，允许后续 CAS 上传。
+3. [OrbitBoardCheckpoint 与 RestoreBoardAsync](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 使用 76 字节的 v1 快照。头四字节为十六进制 4F 4D 01 00，随后按小端写入 18 个 Int32，依次为分数、合成次数与按行排列的 16 格。按当前规则回放校验，最多 8192 次合成以限制单次校验耗时。超限、旧版统计摘要或布局不一致时拒绝恢复。更改合成规则须升级格式并提供迁移。
+4. [PlayMode 端到端用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 验证第二个本地目录、重载、继续游戏、拒绝覆盖和畸形远端数据。示例使用固定开发身份，正式项目需要接入真实鉴权与冲突选择。它只恢复合成棋盘，其他玩法与跨设备经济对账另行处理。
+
+### 三连棋与 Utility AI
+
+点击 Line Duel 进入 4×4 棋盘，点空位下 X，横竖或斜线连成三个即获胜。电脑下 O，先选能当场获胜的位置，其次拦截玩家，最后优先占据中心。每格对应一个 Utility AI 动作，已占格子的得分为零。New Round 清空对局，Merge 返回合成。棋局只在当前对局内保留，胜利推进 Live Ops 的任务、战令与活动进度，不直接发放货币。
+
+按从左到右、从上到下的顺序给棋格标 0 到 15。先点 1、2，电脑占 5、0，再点 3 即可获胜。重开后点 0、1、3，电脑占 5、2、8，沿斜线获胜。每局结束后都应锁定所有格子。
+
+| 阅读顺序 | 职责 |
+| --- | --- |
+| [LineDuel](Assets/Game/Core/LineDuel.cs) | 在纯 C# 棋盘上判断连线、选择 AI 行动，不访问 Unity 或存档 |
+| [DuelContracts](Assets/Game/Features/Duel/Contracts/DuelContracts.cs) | IDuelRound 暴露只读局面和落子命令。IDuelPresenter 从只读快照渲染，IDuelView 接收标题和棋格显示指令 |
+| [DuelUseCase](Assets/Game/Features/Duel/DuelUseCase.cs) | 每局拥有独立棋盘，提供行动结果、终局状态和胜负提示 |
+| [DuelPresenter](Assets/Game/Features/Duel/DuelPresenter.cs) | 把棋格映射为 X、O、+，决定空位是否可点击 |
+| [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 给宿主注入每局工厂和表现层实现。其他玩法只依赖 Duel.Contracts |
+| [宿主](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) → [订阅](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) → [视图](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) | 宿主管理模式切换、首次获胜结算和快照。窗口在 R3 订阅中分发快照，复用原有 uGUI 绑定，避免重开时重复注册按钮事件 |
+
+### 同一输入基线验收
+
+在仓库根目录运行。先完成 verify_all，再固定工作区，期间不要重新生成分析器或修改包、配置和脚本。准备两个平台的测试 AppID、SDK、Unity 与 Node.js。下例把小游戏指向本地 HTTPS 开发服务，Editor 会另起临时 HTTP 服务。不要把临时身份、证书或调试设置带入正式环境。
+
+```bash
+set -e
+node --test Tools/Verification/orbit-baseline.test.cjs
+export ORBIT_EVIDENCE_DIR="$(mktemp -d /tmp/orbit-baseline.XXXXXXXX)"
+echo "$ORBIT_EVIDENCE_DIR"
+./Tools/Scripts/run_unity_tests.sh all
+export ORBIT_AD_MODE=sim ORBIT_BFF_PORT=49690 ORBIT_BFF_HTTPS=1
+./Tools/Scripts/export_sample_wechat.sh /path/to/minigame.unitypackage
+./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk
+node Tools/Verification/orbit-baseline.cjs compare
+```
+
+[比对脚本](../../Tools/Verification/orbit-baseline.cjs) 在 Unity 启动前检查隔离副本。每端写入独立的 `*-inputs.json`，包括八个包、样本 Assets、Packages、ProjectSettings、Sources、Go 源码与迁移、验证脚本的文件哈希，另列对应 SDK 指纹。完成后写入 `Editor.json`、`WeChat.json` 或 `Douyin.json`，记录文件差异、实际依赖锁和测试结果或导出文件的哈希。小游戏另列场景端口、HTTPS、广告模式和生成的提供者。每次使用空目录，失败记录不会被覆盖。
+
+比较通过后仍需审查 changes。微信输入覆盖、开发场景参数、适配器引用、编译宏和平台 SDK 属于预期差异。必须另核对实际 SDK 版本、运行时身份、用户操作、服务端结果和包体。清单不保存凭证、原始日志或测试 XML，只凭哈希无法证明功能通过。验收时把运行步骤及结果记入 [Validation.md](Validation.md)。
+
+### 导出开发包
+
+在仓库根执行，使用本机已有的官方 SDK。脚本生成临时独立工程，保留工程供开发者工具导入和排错。需先安装相应 Unity WebGLSupport，两端分包校验还需要 Node.js。
+
+```bash
+./Tools/Scripts/export_sample_wechat.sh /path/to/minigame.202603160259.unitypackage
+./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk
+```
+
+微信开发包导出脚本在启动 Unity 前先运行 Node.js 校验器测试（需支持 node --test）。已有导出物可用 `node Tools/Verification/WeChat/check-export.cjs /绝对路径/BuildWX` 复核。脚本比对 game.js、project.config.json 与环境变量中的测试 AppID，检查未压缩数据包的 DATA_FILE_SIZE、旧文件残留及 Unity 二进制内容。若磁盘校验通过而微信仍报 mismatch data size，请对照控制台 fileSize、defaultSize 与本次导出的 data-package 字节数，仅清理编译缓存后重编译。保留存档，以便验证升级。首屏响应问题见[微信首触对照](Validation.md)。
+
+可分别通过 WECHAT_APP_ID、DOUYIN_APP_ID 指定测试项目。未提供时微信默认游客配置，不能加载需要授权的 UnityPlugin。抖音开发脚本优先读取 DOUYIN_APP_ID，其次读取仓库根目录下已忽略的 `.local/orbit/douyin-appid` 单行文本，均未指定时可在导入时选择测试号。已指定时，导出后自动核对 project.config.json，若账号不符则失败。脚本只构建本地开发包，默认模拟广告和购买。未验证渠道服务的构建不可用于发布。
+
+### 平台广告开发包
+
+在上面的导出命令前设置 `ORBIT_AD_MODE`。仅对隔离的小游戏开发包生效，支付渠道和收据验证仍为模拟。通过 [Editor 配置](Assets/Game/Editor/OrbitMergeSceneBuilder.cs) 创建本平台设置，由 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在安装模块前注册。不要提交临时工程和测试广告位。
+
+| 模式 | 配置与验收 |
+| --- | --- |
+| `sim` 或未指定 | 主界面和 Ad Lab 使用开发模拟。适合练习故障注入和发奖幂等 |
+| `probe` | 选择平台广告提供者，忽略广告位环境变量。检查 Boot 的 IAdMediationProvider 显示 Prod hcgf.ads.wechat 或 hcgf.ads.douyin。主界面同意后点 Watch Rewarded Ad 应返回不可用，金币不变，禁止自动回退到模拟。Ad Lab 应提示需要模拟提供者 |
+| `platform` | 微信需同时设置 `ORBIT_WECHAT_REWARDED_UNIT` 和 `ORBIT_WECHAT_INTERSTITIAL_UNIT`，抖音使用 `ORBIT_DOUYIN_REWARDED_UNIT` 和 `ORBIT_DOUYIN_INTERSTITIAL_UNIT`。只使用当前测试 AppID 的测试广告位，缺值时停止导出。测试授权、中断、完整播放和重复回调，见[渠道复验](Validation.md#渠道与真机复验) |
+
+例如 `ORBIT_AD_MODE=probe ./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk`。两种平台模式均应走主界面广告按钮。Boot 中的 Prod 只说明选择了平台实现。测试前记录已有金币、隐私授权及免广告权益，避免把权益拦截或频控误判成广告位异常。
+
+### 微信首触与弹窗诊断
+
+[微信隔离导出](../../Tools/Verification/WeChat/OrbitWX.cs) 默认通过 SDK 关闭「优化建议」弹窗，保留性能监测和控制台报告。缓存上限设为 8 MiB，清理时额外释放 1 MiB。要对照弹窗行为，在启动导出脚本及后续校验或复制命令时均指定 `ORBIT_WX_SUGGEST_MODAL=1`。默认校验器会拒绝仍启用弹窗、停用监测或缓存超限的旧导出物。正式工程和 SDK 源文件不变。
+
+遇到 Loaded 后第一次点击无响应，或开发者工具弹出「优化建议」后点击失效时，先用可逆的 Live Ops 和 Back to Merge 对照。不要重复点购买或领奖。将指针移到模拟器外并点击工程的空白区域，再回画布点 Live Ops。若仍无效，使用模拟器 Actions → Home → 1001 返回游戏。此操作会引发真实前后台事件，限时玩法应检查是否需要手动 Resume。
+
+要判断是否触发微信原生回调，在仓库根目录执行以下命令，路径为上一步导出的 BuildWX。
+
+```sh
+node --test Tools/Verification/WeChat/check-export.test.cjs
+node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX
+```
+
+1. [副本工具](../../Tools/Verification/WeChat/input-copy.cjs) 先校验原始包，再复制到临时目录。将终端最后输出的目录导入微信开发者工具。仅供本地调试，禁止上传。工具不修改 Unity 工程和原始包，不复制开发者工具私有配置或插件缓存。
+2. 在 Console 过滤 `OrbitInput`。从最近一条 ready 开始计数。等 Loaded 再点 Live Ops，期望 down 和 up 各加一，界面切换。等控制台出现检测报告再重复。若显式启用优化建议弹窗，先关闭弹窗。前 3 分钟每 5 秒输出一次 tick，便于区分事件未送达和日志停更。[计数脚本](../../Tools/Verification/WeChat/input-trace.js) 不读取触点位置、身份或事件参数，仅在本机控制台输出。
+3. 若 tick 持续、触摸计数未变，先排查模拟器焦点与输入投递。计数增加但界面未变，再检查 SDK 输入绑定、EventSystem 焦点及遮挡。用 Home → 1001 验证 hide 和 show 计数分别加一。结束后切回原始工程并重编译，清除日志筛选。导出校验器拒绝带有诊断标记的 game.js。
+
+如果需要排除 Unity 的影响，可单独生成微信原生对照工程。
+
+```sh
+node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --native
+```
+
+导入输出的 OrbitNativeInput 临时目录，核对同一 AppID、基础库、机型和缩放。此工程只包含 project.config.json、竖屏 game.json 和[原生画布脚本](../../Tools/Verification/WeChat/native-input.js)。不要上传。必须看到 Native canvas、Down 0、Up 0、Hide 0、Show 1，若仍显示 Unity 则重载项目后重新确认。首次点击画布，预期背景变绿，Down 和 Up 均为 1，Hide 保持 0。单独记录 Home 返回后的结果，不计入首触。若原生对照也失败，保留人工鼠标及真机复验项，不在游戏中补发触摸。
+
+#### 微信与抖音开发者工具同时打开时的触摸排查
+
+在本机自动化测试中，抖音工具执行 Compile 后，已经打开的微信窗口可能不再投递触摸。只切换窗口未稳定复现。建议先完成抖音编译，再在微信选择 Project → Reload This Project，等 Loaded 后首点可逆入口。两端之间切换时先保持两份构建不变。普通编译与完整重载的结果需分别记录。
+
+1. 用上面的原生画布，首点确认 1/1。仅切到抖音窗口再返回，点同一位置，应为 2/2。
+2. 在抖音点 Compile，无需触摸抖音画布。回微信点同一位置并记录计数。计数不增时，先按原状态记失败，再分别试普通编译、完整重载、Actions → Home → 1001。后两种操作会改变游戏状态，不能算首触通过。
+3. 换带计数的 Unity 副本，保留相同机型、缩放和基础库。确认 tick 正常，再比对 start/end、hide/show 与实际按钮结果。最后切回干净导出包重新验证。详见[同版对照记录](Validation.md#微信切窗与原生触摸对照)。
+
+这项对照只能定位本机丢事件的环节，人工鼠标与真机需单独采证。不要在业务层自动重放触摸，避免重复购买和重复领奖。
+
+### 微信 worker 异常对照
+
+在仓库根目录用相同的 BuildWX 生成独立对照。导入输出目录，选择无云服务，保持测试 AppID、基础库和模拟器版本一致，仅供本地排查。
+
+```sh
+node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --native-worker
+```
+
+1. 确认 [原生画布](../../Tools/Verification/WeChat/native-worker.js) 显示 Tap to start worker，控制台出现 `[OrbitWorker] ready`。此时尚未调用 createWorker，记下错误数量。
+2. 点一次画布。应依次出现 start、pong，背景变绿。没有 start 先查触摸投递，有 start 没有 pong 则消息链路未通过。不要只看错误数量。
+3. 若有未处理的 Promise 异常，点堆栈首个链接，在 Sources 中记录 sourceURL、行列、基础库版本，和同机 Unity 包比对。不要屏蔽错误。复现记录见 [Worker-1](Validation.md#worker-1-微信开发者工具对照)。真机仍须单独验证资源读写、冷启动和错误回调。
+
+### 连接本机 Go BFF
+
+在仓库根目录执行以下命令。使用一次性的开发账号和新数据库，不接入真实身份或商业凭据。
+
+```bash
+dbdir=$(mktemp -d)
+(cd Server/hcgf-bff && HCGF_BIND_HOST=127.0.0.1 PORT=18766 HCGF_ALLOW_INSECURE_DEV_AUTH=true HCGF_WEBHOOK_SECRET="" HCGF_CATALOG_PATH="" HCGF_SQLITE_PATH="$dbdir/mini.db" go run ./cmd/hcgf-bff)
+```
+
+在另一个终端用同一仓库构建。在上节导出命令前加 `ORBIT_BFF_PORT=18766`。此参数仅用于隔离开发包，指定后生成器选择 `hcgf.online.cloud.http`，组合根把服务地址固定到本机回环。未指定时仍使用 `hcgf.online.cloud.sim`，不需要服务器。模拟器必须能访问本机开发地址，真机上的 127.0.0.1 指向手机。
+
+1. 导入本地导出物，确认测试 AppID。重新编译，合成后点击 Cloud Sync CAS。
+2. 将界面显示的版本与数据库 `cloud_saves_v2` 的 `version` 对照。停止服务后可在第一个终端使用 `sqlite3 -readonly "$dbdir/mini.db" 'select bucket,version,payload_base64 from cloud_saves_v2;'`，按下方格式解码 Base64 核对分数、合成次数和棋盘。
+3. 两个模拟器使用同一演示账号，主界面采用 KeepRemote，旧版本写入被拒绝，重复点击不会覆盖对方进度。主界面上传合成棋盘，不自动合并两份不同棋盘。冲突处理示例见 [Race](#race-双客户端存档冲突)。网络拒绝要检查开发者工具的域名和协议诊断，不能用模拟成功代替服务端证据。
+
+#### 本机 HTTPS 联调
+
+[Go 服务](../../Server/hcgf-bff/cmd/hcgf-bff/main.go) 支持直接监听 HTTPS。启动前确保有适用于 IP 127.0.0.1、客户端已信任的证书链及对应私钥。文件放在工程外，仅服务端读取。客户端、Unity 资源和导出物不得包含私钥。
+
+```bash
+: "${cert_file:?需要证书路径}" "${key_file:?需要私钥路径}"
+dbdir=$(mktemp -d)
+(cd Server/hcgf-bff && HCGF_BIND_HOST=127.0.0.1 PORT=18766 \
+  HCGF_TLS_CERT_FILE="$cert_file" HCGF_TLS_KEY_FILE="$key_file" \
+  HCGF_ALLOW_INSECURE_DEV_AUTH=true HCGF_WEBHOOK_SECRET="" HCGF_CATALOG_PATH="" \
+  HCGF_SQLITE_PATH="$dbdir/mini.db" go run ./cmd/hcgf-bff)
+```
+
+先将 cert_file 和 key_file 设置为文件绝对路径。两项均未设置时监听 HTTP，缺一项或无法加载会退出。确认日志出现 BFF HTTPS enabled。可用 `curl --cacert "$cert_file" https://127.0.0.1:18766/healthz` 验证自签测试服务，这个命令不会把证书安装到开发工具。
+
+- 运行[小游戏导出配置](Assets/Game/Editor/OrbitMergeSceneBuilder.cs) 前，同时设置 `ORBIT_BFF_PORT=18766 ORBIT_BFF_HTTPS=1`。仅指定端口仍使用 HTTP。手动 Editor 联调在启动前设置 `HCGF_TEST_BFF_PORT=18766 HCGF_TEST_BFF_HTTPS=1`，主场景 Editor 默认云存档仍为模拟。隔离测试脚本自建 HTTP 服务，不继承这些证书设置。
+- [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 仅在开发模式下连接回环地址。HTTPS 的 Resume Grant 使用独立存档标识。协议切换前先在原服务完成待恢复交易。
+- 从 Live Ops → Debug Lab 先检查 BFF 时间，再进 Order Lab 点 Reserve Pack，观察数据库。若控制台拒绝域名或证书且库中无新记录，只能确认失败处理。核对宿主的域名许可、证书信任及 IP 匹配。不要把本机开发鉴权服务暴露到外网。
+
+### 记忆配对和关灯解谜
+
+- 点击 Memory 后，每次翻开两张卡。相同字母保持可见，错配在下次翻牌时盖回。找齐八对后点 New Round 重新洗牌。`Core/PuzzleRounds.cs` 使用 DeterministicRng 和 Fisher–Yates 洗牌，相同种子的牌序一致。
+- 点击 Lights Out 后，每次点击切换该格及上下左右的邻格。第一关依次点击左上角、第三行第三列即可全灭，再点 Next Level。未完成时 Restart 还原当局。关卡由可逆动作生成。
+- 再点当前模式的 Merge 可返回合成，四个练习模式都不会改写合成钱包。触觉效果通过 IHapticsService 转发，强度与节流在平台层处理。
+
+[按入口、代码和平台查阅实测证据及未覆盖能力](Validation.md)。小游戏开发包使用对应 SDK 的平台和存储实现，购买和广告为模拟，云传输默认模拟。测试环境的 AppID 通过开发脚本的进程环境传入，不需要写入工程。
+
+### Live Ops 运营与经济
+
+点击顶栏 Live Ops。进入后，棋盘换成四行操作。下方 Back to Merge 返回原盘。示例只用本地钱包和设备 UTC 时间，奖励不代表线上资格。
+
+| 按钮 | 操作与结果 |
+| --- | --- |
+| Daily、Gift | 每个 UTC 日可分别领取 10 和 5 金币。Stats 查看本轮签到天数、当天礼包次数和战令赛季 |
+| Quest、Pass、VIP | 在 Lights Out、Memory、Cargo、Meteor、Snake、Beacon、Forge Duel、Trail 或三连棋中获胜会推进进度。也可以点两次 +Run 模拟两次通关。任务满 2 次领 20 金币，战令满 100 XP 领 30 金币。VIP 检查独立的战令权益，免广告不会解锁高级档 |
+| Early、Open、Grace、End | 切换活动窗口。只有 Open 允许计分，Open 或 Grace 可领奖。只改变这个活动的时间范围，不修改系统时钟 |
+| +Run、Prize | 每次增加 1 点任务和 50 XP，活动开放时计 1 分。活动达到 2 分后可领一次 40 金币。不同模板独立提交，各自显示结果 |
+| Free、Swap、Bag | 每天可免费领 1 体力，用 10 免费金币换 2 体力各一次。Bag 查余额。余额不足先领 Daily 再试。右下角 Snake 进入贪吃蛇 |
+
+用空档执行 Daily、Gift、Open、两次 +Run、Quest、Pass、Grace、Prize、Free、Swap，最终净增 95 金币、3 体力。重启再点领取按钮应提示 already claimed，余额不变。活动窗口为演示临时状态，重启重新开放，分数和领取记录保留。
+
+[组合根适配](Assets/Game/Bootstrap/LiveOpsBindings.cs)注册五个模板并将业务接口传给 [LiveOpsPanel](Assets/Game/Features/OrbitMerge/LiveOpsPanel.cs)。模板按各自目录放在 Assets/Game/Features 下，面板不直接依赖兄弟切片。Free 与 Swap 先用 IMonetizationOpportunityService.Evaluate 检查资格，再用稳定操作号执行。Swap 指定 FreeOnly，扣款与奖励在同一 HotProgress 批次内完成。上线前须改用可信时间、服务端活动资格和正式商品配置，移除模拟推进和时段切换。
+
+### Cancel UI 取消打开中的弹窗
+
+从 **Live Ops → Debug Lab → Cancel UI** 进入。[GuideTour.Probe](Assets/Game/Features/OrbitMerge/GuideView.cs) 向框架弹窗队列添加一个延迟完成的窗口和一个结果页。看到 Opening 时，窗口已显示，打开任务还没有返回。此时样本会再请求一次同类型窗口，预期第二个请求被拒绝。
+
+1. 点 Got it 触发 HandleBackPressed。第一个窗口收到取消信号后才返回，模拟迟到的完成通知。结果页应显示 Queue resumed 和 `Duplicate blocked. Open canceled.`。点 Got it 关闭，原 Debug Lab 应可操作。
+2. 再次进入，点 Skip tour 触发 `Close<GuidePresenter>`。结果页仍应正常出现。连续重复，两次打开之间不应留下遮罩。
+3. 点 Live Ops → Popup Tour。首张应显示 01 / Live Ops。点 Skip tour 后整组退出，不应再显示取消实验的结果页。
+
+普通业务操作应把 windowCt 传给可取消的加载。这里特意延迟返回来验证取消路径，依赖样本未启用全局输入阻塞。若宿主启用 InputBlocker，请用控制器、取消令牌或系统返回事件发起取消，避免等待已被阻塞的按钮。Got it 测的是返回路由，物理按键还需单独验收。
+
+### Popup Tour 弹窗队列
+
+点 Live Ops → Popup Tour。其他模式在同一位置保留原有按钮。
+
+1. 第一张应为 Live Ops。点卡片外的 Merge，遮罩应拦截点击。
+2. 连续用 Got it 阅读 Config Lab 和 Sound Lab。第三次确认后回到 Live Ops。
+3. 重新打开，点 Skip tour，剩余两张应跳过。再次进入仍从第一张开始。
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 用 UIService 注册缓存窗口，在 Popup 层构建视图。[GuideTour](Assets/Game/Features/OrbitMerge/GuideView.cs) 先排入两张同优先级的说明，再排入高优先级的 Live Ops。Got it 走 HandleBackPressed，Skip tour 关闭指定窗口并令后续条件失效。这里的内容是本地说明，无需网络或隐私授权。
+
+### Low Mem 跨模块内存回收
+
+在 Live Ops 的 Sound Lab 或加载完成的 Trail 中点 **Low Mem**，通过 [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 调用 `IMemoryPressureService.TrimMemoryAsync(1)`。按钮模拟告警来源，执行当前容器里的实际清理逻辑。无需把设备内存耗尽。首次从空闲状态开始，先结束其他音效，避免播放中的租约影响计数。
+
+| 操作 | 预期 |
+| --- | --- |
+| Sound Lab → Drop → Warm → Hold → Low Mem | 手动租约保留，Cache 1、Refs 1。Free 后再次 Low Mem，两项为 0 |
+| Sound Lab → Loop → Pop，待音效结束后 Low Mem | 音乐租约保留，闲置音效和缓存一次清掉。Cache 1、Refs 1。Drop 停止音乐并释放 |
+| Trail → Load → 从 0 走到 1 → Low Mem | Pool 1/3 变为 1/0，Refs 1。标记仍在。再走到 2，变为 2/0。Unload 后 Pool 0/0、Refs 0 |
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在容器建立时解析内存服务，确保首个告警前已订阅。Trail 的 Trim Pool 只裁剪本关空闲标记，Sound Lab 的 Trim 只调用资源卸载。Low Mem 还会通知音频和场景对象池。上述数值描述托管缓存、实例和租约数量，无法据此推算进程内存峰值。
+
+### Sound Lab 资源租约与音频
+
+选择 Live Ops，点击原 Cloud Sync CAS 位置的 Sound Lab。首次测试前按 Drop 清空音频，使用较低的设备音量。只有点 Loop 或 Pop 才请求播放。Back to Merge 保留音乐，可回到面板按 Stop 或 Drop 停止。
+
+| 操作 | 观察内容 |
+| --- | --- |
+| Warm → Hold → Trim | 预热两段素材，Cache 2、Refs 0。Hold 手动持有 Pop，Trim 只移除未使用的 Loop，剩 1 个缓存和 1 个引用 |
+| Pop → Free → Trim → Drop | Pop 先预加载音效再播放，两个持有者共享同一素材。Free 释放手动租约，音效缓存仍持有一个。Drop 停止循环、释放音效和手动租约、清除闲置资源 |
+| Fail → Retry → Cancel | Fail 对独立探针注入一次同步加载异常，Retry 再次请求同一地址，应显示 Probe ready。Cancel 传入已取消的令牌，不应新增租约 |
+| Loop → Pop → Stop | 播放 8 秒循环与半秒音效。Stop 仅停止循环，音效租约仍在。先 Drop 后再试可检查重新加载 |
+| M Vol、S Vol、Music、SFX | 两路音量分别在 100%、50%、25% 之间循环，两路静音独立。重启后检查开关，再打开检查音量。音量偏好保存在 Prefs，重启不自动播放 |
+
+[SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) 给框架的 LocalAssetService 注册两段短素材和探针。[SoundPanel](Assets/Game/Features/OrbitMerge/SoundPanel.cs) 通过 IAssetService 和 IAudioService 操作。Cache 和 Refs 分别为本地服务全局缓存条目数、活跃租约总数，均不代表物理内存。两段素材由 Sound 原创生成，转换为 24 kHz 单声道 WAV，位于 [Resources](Assets/Game/Resources/)。
+
+### Trail 一笔走遍附加场景
+
+进入 Live Ops，点顶栏 Trail（合成页同一位置为 Flush）。先点 Abort，等待 Cancelled，附加场景计数应回到 0。点 Load，主界面保持运行，棋盘显示 Tiles 1/14。YOU 为当前位置，# 是墙，青绿色菱形标出已走过的格子。每次沿上下左右走一格，不能重复，最后一步才可到 EXIT。
+
+按行从左到右编号 0 到 15，起点为 0。先点 2 验证不能跳格，再点 1、2、3、7、11，过早进入出口应被拒绝。点 Restart 后按以下顺序走完。
+
+```text
+1 → 2 → 3 → 7 → 6 → 10 → 9 → 8 → 12 → 13 → 14 → 15 → 11
+```
+
+终局显示 Tiles 14/14，活动开放时增加一次任务进度、50 XP 和 1 活动分。点 Unload 回到场景计数 0，再点 Load 应重新从 1/14 开始。对局中点 Live Ops 也会卸载关卡。
+
+[OrbitTrail.unity](Assets/Game/Scenes/OrbitTrail.unity) 中的 [TrailMap](Assets/Game/Bootstrap/TrailMap.cs) 保存起点、出口和墙。[TrailStage](Assets/Game/Bootstrap/TrailStage.cs) 通过 ISceneService 按完整路径附加加载和卸载，取出地图后交给 [TrailRound](Assets/Game/Core/TrailRound.cs) 判定。用 [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 的 TrailAsync 查看如何在界面退出后忽略旧请求。导出时在 Build Settings 保留主场景第一、OrbitTrail 第二。
+
+#### Slide 数字滑块与单场景替换
+
+**Live Ops → Trail → Slide**。在尚未点 Load 时点第三格。Slide 会卸载主场景，临时对局和未保存的 UI 状态会结束。点空位上下左右的数字，将 1 至 8 排成从左到右、从上到下的顺序，空位留在右下角。绿色表示位置正确。Undo 撤销一步，Retry 重开本关。失败仍可撤销，获胜后可进入下一关，第三关结束后 Replay 回第一关。Merge 随时返回合成主场景。
+
+按九宫格的**位置**点击，左上角为 1，右下角为 9。下表给出各关的一种解法。
+
+| 关卡 | 步数上限 | 点击位置 |
+| --- | --- | --- |
+| 1 | 4 | 4 → 5 → 8 → 9 |
+| 2 | 8 | 6 → 3 → 2 → 1 → 4 → 5 → 8 → 9 |
+| 3 | 11 | 7 → 8 → 9 → 6 → 3 → 2 → 1 → 4 → 5 → 8 → 9 |
+
+- [SlideRound](Assets/Game/Core/SlideRound.cs) 由目标盘面逆向移动生成关卡，记录每步空位以供撤销。[SlideView](Assets/Game/Features/OrbitMerge/SlideView.cs) 只接受相邻滑块的点击。
+- [TrailStage.SlideAsync](Assets/Game/Bootstrap/TrailStage.cs) 先准备资源，再用 ISceneService 的 Single 模式加载 OrbitTrail。原 HUD 销毁会取消请求令牌，已经派发的替换仍会完成。[TrailMap](Assets/Game/Bootstrap/TrailMap.cs) 仅在单场景入口创建独立界面。返回时使用本地场景服务重新装配 Merge。
+- [PlayMode 回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 检查旧场景令牌取消、步数用尽、撤销、三关通关、重玩、单一输入系统和返回后再次加载附加场景。入口随 Trail 切换 Editor 的 YooAsset 提供者，小游戏默认使用本地场景。
+
+#### Trail 路径标记与预制体池
+
+界面上的 Pool 两个数字依次表示正在使用和空闲的实例数。Refs 表示本关持有的预制体租约数。先按以下步骤验证资源，再按上方路线通关。
+
+| 操作 | 预期 |
+| --- | --- |
+| 点 Load | 框架按逻辑地址 trail/marker 异步加载预制体，预热 4 个，Pool 0/4，Refs 1 |
+| 从 0 走到 1 | 0 出现菱形，Pool 1/3。点错或提前进入出口不会多租实例 |
+| 点 Trim Pool | 只清理空闲实例。菱形仍在，Pool 1/0 |
+| 点 Restart 再走到 1 | 重开时 0/1，走一步变为 1/0，复用标记 |
+| 走完 14 格，点 Restart | 终点用 YOU 表示，所以通关时为 13/0。重开后空闲上限 6，显示 0/6 |
+| 走一步后点 Unload | 清理活动和空闲对象，释放租约，Scenes 0、Pool 0/0、Refs 0。再次 Load 重新预热 |
+
+[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) 负责地址注册、持有 AssetLease、预热、按格子租用和回收。[TrailStage](Assets/Game/Bootstrap/TrailStage.cs) 负责加载失败及卸载时的清理。[OrbitTrailMarker.prefab](Assets/Game/Resources/OrbitTrailMarker.prefab) 由 Unity Editor 生成，两个 Image 均关闭射线命中。并发请求与取消示例见 [Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。
+
+### Vault 双账本与离线恢复
+
+进入 Live Ops，点顶栏 Vault（合成页同一位置为 Queue）。Reset 建立独立内存档，显示模拟时间 300 秒、免费燃料 3、付费燃料 2。上限 5，每 60 秒恢复 1 点免费燃料。时间按钮只改变演示时间，Sync 计算恢复，Reload 从内存档读取余额与恢复起点，Audit 查看最后一笔流水。返回合成盘后再次进入保留状态，重启样本后清空。
+
+| 操作顺序 | 应看到的结果 |
+| --- | --- |
+| Reset → −90s → Free only → Reload → +60s → +30s → Sync | 时间回到 300 秒，免费 1、付费 2，恢复 0 |
+| 接上行 → +60s → Sync → Reload → Audit | 360 秒，免费 2、付费 2，流水 offline_regen 增加 1 免费燃料 |
+| Reset → +300s → Recall → Reload → Sync | 模拟扣回 2 付费燃料，免费 3，恢复 0。满额期间不积攒恢复次数 |
+| 接上行 → +30s → Sync → +30s → Sync → Gift 4 | 两次分别恢复 0 和 1，礼物只入账 1，溢出 3 |
+| Reset → Free 1st → Free only → Free 1st | 每次消耗 2。第二次免费余额不足，拒绝且 Seq 不变。第三次可混用本地两类燃料，剩免费 0、付费 1 |
+| Reset → Paid 1st → Audit，另试 Reset → Paid only | 两种方式均先消耗模拟付费燃料 2，剩免费 3 |
+| Key → Key → +30s → Prune → +30s → Reload → Prune | 同一编号只能添加一次。30 秒保留，60 秒到期移除 |
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 装配隔离存储，[VaultLab](Assets/Game/Bootstrap/VaultLab.cs) 展示 DualLedgerInventoryModel 的批次操作和提交结果，[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 通过 UI 射线点击复测。这里的 Paid 和 Recall 都是本地演示。涉及真实付费资产时，按[商业履约说明](../../Docs/modules/monetization-sdk.md) 接入服务端确认与幂等补偿。
+
+### Debug Lab 命令与可信时间
+
+在开发包中点击 Live Ops → Debug Lab。组合根在开发环境解析调试注册表，给 [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) 单独注入 ManualClock、TrustedClockService 和故障源。离开页面释放命令，重新进入或按 Reset 归零。实验积分和领取计数只保存在内存中。
+
+- Bind → Run 得 1 分。Swap 替换同组同名指令后释放旧句柄，再 Run 得到累计 6 分。Drop 后 Run 应显示 Tick not bound。
+- +10s 同时推进墙钟和单调时间，再按 -120s 只回拨墙钟。读数保持 10 秒，Clocks 显示两者差异。未校时前 Claim 拒绝。
+- Anchor 使用模拟服务器时间校时。Wall+1 将墙钟往前调一天，可信时间不变。连续 Claim 两次只能成功一次。
+- +Day 给可信时钟注入一天偏移。Clocks 同时显示偏移，Claim 可再领一次。-Day 和 Clear 后均不能重领。该防重计数用于演示，生产奖励还需服务端校时和持久化幂等账本。
+
+#### 查看模块与广告能力
+
+点击 Modules 查看注册数、禁用数及激励广告的授权状态。继续点击，按生成的装配顺序显示模块 ID 与当前状态，随后显示禁用项。最后一项之后回到总览。Reset 可从头查看。
+
+在主界面同意隐私授权前，商业阶段已完成时，广告能力应为 Ready。同意后回到此页查验 Enabled，撤回后恢复 Ready。这只表示样本允许调用广告能力。实际广告库存和第三方 SDK 初始化仍需单独验证。查看此页不会请求广告。接入见[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)和[只读查询](Assets/Game/Bootstrap/DebugLab.cs)。
+
+#### Boot 启动时间与提供者
+
+进入 **Live Ops → Debug Lab**，点底部 **Boot**。第一屏的 Platform、Config、HUD、Commercial 是自 BootAsync 开始的累计毫秒数。相邻时间相减可以估算阶段耗时。0 表示小于计时分辨率或发生在同一毫秒，-1 表示尚未到达。点实验时钟 +Day 后重看，启动时间应保持不变。
+
+继续点 Boot，逐页查看上方契约名、下方提供者 ID 和类型。Sim 表示开发模拟，Prod 表示提供者声明为 Production。核对 ISaveBucketStore 在 Editor 使用 hcgf.save.file，在微信和抖音开发包使用各自的平台存储。遇到广告模拟项时，无需授权即可查看，不应拉起广告。翻完回到摘要，Reset 后从头查看。
+
+[生成器](../../Tools/DotNet/HCGF.Codegen/HcgfBootstrapGenerator.cs) 唯一决定此处的编译选择。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 记录里程碑，[DebugLab](Assets/Game/Bootstrap/DebugLab.cs) 首次查看时读取 GetSelectedProviders()。实验页手动注入的本地 Go 客户端不改变全局选择。需要确认运行状态时再点 Modules，设备支持情况到 Device 检查。
+
+#### Events 埋点与撤权
+
+**跨启动存储实验**。从 Live Ops → Debug Lab → Events 进入，默认使用内存。开发包点 Host / RAM 切到组合根注入的 `ISaveBucketStore`。切换会重建管线、重置观察器计数和实验授权，Host 队列独占 `sample.events.host.v1` 的 ColdArchive 槽 0。Inspect 仅核对本实验的合成字节格式与长度，不打印内容。FailIO 只作用于内存。
+
+1. 确认统计行有 Host。点 Deny 清除上次实验，再点 Allow → Queue → Pause。应出现 Masked、Errors 0。
+2. 重新启动样本，保留应用数据。回到 Events，点 Host / RAM → Track → Inspect。预期拒绝新事件，原队列仍已脱敏。Allow → Send 应只发送 1 条，Check 验证两处脱敏，Inspect 显示 0 B。
+3. 点 Burst → Quit 后重新启动。再次选择 Host，先 Deny 再 Allow → Send，预期发送 0 条。最后在 Host 下 Reset 清空实验。仅切回 RAM 不会清除 Host 数据。
+
+**内存实验**
+
+从 **Live Ops → Debug Lab → Events** 进入。上方显示实验授权、排队条数、A 调用次数和 B 成功接收条数。A 按条处理，B 支持批量。两个接收方都仅在本地计数，使用合成事件，不连接外部 SDK。实验授权与主游戏分离。
+
+| 操作（各行从 Reset 开始） | 预期 |
+| --- | --- |
+| Trace | 用同一 OperationId 写入两段模拟记录。只显示脱敏检查结果，两段关联且保留普通字段 |
+| Revenue → Allow → Revenue | 归因接收方 B 首次显示 Ads 0、IAP 0，授权后分别为 1。每次点击只显示本次结果 |
+| Allow → Fault → Revenue → Allow → Fault → Revenue | 第一次在广告归因期间撤权，B 收到 0/0。第二次在购买归因期间撤权，B 收到 1/0。实验授权变为 Off |
+| Track → Allow → Bad → Filter → Track → Check | 首次拒绝。非法名称与过滤各计 1。授权后 A、B 各收到 1 条，敏感键和邮箱格式的值已遮蔽，普通玩法名保留 |
+| Allow → Queue → FailIO → Quit → Reload → Send | 暂停写入失败计 1，退出时重试后存储字节数大于 0。重建管线后首次发送恢复 1 条 |
+| Allow → Burst → Pause → Reload → Send | 10 条进入容量 8 的环形队列，丢弃最旧 2 条。恢复后发送 8 条，B 收到 1 批 |
+| Allow → Fault → Track → Fault → Track → Fault → Send | 先仅 A 失败，B 仍收到。再模拟全部失败，队列保留 1 条。第三次切换恢复健康，重发后队列清零 |
+| Allow → Queue → Pause → Deny → Allow → Reload → Send | 撤权后储存 0 字节，重授权也不补发旧事件 |
+| Allow → Queue → Queue → Revoke | A 收到第一条时撤权。后续逐条投递停止，B 收到 0 条，队列清空 |
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注入 [EventLab](Assets/Game/Bootstrap/EventLab.cs) 的私有授权、可切换的存储、事件总线和接收方。Fault 同时切换归因撤权时机。广告与购买收入数据为本地合成，不调用真实渠道。Pause 和 Quit 发送模拟生命周期事件，Reload 仅在同一进程内重建管线。实际业务通过 [IAnalyticsService](../../Packages/com.hcgf.framework/Contracts/AnalyticsContracts.cs) 接入，见 [OrbitMergeUseCase.ChangePreference](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs)。
+
+#### Summit 登山与机会选择
+
+**Live Ops → Debug Lab → Summit**。从左向右完成四段攀登，累计高度达到 15 即可登顶。只在青色列选一条路线，黄色表示预选，Climb 确认后该路线变绿，同列其他路线锁定。Rules 查看图例，Hint 预选余下路程可达到最高点的选项，Retry 重开。使用独立内存账户，返回 Merge 不改变主游戏经济。
+
+| 路线 | 消耗 | 四段高度增量 | 框架策略 |
+| --- | --- | --- | --- |
+| Walk | 无 | 1、1、1、1 | FreeOptionStrategy |
+| R | 画面标出的 1 或 2 根绳索，初始 3 | 2、4、3、5 | SoftCurrency，FreeOnly |
+| F1 | 1 枚信号弹，初始 1 | 5、3、6、7 | HardCurrency，PaidOnly，首段有雾禁用 |
+
+绳索和信号弹分别模拟同一物品 gear 的免费、付费余额，不涉及实际支付。试着先用信号弹，会发现后段无法再用。登顶路线是首段步行，第二段用两根绳索，第三段用一根，最后使用信号弹。
+
+开发模拟模式下，每局还能选择一次补给。第一次点选只预览，再点同一项才提交。换选、点路线或切换 Sim Mode 会取消预览。Retry 会清空本局的模拟账户。
+
+| Sim Mode | Sim Ad +2 | Sim Shop +3 |
+| --- | --- | --- |
+| 初始 | 未同意广告，不能展示 | 商店不可用 |
+| 点一次 | 模拟取消观看 | 模拟验单拒绝 |
+| 点两次 | 完成观看后加两根绳索 | 验单入账 500 付费宝石，再兑换三根绳索 |
+
+第三次切换回初始状态。Free +1 在三种状态都可领。任何一项成功都会锁定其他补给。试试领商店补给后依次选 R、R、F1、R，每段点 Climb，最终高度应为 17。样本仅在内存中模拟订单，持久化订单恢复见下方 Order Lab。
+
+- [CreateExpedition](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 组装策略、资格规则、双账本、存档和领取记录。
+- [SummitPanel](Assets/Game/Features/OrbitMerge/SummitPanel.cs) 通过契约一次评估三项，提交前重新检查。每段的三个选项共用一个领取键，换选不扣费。
+- [SummitRoutes](Assets/Game/Core/PuzzleRounds.cs) 计算各候选项的后续最大高度。排序属于本玩法，框架负责返回每个候选项的资格和拒绝原因。
+- [Summit_Routes_Exclusion_Fog_Budget_AndRetry](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 从真实场景逐格点击，覆盖失败、重开、提示、通关和退出后的诊断回调。
+
+#### Order Lab 验单与补单
+
+[Order Lab](Assets/Game/Bootstrap/OrderLab.cs) 在 Reserve Pack、WX 和 TT 成功时一起保留服务端订单号、商品和渠道。Poll 将三者与当前账号传给 HTTP 网关。错商品或错渠道时必须保留待恢复状态，不能发奖或把当前订单标记为已退款。对应的 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 在本机 Go BFF 创建订单后先用错误商品和渠道查同一订单，再按正确绑定查单。接入小游戏直付前请按[商品配方](../../Docs/recipes/add-iap-product.md)显式配置数量映射。
+
+从 **Live Ops → Debug Lab → Order Lab** 进入。按上文启动开发用 Go BFF，使用默认商品表。启动 Unity Editor 前在同一终端设置 `HCGF_TEST_BFF_PORT=18766`，小游戏导出使用 `ORBIT_BFF_PORT=18766`。也可从仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh sample`，脚本分配临时端口并运行场景点击用例。未设端口时入口显示 Local BFF required。
+
+[CreateOrderRun](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 创建私有账户、内存分桶和双账本。[OrderLab.Run](Assets/Game/Bootstrap/OrderLab.cs) 使用 HTTP 拉取目录并鉴权验单。TestStore 模拟 Apple 收据和商店确认，开发服务接受合成收据。WX 和 TT 只演示预订单与轮询。整个实验不发起平台支付，不能用作生产验签实现。
+
+| 操作顺序 | 代码路径 | 预期观察 |
+| --- | --- | --- |
+| Catalog → Bundle → Reload | BffProductCatalogSource → PurchaseService → PurchaseOrderProcessor | 显示 iOS SKU，付费金币 2000、钻石 50、Bundle True，确认一次 |
+| Replay → Alias | HttpPurchaseVerificationGateway → Go VerifyReceipt | 同单重试成功。换本地单号重提旧收据被拒。余额和确认次数不变 |
+| Other → SwapSKU → Empty → Cancel | Run.ExecuteAsync、TestStore.ExecuteStoreCheckoutAsync | 依次拒绝异账号、错误商品和空收据，模拟商店取消后无待处理订单 |
+| DropAck → Reload → Recover → Recover | TestStore.AcknowledgeOrConsumeAsync、ShardedSaveService、PurchaseService.RecoverPendingAsync | 先到账 500 钻石，重读内存桶后状态为 Fulfilled。补确认后 Pending 从 1 降至 0，Ack 从 2 到 3。再次恢复仍为 550 钻石 |
+| Reserve Pack 连点两次 → Poll → Check Wallet | [OrderLab.Run](Assets/Game/Bootstrap/OrderLab.cs) → [HTTP 网关](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) → [预下单](../../Server/hcgf-bff/internal/store/sqlite_store.go) | 每次显示 WX retry same. TT blocked: order_pending。轮询等待推送，余额不变。用一个测试账户模拟两个渠道的独立请求，不唤起支付。Reset 换新测试账户，原预订单仍在本地测试库中 |
+| WX 连点两次 → Poll，TT 重复此流程 | PrecreateOrderAsync、PollOrderStatusAsync | 每个渠道第二次显示 same order，等待推送期间无奖励 |
+| Catalog → Bundle → Sync Refunds → Reload | [BffRevocationSyncService](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs) → PurchaseService.ProcessRefundAsync → OrderLab.RefundObserver | 新账户未退款时显示 Rows 0、Handled 0、Bundle True。发出测试退款后同步显示 1、1、False，Reload 查看 Refunded。再同步回调数仍为 1 |
+| Check Wallet → Sync Refunds → Reload → Check Wallet | [OrderLab.ReadWalletAsync](Assets/Game/Bootstrap/OrderLab.cs) → GET /v1/wallet/{itemId} | 新账户购买一个 Bundle 显示 Server 2000/50 Match。服务端退款后同步前为 Server 0/0 Mismatch，同步并重载后为 Server 0/0 Match。重新购买后再同步为 Server 2000/50 Match |
+| Resume Grant → 重启游戏 → 查看 Order Lab → 再次重启查看 | [GrantIntent 和 ResumeAsync](Assets/Game/Bootstrap/OrderLab.cs) → [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) → 宿主存储与本机 Go | 首次 Restart now Remote 7 Stars 0，重启后 Auto: Recovered Remote 7 Stars 4，再次重启 Auto: Already applied Stars 4 |
+| Mixed → Reload → Mixed → Mixed | [OrderLab.Run.MixedAsync](Assets/Game/Bootstrap/OrderLab.cs) → [履约服务](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs) → 本机 Go 钱包 | 每次读服务端余额与重新加载后的本地余额。依次应见 Interrupted Remote 7 Stars 0、订单状态、Applied Remote 7 Stars 4、再次 7/4 |
+| Reset → Merge | OrderLab.Open、Dispose | 换新实验账户，主游戏钱包不变。重置不删除服务端记录 |
+
+**如何复现存储中断**　运行下方隔离脚本。测试运行器在临时库中模拟钱包和退款表不可读，依次点击 Check Wallet、Sync Refunds、Reload。应显示 Wallet unavailable、Refunds Unavailable network_unavailable 和 Last Completed Bundle True，余额仍为 2000/50。表恢复后再同步，才能应用服务器已登记的退款。请勿在真实业务库上执行故障注入。
+
+**如何复现退款**　从仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh sample`。脚本只对自己创建的回环服务、临时数据库和模拟收据发出退款，另发一次同号和一次异号重复通知。客户端没有发起退款的权限。手动联调时，在测试 BFF 管理端对当前账户的模拟订单发出退款后再点 Sync Refunds。Rows 是本次收到并处理成功的记录数，包含重放。Handled 是打开此页面以来实际收到的撤销回调次数。重新购买后再同步旧事件，应保留 Bundle True。Reload 查看最后一笔订单，Reset 会切换实验账户。
+
+Check Wallet 顺序读取金币和钻石，验证返回的账户、物品和整数余额，只比较本地付费余额。两次读取之间如果发生交易，请在交易结束后重新检查。读失败显示 Wallet unavailable，不能将失败当作余额为零。此按钮不修改本地存档。
+
+Sync Refunds 使用成交订单的 localPaid 明细。整份礼包用同一订单号去重，扣回本地付费余额，免费余额不变。若原奖励仍在待发队列，跳过扣款并阻止迟到发放。余额不足时最低扣至零，示例不记负债。生产接入还需要决定已花费资产如何追偿、跨设备如何归属，以及如何验证平台退款通知。
+
+**跨启动补发**　保持本机 Go 服务、数据库、端口和游戏平台不变。进入 Order Lab 点 Resume Grant，看到 Restart now 后退出并重新启动游戏。重启后进入订单页查看自动补发结果，无需再点 Resume Grant。再次重启应只读本地完成状态。主动点 Resume Grant 可手动重放同一操作，余额仍为 7/4。断网时显示 Saved. Retry，恢复网络后重启或手动重试。若提示 Recovery in progress，请稍后重新进入订单页。这个实验单独使用一个合成账户，顶部 Coins、Gems、Ack 对应原测试商店，不随此实验变化。
+
+每个平台和端口固定一个实验账户及一份 v1 奖励。Reset 只重建测试商店，保留补发记录。要从零重做，用新端口和独立库重新运行或导出。实际游戏必须采用经过认证的玩家身份及每笔业务各自唯一的操作号。实验中的固定键不适用于真实玩家。自动化脚本用隔离工程 Library 下的 FileBucketStore，常规入口用框架注册的宿主存储。
+
+[GrantIntent](Assets/Game/Bootstrap/OrderLab.cs) 在第一次请求前将操作号和两种奖励数额提交至 ColdArchive。v1 固定来源、币种和权威归属。先调用 FulfillAuthoritativeIfNeededAsync，故意停在本地暂存之前。重启后用原记录调用 FulfillRewardAsync，Go 按操作号重放，CommercialLedger 记录待发奖，本地领取凭证与星星同批提交到 HotProgress。[启动入口](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在商业阶段就绪后执行一次恢复检查，首屏不等待网络。没有记录时不新建奖励。操作已完成、本地有对应领取凭证且星星为 4 时不再联网。已完成记录与本地凭证或星星冲突时显示 Ledger mismatch，需排查存档。该固定余额校验只适用于此独立实验，不能用于会消费星星的真实账户。
+
+Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 Go 确认后、本地 HotProgress 提交前主动抛出实验异常，验证本地回滚。Reload 只重读内存桶。后续点击使用同一操作号和同一份奖励重试。退出页面或 Reset 会更换实验账户，不能用来模拟进程重启。开发 BFF 允许无平台证明的请求，生产环境必须配置服务端验奖，禁止将客户端传入的数量当作可信凭据。
+
+#### Ad Lab 广告与奖励
+
+默认模拟开发包中进入 **Samples → Store → Ads** 或 **Live Ops → Debug Lab → Ad Lab**。使用独立内存账户、模拟渠道、私有故障源和框架实际存档、报价、权益与履约服务。这里的 Allow / Deny 仅改变实验授权，主游戏的广告和支付按钮在实验期间禁用。上方的 Events 统计模拟渠道的收入通知次数。Banner On 表示模拟渠道已接收展示请求。页面不展示真实广告素材。
+
+| 点按顺序 | 检查结果 |
+| --- | --- |
+| Banner → Watch | 初始未授权，横幅被拦截，激励广告返回 consent_required，金币为 0 |
+| Allow → Banner → Deny | 横幅状态 On → Off。再次 Allow 不应自行展示 |
+| Allow → Banner → Hide | 主动收起横幅 |
+| Cancel → Quote | 未看完，冻结 20 金币，状态 Cancelled |
+| Failed → NoFill → Quote → Offline | 分别检查渠道错误、无填充、无报价和网络不可用。金币保持 0 |
+| Lost → Quote | 模拟渠道报告无法确认，显示 Unconfirmed，金币保持 0 |
+| Retry → Quote → Replay | 同一操作重试，将基础奖励从 10 改为 999，仍按第一次冻结的 10 × 2 发放 20。状态 Fulfilled。重放到账增量 0 |
+| Dup Rev → Replay | 一次完整播放产生两次模拟收入通知，金币累计到 40，Events 累计到 3。重放两个计数都不变 |
+| Banner → NoAds → Banner | 授予实验免广告权益后自动收起横幅，再次请求受阻 |
+| Reset → Allow → Lost → 立即 Reset | 在 Waiting 提示消失前重置。等一秒，仍显示 Private wallet，金币、Events 均为 0，Quote 查不到旧报价 |
+| Allow → Lost → 立即 Back to Merge | 等一秒，主游戏余额和授权不变，控制台没有存档归属异常。退出时立即解绑界面，等旧请求写完自己的报价状态后再释放其内存账户 |
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 只在开发模拟提供者可用时创建实验服务。[AdLab](Assets/Game/Bootstrap/AdLab.cs) 展示如何读取冻结报价、复用操作 ID、区分收入通知与发奖。Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcgf.framework/Modules/Platform/AdCallback.cs)，将超时缩至 350 毫秒。每次模拟播放结束或超时后，实验页再注入一次成功回调。Ignored 表示被拒绝的迟到或重复回调数。Dup Rev 与 Replay 分别演示重复收入通知和相同操作重放。实际渠道是否发送多次关闭回调仍需真机验证。
+
+#### 用本机 Go 服务校时
+
+按上文「连接本机 Go BFF」指定开发端口，进入 Live Ops → Debug Lab，先按 +Day 再按 BFF。上方是实验时钟，保持 T 86400s、LocalUnverified。下方显示游戏时钟 Game: ServerAnchored 和接口返回的 UTC 毫秒数。重复点击 BFF 应读到新的时间。关闭服务再点，预期显示 BFF unavailable 和上次的信任状态。重启同一端口后可重试。Reset 只重置实验数据并取消进行中的请求。
+
+未指定端口的开发包按 BFF 会提示未启用。隔离 PlayMode 脚本以 HCGF_TEST_BFF_PORT 注入临时回环服务。小游戏通过组合根中已装配的 IBffHttpClient 访问 /v1/time。该接口无需鉴权，成功不代表云存档鉴权也成功。
+
+### Prism 镜面光路
+
+从 **Live Ops → Save Lab → Prism** 进入。点镜面切换 `/` 和 `\`。左上角 Fire 向右发射光束。光束必须收集所有 `*` 并到达 X，遇墙 `#` 或出界停止。黄色表示上一发经过的格子。旋转不限次数，每关只可发射两次。第三关还要至少反射 8 次，同一面镜子可以从不同方向经过。Retry 重置本关，Next Stage 进入下一关，第三关后回到第一关。点 Live Ops 再点 Merge 可返回。
+
+按从左到右、从上到下的顺序把格子编号为 1 至 16。下表给出每关从初始布局开始的操作，每个列出的镜面只点一次，最后点 Fire。Buzz 开启且此前 50 毫秒没有其他反馈时，预期同一轮仅接受一次短时间内连续发出的触感请求。
+
+| 关卡 | 旋转格号 | 收集 | Hits | Buzz |
+| --- | --- | --- | --- | --- |
+| 1 | 3、12 | 2/2 | 3 | 1/4 |
+| 2 | 2、10、11 | 3/3 | 5 | 1/6 |
+| 3 | 4、5、10、12、14 | 4/4 | 8 | 1/9 |
+
+第一关不转镜面连点两次 Fire，检查失败后不能继续发射。点 Retry，关闭 Buzz 后通关应为 0/4。第三关先转 4、12、14，虽集齐星星但只有 4 次反射。再转 5、10，第二发会两次经过第 10 格，完成挑战。
+
+[PrismRound](Assets/Game/Core/PrismRound.cs) 以格号和入射方向判断重复路径，按格去重星星。[PlayCell](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 先请求结果触感，再请求每次反射的轻触感。Buzz 分子是本次调用期间 [IHapticsDiagnostics](../../Packages/com.hcgf.framework/Contracts/PlatformContracts.cs) 的 PlayedCount 增量，分母是请求数。无诊断接口时显示 N/A。计数表示服务接受的次数，真机触感需单独确认。
+
+### Pulse 连锁引爆
+
+在 **Live Ops → Save Lab → Pulse** 进入。数字是每个引信剩余的耐久。点一下减一，降到零时向上下左右各传递一点伤害。熄灭的格子显示圆点，不再传导。用有限的 Shots 清空所有引信。Retry 重开当前关，Next Stage 进入下一关，第三关过后回到第一关。切换玩法会丢弃当前棋局。
+
+从左上到右下按 1–16 编号。第一关试点 1、2，步数用完后重试。依次走以下路线，核对最后一步的结果。
+
+| 关卡 | 点击 | Chain | Last 显示的最近引爆顺序 |
+| --- | --- | --- | --- |
+| 1 | 3 → 8 | 15 | 9、16、5、1，另有 11 次较早记录 |
+| 2 | 1 → 1 → 3 | 16 | 1、5、9、13，另有 12 次较早记录 |
+| 3 | 1 → 1 → 2 → 13 | 2 | 13、14 |
+
+[PulseRound](Assets/Game/Core/PulseRound.cs) 在入队前把耐久减至零，保证每格最多入队一次。固定 16 格队列负责传播，[BoundedRingBuffer](../../Packages/com.hcgf.framework/Kernel/BoundedRingBuffer.cs) 仅保留本次操作最后四个引爆位置。DroppedCount 记录被挤出的数量，不能用这个会丢记录的缓冲区驱动传播。
+
+[OrbitMergeUseCase.PlayCell](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 每次有效操作只请求一次触感，优先反馈胜负，其次是四连以上的重触感和普通轻触感。关闭 Buzz 后再玩可对照。过关调用 Live Ops 的 RecordRun，未直接向钱包写入奖励。触感由 IHapticsService 根据偏好和冷却时间决定是否派发，设备效果需真机确认。
+
+### Rail Yard 装货调度
+
+**Live Ops → Save Lab → Rail Yard**，也可从 Sessions 顶部进入。四列轨道最多各放三个箱子。Orders 最左侧字母是当前订单。点任意一列，最上方的箱子出现方括号。再点同列取消，点其他列移箱，点 Ship 装货。移箱消耗 Moves，装货免费。移箱次数归零且没有可装的箱子时失败。Retry 重开，第一关胜利点 Next 进入第二关。
+
+从左到右编号 1–4。「装 1」表示点第一列再点 Ship。
+
+| 目标 | 操作 | 预期 |
+| --- | --- | --- |
+| 第一关 | 1 移到 4，依次装 1、4、2、3 | 发出 ABCD，Pending 0 |
+| 第二关 | 1 移到 4 两次，依次装 1、4、4、4、2。3 移到 1，依次装 3、1、2 | 移箱恰好三次，发出 ACBDABCD，Pending 0 |
+| 拒绝错误货物与失败 | 首关选 1，点 Ship，再点 1 取消。2 移到 4，4 移回 2 | 不会发出 B，耗尽次数后提示 Blocked |
+| 故障隔离 | 首关 1 移到 4，点 Fault，装 1 | 监听器和通知任务各失败一次，Sent 1、Listeners 1、Errors 2、Pending 5，后续仍可装 B |
+| 切号清理 | 尚有订单时点 Switch，连续切换 | 每次只有一个发货监听器。取消一个等待任务，旧排队任务随玩家作用域释放。新玩家从第一关开始，Pending 7 |
+
+[纯核规则](Assets/Game/Core/RailYard.cs) 管理箱栈、顺序和剩余步数。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 给 [RailLab](Assets/Game/Bootstrap/RailLab.cs) 提供私有会话、事件总线和队列工厂。每个订单有等待装货和发送通知两个步骤，Pending 不含正在等待的步骤。Switch 使用本地模拟身份，取消与订阅释放走框架实际实现。玩法不改主游戏账户或经济。参见[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。
+
+### Sessions 切号与延迟写入
+
+从 **Live Ops → Save Lab → Sessions** 进入。独立的本地 A、B 账号使用真实的会话服务与内存存档。每次进入或 Reset 都从 A 开始。Epoch 是会话代次，Saved 是当前账号的存档序号，Points 包括未提交的草稿。账号认证与回调来源为模拟，无需联网。
+
+| 先 Reset 再操作 | 预期 |
+| --- | --- |
+| Hold → Finish → Wait → Deliver → B → A | 批次写入 10 分，异步回调写入 1 分。B 为 0 分，回 A 仍有 11 分，Saved 为 2 |
+| Hold → Wait → B → Finish → Deliver | 草稿提交返回 owner_changed，异步回调返回 Stale callback blocked。两个账号均为 0 分 |
+| Wait → A → Deliver | 即使账号相同，重新登录后旧回调仍被拒绝 |
+| Wait → Out → Deliver | 登出后拒绝回调。再点 A 或 B 可登录 |
+| Hold → Wait → Close → Finish → Deliver | 释放会话服务后两次写入均被拒绝。Reset 创建新的服务 |
+| Reenter | 切换到 B。A 的取消回调尝试重新登录 A，显示 Nested sign-in blocked |
+| Watch → Run → Scene → UI → End → B → Check → Exit | Watch 捕获七个取消令牌。Run、Scene、UI 依次取消本局、场景、窗口。End 结束游戏会话，B 再取消玩家。Exit 关闭实验全部作用域，最后才出现 Tx 和 App |
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 构造实验专属服务。[SessionLab](Assets/Game/Bootstrap/SessionLab.cs) 的 ReceiveAsync 在等待前捕获快照，恢复时先检查 IsCurrent。Hold 和 Finish 故意跨会话保留旧批次来验证底层保护。业务代码应及时释放批次，避免持有批次等待网络。
+
+### Race 双客户端存档冲突
+
+从 Live Ops → Save Lab 进入。每次点顶部 **Race** 推进一步，等底部状态更新再继续。该演练使用临时账号，主界面统计值和 Save Lab 本地档不会改变。开发包未指定端口时显示 Sim，在进程内模拟。要访问本机 Go BFF，按上文设置 Editor 的 HCGF_TEST_BFF_PORT 或导出时的 ORBIT_BFF_PORT，确认每一步前缀是 BFF。遇到网络错误可在恢复服务后再点同一按钮。
+
+| 次数 | 操作与结果 |
+|---|---|
+| 1 | A、B 从同一空的 ColdArchive 开始。A 写入红色和金色徽章，显示 A v1 Red+Gold |
+| 2 | B 尝试用旧版本写入金色和蓝色徽章，发生冲突。立即用 KeepRemote 重试仍被拦截，显示 Retry blocked |
+| 3 | B 拉取 v1，校验并合并为三枚徽章，按 v1 提交得到 v2。金色只计一次 |
+| 4 及以后 | A 重新读取两桶，显示 Verified v2. 3 badges. Hot v0.。重复检查不会新增版本 |
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 创建两份独立的同步服务和一个临时账号。[CloudRace](Assets/Game/Bootstrap/CloudRace.cs) 用一个字节的三个位表示永久徽章。红金为 3，金蓝为 6，按位或得到 7。只适用于不会被撤回的解锁项。新场景会创建新的演示身份。该示例不发放真实货币或付费权益。详见[存档契约](../../Docs/modules/save-and-data.md)。
+
+### 免广告包与重复点击
+
+在 Merge 主页确认标题和按钮文字，未拥有时点 Buy No-Ads Pack。开发环境模拟首次购买，预期增加 100 Paid Gems、NoAds 变为 True，按钮变为 No-Ads Owned 并禁用。重启后再次检查。再进 Live Ops，原按钮位置应可进入 Save Lab。在 Save Lab 此位置为 Restore Board，Summit 中则为 Sim Shop +3。切换页面后先确认新页面标题再操作。
+
+[UseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 通过 IEntitlementQuery 拦截重复购买，[HUD](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 仅锁定商品入口。已取消的请求不会创建订单。已发起的交易由框架完成结算。Order Lab 使用独立的演示账本，不能借此重置主页权益。真实购买资格、跨设备重复订单与退款以商店和后端结果为准。
+
+### Host Slots 平台双槽读写
+
+**微信接入检查**。保留 [HcgfWeChatStorage.jspre](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre) 的 WebGL 导入设置。用 [WeChatSdkBridge.CreateStorageBridge](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) 通过 WX.CallJSFunctionWithReturn 访问宿主同步存储。部分 SDK 的 StorageSetStringSync 只将数据加入写入队列，随后调用同一 SDK 的 Getter 会读到缓存。不要把这种读回当作写入成功的证据。导出后运行 `node Tools/Verification/WeChat/check-export.cjs <BuildWX目录>`，然后按下列步骤验证重启后的实际数据。仍须在真机上覆盖存储不足和强退。
+
+### Host Slots 操作步骤
+
+进入 **Live Ops → Save Lab → Host Slots**。开发模式下使用组合根提供的 ISaveBucketStore，测试账户只写专用 HotProgress 双槽，保存一个整数，不读写玩家进度。每点一次，从宿主重新加载、提交加一、再创建新模型读回。初次显示 Host 0 → 1 verified，连点两次应至 3。保留本地数据，重新编译小游戏，再点一次应从 3 到 4。旧测试槽已有数据时，从原序号继续。Free 显示宿主返回的剩余 KiB，未提供容量时显示 unknown。遇到失败应先检查宿主日志，避免重复支付或发奖。
+
+[SaveLab.CheckHost](Assets/Game/Bootstrap/SaveLab.cs) 与下方内存故障演练分开。小游戏版 [MiniGameSyncBucketStore](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 写前检查编码后容量，写后逐字比对，读回不符会返回 Indeterminate。同步读回只能证明当前宿主可见，持久化要通过重新启动验证。此实验不会填满或清空宿主存储。
+
+### Save Lab 存档恢复
+
+点 Live Ops → Save Lab。A、B 均为演示身份，数据只保存在隔离内存中。Cloud Move 使用单独的一对云端实验身份。Seed 清空两个演示账号并重建 A 的旧档。Reset 只重置当前演示账号的普通进度。原游戏存档与内购权益不参与演示。退出面板再进入可以继续，重新加载场景则从头开始。
+
+| 按顺序操作 | 应看到的变化 |
+| --- | --- |
+| Seed → Upgrade → +10 → Reload | A 的 v1 分数 10 迁移到 v2，新增 Stars 1。写入第二槽后 Seq 2、Score 20，重读仍为 1 星 |
+| Damage → Full → Fail | 破坏最新帧，回退 Seq 1、Score 10。模拟容量为零、写入失败，两次加分都回滚 |
+| Unsure → +10 → Retry → Retry → Reload | 首次写入结果不确定，LOCK 期间拒绝再加。原帧重试后 Seq 2、Score 20，重复重试无待处理项 |
+| Device → Archive → Ledger → User B → +10 → User A | 三个计数各加一。B 只共享设备计数，B 的 10 分不会覆盖 A 的 20 分 |
+| Reset → Reload → Inspect → User B → Damage | A 的分数和归档清零，设备及账本计数仍为 1。B 仍有 10 分，损坏唯一槽后无有效帧 |
+
+[SaveLab](Assets/Game/Bootstrap/SaveLab.cs) 中的 Record 与 AddStars 展示版本化读写与迁移。[存档指南](../../Docs/modules/save-and-data.md) 说明各桶归属及失败后的处理。此模式验证框架算法，不能代替平台真实的磁盘故障和容量测试。
+
+#### 迁移实验账号
+
+打开 Live Ops → Save Lab。Seed 重建内存实验，A 为游客，B 为已认证目标。两个操作都不会使用当前游戏账号。
+
+- **Move A to B** 只在内存执行。Seed → Device → Archive → Ledger → Move A to B。B 应读到 v2、10 分、1 星，设备、归档、账本各 1。再次执行不加分。切回 User A，设备仍为 1，进度、归档和账本为 0。
+- **目标保护**。Seed → Upgrade → +10 → User B → +10 → Move A to B。B 仍为 10 分。Seed → Damage → Move A to B 应显示 Kept A。Seed → Ledger → User B → Ledger 两次 → Move A to B 也应保留 A。两份冲突的账本不自动合并。
+- **Cloud Move** 在开发包使用独立云端测试账号对，首次点击写入固定测试载荷，再执行两次同编号迁移，用旧游客身份按版本 0 尝试写回，然后读回双方数据。成功显示 guest v0、member v1、replay OK 和 stale blocked。旧版服务缺少双方身份回执时，先升级服务端，再按相同编号重试。Sim 使用开发模拟，BFF 使用隔离本机服务。重复点击沿用同一编号，关闭重开样本会新建账号对。Seed 仅重置本地内存，不会清理云账号。云迁移不传送面板上的本地计数。
+- [SaveLab.cs](Assets/Game/Bootstrap/SaveLab.cs) 展示作用域、操作编号和读回检查，[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注入迁移服务工厂和传输。真实项目须持久化未完成操作的编号和来源、目标，使用真实身份凭据。
+
+### Forge Duel 三步连招
+
+在 Live Ops 点 Forge Duel。第二行显示三个计划槽和本回合敌方伤害 Hit。每回合选三招，点 Fight 依序施放。Charge 补 2 点能量，上限 5。Cut 消耗 1 点打 4，Fire 消耗 3 点打 10，Shield 抵挡本回合 5 点伤害。首领存活才会反击。Back 删除最后一招，Clear 清空计划。
+
+先试 Charge、Fire、Fire。第三招能量不足，检查双方生命和能量恢复到 18、8、1，计划保留。点 Back 改用 Shield，再点 Fight，在第二招施放中点 Stop，结果应相同。连续两回合只充能会战败。点主按钮重试，胜利后点主按钮进入下一关。
+
+| 首领 | 第 1 回合 | 第 2 回合 | 第 3 回合 |
+| --- | --- | --- | --- |
+| 18 HP | Charge、Fire、Shield | Charge、Charge、Fire | 已胜 |
+| 24 HP | Charge、Fire、Shield | Charge、Shield、Cut | Charge、Fire、Shield |
+| 30 HP | Charge、Fire、Shield | Charge、Charge、Shield | Fire、Charge、Fire |
+
+第三关结束后可从第一关再玩。点 Live Ops 返回。活动开放时三场胜利合计增加 3 次任务进度、150 XP 和 3 点活动分。战斗状态仅在当前对局有效。
+
+[ForgeRound](Assets/Game/Core/ForgeRound.cs) 计算伤害与能量。[ForgeTurn](Assets/Game/Bootstrap/ForgeTurn.cs) 用 AsyncCompositeCommand 执行三招，再由 CommandQueue 调用有条件的反击。[OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 通过 IForgeTurn 调用，退出后忽略旧回合结果。
+
+### Beacon 限时追踪与暂停
+
+点 Live Ops → Beacon（平时为 Show Interstitial）。从左上角的黄色 GO 开始，每次只点 GO。青色 NEXT 提示下一格。首步限时 4 秒，每次命中后缩短 0.25 秒。点错或超时会扣一条命并跳到下一格。命中 8 次获胜，失误 3 次失败。仅胜利推进一次 Live Ops 任务。
+
+- 无失误路线从第一行左端向右走完四格，沿最右列向下三格，再向左一格。
+- 点 Pause，等待超过 4 秒，剩余生命应不变。Resume 从剩余时间继续。收到应用暂停事件后也要手动恢复。
+- 测试平台回调时点 New Round，立即点开发者工具模拟器右上角胶囊的圆圈。微信选择场景 1001 返回，抖音观察控制台 onHide 和 onShow。回到关卡后等 5 秒，预期显示 Paused、Lives 3。点击 GO 应无效。点 Resume 再点 GO，命中数变为 1。
+- 点 New Round 重置，或点 Live Ops 切出。切出后等 4 秒，原局超时不应覆盖当前提示。
+
+[BeaconRound](Assets/Game/Core/BeaconRound.cs) 负责命中、扣命和终局判定。[BeaconSession](Assets/Game/Bootstrap/BeaconSession.cs) 把 StateMachine 与 ITimerService 接到玩法契约上，[OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 处理暂停事件与胜利记录。[计时与暂停接入说明](../../Docs/architecture/lifecycle.md) 解释了为什么整个场景只需一个计时驱动。
+
+### Snake 贪吃蛇与对象池
+
+点 Live Ops → 右下角 Snake。H 是头，o 是身体，F 是果实。每次点头部上下左右一格，不可越界或斜走。吃果实长一节，空格移动时尾巴会让出位置，撞身结束。点 New Round 重开，或点 Live Ops → Back to Merge 返回合成盘。
+
+按从左到右、从上到下的 0–15 编号，先点 2、1 撞身，再点 New Round。观察 Reused 为 2。再点 2、3、7、6、5、9、8、12、13、14，吃满五颗后长度为 7，同一局只记一次通关。Reused 是本局复用次数，包含重开时拿到的旧节段。
+
+[SnakeRound](Assets/Game/Core/PuzzleRounds.cs) 只通过 ISnakeBody 访问身体。[组合根中的 SnakeBody](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 持有 BoundedObjectPool 和环形句柄数组。移动先归还尾节，再租用头节。归还时清空格号，离场时归还全部并仅保留两个空闲对象。这是纯数据对象池示例，预制体实例需另用 GameObjectPool。
+
+### Config Lab 本机 Go 配置分发
+
+在上文启动本机 BFF 的命令中增加 `HCGF_DEV_METEOR_INTERVAL=6`（可取 2 到 6，默认 4）。Editor 启动前设置 `HCGF_TEST_BFF_PORT=18766`，开发包导出设置 `ORBIT_BFF_PORT=18766`，端口应与服务一致。仅供回环联调，不要在公网启用开发鉴权。未指定端口时 Fetch 显示 BFF off，棋盘内的本地演示仍然可用。
+
+1. 从 Live Ops → Config Lab 进入，若已参加实验先 Thaw、Exit AB、Allow。按 V1，确认 Drop 3。按顶部 BFF 503，预期 HTTP 503，仍是 Drop 3、v1。
+2. Freeze 后按顶部 Fetch。服务器返回 6 时版本转为 go-6，但 Drop 仍为 3。按 Thaw 后变为 6。
+3. 再按 BFF 503，随后 Undo 应回到 v1。再次 Fetch 成功后点 Play，Meteor 显示 Drop in 6。点击底行发射一次，剩余次数变为 5。
+4. 在请求未完成时退出面板或点击本地载荷，迟到结果不应覆盖新状态。隔离测试脚本固定下发 4，运行同一路径并检查 4 → 3。
+
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 只在开发环境装配 [MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs)。它用 IBffHttpClient 访问[开发接口](../../Server/hcgf-bff/api/openapi.yaml)，检查返回账号、请求发起时的会话以及发射间隔范围。版本名 go-N 根据下发的间隔生成。正式 BFF 不注册此测试路由。完整的线上版本发布、灰度和平台登录仍需项目接入。
+
+### Config Lab 五层配置与陨石防线
+
+点 Live Ops → Config Lab。面板使用真实配置服务，V1 和 V2 模拟下发完整载荷，仅供独立工程测试。Drop 显示本局开始时将采用的每轮发射次数，版本号显示当前载荷。实验和冻结可能使两者不同。
+
+| 操作 | 观察内容 |
+| --- | --- |
+| Table 连点三次 | 从生成的关卡表查询目标分，再通过道具表解析奖励。依次是 100 分与 50 coins、250 分与 80 coins、500 分与 5 gems。只读表，不发奖励 |
+| V1 → 99 → NaN → Empty | V1 设为 3，越界和非数保留 3。Empty 移除该键，退回静态值 2 |
+| V1 → Freeze → V2 → Kill → Play | 载荷版本变成 v2，Drop 仍为 3。紧急开关优先，Play 和顶栏 Meteor 均被拒绝 |
+| Allow → Thaw → Undo | 恢复准入，解冻后采用 v2 的 4。Undo 回退到 v1 的 3 |
+| A/B → First → Play | 对当前本地样本账号分组。A 每 5 发下落，B 每 6 发下落。首次进入玩法才记录曝光。开一炮，核对 Drop in 减一 |
+| Live Ops → Config Lab → First → Exit AB | 查看首次曝光的组别、关卡与 UTC 毫秒时间。退出实验后恢复远程值。重启再点 A/B 和 Play，首次记录应保持不变 |
+
+[组合根](Assets/Game/Bootstrap/MeteorPolicy.cs) 注册参数范围、实验和本地测试载荷。[面板](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) 使用契约读有效值。[用例](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 在开局检查准入并传入 [MeteorDefense](Assets/Game/Core/PuzzleRounds.cs)。载荷、开关、当前参与状态和快照仅在本次运行有效，分组及首次曝光随 HotProgress 保存。样本各端使用相同的本地玩家标识，不代表跨端同步或真实平台登录。
+
+### Meteor 陨石防线
+
+点击顶部 Meteor，再点击最下一行的四个炮台。每发命中同列最近的陨石，数字代表剩余耐久。默认每两发陨石下落一格，可在 Config Lab 调整，撞到炮台即失败。每关四波，共八颗陨石。Continue 在失败后重试本关，清场后切换下一关。
+
+从左到右把炮台记作 A、B、C、D。默认间隔下，第一关依次点 AAB、BBC、CCD、DDA 即可通关。下一关将每个炮台向右移一列，最右列绕回最左列。点顶部 Merge 回到合成盘。四关均为确定性回合制，不依赖帧率。见 [MeteorDefense](Assets/Game/Core/PuzzleRounds.cs) 和 [OrbitMergeUseCase.PlayCell](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs)。
+
+### Cargo 推箱子与命令历史
+
+点击 Cargo，点玩家 P 的相邻格移动，把箱子 B 推到码头 D。# 表示墙。行优先从 0 开始编号，第一关点 5、6，第二关点 9、13、14、10、6。点 Restart 重试，通关后点 Next Level，第二关结束后循环。点 Merge 回到原合成盘。
+
+在第一关点 5、Undo、Redo 可以还原推箱动作。再点 Undo、0，旧路线失效。`Core/PuzzleRounds.cs` 负责验证移动和生成正反操作，组合根的 `MoveHistory` 用框架 `CommandHistory` 保存最近 64 步。换关或离开即清空记录，命令不会操作合成盘和钱包。
+
+### 设备偏好、红点与隐私
+
+- 点击 Buzz 切换振动，点强度按钮依次切换 Normal、Strong、Weak。开启时点击强度会请求一次 Medium 触感。开发者工具只能检验调用和回调，触感需真机确认。
+- Inbox 和 News 表示两个本地演示计数，初值为 2 和 1。每次点击阅读一条，归零后再点新增一条。标题 Home 显示红点树汇总，重新进入场景后重新初始化。
+- EN / 中文 将选择写入设备 Prefs 桶，演示 `OrbitPreferences` 与隐私、触觉偏好共存。只在提交成功后切换语言。
+- 点击 Grant Consent 再点 Withdraw Consent，验证广告被拒且没有发奖。重新授权后可继续模拟。此开关仅演示本地同意状态，不代表已经完成真实平台合规流程。
+
+### 本地化字体
+
+OrbitSubset.ttf 为 [Google Fonts 的 Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 字形子集，许可见 Assets/Game/OrbitSubset-OFL.txt。用 HarfBuzz 提取 ASCII 与示例中文，场景构建器生成静态 TMP 图集。新增翻译时要同步扩充字形并重新烘焙，保留现有资产 GUID。
+
+```bash
+hb-subset 'NotoSansSC[wght].ttf' --instance=wght=500 --unicodes=20-7E --text+=中文金币钻石体力开始游戏 --output-file=Assets/Game/OrbitSubset.ttf
+```
+
+## 在本地检查埋点脱敏
+
+1. 确认 HUD 显示 Consent=False，点 Queue，应看到 Event rejected。点 Flush，批次为 0。
+2. 点 Grant Consent 后连点两次 Queue。每次应提示 Queued offline。点 Flush，预期 Local batch 为 2，Redacted 为 2。再点一次，两项都应归零。
+3. 保持授权，连续点 16 次 Queue，达到落盘阈值。重启游戏后点 Flush，批次与脱敏计数都应为 16。
+4. 完成后可撤销授权。该操作也影响模拟广告。
+
+[用例](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs)通过 IAnalyticsService 提交合成测试数据。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)切换管线的在线状态，用 LocalEventMonitor 统计收到的已脱敏 email 字段。此操作只模拟管线离线，不切断设备网络，不向第三方发送数据，也不测试 Go BFF。

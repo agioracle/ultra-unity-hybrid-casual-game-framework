@@ -263,6 +263,13 @@ if [ -f "$CLI_CSPROJ" ]; then
   fi
   dotnet "$CLI_DLL" doctor --project "$REPO_ROOT"
   dotnet "$CLI_DLL" platform validate --project "$REPO_ROOT"
+  SAMPLE="$REPO_ROOT/Samples/OrbitMergeFlagship"
+  echo "=== Check standalone sample package links, lock, tables and platform profiles ==="
+  dotnet "$CLI_DLL" ownership --project "$SAMPLE"
+  dotnet "$CLI_DLL" lock --verify --project "$SAMPLE"
+  dotnet "$CLI_DLL" config check --project "$SAMPLE"
+  dotnet "$CLI_DLL" doctor --project "$SAMPLE"
+  dotnet "$CLI_DLL" platform validate --project "$SAMPLE"
 fi
 
 if [ -f "$REPO_ROOT/Server/hcgf-bff/go.mod" ]; then

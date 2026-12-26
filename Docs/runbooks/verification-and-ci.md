@@ -17,7 +17,8 @@
 ## 2. 隔离 Unity EditMode / PlayMode 测试（`./Tools/Scripts/run_unity_tests.sh`）
 
 - **严禁直接对正在被 Unity Editor 打开（存在 `Temp/UnityLockfile`）的主目录启动 Unity Batchmode**。
-- `run_unity_tests.sh` 会通过 `rsync` 拷贝干净隔离副本到 `/tmp/hcgf-ultra-unity-test-$$` 后执行 Batchmode 测试并在退出时自动清理：
+- macOS 同一 APFS 卷磁盘空间紧张时，可选 `HCGF_CLONE_PACKAGE_CACHE=1 ./Tools/Scripts/run_unity_tests.sh sample`。仅用写时复制预填充隔离工程的 UPM PackageCache，仍由 Unity 解析依赖。默认从空缓存验证。可按 sample、edit、play 分次执行以释放临时空间。
+- `run_unity_tests.sh` 会通过 `rsync` 拷贝干净隔离副本到 `/tmp/hcgf-ultra-unity-test.XXXXXXXX` 后执行 Batchmode 测试并在退出时自动清理：
 
 ```bash
 ./Tools/Scripts/run_unity_tests.sh edit    # Host EditMode
@@ -25,6 +26,8 @@
 ./Tools/Scripts/run_unity_tests.sh sample  # 独立旗舰工程 Samples/OrbitMergeFlagship PlayMode
 ./Tools/Scripts/run_unity_tests.sh all     # 全部执行（单阶段默认超时 300s，可设 UNITY_TEST_TIMEOUT_SEC）
 ```
+
+标准 `sample` 和 `all` 会启动仅绑定回环地址的临时 Go BFF，核对两项独立的 PlayMode 结果。日志须包含 `Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation` 和 `Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck`。任一用例缺失、跳过或失败都会使脚本退出非零。手动复现见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 ## 3. 10 维 Project Doctor（`HCGF.Cli doctor`）
 
@@ -51,3 +54,9 @@
 1. **UI + 存档切片**：仅凭 `AGENTS.md` 与 `Docs/recipes/add-ui-feature.md`，新增一个带每日次数存档（`HotProgress`）、R3 Passive MVP 与单测的功能切片，要求 `verify_all.sh` 一次通过。
 2. **激励广告接入**：仅凭 `Docs/recipes/add-ad-placement.md`，接入一个带隐私门控检查、冻结报价与幂等防重单测的激励视频点位，要求 0 引用第三方 SDK / 商业实现具体类。
 3. **存档升级迁移**：仅凭 `Docs/recipes/migrate-save-schema.md`，给现有 `ISaveableModel` 加字段升版本并写 `ISaveMigrator` 与锁清单更新，要求 `lock --verify` 与迁移测试一次通过。
+
+### 调试命令的作用域与发布检查
+
+同组同名命令后注册者生效。面板退出时释放自己的 Register 返回值，旧句柄不能注销替代它的新命令。不同组可以重名，按组调用 `TryInvoke(group, label)`。无组的旧入口按列表顺序匹配首项。独立的 RuntimeSimulationFaultSource 不要连接全局诊断桥，销毁时只能解绑自己安装的回调。
+
+PlatformStudio.Tests 使用非开发上下文执行 DebugModuleInstaller.Install，要求只装配 NullDebugCommandRegistry 和 NullSimulationFaultSource。另见 [Debug Lab](../../Samples/OrbitMergeFlagship/README.md) 的开关和时钟操作。发布验收仍需检查实际目标包无法执行命令或注入故障。
