@@ -17,6 +17,9 @@ namespace Game.Features.Expedition
         private readonly Action _back, _walletChanged;
         private CancellationToken _window;
         private bool _busy;
+        private int _shownSpent;
+        private long _shownDay;
+        private string _notice;
         public override bool CacheOnClose => true;
 
         public ExpeditionPresenter(ExpeditionUseCase game,
@@ -33,7 +36,19 @@ namespace Game.Features.Expedition
             _window = windowCt;
             View.Press += Press;
             Render(_game.Read().Active ? "Battle resumed" : "Clear all three stages to finish a tour");
+            RefreshClockAsync(windowCt).Forget();
             return UniTask.CompletedTask;
+        }
+
+        private async UniTask RefreshClockAsync(CancellationToken ct)
+        {
+            while (!await UniTask.Delay(1000, ignoreTimeScale: true, cancellationToken: ct).SuppressCancellationThrow())
+            {
+                if (ct.IsCancellationRequested) return;
+                var state = _game.Read();
+                if (state.Spent != _shownSpent || state.Day != _shownDay)
+                    Render(_notice == ExpeditionUseCase.Resting && state.Spent < 3 ? "Stamina restored" : _notice);
+            }
         }
 
         protected override void OnBeforeClose() => View.Press -= Press;
@@ -69,6 +84,9 @@ namespace Game.Features.Expedition
         private void Render(string notice)
         {
             var s = _game.Read();
+            _shownSpent = s.Spent;
+            _shownDay = s.Day;
+            _notice = notice;
             var b = s.Battle;
             var round = new ForgeRound(s.Stage);
             if (s.Active) round.Restore(b);

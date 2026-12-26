@@ -8,6 +8,7 @@
     "HCGF.Kernel",
     "HCGF.Contracts",
     "HCGF.Runtime",
+    "HCGF.UI",
     "HCGF.Network",
     "HCGF.Online",
     "HCGF.Economy",

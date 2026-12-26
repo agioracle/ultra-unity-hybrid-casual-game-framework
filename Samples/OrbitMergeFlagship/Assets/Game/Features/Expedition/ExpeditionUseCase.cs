@@ -17,6 +17,7 @@ namespace Game.Features.Expedition
         private readonly IEconomyExchangePort _shop;
         private readonly IEconomyQueryPort _wallet;
         private const long RecoveryMs = 60000;
+        internal const string Resting = "Resting. Try again in a minute.";
         private const string ArmorItem = "forge.armor";
 
         public ExpeditionUseCase(ExpeditionProgress progress, IClock clock, ISaveService save,
@@ -53,7 +54,7 @@ namespace Game.Features.Expedition
         {
             var s = Read();
             if (s.Active) return "Battle in progress";
-            if (s.Spent >= 3) return "Resting. Try again in a minute.";
+            if (s.Spent >= 3) return Resting;
             s.Spent++;
             s.Moves = 0;
             s.Battle = new ForgeRound(s.Stage).State;

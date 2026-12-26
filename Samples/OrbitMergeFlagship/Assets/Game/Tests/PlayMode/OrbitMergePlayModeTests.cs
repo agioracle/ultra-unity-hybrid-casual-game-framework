@@ -245,6 +245,49 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Expedition_RefreshesWhileOpen_StopsWhenCached() => UniTask.ToCoroutine(async () =>
+        {
+            using var owner = new HCGF.Runtime.Lifecycle.PlayerSessionService();
+            owner.SignIn(new PlatformScope("com.sample.forge", "memory", PlayerId.Parse("smith")), true);
+            var clock = new HCGF.Kernel.Time.ManualClock();
+            var items = new DualLedgerInventoryModel();
+            var claims = new LocalClaimLedgerModel();
+            var progress = new ExpeditionProgress();
+            var save = new ShardedSaveService(new InMemoryBucketStore(), owner, new ISaveableModel[] { items, claims, progress });
+            save.LoadForCurrentSession();
+            using var economy = new EconomyService(save, items, claims, clock);
+            var game = new ExpeditionUseCase(progress, clock, save, new EconomyFulfillmentPort(items, clock), economy, economy);
+            game.Start();
+            game.Move(Game.Core.ForgeMove.Charge);
+            game.Move(Game.Core.ForgeMove.Fire);
+            game.Move(Game.Core.ForgeMove.Charge);
+            game.Move(Game.Core.ForgeMove.Charge);
+            game.Move(Game.Core.ForgeMove.Fire);
+            game.Start();
+            var root = new GameObject("Test expedition", typeof(RectTransform));
+            try
+            {
+                using var presenter = new ExpeditionPresenter(game, null, null, null);
+                presenter.AttachView(new ExpeditionView((RectTransform)root.transform));
+                await presenter.OpenInternalAsync(null, default);
+                var labels = root.GetComponentsInChildren<TMPro.TMP_Text>();
+                bool Shows(string text) => System.Array.Exists(labels, label => label.text.Contains(text));
+                Assert.IsTrue(Shows("Stamina 1/3") && Shows("1/2 wins"));
+                clock.AdvanceMilliseconds(60000);
+                await UniTask.Delay(1500, ignoreTimeScale: true);
+                Assert.IsTrue(Shows("Stamina 2/3") && Shows("Battle resumed"));
+                presenter.BeginClose();
+                presenter.CloseInternal();
+                clock.AdvanceMilliseconds(86400000);
+                await UniTask.Delay(1500, ignoreTimeScale: true);
+                Assert.IsTrue(Shows("Stamina 2/3") && Shows("1/2 wins"));
+                await presenter.OpenInternalAsync(null, default);
+                Assert.IsTrue(Shows("Stamina 3/3") && Shows("0/2 wins"));
+            }
+            finally { Object.Destroy(root); }
+        });
+
+        [UnityTest]
         public IEnumerator Expedition_Suspend_Settle_Upgrade_AndDailyChest()
         {
             yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
