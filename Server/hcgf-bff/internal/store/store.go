@@ -12,6 +12,7 @@ import (
 const SessionTTLMs int64 = 24 * 60 * 60 * 1000 // 24 hours
 
 var (
+	ErrWalletOverflow        = errors.New("wallet_overflow")
 	ErrNotFound              = errors.New("not_found")
 	ErrVersionConflict       = errors.New("version_conflict")
 	ErrCrossPlatform         = errors.New("cross_platform_migration_forbidden")
@@ -21,6 +22,7 @@ var (
 	ErrVerificationFailed    = errors.New("receipt_verification_failed")
 	ErrVerifierNotConfigured = errors.New("receipt_verifier_required")
 	ErrAlreadyOwned          = errors.New("already_owned")
+	ErrOrderPending          = errors.New("order_pending")
 	ErrSkuMismatch           = errors.New("store_sku_mismatch")
 	ErrOperationConflict     = errors.New("operation_owner_conflict")
 )
@@ -48,7 +50,7 @@ type OrderRecord struct {
 	ProductID      string        `json:"productId"`
 	StoreID        string        `json:"storeId"`
 	ProtocolFamily string        `json:"protocolFamily"`
-	ReceiptToken   string        `json:"receiptToken,omitempty"`
+	ReceiptToken   string        `json:"-"`
 	Status         string        `json:"status"` // PENDING | PAID | REFUNDED | CANCELLED
 	EntitlementID  string        `json:"entitlementId,omitempty"`
 	GrantItemID    string        `json:"grantItemId,omitempty"`
@@ -60,10 +62,12 @@ type OrderRecord struct {
 }
 
 type RevocationRecord struct {
-	RevocationID  string `json:"revocationId"`
-	OrderID       string `json:"orderId"`
-	EntitlementID string `json:"entitlementId,omitempty"`
-	CreatedAtMs   int64  `json:"createdAtMs"`
+	LocalPaid     []RewardGrant `json:"localPaid,omitempty"`
+	ClientOrderID string        `json:"clientOrderId,omitempty"`
+	RevocationID  string        `json:"revocationId"`
+	OrderID       string        `json:"orderId"`
+	EntitlementID string        `json:"entitlementId,omitempty"`
+	CreatedAtMs   int64         `json:"createdAtMs"`
 }
 
 type AuthoritativeRewardRecord struct {
@@ -151,8 +155,8 @@ type AuthoritativeRewardVerifier func(scopeID, operationID, source, verification
 type Repository interface {
 	IssueSession(scopeID string) (string, error)
 	ResolveSession(token string) (string, bool)
-	GetSave(scopeID string) (CloudSaveRecord, bool)
-	GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool)
+	GetSave(scopeID string) (CloudSaveRecord, bool, error)
+	GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool, error)
 	PutSaveCAS(scopeID string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)
 	PutSaveBucketCAS(scopeID, bucket string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)
 	MigrateGuest(fromScope, toScope, migrationID string) error
@@ -162,12 +166,11 @@ type Repository interface {
 	GetOrder(orderID string) (*OrderRecord, bool)
 	ProcessRefund(scopeID, orderID, revocationID string) (bool, error)
 	HasEntitlement(scopeID, entitlementID string) bool
-	ListEntitlements(scopeID string) []string
-	ListRevocations(scopeID string) []RevocationRecord
+	MonetizationState(scopeID string) ([]string, []RevocationRecord, error)
 	ListClientCatalog() []ClientProductCatalogItem
 	SetCatalog(items []ProductCatalogItem) error
 	FulfillAuthoritativeReward(scopeID, operationID, source, verificationProof string, grants []RewardGrant) (*AuthoritativeRewardRecord, bool, error)
-	GetWalletBalance(scopeID, itemID string) int64
+	GetWalletBalance(scopeID, itemID string) (int64, error)
 	SetAllowInsecureDevReceipts(allow bool)
 	Close() error
 }

@@ -19,6 +19,7 @@ type RouterConfig struct {
 	WebhookSecret        string
 	AllowInsecureDevAuth bool
 	IdentityVerifier     IdentityVerifier
+	DevMeteorInterval    int
 }
 
 func verifySecret(provided, expected string) bool {
@@ -38,7 +39,7 @@ func mapStoreErr(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, store.ErrNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, store.ErrDuplicateReceipt), errors.Is(err, store.ErrGuestMigrated), errors.Is(err, store.ErrVersionConflict), errors.Is(err, store.ErrAlreadyOwned), errors.Is(err, store.ErrOperationConflict):
+	case errors.Is(err, store.ErrWalletOverflow), errors.Is(err, store.ErrDuplicateReceipt), errors.Is(err, store.ErrGuestMigrated), errors.Is(err, store.ErrVersionConflict), errors.Is(err, store.ErrAlreadyOwned), errors.Is(err, store.ErrOrderPending), errors.Is(err, store.ErrOperationConflict):
 		return http.StatusConflict
 	case errors.Is(err, store.ErrCrossPlatform), errors.Is(err, store.ErrVerificationFailed), errors.Is(err, store.ErrSkuMismatch):
 		return http.StatusForbidden
@@ -70,6 +71,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 	})
 
 	r.GET("/v1/time", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
 		c.JSON(http.StatusOK, gin.H{"serverUtcMs": time.Now().UnixMilli()})
 	})
 
@@ -118,13 +120,39 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		return scope, true
 	}
 
+	// The sample uses the same bearer session as saves. Never register this
+	// fixture (including its failure probe) on a production router.
+	if cfg.AllowInsecureDevAuth {
+		r.GET("/v1/dev/meteor", func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+			scope, ok := auth(c)
+			if !ok {
+				return
+			}
+			interval := cfg.DevMeteorInterval
+			if interval == 0 {
+				interval = 4
+			}
+			if c.Query("fault") == "503" || interval < 2 || interval > 6 {
+				c.Status(http.StatusServiceUnavailable)
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{"scopeId": scope, "interval": interval})
+		})
+	}
+
+	storageFailure := func(c *gin.Context) { c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_unavailable"}) }
 	r.GET("/v1/save", func(c *gin.Context) {
 		scope, ok := auth(c)
 		if !ok {
 			return
 		}
 		bucket := c.DefaultQuery("bucket", "HotProgress")
-		rec, exists := st.GetSaveBucket(scope, bucket)
+		rec, exists, err := st.GetSaveBucket(scope, bucket)
+		if err != nil {
+			storageFailure(c)
+			return
+		}
 		if !exists {
 			c.JSON(http.StatusOK, store.CloudSaveRecord{ScopeID: scope, Bucket: bucket, Version: 0})
 			return
@@ -178,11 +206,12 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		if !ok {
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{
-			"scopeId":      scope,
-			"entitlements": st.ListEntitlements(scope),
-			"revocations":  st.ListRevocations(scope),
-		})
+		rights, events, err := st.MonetizationState(scope)
+		if err != nil {
+			storageFailure(c)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"scopeId": scope, "entitlements": rights, "revocations": events})
 	}
 	r.GET("/v1/account/entitlements", entitlementStateHandler)
 	r.GET("/v1/monetization/state", entitlementStateHandler)
@@ -224,7 +253,12 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			return
 		}
 		itemID := c.Param("itemId")
-		c.JSON(http.StatusOK, gin.H{"scopeId": scope, "itemId": itemID, "balance": st.GetWalletBalance(scope, itemID)})
+		balance, err := st.GetWalletBalance(scope, itemID)
+		if err != nil {
+			storageFailure(c)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"scopeId": scope, "itemId": itemID, "balance": balance})
 	})
 
 	r.POST("/v1/account/migrate-guest", func(c *gin.Context) {
@@ -252,7 +286,8 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "migrated", "migrationId": req.MigrationID})
+		c.JSON(http.StatusOK, gin.H{"status": "migrated", "migrationId": strings.TrimSpace(req.MigrationID),
+			"fromGuestScopeId": guestScope, "toAuthScopeId": toScope})
 	})
 
 	// Protocol Family A: ReceiptPull (Apple / Google)

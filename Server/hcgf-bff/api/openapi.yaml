@@ -22,6 +22,29 @@ tags:
   - name: Monetization
   - name: IAP
 paths:
+  /v1/dev/meteor:
+    get:
+      summary: Development-only Orbit Meteor configuration (absent on production routers)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: fault
+          schema: { type: string, enum: ["503"] }
+      responses:
+        "200":
+          description: Current bearer scope and shots per drop
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopeId, interval]
+                properties:
+                  scopeId: { type: string }
+                  interval: { type: integer, minimum: 2, maximum: 6 }
+        "401": { description: Missing or invalid session }
+        "404": { description: Development authentication disabled }
+        "503": { description: Simulated outage or invalid configuration }
   /healthz:
     get:
       tags: [Health]
@@ -49,6 +72,11 @@ paths:
       responses:
         "200":
           description: Current server UTC time in milliseconds
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
           content:
             application/json:
               schema:
@@ -124,6 +152,8 @@ paths:
                 $ref: "#/components/schemas/CloudSaveRecord"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
     put:
       tags: [CloudSave]
       summary: Bucket-scoped compare-and-swap (CAS) cloud save upload
@@ -153,18 +183,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: CAS version conflict; returns authoritative remote record
+          description: Version conflict with remote record or retired guest with no writable scope
           content:
             application/json:
               schema:
-                type: object
-                required: [error, remote]
-                properties:
-                  error:
-                    type: string
-                    example: version_conflict
-                  remote:
-                    $ref: "#/components/schemas/CloudSaveRecord"
+                oneOf:
+                  - type: object
+                    required: [error]
+                    properties:
+                      error:
+                        type: string
+                        enum: [guest_already_migrated]
+                  - type: object
+                    required: [error, remote]
+                    properties:
+                      error:
+                        type: string
+                        enum: [version_conflict]
+                      remote:
+                        $ref: "#/components/schemas/CloudSaveRecord"
     post:
       tags: [CloudSave]
       summary: Bucket-scoped CAS cloud save upload (POST alias for MiniGame HTTP compatibility)
@@ -194,18 +231,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: CAS version conflict; returns authoritative remote record
+          description: Version conflict with remote record or retired guest with no writable scope
           content:
             application/json:
               schema:
-                type: object
-                required: [error, remote]
-                properties:
-                  error:
-                    type: string
-                    example: version_conflict
-                  remote:
-                    $ref: "#/components/schemas/CloudSaveRecord"
+                oneOf:
+                  - type: object
+                    required: [error]
+                    properties:
+                      error:
+                        type: string
+                        enum: [guest_already_migrated]
+                  - type: object
+                    required: [error, remote]
+                    properties:
+                      error:
+                        type: string
+                        enum: [version_conflict]
+                      remote:
+                        $ref: "#/components/schemas/CloudSaveRecord"
 
   /v1/account/entitlements:
     get:
@@ -222,6 +266,8 @@ paths:
                 $ref: "#/components/schemas/MonetizationStateResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/monetization/state:
     get:
@@ -238,6 +284,8 @@ paths:
                 $ref: "#/components/schemas/MonetizationStateResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/monetization/catalog:
     get:
@@ -316,7 +364,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: OperationId already claimed by a different scope
+          description: Operation conflicts with an earlier claim or would overflow the wallet
           content:
             application/json:
               schema:
@@ -358,6 +406,8 @@ paths:
                     format: int64
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/account/migrate-guest:
     post:
@@ -387,8 +437,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, migrationId]
+                required: [status, migrationId, fromGuestScopeId, toAuthScopeId]
                 properties:
+                  fromGuestScopeId:
+                    type: string
+                  toAuthScopeId:
+                    type: string
                   status:
                     type: string
                     example: migrated
@@ -405,7 +459,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Guest already migrated to a different destination account
+          description: Guest or migration ID conflict, or combined wallet would overflow
           content:
             application/json:
               schema:
@@ -437,7 +491,7 @@ paths:
                   type: string
       responses:
         "200":
-          description: Verified and fulfilled order record (idempotent replay for same owner)
+          description: Verified and fulfilled order record (idempotent replay for the same owner, product and clientOrderId)
           content:
             application/json:
               schema:
@@ -459,7 +513,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Receipt already redeemed by another account
+          description: Receipt or client order conflict, or wallet would overflow
           content:
             application/json:
               schema:
@@ -501,7 +555,7 @@ paths:
                   type: string
       responses:
         "200":
-          description: Pending order created (or replayed for matching Idempotency-Key)
+          description: New pending order or the current state of the order for this Idempotency-Key. Only PENDING permits checkout.
           content:
             application/json:
               schema:
@@ -510,6 +564,12 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Reused Idempotency-Key with a different storeId or productId for the same account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Unknown productId
           content:
@@ -517,7 +577,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: NonConsumable product entitlement already owned
+          description: NonConsumable entitlement already owned (already_owned) or reserved by another pending order (order_pending), across stores for the same account
           content:
             application/json:
               schema:
@@ -554,6 +614,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Wallet would overflow
           content:
             application/json:
               schema:
@@ -653,6 +719,13 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    StorageUnavailable:
+      description: Storage read failed. Preserve local state and retry later.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example: { error: storage_unavailable }
     Unauthorized:
       description: Missing, invalid, or expired Bearer token
       content:
@@ -779,8 +852,6 @@ components:
         protocolFamily:
           type: string
           enum: [ReceiptPull, OrderPrecreatePushPoll]
-        receiptToken:
-          type: string
         status:
           type: string
           enum: [PENDING, PAID, REFUNDED, CANCELLED]
@@ -793,8 +864,13 @@ components:
           format: int64
         grants:
           type: array
+          minItems: 1
+          description: For order settlement each grant must explicitly specify origin and authority.
           items:
-            $ref: "#/components/schemas/RewardGrant"
+            allOf:
+              - $ref: "#/components/schemas/RewardGrant"
+              - type: object
+                required: [origin, authority]
         priceUsd:
           type: number
           format: double
