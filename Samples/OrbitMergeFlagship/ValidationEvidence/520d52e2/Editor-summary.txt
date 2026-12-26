@@ -1,0 +1,13 @@
+Orbit baseline Editor 520d52e27a3066ed00dc6eb74e73c70b424cd6b4d12d80389f2f725ef86462fc
+  Result (Host/EditMode): <test-run id="2" testcasecount="12" result="Passed" total="12" passed="12" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:15:42Z" end-time="2026-12-26 11:15:43Z" duration="0.7841106">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:15:53Z" end-time="2026-12-26 11:15:54Z" duration="0.1686322">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="46" result="Passed" total="46" passed="46" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:16:27Z" end-time="2026-12-26 11:16:54Z" duration="27.3409714">
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:17:02Z" end-time="2026-12-26 11:17:02Z" duration="0.2838454">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:17:09Z" end-time="2026-12-26 11:17:10Z" duration="0.2978572">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:17:17Z" end-time="2026-12-26 11:17:17Z" duration="0.285419">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===

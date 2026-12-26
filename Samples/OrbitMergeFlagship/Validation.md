@@ -4,6 +4,22 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 520d52e2
+
+2026-12-26，修复提交 `caf5299`。对照 [Editor 输入](ValidationEvidence/520d52e2/Editor-inputs.json)，与 0e4b1e3f 的差异仅为 MiniJsonReader、HTTP 奖励端口和重建的分析器。以下只计本轮复测。旧证据保留在对应基线。
+
+### 权威奖励回执与本地提交
+
+[Order Lab 操作说明](README.md#order-lab-验单与补单) · [端口](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/HttpRemoteRewardFulfillmentPort.cs) · [服务端契约](../../Server/hcgf-bff/api/openapi.yaml) · [测试代码](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)
+
+| 环境与入口 | 操作和通过条件 | 实测 |
+| --- | --- | --- |
+| .NET 模拟传输 Mixed_HttpReceiptMustMatchBeforeLocalCommit | 用同一操作号提交本地金币和两项权威奖励。空白、错账户、错号、错来源、错类型、乱序或缺失等 16 种 HTTP 200 及 202 均不得提交本地账本或调用奖励回调。随后提供有效重放回执 | [修复前](ValidationEvidence/520d52e2/Receipt-before.txt)首个空白回执即失败。[修复后](ValidationEvidence/520d52e2/Gates-summary.txt)均为待恢复，两个有效重放只入账 4，回调 1 次 |
+| .NET + G，RealGoBff_SubprocessHttpLoopback | 实际启动 Go，在客户端测试传输层丢弃一次成功响应正文。先查服务端钱包和本地领取账本，再以相同操作号重试两次 | 第一次远端 7、本地 0、未领取。重试后远端 7、本地 4、已领取。开发身份，不含平台验奖 |
+| E + G，Live Ops → Debug Lab → Order Lab | Mixed → Reload → Mixed → Mixed，在已确认后中断本地提交，应先显示 7/0，再稳定为 7/4。另用 Resume Grant 跨进程恢复 | [46 项 PlayMode](ValidationEvidence/520d52e2/PlayMode-cases.txt)含实际按钮操作。独立进程 [Start、Resume、Done](ValidationEvidence/520d52e2/Editor-summary.txt)均只有一笔远端奖励、7 宝石。此处未模拟错误响应正文 |
+
+[离线门禁](ValidationEvidence/520d52e2/Gates-summary.txt) 210 项 .NET、18 项 Go 含 race，Unity 主工程 12 项 EditMode、2 项 PlayMode 通过。先前增量构建临时目录缺少 runtimeconfig.json，换同源码干净副本完成验证。自定义 BFF 需先补全回执中的账本、权威标记和重放字段，缺项会持续待恢复。不能用新操作号代替重试。
+
 ## 基线 0e4b1e3f
 
 2026-12-26，修复提交 `a2e327a`。[914 个输入](ValidationEvidence/0e4b1e3f/Editor-inputs.json)与 aa53ee33 相比只变更 WebGL 构建预检、EditMode 测试和门禁重建的分析器。重新解析 185 个实现与契约文件，107 个公开接口的成员名、派生匹配和样本引用与 fd11fbb1 一致。分平台证据按实际构建分开记录。
@@ -1799,7 +1815,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 源码能力追踪
 
-[0e4b1e3f 补测](#基线-0e4b1e3f)覆盖 Studio、资源预检、默认门禁、双端首触、三连棋、Trail 和微信本地服务故障恢复。下表保留 10e32b5 / fd11fbb1 的逐项记录，未列入补测的路径不算本轮通过。
+[520d52e2 回执修复](#基线-520d52e2)补测权威奖励与本地提交顺序。[0e4b1e3f 补测](#基线-0e4b1e3f)覆盖 Studio、资源预检、默认门禁、双端首触、三连棋、Trail 和微信本地服务故障恢复。下表保留 10e32b5 / fd11fbb1 的逐项记录，未列入补测的路径不算本轮通过。
 
 [接口、派生类型和实现文件](SourceIndex.md)按源码反查，[注册项](#模块与提供者源码索引)按装配反查，[操作手册](README.md)按玩家路径反查。以下按机制分组。分组内只认已描述的断言，不把单条路径扩展成同组所有方法通过。可在证据中搜索列出的用例前缀。
 
@@ -1875,7 +1891,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [IWindowPresenter](../../Packages/com.hcgf.framework/Contracts/UIContracts.cs#L52)、[IFullscreenCullable](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs#L18)、[IViewAttachablePresenter](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs#L26)、[IViewTransition](../../Packages/com.hcgf.framework/Modules/UI/IViewTransition.cs#L11) | Popup Tour → Back、关闭后重开、Cancel UI。全屏关闭应恢复下层，取消不得残留视图 | E PopupTour、PopupProbe 覆盖队列与复用。未逐项断言裁剪、挂接和 PrimeTween 过渡 |
 | [IConsentChangeSource](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L15)、[IAdPolicyRule](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L155)、[IInterstitialAdService](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L217)、[IBannerAdService](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L230) | Ad Lab 撤权、重新授权，检查横幅隐藏和拒绝结果。主界面免广告权益下请求插屏 | E AdLab 模拟、N Ads_NoviceProtection。真实 SDK 与策略组合待验 |
 | [IProductCatalog](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L414)、[IStoreProductMetadataProvider](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L406)、[IStoreCheckoutPreflight](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L437)、[IPurchaseOrderQuery](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L480) | Order Lab → Catalog、Bundle，检查商品映射和 Pending。缺 SKU 应在渠道调用前拒绝，重启后只补一次 | E+G OrderLab、N ProductCatalog。原生商品信息与两端真实结账预检待验 |
-| [ILocalRefundPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L122)、[IEconomyClawbackPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L128)、[IRemoteRewardFulfillmentPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L136) | Order Lab 重放退款，复购权益保留。权威奖励重复请求只入账一次 | E+G 退款回放，G TestMonetizationV2。远端奖励仅服务端测试，不证明渠道验真 |
+| [ILocalRefundPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L122)、[IEconomyClawbackPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L128)、[IRemoteRewardFulfillmentPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L136) | Order Lab 重放退款，复购权益保留。权威奖励重复请求只入账一次 | E+G 退款回放，G TestMonetizationV2。[520d52e2](#基线-520d52e2) 已测客户端丢回执与 E+G 中断恢复，未验渠道证明 |
 | [IHapticsDriver](../../Packages/com.hcgf.framework/Contracts/PlatformContracts.cs#L52)、[IDouyinRecorderBridge](../../Packages/com.hcgf.adapter.douyin/Runtime/DouyinMiniGameAdapters.cs#L191) | Prism 连续落子检查节流，Device 开始录制再停止或放弃。无能力时应拒绝 | E Prism、Device 降级。开发工具回执不代表真机振感和可播放文件 |
 
 ## 框架能力缺口
