@@ -1,0 +1,2 @@
+  [FAIL] Config_CanceledReloadPreservesSnapshot: Canceled validation must preserve the active snapshot
+HCGF Engine & Pipeline Verification: 29 passed, 1 failed.

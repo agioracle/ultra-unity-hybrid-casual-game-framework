@@ -4,6 +4,19 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 3d23bb15
+
+### 取消跨表校验后保留可用配置
+
+2026-12-26。[本次输入](ValidationEvidence/3d23bb15/Editor-inputs.json)与 0e55b016 相比，仅 [ConfigService](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) 和重建的分析器发生变化。服务在等待加载器后、替换配置前检查取消令牌。
+
+| 入口和步骤 | 预期与证据 |
+| --- | --- |
+| [.NET 回归](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) Config_CanceledReloadPreservesSnapshot。发布 v1，在校验器读到暂存 v2 时取消。捕获取消后用新请求重试 | 应收到取消异常，IsLoaded 仍为真，继续读到 v1，重试后才读到 v2。[旧版失败](ValidationEvidence/3d23bb15/Before.txt)，[修复后通过](ValidationEvidence/3d23bb15/Gates-summary.txt)，共 213 项 .NET、20 项 Go 通过 |
+| [样本注册](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) → Live Ops → Config Lab → [Table](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | 正常路径读取已校验的关卡与奖励道具。样本使用生成表的 ValidateReferences 委托，尚无玩家可操作的坏引用和校验取消注入。上述失败恢复仅在 .NET 验证，W/T 尚未重建，Go 不参与静态表校验 |
+
+[隔离 Editor 结果](ValidationEvidence/3d23bb15/Editor-summary.txt)主工程 12+2 和[独立样本 48 项](ValidationEvidence/3d23bb15/PlayMode-cases.txt)通过，包含本机 Go 联调。三次独立启动后仍只有一笔发放，余额 7，未重复到账。
+
 ## 基线 0e55b016
 
 2026-12-26，提交 5b00ecc。[输入清单](ValidationEvidence/0e55b016/Editor-inputs.json)相对 86a55d41 更新了 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs)、样本 PlayMode 测试及门禁重建的分析器。此版只复验 E 和 G，以下 W/T 包未包含这次异步修复。

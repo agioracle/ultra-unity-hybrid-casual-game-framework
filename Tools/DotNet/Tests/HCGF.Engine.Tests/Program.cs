@@ -37,6 +37,7 @@ namespace HCGF.Engine.Tests
 
         private static int Main()
         {
+            Run(nameof(Config_CanceledReloadPreservesSnapshot), Config_CanceledReloadPreservesSnapshot);
             Run(nameof(Config_AtomicLoadAndCrossTableRefValidation), Config_AtomicLoadAndCrossTableRefValidation);
             Run(nameof(Localization_FallbackChainAndChangeEvent), Localization_FallbackChainAndChangeEvent);
             Run(nameof(RemoteConfig_InvalidValuesAndEligibilityChanges), RemoteConfig_InvalidValuesAndEligibilityChanges);
@@ -162,6 +163,28 @@ namespace HCGF.Engine.Tests
             public override UILayer Layer => UILayer.Main;
             public override bool Fullscreen => true;
             public LayerMainFullscreenPresenter() => AttachView(new DummyView());
+        }
+
+        private static void Config_CanceledReloadPreservesSnapshot()
+        {
+            using var stop = new CancellationTokenSource();
+            var loader = new StaticLoader(typeof(string), "v1");
+            var service = new ConfigService(new[] { loader }, new[]
+            {
+                new DelegateConfigReferenceValidator(resolve =>
+                {
+                    if ((string)resolve(typeof(string)) == "v2") stop.Cancel();
+                })
+            });
+            service.LoadAllAsync().GetAwaiter().GetResult();
+            loader.Value = "v2";
+            var canceled = false;
+            try { service.LoadAllAsync(stop.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { canceled = true; }
+            Assert(canceled && service.IsLoaded && service.Get<string>() == "v1",
+                "Canceled validation must preserve the active snapshot");
+            service.LoadAllAsync().GetAwaiter().GetResult();
+            Assert(service.Get<string>() == "v2", "A fresh request should publish the new snapshot");
         }
 
         private static void Config_AtomicLoadAndCrossTableRefValidation()
@@ -924,10 +947,10 @@ namespace HCGF.Engine.Tests
 
         private sealed class StaticLoader : IConfigTableLoader
         {
-            private readonly object _val;
+            public object Value { get; set; }
             public Type TableType { get; }
-            public StaticLoader(Type t, object v) { TableType = t; _val = v; }
-            public UniTask<object> LoadTableAsync(CancellationToken ct) => UniTask.FromResult(_val);
+            public StaticLoader(Type t, object v) { TableType = t; Value = v; }
+            public UniTask<object> LoadTableAsync(CancellationToken ct) => UniTask.FromResult(Value);
         }
 
         private sealed class TestValidator : IConfigReferenceValidator

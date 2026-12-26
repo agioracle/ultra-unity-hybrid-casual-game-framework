@@ -164,6 +164,7 @@ namespace HCGF.Config
                 ct.ThrowIfCancellationRequested();
                 var loader = _loaders[i];
                 var table = await loader.LoadTableAsync(ct);
+                ct.ThrowIfCancellationRequested();
                 if (table == null)
                     throw new InvalidOperationException($"Config loader for '{loader.TableType.Name}' returned null.");
 
@@ -197,6 +198,7 @@ namespace HCGF.Config
                     selfValidator.ValidateReferences(ResolveStaged);
             }
 
+            ct.ThrowIfCancellationRequested();
             _tables = staged;
             IsLoaded = true;
         }

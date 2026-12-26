@@ -57,6 +57,8 @@ flowchart LR
 - **单一配置源铁律（`HCGF.BaselineGate` + `ConfigPipelineEngine` 双重拦截）**：
   - 宿主工程 `Sources/ConfigSource/` 下只允许存在以下三态之一：空（`None`）、仅 `JSON/schema.json`、或仅 `Luban/luban.conf`；混放 `.json` 与 `.xlsx` 直接失败。
   - 两套建项模板与内置 `.NET 8.0` `Luban.dll` 收纳于 `Tools/Templates/ConfigSource/{JSON,Luban}/`。
+- 取消加载时，ConfigService 在每个加载器返回后和发布前检查取消令牌。校验期间取消会抛出 OperationCanceledException，已发布的表仍可读取。请使用新令牌重试。校验器应只读取暂存表，服务无法回滚外部副作用。
+
 - **导表校验能力（零 Python，纯 C#）**：
   - 强类型列检查（`int | long | float | bool | string`）、主键唯一性、跨表外键引用校验（`RefTable.RefField`）、多语言 Key 大小写不敏感全语言对齐、客户端/服务端字段投影（`c | s | c,s`）、以及 `--check` 零漂移校验。
 
