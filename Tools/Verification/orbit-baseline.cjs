@@ -42,7 +42,7 @@ function snapshot() {
     const server = 'Server/hcgf-bff/';
     const sources = inventory(repo, ['cmd', 'internal', 'migrations', 'go.mod', 'go.sum'].map(p => server + p));
     const runners = inventory(repo, ['Tools/Scripts', 'Tools/Verification/WeChat', 'Tools/Verification/Douyin',
-        'Tools/Verification/orbit-baseline.cjs']);
+        'Tools/Verification/WebGL', 'Tools/Verification/orbit-baseline.cjs']);
     const files = { ...shared(repo), ...sources, ...runners };
     return { baseline: digest(JSON.stringify(files)), files };
 }

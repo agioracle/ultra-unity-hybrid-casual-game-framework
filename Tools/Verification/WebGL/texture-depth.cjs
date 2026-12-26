@@ -1,5 +1,5 @@
-// TTSDK 6.9.4 replaces WebGL2 heap+offset uploads with a WebGL1-style
-// typed view. Its 2D helper needs the row count across all depth slices.
+// Mini-game converters can replace WebGL2 heap+offset uploads with a WebGL1-style
+// typed view. The 2D helper needs the row count across all depth slices.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -16,10 +16,10 @@ function adapt(source, unity) {
     const truncated = native.replace(original, flat);
     const fixed = native.replace(original, layered);
     const matches = [native, truncated, fixed].map(call => source.split(call).length - 1);
-    assert.equal(matches.reduce((a, b) => a + b), 1, 'Review TTSDK upload for ' + op);
+    assert.equal(matches.reduce((a, b) => a + b), 1, 'Review mini-game upload for ' + op);
     if (matches[1]) {
       assert.ok(source.includes('computeUnpackAlignedImageSize(width, height, sizePerPixel, GL.unpackAlignment)'),
-        'Review TTSDK pixel view sizing');
+        'Review mini-game pixel view sizing');
       source = source.replace(truncated, fixed);
     }
   }
@@ -27,14 +27,17 @@ function adapt(source, unity) {
 }
 
 if (require.main === module) {
-  const root = process.argv[2];
-  const file = path.join(root, 'tt-minigame', 'webgl.framework.js');
+  const [platform, root] = process.argv.slice(2);
+  assert.ok(platform === 'WeChat' || platform === 'Douyin', 'Specify WeChat or Douyin');
+  const file = platform === 'WeChat'
+    ? path.join(root, 'minigame', 'webgl.wasm.framework.unityweb.js')
+    : path.join(root, 'tt-minigame', 'webgl.framework.js');
   const unity = fs.readFileSync(path.join(root, 'webgl', 'Build', 'webgl.framework.js'), 'utf8');
   const source = fs.readFileSync(file, 'utf8');
   const result = adapt(source, unity);
   if (result !== source) {
     fs.writeFileSync(file, result);
-    console.log('Adjusted TTSDK 3D pixel views for depth');
+    console.log('Adjusted ' + platform + ' 3D pixel views for depth');
   }
 }
 module.exports = { adapt };

@@ -18,6 +18,7 @@ if [[ -n "${DOUYIN_APP_ID:-}" ]]; then
   export DOUYIN_APP_ID
 fi
 command -v node >/dev/null || { echo "Node.js required to check the development export" >&2; exit 1; }
+node --test "$repo/Tools/Verification/WebGL/texture-depth.test.cjs"
 root=$(mktemp -d /tmp/orbit-douyin.XXXXXXXX)
 sample=Samples/OrbitMergeFlagship
 project="$root/$sample"
@@ -45,7 +46,7 @@ done
 test -s "$project/Library/ScriptAssemblies/HCGF.Adapter.Douyin.Bridge.dll"
 out="$project/BuildTT/tt-minigame"
 for file in game.js game.json project.config.json; do test -s "$out/$file"; done
-node "$repo/Tools/Verification/Douyin/texture-depth.cjs" "$project/BuildTT"
+node "$repo/Tools/Verification/WebGL/texture-depth.cjs" Douyin "$project/BuildTT"
 node "$repo/Tools/Verification/Douyin/check-export.cjs" "$project/BuildTT"
 echo "Development export: $out"
 

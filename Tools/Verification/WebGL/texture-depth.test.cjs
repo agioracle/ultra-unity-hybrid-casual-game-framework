@@ -23,6 +23,6 @@ test('only 3D client views include depth, repeated runs and native offsets are s
 });
 test('unknown or ambiguous SDK output requires review before writing', () => {
   for (const code of [sample('other'), sample(view).repeat(2), sample(view).replace('GL.unpackAlignment', '1')])
-    assert.throws(() => adapt(code, unity), /Review TTSDK/);
+    assert.throws(() => adapt(code, unity), /Review mini-game/);
   assert.throws(() => adapt(sample(view), ''), /Review Unity/);
 });

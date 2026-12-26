@@ -6,6 +6,7 @@ unity="${UNITY_BIN:-/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Content
 sdk="${1:?Usage: export_sample_wechat.sh /absolute/path/to/minigame.unitypackage}"
 [[ -x "$unity" && "$sdk" = /* && -f "$sdk" ]] || { echo "Missing Unity or SDK package" >&2; exit 1; }
 node --test "$repo/Tools/Verification/WeChat/check-export.test.cjs"
+node --test "$repo/Tools/Verification/WebGL/texture-depth.test.cjs"
 root=$(mktemp -d /tmp/orbit-wechat.XXXXXXXX)
 sample=Samples/OrbitMergeFlagship
 project="$root/$sample"
@@ -36,6 +37,7 @@ if grep -Fq '$DEPLOY_URL' "$out/game.js"; then
   exit 1
 fi
 echo "Development export: $out"
+node "$repo/Tools/Verification/WebGL/texture-depth.cjs" WeChat "$project/BuildWX"
 node "$repo/Tools/Verification/WeChat/check-export.cjs" "$project/BuildWX"
 
 if [[ -n "${ORBIT_EVIDENCE_DIR:-}" ]]; then
