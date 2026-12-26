@@ -20,6 +20,24 @@
 
 [离线门禁](ValidationEvidence/520d52e2/Gates-summary.txt) 210 项 .NET、18 项 Go 含 race，Unity 主工程 12 项 EditMode、2 项 PlayMode 通过。先前增量构建临时目录缺少 runtimeconfig.json，换同源码干净副本完成验证。自定义 BFF 需先补全回执中的账本、权威标记和重放字段，缺项会持续待恢复。不能用新操作号代替重试。
 
+### 小游戏运行与异常回执
+
+**微信 + Go**。Stable 2.01.2510280，iPhone 12/13 Pro 75%。[微信运行目录](ValidationEvidence/520d52e2/WeChat-runtime.json)核对 65 个文件和测试 AppID，[分包](ValidationEvidence/520d52e2/WeChat-summary.txt)匹配 Player。完整重载期间先激活编辑区。Loaded 后第一次点 Live Ops 和随后按钮内短拖均停留 Home 3，**首触失败**。模拟 Home → 1001 才进入。恢复后读回 Quest 68、XP 4250、Event 85。完成下述实验后 Line Duel 点 1、2、3、3 返回运营页，计数变为 69、4300、86，金币仍 1255。未改微信网络调试选项。
+
+复验使用全新 SQLite 和开发登录，临时 HTTPS 代理仅监听 127.0.0.1，转发至本机 Go 服务。只改写成功的 /v1/monetization/rewards/fulfill 响应中 source 为 rewarded_ad:bonus 的前三次回执，保持 HTTP 200。不要修改请求或数据库。[逐次转发记录与数据库查询](ValidationEvidence/520d52e2/WeChat-receipts.txt)。
+
+| Live Ops → Debug Lab → Order Lab | 服务端与客户端实测 |
+| --- | --- |
+| 连续三次分别点 Mixed，等每次返回。第一次清空正文、第二次换成其他 scopeId、第三次将 grants 第一项数量从 7 改为 8 | 三次均显示 Mixed PendingRecovery verification_failed。Go 首次 newlyGranted 为 true，其余为 false |
+| 第四次点 Mixed，放行原回执 | 触发样本预设的本地写入中断，Interrupted Remote 7 Stars 0 |
+| Reload → Mixed → Mixed，不重置账户 | 后两次均 Applied Remote 7 Stars 4。六次请求在库中仅一条权威奖励，vip_gems 合计 7。测试服务、代理已停止，临时私钥已移除。未连接真实广告渠道 |
+
+**抖音**。iPhone 15 Pro 67%，[运行目录](ValidationEvidence/520d52e2/Douyin-runtime.json)核对 12 个文件和测试 AppID。两轮 Compile 均加载 a1b59d7407a092f2 数据包，平台就绪后首击进入 Live Ops。Line Duel 同样点 1、2、3、3，Quest、XP、Event 从 67/3550/71 到 68/3600/72，金币保持 805，控制台收到三次 vibrateShort:ok。重编后进度一致。域名校验开启，缺已登记受信 HTTPS 服务，未测本轮 T+G 成功路径。
+
+Editor、W、T 输入和解析依赖一致。[抖音分包](ValidationEvidence/520d52e2/Douyin-summary.txt)匹配 Player。两端导出均有 websockify 54998 端口占用，未验调试器附加。仅验证上述开发包路径，**生产发布仍受阻**，见[外部条件](#渠道与真机复验)及[能力追踪](#源码能力追踪)。
+
+清理前核对隔离日志、真实路径、Unity 锁、进程和打开文件，清理后复核运行文件。仅删除 orbit-wechat.HWPVljbY 和 orbit-douyin.YrYQ77X9 样本 Library，保留构建、测试数据与日志。可用空间依次从 12,786,556 到 15,222,888 KiB、15,221,416 到 17,899,628 KiB，共净增约 4.88 GiB。
+
 ## 基线 0e4b1e3f
 
 2026-12-26，修复提交 `a2e327a`。[914 个输入](ValidationEvidence/0e4b1e3f/Editor-inputs.json)与 aa53ee33 相比只变更 WebGL 构建预检、EditMode 测试和门禁重建的分析器。重新解析 185 个实现与契约文件，107 个公开接口的成员名、派生匹配和样本引用与 fd11fbb1 一致。分平台证据按实际构建分开记录。
