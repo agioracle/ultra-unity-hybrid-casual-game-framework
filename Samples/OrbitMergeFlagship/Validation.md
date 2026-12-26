@@ -4,6 +4,44 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 7c62098f
+
+2026-12-26，`60dbf77` 修复远征窗口停留时体力与日期不刷新，`1b844c0` 修复命令监听器异常干扰执行结果。以本节为本轮范围，其余沿用各自标注的历史版本。不能据此推算全框架通过率。
+
+### 命令结果与恢复
+
+[生命周期约定](../../Docs/architecture/lifecycle.md) · [直接故障注入](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) · [离线门禁](ValidationEvidence/7c62098f/Gates-summary.txt) · [PlayMode](ValidationEvidence/7c62098f/PlayMode-cases.txt)
+
+- 原 Queue_BrokenObserver 只测 SerialAsyncQueue。新用例 Commands_FailingListenersCannotChangeOutcome 在修复前报 listener，Runtime 40/41。修复后 41/41。队列保留业务异常，重新 Drain 只执行剩余命令。历史变化和命令结果的首个监听器抛错，后续监听器仍收到通知。过期监听器可安全退订。抛异常的监听器只在 .NET 注入。
+- Live Ops → [Forge Duel](Assets/Game/Bootstrap/ForgeTurn.cs) → Charge、Fire、Fire、Fight。低能量应回滚，Back 换 Shield 后 Fight、Stop 取消也应保留计划。再次 Fight，首领和玩家各剩 8，能量 0。Charge、Charge、Fire、Fight 后胜利。E 覆盖失败、取消、战败、三次胜利和退出。
+- [Cargo](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 首关按行从 0 编号。5、Undo 显示 0 步且可重做，Redo 后 P 在 5、B 在 6。Undo、0、Redo 后旧分支失效，P 仍在 0。Undo、5、6 后两步交付。对应 [CommandHistory](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs)。
+- Live Ops → [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Buffer 三次。实验时钟推进后 B、C 分别过期，Pending 应为 2 → 1 → 0，Last 为 - → A → D。实际使用 [CommandBuffer](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs)，时间模拟。
+
+### 远征窗口与本机服务
+
+[玩法](README.md#forge-expedition-综合示例) · [窗口生命周期](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) · [体力与日期](Assets/Game/Features/Expedition/ExpeditionUseCase.cs) · [测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)
+
+E 手动时钟推进 60 秒，缓存关闭期间推进一天，关闭时不改隐藏视图，重开恢复满体力且每日胜场清零。W/T 用本机时钟，Samples → Play Forge Expedition → Fight、Charge、Fire，停留跨分钟，不切后台、不重新进入。预期体力自动回升，首领 8、HP 14、盾 0、能量 0、距攻击 1 步及 Your move 均不变。再 Charge 两次、Fire 两次，末次不重复结算。
+
+W 在 iPhone 12/13 Pro 75% 自动重载后，首次点 Cloud Sync CAS 可见中心却打开 Privacy。点 Decline 保持 Consent False。沿用模拟器坐标校准，无需 Home 即可同步。此次没有证明全新冷启动触点准确。控制台仍有微信插件启动上报提示。界面 Cloud synced v1，[独立 SQLite](ValidationEvidence/7c62098f/WeChat-Go.json) 会话 0 → 1，HotProgress 76 字节，105 分、3 次合并、首行 1/1/3/2，与画面一致。回环 HTTPS 49690、开发鉴权，沿用微信测试工程已有的域名调试设置。服务已停止，临时私钥已删除。
+
+| 开发者工具实测 | W | T |
+| --- | --- | --- |
+| 远征原窗口静置后继续结算 | 2/3 → 3/3，战况不变。1375 → 1395 金币，18 → 19 胜 | 2/3 → 3/3，战况不变。925 → 945 金币，15 → 16 胜 |
+| Forge Duel 失败、停止、重试 | 两次均回到 18/8/1，计划保留。重试 8/8/0，次回合胜 | 同样回到 18/8/1，重试 8/8/0，次回合胜。控制台 vibrateShort:ok，未验实际触感 |
+| Cargo 首关 | 撤销、重做、改走 0 后旧分支失效，2 步 Delivered | 同路径 2 步 Delivered，旧分支未重放 |
+| 两次胜局前后 Quest / XP / Event | 72/4450/89 → 74/4550/91 | 71/3750/75 → 73/3850/77 |
+| Buffer | 窗口 240 ms，2/-、1/A、0/D | 窗口 400 ms，2/-、1/A、0/D |
+
+### 同版核对和适用范围
+
+- [Editor](ValidationEvidence/7c62098f/Editor.json)、[微信](ValidationEvidence/7c62098f/WeChat.json)、[抖音](ValidationEvidence/7c62098f/Douyin.json) 输入与依赖锁 compare 通过。独立副本取自 Git，叠加这两次提交的文件，逐一 cmp 核对，分析器由门禁重建。未包含工作区内无关的编辑器自动改动。
+- [Editor 摘要](ValidationEvidence/7c62098f/Editor-summary.txt) 主工程 12 EditMode、2 PlayMode，Samples 49 PlayMode，GrantStart、GrantResume、GrantDone 各 1。GrantStart 启动较慢，在超时前自行完成。三次运行 Go 发放操作数 / 宝石数 / 会话数依次 1/7/1、1/7/2、1/7/2。Go 开发鉴权和模拟交易不能验证渠道收款。离线 .NET 214 项、Go -race 20 项通过。
+- [微信导出](ValidationEvidence/7c62098f/WeChat-summary.txt) 检查 19/19，主目录 1,247,774 字节。[抖音导出](ValidationEvidence/7c62098f/Douyin-summary.txt) 主目录 854,516 字节。均不含分包，未测真机包体和内存。[W 65 文件](ValidationEvidence/7c62098f/WeChat-runtime.json)、[T 12 文件](ValidationEvidence/7c62098f/Douyin-runtime.json) 与导出一致，项目配置另核对测试 AppID。T 保留域名校验，iPhone 15 Pro 67%、基础库 4.27.0.1，重新 Compile，控制台数据分包 2315e61d301ffef1，首点 Samples 打开大厅。合规域名条件未变化，未重试 21100，未再次关闭校验。
+- 开发集成可按本节复用，生产发布未通过。真实登录、商业回调、分析 SDK、受信域名、CDN、原生与真机仍按[渠道与真机复验](#渠道与真机复验)执行。
+
+磁盘从约 13 GiB 起步，导出期间低至 3.7 GiB。按实际路径和进程占用逐项核对后，删除本轮旧隔离源码与两个命令测试副本（287 MiB）、微信导出工程空闲的 Library/PackageCache、Artifacts、Bee/artifacts（2.25 GiB）与抖音导出工程 Library（2.79 GiB），合计约 5.32 GiB。保留编译器占用文件、导出结果、开发者工具工程与日志。并行构建与测试脚本退出也会改变净空间，最后约 12 GiB 可用。
+
 ## 基线 dfe2d9c7
 
 2026-12-26，样本提交 72e9318。[输入清单](ValidationEvidence/dfe2d9c7/Editor-inputs.json)包含异步授权修复、配置取消保护与 Test Refs。重新用 Roslyn 检查了 [107 个接口](SourceIndex.md)的声明、成员、派生类型所在文件及样本引用。34 个未直接命名，不据此计算实测通过率。
@@ -2008,7 +2046,8 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [定时器与状态机](Assets/Game/Bootstrap/BeaconSession.cs) | Live Ops → Beacon，连续点 0、1、2、3、7、11、15、14 | 暂停冻结，超时重开可胜，退出不得残留计时。回调中移除并新建定时器不得提前执行 | E Beacon。N TimerService。真机系统挂起未验 |
 | [可信时钟与调试命令](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab，Bind、Run、Swap、Run、Drop | 累计 6，释放后命令不可执行。BFF 校时不能改变独立实验时钟 | E DebugLab，E+G DebugLab_LocalGoTime。N TrustedClock、Debug_CommandRegistry。未验生产鉴权 |
 | [命令历史](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs) | Cargo → 5、Undo、Redo、Undo、0 | 还原移动，新分支使旧重做失效。事务取消须回滚 | 已展示。N Commands_Composite。当前无独立 Cargo 交互结果 |
-| [异步组合与队列](Assets/Game/Bootstrap/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | E Forge_Rollback。N Commands_LastStep、Commands_ThrowingGuard、Queue_BrokenObserver。观察器异常仅离线 |
+| [异步组合与队列](Assets/Game/Bootstrap/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | E Forge_Rollback。N Commands_LastStep、Commands_ThrowingGuard。Queue_BrokenObserver 仅覆盖 SerialAsyncQueue，不证明 CommandQueue 监听器隔离 |
+| [命令结果与监听器](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs) | 正常入口为 Forge Duel、Cargo、Debug Lab → Buffer。异常注入见 [Commands_FailingListenersCannotChangeOutcome](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首个监听器抛错，次个仍收到实际结果。失败命令原异常不变，续跑仅执行剩余命令。历史可撤销和重做，过期通知中退订后不再收到执行通知 | 7c62098f 离线回归。E/W/T 玩家入口未注入监听器故障，无 Go 依赖 |
 | [输入缓冲](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs) | [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Buffer 三次 | 满队列 A/B，短期 B 到期，加入 C 仍应执行 A。C 到期后只执行 D，待处理数依次 2、1、0。换 Profile 或 Reset 清空 | E DebugLab，N Commands_MixedExpiry 修复前错误淘汰 A，修复后通过。使用可控时钟 |
 | [回退、确定性、饱和计数](SourceIndex.md#kernel) | [棋盘](Assets/Game/Core/OrbitMergeBoard.cs)、[关卡](Assets/Game/Core/PuzzleRounds.cs)、LimitedEvent | 合成后撤销，重复种子重开，活动计数接近上限不可翻负 | E StandaloneFlagshipScene 仅覆盖主流程，未单独验证每个纯核边界 |
 | [Utility AI](Assets/Game/Core/LineDuel.cs) | Line Duel。点 1、2、3，重复末格 | 玩家胜利只结算一次。另构造需防守的局面检查 AI，评分异常应允许重试 | E Duel 两项，W/T 三局累计值和持久化通过。N GameplayKit_UtilityAI 检查异常重试与分配 |
