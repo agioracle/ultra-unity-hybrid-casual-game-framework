@@ -45,6 +45,22 @@ W 使用恢复后的输入，T 直接操作。两端均从 Samples → Systems �
 
 计数来自样本 HUD。未触发系统内存警告，未测真机峰值、跨多次切场景的泄漏或 YooAsset 导出。
 
+### 音频资源与本地事件
+
+W 沿用恢复后的输入，T 直接操作。两端均在上述 Single 往返后进入 [Sound Lab](Assets/Game/Bootstrap/SoundBindings.cs) 和 [Events](Assets/Game/Bootstrap/EventLab.cs)。事件实验只使用合成记录和两个本地观察器，授权独立于主游戏。
+
+| 入口及步骤 | 预期 | W、T 观察 |
+| --- | --- | --- |
+| Samples → Systems → Audio，Drop → Warm → Hold → Low Mem | 保留手动租约 | 均为 Cache 1、Refs 1。Free → Low Mem → Fail → Retry 后 Probe ready，Cache 1、Refs 0 |
+| Cancel → Drop → Loop → Pop → Status，待音效结束后 Low Mem → Drop | 只保留循环租约，最后全部释放 | 两端缓存和引用 2/2 → 1/1 → 0/0。另分别采集冷、热加载的 Pop 系统输出，均可听到短音效。未逐击确认播放次数 |
+| Samples → Online → Analytics，RAM 下 Track，然后 Allow → Bad → Filter → Track → Check | 拒绝时不投递，授权后脱敏 | Track blocked、A/B 0/0，随后 1/1，both masked, mode preserved |
+| Reset → Allow → Queue → FailIO，再 Quit → Reload → Send | 失败保留事件，退出时重试并恢复一条 | 两端 Queue 1、Stored 0 B、Write errors 1。重建后 Flushed 1、Batches 1、A/B 1/1、Queue 0 |
+| Reset → Allow → Queue 两次 → Revoke | 首个回调撤权后中止 | 两端 Consent Off、Queue 0、A/B 1/0 |
+| Reset → Host / RAM → Inspect 确认空槽，Allow → Burst → Pause → Inspect | 宿主仅保留 8 条脱敏事件 | 两端 Queue 8、A/B 0/0、Masked、Errors 0。经 Systems → Trail → Slide → Merge 重建主场景，再进 Analytics → Host → Track → Inspect，均仍为 Off、A/B 0/0、Masked。这是容器重建，未重启进程 |
+| Host 下 Allow → Send 两次 → Inspect → Deny → Inspect | A/B 各 8，仅一批，清空必须可确认 | 均为 8/8、1 批、0 B。**W 未通过**，写入错误从 0 增至 2，撤权后为 3。T 始终 0。仅检查 0 B 无法判定写入成功 |
+
+T 预热期间出现两条 Trying to get length of sound which is not loaded.，后续重新加载仍出现。对照 BuildTT/webgl/Build 与 tt-minigame 的 webgl.framework.js，导出后 JS_Sound_GetLength、JS_Sound_GetLoadState 由 UnityNamespace.UnitySoundAdapter 接管。原 WebGL 脚本的近似提示带 yet，不能据其断言实际报错点。待用 SDK 调用栈和设备音频比对首播时序。未修改第三方 SDK 或过滤日志。
+
 ### 输入、存档与联网
 
 - W 普通编译曾读到旧数据大小 7990599，Reload This Project 后核实 7994508。Platform ready 后直接点 Samples 未响应。分离和重新嵌入模拟器也无效。75% 及 100% 编译复验仍失败，已还原 75%。控制台另有 worker 不支持、GL_INVALID_ENUM 与 ReportGameStart 提示。Actions → Home → 1001 后可用偏移坐标操作，按钮中心 (85,202) 仍失败，(63,149) 生效。一次拟同步操作误中模拟授权，立即撤回，确认 Consent False。禁止将这个窗口的坐标写入产品。修复验收要求冷启动后直接点可见按钮中心，首击命中且无相邻操作。
@@ -1205,10 +1221,10 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | --- | --- | --- | --- | --- | --- |
 | [`hcgf.ads.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IAdMediationProvider | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [开发包接入](README.md#平台广告开发包) | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) | 未验真实广告位 |
 | [`hcgf.ads.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IAdMediationProvider | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [开发包接入](README.md#平台广告开发包) | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) | 未验真实广告位 |
-| [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | [模拟](#events-埋点、归因与追踪) | 待复验脱敏上报 |
+| [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | [模拟](#events-埋点、归因与追踪) | W/T 本地脱敏与撤权，W 空帧写入异常 |
 | [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | [历史](#trail-预制体与资源回归) | E 本地 Slide，W/T 低内存模拟与卸载 |
 | [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [E历史](#yooasset-版-trail) | 未选用 |
-| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | [历史](#sound-lab-解码回归) | 待验解码、释放 |
+| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | [历史](#sound-lab-解码回归) | W/T 实测 Pop 与释放，T 仍有长度提示 |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) | E+G 失败重试与冻结 |
 | [`hcgf.debug`](../../Packages/com.hcgf.framework/Modules/Debug/DebugCommandRegistry.cs) | 模块 | Live Ops → Debug Lab。非开发装配见 PlatformStudio.Tests，实际发布包待验 | [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) | [历史](#debug-lab-模块就绪与授权) | E 检查 13 个模块 |
 | [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | [历史](#vault-双账本与离线恢复) | W/T 远征结算净增 100 |
