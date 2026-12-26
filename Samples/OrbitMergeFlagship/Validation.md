@@ -4,6 +4,25 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 86a55d41
+
+2026-12-26。样本提交 786b19e。[917 项输入](ValidationEvidence/86a55d41/Editor-inputs.json)包含独立样本、框架、BFF 及导出脚本。相对 c7fd8ed4 变化集中在微信校准工具、隐私选择、PlayMode 测试和门禁重建的分析器。下述点击使用样本显式决定，不经过异步平台提示桥。
+
+### 防止误触授权
+
+[主页](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) → Privacy → [PrivacyChoicePresenter](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs) → [用例](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) → IConsentService。由[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注册独立 Popup。选择页不缓存，关闭时解绑两个按钮。仅针对误点一次便授予权限的风险，微信原生首触问题见[独立对照](#微信原生坐标对照)。
+
+[旧实现](ValidationEvidence/86a55d41/Before.txt)在打开选择时即允许 SDK。修复后在[主场景 PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)执行 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence。实际按钮通过 EventSystem 射线命中，旧按钮回调由测试显式触发。
+
+| 步骤 | 预期 | E 开发模拟实测 |
+| --- | --- | --- |
+| 首次点 Privacy → 返回 → 再触发旧 Allow 回调 | 仅打开不能授权，返回后旧回调无效 | 打开时 runtime_gate_closed，返回后仍不允许，遮罩已关闭 |
+| Privacy → Decline → Privacy | 拒绝写入 Denied，再次打开不授予权限 | Denied，门控关闭 |
+| Allow → Withdraw Consent → 激励广告 | 仅授予非个性化权限，撤回立即生效，不能到账 | GrantedNonPersonalized → Denied，奖励前后余额相同 |
+| 再次允许，模拟展示前同步撤回，再次允许并完成观看 | 中途撤回应阻止发奖，新的有效请求才可获奖 | consent_required，重新允许后模拟观看到账。真实 SDK 和平台授权流程未测 |
+
+[Editor 结果](ValidationEvidence/86a55d41/Editor-summary.txt)主工程 12+2、[独立样本 47 项](ValidationEvidence/86a55d41/PlayMode-cases.txt)、三次独立进程恢复通过。[离线门禁](ValidationEvidence/86a55d41/Gates-summary.txt) 210 项 .NET 和 20 项 Go 通过。
+
 ## 基线 c7fd8ed4
 
 2026-12-26。交易与存档修复 `8e4342a`。[共同输入](ValidationEvidence/c7fd8ed4/Editor-inputs.json) · [迁移规则](../../Docs/modules/save-and-data.md#游客迁移的顺序与恢复) · [交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复) · [Go 契约](../../Server/hcgf-bff/api/openapi.yaml)
@@ -1860,7 +1879,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | Free、Swap、Bag | Features/OrbitMerge/LiveOpsPanel.cs 的 TapAsync、OpportunityOrchestrator.cs | 无金币时拒兑。Free 得 1 体力，Swap 扣 10 免费金币得 2 体力。重启后重复点击不重复扣发 | E 空余额返回 insufficient_balance。E/W/T 七项合计净增 95 金币和 3 体力，重启无重复扣发 |
 | 主界面和输入 | Editor/OrbitMergeSceneBuilder.cs，Features/OrbitMerge/OrbitMergeHudPresenter.cs 和 OrbitMergeHudViewBehaviour | 点击各模式并返回，合成进度不变。窄屏不裁切，事件只触发一次 | E 七玩法中心射线测试通过。T 可操作。W 两机型在初始化时点击画布后可操作，六玩法版本在 Loaded 后首次点击 Meteor 及轻拖均无响应，重编并在初始化中点击后可进入 |
 | 中英切换 | Bootstrap/OrbitMergeLifetimeScope.cs，Configs/Localization | 切换后标题出现「金币」，切回 Coins。表和语言使用序列化 TextAsset | 旧版本 W 重启回英文。改用 OrbitPreferences 后 E、W、T 重新加载保留中文，E 再次切回英文。仅展示局部翻译 |
-| Grant Consent、Watch Rewarded Ad | OrbitMergeUseCase.GrantPrivacyConsent、WatchRewardedDoubleCoinsAsync | 同意前不初始化三方服务，授权后完整模拟观看增加 200 金币 | E、T、W 开发模拟到账。T 未同意返回 consent_required，授权后 60 → 260。E、W、T 撤销后再次点击未发奖，W、T 显示 consent_required。Ad Lab 已验模拟重复回调，真实渠道待验 |
+| Privacy → Allow、Watch Rewarded Ad | [PrivacyChoicePresenter](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)、OrbitMergeUseCase.GrantPrivacyConsent、WatchRewardedDoubleCoinsAsync | 同意前不初始化三方服务，授权后完整模拟观看增加 200 金币 | E、T、W 开发模拟到账。T 未同意返回 consent_required，授权后 60 → 260。E、W、T 撤销后再次点击未发奖，W、T 显示 consent_required。Ad Lab 已验模拟重复回调，真实渠道待验 |
 | Show Interstitial | OrbitMergeUseCase.TryInterstitialAsync | 对照广告频控、免广告权益和拒绝原因 | T 激励后立即点击显示 policy_suppressed。待查策略追踪、各规则命中 |
 | Buy No-Ads Pack | Bootstrap/OrbitMergeLifetimeScope.cs 内 FlagshipProductCatalogSource，OrbitMergeUseCase.BuyNoAdsPackAsync | 从表加载 SKU，模拟订单生效并重载，权益保留 | [重复购买回归](#免广告包重复购买与取消)。E、T、W 模拟通过。T 刷新后 NoAds=True 且 PaidGems=100。退款、补单及真实渠道待验 |
 | Save Lab → Race | Bootstrap/CloudRace.cs | 连续点击观察分桶冲突、重试拦截、徽章合并与核验 | 见上方 Race 记录 |
