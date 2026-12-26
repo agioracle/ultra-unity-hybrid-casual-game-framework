@@ -30,6 +30,8 @@ flowchart LR
 
 ### 预制体租约与对象池
 
+租出和归还回调必须同步完成。归还开始时句柄立即失效，清理结束后对象才可复用。回调抛出异常时池会剔除该实例并调用销毁逻辑，调用方应处理异常，下次重新租借。销毁回调本身应避免抛错。不要在归还回调里依赖同一实例可再次租出。
+
 [TrailMarkers](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/TrailMarkers.cs) 用一个 AssetLease 持有预制体，按场景创建 PrefabPoolRegistry。预热可在帧预算耗尽时让出主线程。关闭时先取消并等待预热，归还所有已租对象，释放池，最后释放预制体租约并清理无引用缓存。资源服务清掉缓存不代表 Unity 已归还全部原生内存。预制体不能用 Resources.UnloadAsset 强制卸载。
 
 [GameObjectPool](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs) 在非激活节点下实例化活动模板，避免在定位前触发 OnEnable。Rent 的 parent 为空会移到场景根节点，有指定父节点时先设置父节点和位置，再激活并调用 IPoolable.OnRent。Return 调用 OnReturn 后停用实例并移回存放节点。保留完整 PoolHandle，旧代次的归还请求会被拒绝。TrimInactive 只裁剪空闲对象。Dispose 不替调用方回收尚在使用的实例，跨帧预热在释放后不会再填充池。

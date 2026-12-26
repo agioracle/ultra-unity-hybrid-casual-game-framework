@@ -71,8 +71,7 @@ namespace HCGF.Runtime.Pooling
                 slot.Generation++;
                 _slots[idx] = slot;
                 ActiveCount++;
-                _onRent?.Invoke(slot.Item);
-                return new PoolHandle<T>(slot.Item, idx, slot.Generation);
+                return FinishRent(new PoolHandle<T>(slot.Item, idx, slot.Generation));
             }
 
             var item = _factory();
@@ -92,8 +91,21 @@ namespace HCGF.Runtime.Pooling
                 _slots.Add(new Slot { Item = item, Generation = 1, InUse = true });
             }
             ActiveCount++;
-            _onRent?.Invoke(item);
-            return new PoolHandle<T>(item, newIdx, gen);
+            return FinishRent(new PoolHandle<T>(item, newIdx, gen));
+        }
+
+        private PoolHandle<T> FinishRent(PoolHandle<T> handle)
+        {
+            try
+            {
+                _onRent?.Invoke(handle.Item);
+                return handle;
+            }
+            catch
+            {
+                Discard(in handle);
+                throw;
+            }
         }
 
         public bool Return(in PoolHandle<T> handle)
@@ -105,24 +117,34 @@ namespace HCGF.Runtime.Pooling
             if (!slot.InUse || slot.Generation != handle.Generation || !ReferenceEquals(slot.Item, handle.Item))
                 return false;
 
-            // Commit slot transition BEFORE _onReturn so re-entrant Return(handle) is cleanly fenced!
+            // Invalidate the lease now, but keep the item private until cleanup succeeds.
+            // Reentrant Rent must never observe an item still inside OnReturn.
             var item = slot.Item;
             slot.InUse = false;
             slot.Generation++;
+            slot.Item = null;
+            _slots[handle.SlotIndex] = slot;
             ActiveCount--;
+            try
+            {
+                _onReturn?.Invoke(item);
+            }
+            catch
+            {
+                _freeSlotIndices.Push(handle.SlotIndex);
+                _onDestroy?.Invoke(item);
+                throw;
+            }
 
             if (_idleIndices.Count < _maxIdle)
             {
+                slot.Item = item;
                 _slots[handle.SlotIndex] = slot;
                 _idleIndices.Push(handle.SlotIndex);
-                _onReturn?.Invoke(item);
             }
             else
             {
-                slot.Item = null;
-                _slots[handle.SlotIndex] = slot;
                 _freeSlotIndices.Push(handle.SlotIndex);
-                _onReturn?.Invoke(item);
                 _onDestroy?.Invoke(item);
             }
             return true;

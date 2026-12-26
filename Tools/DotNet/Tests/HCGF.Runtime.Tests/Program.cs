@@ -57,6 +57,7 @@ namespace HCGF.Runtime.Tests
             Run(nameof(StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate), StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate);
             Run(nameof(WindowScope_100CyclesZeroSubscriptionLeak), WindowScope_100CyclesZeroSubscriptionLeak);
             Run(nameof(ObjectPool_GenerationFencingAndLowMemoryTrim), ObjectPool_GenerationFencingAndLowMemoryTrim);
+            Run(nameof(ObjectPool_CallbackFailure), ObjectPool_CallbackFailure);
             Run(nameof(LocalAssets_CancellationAndRecovery), LocalAssets_CancellationAndRecovery);
             Run(nameof(LocalAssetService_CoalescingLeaseAndEviction), LocalAssetService_CoalescingLeaseAndEviction);
             Run(nameof(OperationTracer_CorrelatesByIdAndBoundsCapacity), OperationTracer_CorrelatesByIdAndBoundsCapacity);
@@ -677,6 +678,45 @@ namespace HCGF.Runtime.Tests
             bus.Publish(new PingEvt(999));
             Assert(hits == 100 && scope.ActiveDisposableCount == 0, $"Subscription leak detected: hits={hits}, active={scope.ActiveDisposableCount}");
             scope.Dispose();
+        }
+
+        private static void ObjectPool_CallbackFailure()
+        {
+            foreach (var limit in new[] { 0, 1 })
+            {
+                int destroyed = 0;
+                bool failRent = true, failReturn = false;
+                var pool = new BoundedObjectPool<object>(limit, () => new object(),
+                    _ => { if (failRent) throw new InvalidOperationException("rent"); },
+                    _ => { if (failReturn) throw new InvalidOperationException("return"); },
+                    _ => destroyed++);
+                for (int i = 0; i < 2; i++)
+                {
+                    if (limit > 0 && i == 1) pool.PrewarmOne();
+                    try { pool.Rent(); throw new Exception("rent error swallowed"); }
+                    catch (InvalidOperationException ex) when (ex.Message == "rent") { }
+                    Assert(pool.ActiveCount == 0 && pool.IdleCount == 0 && destroyed == i + 1, "failed rent leaked");
+                }
+                failRent = false;
+                var stale = pool.Rent();
+                failReturn = true;
+                try { pool.Return(stale); throw new Exception("return error swallowed"); }
+                catch (InvalidOperationException ex) when (ex.Message == "return") { }
+                Assert(pool.ActiveCount == 0 && pool.IdleCount == 0 && destroyed == 3, "failed return recycled");
+                failReturn = false;
+                var clean = pool.Rent();
+                Assert(!ReferenceEquals(clean.Item, stale.Item) && !pool.Return(stale) && pool.Return(clean), "stale handle");
+                Assert(pool.SlotCapacityCount == 1, "slot leak");
+            }
+
+            BoundedObjectPool<object> nested = null;
+            PoolHandle<object> during = default;
+            nested = new BoundedObjectPool<object>(1, () => new object(),
+                onReturn: _ => { if (!during.IsValid) during = nested.Rent(); });
+            var first = nested.Rent();
+            nested.Return(first);
+            Assert(!ReferenceEquals(first.Item, during.Item), "rent observed unfinished return");
+            Assert(nested.Return(during) && nested.IdleCount == 1 && nested.ActiveCount == 0, "nested return");
         }
 
         private static void ObjectPool_GenerationFencingAndLowMemoryTrim()

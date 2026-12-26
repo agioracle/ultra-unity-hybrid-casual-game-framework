@@ -39,6 +39,53 @@ namespace Game.Tests.PlayMode
     /// </summary>
     public sealed class OrbitMergePlayModeTests
     {
+        public sealed class PoolCallback : MonoBehaviour, HCGF.Runtime.Pooling.IPoolable
+        {
+            public bool FailRent;
+            public bool FailReturn;
+            public Vector3 RentPosition;
+            public void OnRent()
+            {
+                RentPosition = transform.position;
+                if (FailRent) throw new System.InvalidOperationException("rent");
+            }
+
+            public void OnReturn()
+            {
+                if (FailReturn) throw new System.InvalidOperationException("return");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Pool_CallbackFailure_DiscardsFaultyObjects_AndRecovers()
+        {
+            var model = new GameObject("Callback template");
+            var callback = model.AddComponent<PoolCallback>();
+            using var pool = new HCGF.Runtime.Pooling.GameObjectPool(model, 1);
+            try
+            {
+                callback.FailRent = true;
+                Assert.Throws<System.InvalidOperationException>(() => pool.Rent(Vector3.zero, Quaternion.identity));
+                Assert.AreEqual(0, pool.ActiveCount);
+                Assert.AreEqual(0, pool.IdleCount);
+                callback.FailRent = false;
+                var first = pool.Rent(Vector3.one, Quaternion.identity);
+                var marker = first.Item.GetComponent<PoolCallback>();
+                Assert.AreEqual(Vector3.one, marker.RentPosition);
+                marker.FailReturn = true;
+                Assert.Throws<System.InvalidOperationException>(() => pool.Return(first));
+                Assert.AreEqual(0, pool.ActiveCount);
+                Assert.AreEqual(0, pool.IdleCount);
+                Assert.IsFalse(pool.Return(first));
+                yield return null;
+                Assert.IsTrue(first.Item == null);
+                var clean = pool.Rent(Vector3.zero, Quaternion.identity);
+                Assert.IsTrue(pool.Return(clean));
+                Assert.AreEqual(1, pool.IdleCount);
+            }
+            finally { Object.Destroy(model); }
+        }
+
         [Test]
         public void BffDevelopmentOrigin_RestrictsLoopback_AndRejectsMalformedFlags()
         {

@@ -119,13 +119,21 @@ namespace HCGF.Runtime.Pooling
             } while (true);
 
             // Position & reparent BEFORE SetActive(true) and IPoolable.OnRent() so trails/particles/colliders never glitch
-            var go = handle.Item;
-            var t = go.transform;
-            t.SetParent(parent, false);
-            t.SetPositionAndRotation(position, rotation);
-            go.SetActive(true);
-            if (go.TryGetComponent<IPoolable>(out var p)) p.OnRent();
-            return handle;
+            try
+            {
+                var go = handle.Item;
+                var t = go.transform;
+                t.SetParent(parent, false);
+                t.SetPositionAndRotation(position, rotation);
+                go.SetActive(true);
+                if (go.TryGetComponent<IPoolable>(out var p)) p.OnRent();
+                return handle;
+            }
+            catch
+            {
+                _inner.Discard(in handle);
+                throw;
+            }
         }
 
         public bool Return(in PoolHandle<GameObject> handle)
