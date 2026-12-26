@@ -93,6 +93,7 @@ VContainer 的接口泛型调用和反射构造都要验证。没有直接调用
 - Starting 等待平台确认。Recording 期间重复开始无效。Starting 期间请求停止会等开始回调后再停。
 - Stopping 等待完成回调。只有 Ready 允许分享。新一轮开始清除旧路径，过期回调无效。Failed 保留平台错误码，内部 -1 为未受理，-2 为桥异常，-3 为空路径。-4 表示超时。开始和停止各等 10 秒，自动完成允许录制上限外再等 10 秒。读取 State 或处理完成回调时检查单调时钟，超时使本轮路径失效。超时只说明客户端没有收到确认，不能据此判断平台已停止采集或删除了文件。
 - DiscardRecording 会请求停止并放弃路径。临时文件由平台管理。退出页面时只丢弃该页面发起的片段。
+- 抖音首页侧边栏冷启动读初始化环境的 GetLaunchFrom() 和 GetLocation()，热启动只读最新 OnShow 的 launchFrom 和 location。普通回前台、字段缺失或不匹配应清除旧判定。仅接受 homepage 配合 sidebar_card，或高价值区的 homepage_expand。共享场景号 021036、业务 Query、CheckScene 可用或导航成功均不能单独证明来源。参见[抖音 C# 侧边栏](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/c-api/open-ability/sidebar)、[启动位置表](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/system/lifecycle/tt-on-show)和[场景值](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/framework/scene-value/)。入口信息仅供界面展示，不能单独作为奖励凭证。
 - [Device 示例](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/DevicePanel.cs)只在点 Record 后请求静音录制，无自动分享。侧边栏查询返回 false 仅代表未确认来源，不应据此发奖。
 
 ### 小游戏广告回调

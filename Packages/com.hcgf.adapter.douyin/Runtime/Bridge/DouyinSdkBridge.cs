@@ -33,7 +33,6 @@ namespace HCGF.Adapter.Douyin
         private TTBannerAd _bannerAd;
         private string _bannerUnitId;
         private bool _enteredFromSidebar;
-        private bool _launchChecked;
 
         public DouyinSdkBridge(DouyinAdapterConfig config)
             => _config = config ?? new DouyinAdapterConfig();
@@ -49,7 +48,7 @@ namespace HCGF.Adapter.Douyin
                     if (code == 0)
                     {
                         _initialized = true;
-                        CheckSidebarLaunch();
+                        _enteredFromSidebar = IsSidebarLaunch(env?.GetLaunchFrom(), env?.GetLocation());
                         tcs.TrySetResult();
                     }
                     else
@@ -61,35 +60,17 @@ namespace HCGF.Adapter.Douyin
             }
         }
 
-        private void CheckSidebarLaunch()
-        {
-            if (_launchChecked) return;
-            _launchChecked = true;
-            var launch = TT.GetLaunchOptionsSync();
-            string from = null, location = null;
-            launch?.Query?.TryGetValue("launchFrom", out from);
-            launch?.Query?.TryGetValue("location", out location);
-            if (IsSidebarLaunch(launch?.Scene, from, location))
-                _enteredFromSidebar = true;
-        }
-
         public void CheckSidebarReturn(Dictionary<string, object> query)
         {
-            if (query == null) return;
-            query.TryGetValue("scene", out var sc);
-            query.TryGetValue("launchFrom", out var lf);
-            query.TryGetValue("location", out var loc);
-            if (IsSidebarLaunch(sc?.ToString(), lf?.ToString(), loc?.ToString()))
-                _enteredFromSidebar = true;
+            // Each show replaces the previous entry, including ordinary resumes.
+            _enteredFromSidebar = query != null &&
+                query.TryGetValue("launchFrom", out var from) &&
+                query.TryGetValue("location", out var location) &&
+                IsSidebarLaunch(from as string, location as string);
         }
 
-        private static bool IsSidebarLaunch(string scene, string launchFrom, string location)
-        {
-            if (string.Equals(scene, "021036", StringComparison.Ordinal)) return true;
-            if (!string.IsNullOrEmpty(launchFrom) && launchFrom.IndexOf("homepage", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (!string.IsNullOrEmpty(location) && location.IndexOf("sidebar", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            return false;
-        }
+        private static bool IsSidebarLaunch(string from, string location)
+            => from == "homepage" && (location == "sidebar_card" || location == "homepage_expand");
 
         public bool IsIosRuntime()
         {
@@ -409,29 +390,28 @@ namespace HCGF.Adapter.Douyin
             }
         }
 
-        public async UniTask<bool> CheckEnteredFromSidebarAsync(CancellationToken ct = default)
-        {
-            CheckSidebarLaunch();
-            if (_enteredFromSidebar)
-                return true;
-
-            var tcs = new UniTaskCompletionSource<bool>();
-            using (ct.Register(() => tcs.TrySetResult(false)))
-            {
-                TT.CheckScene(
-                    TTSideBar.SceneEnum.SideBar,
-                    success: _ => tcs.TrySetResult(_enteredFromSidebar),
-                    complete: () => { },
-                    error: (_, __) => tcs.TrySetResult(false));
-                return await tcs.Task;
-            }
-        }
+        public UniTask<bool> CheckEnteredFromSidebarAsync(CancellationToken ct = default)
+            => UniTask.FromResult(!ct.IsCancellationRequested && _enteredFromSidebar);
 
         public async UniTask<OperationResult> NavigateToSidebarAsync(CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            var available = new UniTaskCompletionSource<bool>();
+            using (ct.Register(() => available.TrySetResult(false)))
+            {
+                TT.CheckScene(TTSideBar.SceneEnum.SideBar,
+                    success: supported => available.TrySetResult(supported),
+                    complete: () => { },
+                    error: (_, __) => available.TrySetResult(false));
+                bool supported = await available.Task;
+                if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+                if (!supported) return OperationResult.Unavailable(ErrorCode.PlatformUnsupported);
+            }
+
             var tcs = new UniTaskCompletionSource<OperationResult>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
             {
+                if (ct.IsCancellationRequested) return OperationResult.Cancelled();
                 var data = new JsonData { ["scene"] = "sidebar" };
                 TT.NavigateToScene(
                     data,

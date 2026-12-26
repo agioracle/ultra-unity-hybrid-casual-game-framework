@@ -319,6 +319,12 @@ namespace TTSDK
     }
     public struct TTSafeArea { public float left, top, width, height; }
     public class TTSystemInfo { public TTSafeArea safeArea; public double pixelRatio = 1; public int screenHeight = 1920; public string platform = "android"; }
+    public sealed class ContainerEnv
+    {
+        public string From, Location;
+        public string GetLaunchFrom() => From;
+        public string GetLocation() => Location;
+    }
     public class LaunchOption { public string Scene; public Dictionary<string, string> Query; }
     public class CreateRewardedVideoAdParam { public string AdUnitId; }
     public class CreateInterstitialAdParam { public string InterstitialAdId; }
@@ -373,7 +379,8 @@ namespace TTSDK
             public static void DeleteKey(string k) { }
             public static void Save() { }
         }
-        public static void InitSDK(Action<int, object> cb) { }
+        public static ContainerEnv LaunchEnvironment;
+        public static void InitSDK(Action<int, ContainerEnv> cb) { cb(0, LaunchEnvironment); }
         public static void Login(Action<string, string, bool> success, Action<string> fail, bool forceLogin = true) { }
         public static void ShareAppMessage(UNBridgeLib.LitJson.JsonData data, Action<Dictionary<string, object>> ok, Action<string> err, Action cancel) { }
         public static TTSystemInfo GetSystemInfo() => new TTSystemInfo();
@@ -389,8 +396,15 @@ namespace TTSDK
         public static void RequestGamePayment(Dictionary<string, object> orderInfo, Action ok, Action<int, string> fail)
             => Payment(orderInfo, ok, fail);
         public static TTGameRecorder GetGameRecorder() => new TTGameRecorder();
-        public static void CheckScene(TTSideBar.SceneEnum scene, Action<bool> success, Action complete, Action<int, string> error) { }
-        public static void NavigateToScene(UNBridgeLib.LitJson.JsonData data, Action success, Action complete, Action<int, string> error) { }
+        public static Action<Action<bool>> CheckSceneHandler;
+        public static int SidebarNavigations;
+        public static void CheckScene(TTSideBar.SceneEnum scene, Action<bool> success, Action complete, Action<int, string> error)
+        {
+            if (CheckSceneHandler != null) CheckSceneHandler(success);
+            else { success(true); complete(); }
+        }
+        public static void NavigateToScene(UNBridgeLib.LitJson.JsonData data, Action success, Action complete, Action<int, string> error)
+        { SidebarNavigations++; success(); complete(); }
     }
 }
 

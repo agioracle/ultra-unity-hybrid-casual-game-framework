@@ -31,6 +31,7 @@ namespace HCGF.PlatformStudio.Tests
             Run(nameof(WeChatHostStorage), WeChatHostStorage);
             Run(nameof(NativeReceiptConfirmation), NativeReceiptConfirmation);
             Run(nameof(WeChatPaymentBinding), WeChatPaymentBinding);
+            Run(nameof(DouyinSidebar_LatestShowOnly), DouyinSidebar_LatestShowOnly);
             Run(nameof(DouyinPaymentBinding), DouyinPaymentBinding);
             Run(nameof(PlatformAdReadiness), PlatformAdReadiness);
             Run(nameof(WeChatRewarded), WeChatRewarded);
@@ -127,6 +128,63 @@ namespace HCGF.PlatformStudio.Tests
             public void RegisterSingletonAsSelfAnd<T, C, D>() where T : class, C, D => throw new InvalidOperationException();
             public void RegisterTransient<T, C>() where T : class, C => throw new InvalidOperationException();
             public void RegisterFactory<T>(Func<IServiceResolver, T> factory, bool singleton = true) => throw new InvalidOperationException();
+        }
+
+        private static void DouyinSidebar_LatestShowOnly()
+        {
+            var bridge = new DouyinSdkBridge(null);
+            bool Entered() => bridge.CheckEnteredFromSidebarAsync().GetAwaiter().GetResult();
+            void Show(string from, string location) => bridge.CheckSidebarReturn(new Dictionary<string, object>
+                { ["launchFrom"] = from, ["location"] = location });
+
+            Assert(!Entered(), "Scene availability is not an entry");
+            Show("homepage", "other");
+            Assert(!Entered(), "Homepage alone is not sidebar entry");
+            Show("other", "sidebar_card");
+            Assert(!Entered(), "Missing homepage");
+            Show("homepage", "sidebar_card_extra");
+            Assert(!Entered(), "Partial match");
+            bridge.CheckSidebarReturn(new Dictionary<string, object> { ["scene"] = "021036" });
+            Assert(!Entered(), "Shared scene alone is ambiguous");
+            Show("homepage", "sidebar_card");
+            Assert(Entered() && Entered(), "Sidebar return");
+            bridge.CheckSidebarReturn(null);
+            Assert(!Entered(), "Normal resume retained stale sidebar state");
+            Show("homepage", "sidebar_card");
+            Show("search", "other");
+            Assert(!Entered(), "Other entry retained stale sidebar state");
+            Show("homepage", "homepage_expand");
+            Assert(Entered(), "Expanded sidebar entry");
+            TTSDK.TT.LaunchEnvironment = new TTSDK.ContainerEnv { From = "homepage", Location = "sidebar_card" };
+            try
+            {
+                var cold = new DouyinSdkBridge(null);
+                cold.InitializeAsync().GetAwaiter().GetResult();
+                Assert(cold.CheckEnteredFromSidebarAsync().GetAwaiter().GetResult(), "Cold entry");
+                cold.CheckSidebarReturn(new Dictionary<string, object>());
+                Assert(!cold.CheckEnteredFromSidebarAsync().GetAwaiter().GetResult(), "Cold entry reused");
+                TTSDK.TT.SidebarNavigations = 0;
+                TTSDK.TT.CheckSceneHandler = callback => callback(false);
+                Assert(!cold.NavigateToSidebarAsync().GetAwaiter().GetResult().Succeeded, "Unsupported scene");
+                Action<bool> late = null;
+                TTSDK.TT.CheckSceneHandler = callback => late = callback;
+                using var cts = new System.Threading.CancellationTokenSource();
+                var pending = cold.NavigateToSidebarAsync(cts.Token);
+                cts.Cancel();
+                late(true);
+                Assert(pending.GetAwaiter().GetResult().Status == OperationStatus.Cancelled &&
+                    TTSDK.TT.SidebarNavigations == 0, "Late check must not navigate");
+                TTSDK.TT.CheckSceneHandler = null;
+                Assert(cold.NavigateToSidebarAsync().GetAwaiter().GetResult().Succeeded &&
+                    TTSDK.TT.SidebarNavigations == 1 && !cold.CheckEnteredFromSidebarAsync().GetAwaiter().GetResult(),
+                    "Navigation must not confirm re-entry");
+            }
+            finally
+            {
+                TTSDK.TT.LaunchEnvironment = null;
+                TTSDK.TT.CheckSceneHandler = null;
+                TTSDK.TT.SidebarNavigations = 0;
+            }
         }
 
         private sealed class RecorderProbe : IDouyinRecorderBridge
