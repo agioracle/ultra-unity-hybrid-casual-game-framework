@@ -31,6 +31,21 @@
 
 T 重新编译，首触 Lights Out 有效。两副牌结束后回合成，点 Cloud Sync CAS。会话请求 https://127.0.0.1:49690/v1/auth/session 被开发者工具拒绝，错误 21100、url not in domain list。界面显示 network_unavailable，仍能进大厅通关 Pulse 和 Prism。T 保留 urlCheck=true。G 仍为 1 个会话、v2，无新增写入。已关闭临时 G 并删除私钥。允许的 HTTPS 域名及受信证书就绪后，复验登录、读写、重启读回和过期续期。本轮仅失败保护通过，历史临时关闭校验的结果不计入本轮。
 
+### 远征战中重载和整轮结算
+
+入口为 Samples → Play Forge Expedition。两端均使用已有本地测试存档，开始时体力 3/3、当日宝箱已领、Consent False。W 每次重新加载后沿用 Home → 1001 的处理。两次重载分别用微信 Reload This Project 和抖音 Compile，不清缓存，不改系统时钟。运行前后用 orbit-runtime.cjs 对照本批开发包。
+
+| 操作与预期 | W 实测 | T 实测 |
+|---|---|---|
+| 连点 Armor 两次再点 Daily chest。护甲最多三级，已领宝箱不发币 | 护甲 3/3，980 币不变 | 护甲 2 → 3，起始 HP 12 → 14，480 → 460 币，只扣一次 |
+| 首关 Fight → Fire → Shield → Shield。能量不足的 Fire 不占动作。保留战斗直接重载再从大厅进入 | Battle resumed，体力 2/3、Boss 18、HP 14、Shield 10、Energy 1/5，距 4 点反击还有一步 | 同 W，护甲 3/3 和 460 币也保留 |
+| Charge 后护盾抵消反击。再 Fire → Charge → Charge → Fire，胜后追加 Fire、Armor 和宝箱，只应加 20 | 护盾归零、HP 14、能量 3，下次攻击 7 点。结算 1000 币，10 胜 | 相同战斗状态。结算 480 币，7 胜 |
+| 第二关连续 Charge 九次，应战败且不跳关。重试按[三关打法](README.md#forge-expedition-综合示例)完成，点宝箱，再挑战第三关 | Defeat 后 1000 币、10 胜、体力 1/3。重试胜后 1040 币、11 胜。进入第三关后体力 0/3 | Defeat 后 480 币、7 胜、体力 1/3。重试胜后 520 币、8 胜。先见 Resting，稍后再点 Fight 成功，体力 0/3 |
+| 第三关胜后立即再战应提示休息。点 Video 后回合成，检查奖励和钱包 | Resting、consent_required。1100 币，105 分、200 模拟付费币不变 | Resting、consent_required。580 币，30 分、100 模拟付费币不变 |
+| 再次重载并复点满级 Armor 和已领宝箱，应保留结算且不再扣发 | 第 5 轮首关、12 胜、1100 币，体力回到 1/3 | 第 4 轮首关、9 胜、580 币，先见体力 0/3，再次从大厅进入为 1/3 |
+
+两端各三胜一败，各发 120 免费币。T 另花 20 升级，净增 100。体力按[用例 Read](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)的时间锚点恢复，每次进入或操作刷新。双端操作并非同时，未测真机计时边界。战斗进度由 [ExpeditionProgress](Assets/Game/Features/Expedition/ExpeditionProgress.cs) 保存，结算与钱包同属 HotProgress，主界面刷新由[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入 [Presenter](Assets/Game/Features/Expedition/ExpeditionPresenter.cs)。本批 [E 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) Expedition_Reload_Rollback_AndOfflineStamina 用 ManualClock 验证 59999/60000 ms 和写满回滚，Expedition_Suspend_Settle_Upgrade_AndDailyChest 覆盖首次领取。双端这次仅测已领保护、激励拒绝和本机读档，未测首次领取、真实广告或跨设备迁移。
+
 ## 基线 3edecd5e
 
 2026-12-26，微信零字节帧修复 0360bf8。[输入清单](ValidationEvidence/3edecd5e/Editor-inputs.json) 910 项中 909 项与该提交相同，分析器由源码重建。相对 fa0df684 只变更微信桥、桥接回归测试和重建的分析器。[覆盖矩阵](#模块与提供者源码索引)末列单列本批，上一批结果保留在相邻列。
