@@ -1,3 +1,6 @@
+using Cysharp.Threading.Tasks;
+using HCGF.Adapter.Native;
+using HCGF.Kernel.Results;
 using System.Threading;
 using HCGF.Contracts.Monetization;
 using HCGF.Adapter.Douyin;
@@ -9,6 +12,43 @@ namespace HCGF.PlatformStudio.Tests
 {
     internal static partial class Program
     {
+        private static void NativeReceiptConfirmation()
+        {
+            int purchases = 0, confirmations = 0;
+            UniTask<OperationResult<string>> Buy(string sku, string order, CancellationToken ct)
+            {
+                purchases++;
+                return UniTask.FromResult(OperationResult<string>.Completed("receipt"));
+            }
+
+            UniTask<OperationResult> Confirm(string token, CancellationToken ct)
+            {
+                Assert(token == "receipt", "Unexpected store token");
+                return UniTask.FromResult(++confirmations == 1
+                    ? OperationResult.Unavailable(ErrorCode.NotReady)
+                    : OperationResult.Completed());
+            }
+
+            var partial = new NativeReceiptPullPurchaseChannel(storeBridge: Buy);
+            Assert(!partial.AcknowledgeOrConsumeAsync("receipt").GetAwaiter().GetResult().Succeeded,
+                "Missing native acknowledgement was reported as successful");
+            Assert(!partial.CheckReadiness().IsReady && partial.PaymentCapability == StorePaymentCapability.Disabled,
+                "Missing acknowledgement must block new purchases");
+            Assert(!partial.ExecuteStoreCheckoutAsync("pack", "sku", "order").GetAwaiter().GetResult().Succeeded
+                && purchases == 0, "Direct checkout bypassed readiness");
+
+            var channel = new NativeReceiptPullPurchaseChannel(storeBridge: Buy, ackBridge: Confirm);
+            Assert(channel.CheckReadiness().IsReady && channel.PaymentCapability == StorePaymentCapability.DirectIap,
+                "Both bridges should enable native purchases");
+            var checkout = channel.ExecuteStoreCheckoutAsync("pack", "sku", "order").GetAwaiter().GetResult();
+            Assert(checkout.Succeeded && !channel.AcknowledgeOrConsumeAsync(checkout.Value).GetAwaiter().GetResult().Succeeded,
+                "Native confirmation failure must propagate");
+            var recovery = new NativeReceiptPullPurchaseChannel(ackBridge: Confirm);
+            Assert(!recovery.CheckReadiness().IsReady &&
+                recovery.AcknowledgeOrConsumeAsync(checkout.Value).GetAwaiter().GetResult().Succeeded &&
+                purchases == 1 && confirmations == 2, "Recovery must confirm without charging again");
+        }
+
         private static void WeChatPaymentBinding()
         {
             var config = new WeChatAdapterConfig { MidasOfferId = "test", MidasEnv = 1, SkuBuyQuantities = { ["pack"] = 60 } };

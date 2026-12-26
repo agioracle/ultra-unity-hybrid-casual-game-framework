@@ -11,6 +11,12 @@
 
 ## 2. 核心状态机与履约链路（Mermaid）
 
+### 原生收据与商店确认
+
+使用 [NativeReceiptPullPurchaseChannel](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) 的项目升级时须同时提供 `storeBridge` 和 `ackBridge`。缺任一委托时支付能力为 Disabled，直接结账返回 NotReady。仅提供购买委托的旧接入须补齐商店确认或消耗逻辑后再启用购买。商品查询委托独立可用。
+
+商店确认失败时保留已履约订单，恢复时用原交易令牌重试确认。即使暂停新购也可保留确认委托处理存量订单。只有商店确认成功或已核实该交易已确认时才能返回成功。参见[委托回归用例](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs)及[验收步骤](../../Samples/OrbitMergeFlagship/Validation.md#渠道与真机复验)。正式发布仍须在对应商店沙箱核验。
+
 ### 2.1 双协议 IAP + Confirm-Only 重试屏障（`PurchaseOrderProcessor`）
 
 ```mermaid

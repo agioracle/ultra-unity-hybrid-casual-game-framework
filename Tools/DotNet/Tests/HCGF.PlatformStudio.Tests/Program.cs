@@ -29,6 +29,7 @@ namespace HCGF.PlatformStudio.Tests
         private static int Main()
         {
             Run(nameof(WeChatHostStorage), WeChatHostStorage);
+            Run(nameof(NativeReceiptConfirmation), NativeReceiptConfirmation);
             Run(nameof(WeChatPaymentBinding), WeChatPaymentBinding);
             Run(nameof(DouyinPaymentBinding), DouyinPaymentBinding);
             Run(nameof(PlatformAdReadiness), PlatformAdReadiness);
