@@ -5,6 +5,12 @@
 - **管什么**：统一抽象 Android、iOS、微信小游戏（WeChatMiniGame）、抖音小游戏（DouyinMiniGame）的平台能力差异、硬件/包体硬上限校验、原生 SDK 条件编译桥接，以及 `TargetPlatforms/` 隔离目录同步。
 - **不管什么**：**严禁在 `Assets/Game/Core/` 或 `Assets/Game/Features/` 中写任何 `#if UNITY_ANDROID` / `#if UNITY_IOS` / `#if WECHAT_MINIGAME` / `#if DOUYIN_MINIGAME` 宏**（Roslyn `HCGF008` 告警 + Code Review 拦截）。所有平台分支必须收口在 `Packages/com.hcgf.adapter.*`。
 
+### WebGL 构建前资源预算
+
+[Unity 预检](../../Packages/com.hcgf.framework/Tools/Editor/HcgfBuildPreprocessor.cs)从 Assets 开始逐层查找所有名为 Resources 的运行时目录。例如独立样本的 Game/Resources 和 TextMesh Pro/Resources 共享 4 MiB 源文件预算。嵌套目录内每个文件只计一次，跳过 Editor 目录、点开头的条目、以 ~ 结尾的条目和 .meta 文件。单个 TTF 或 OTF 超过 2 MiB 时单独警告。
+
+合计超过 4,194,304 字节时，开发构建记录警告，Release 构建阻断。将大文件迁到远端资源包后重新预检。此项不包含其余依赖或平台打包变化，仍须在微信和抖音工具核对最终首包。
+
 ## 2. 一页纸四端差异矩阵（唯一真相源：`Assets/Settings/Platforms/*.profile.json`）
 
 | 能力 / 约束维度 | Android | iOS | 微信小游戏 (`WeChatMiniGame`) | 抖音小游戏 (`DouyinMiniGame`) | 业务层统一契约 |

@@ -89,38 +89,36 @@ namespace HCGF.Studio.Editor
 
         private static void ValidateMiniGameAssets(string projectRoot, BuildPreflightResult result)
         {
-            var resourcesDir = Path.Combine(projectRoot, "Assets", "Resources");
-            if (Directory.Exists(resourcesDir))
-            {
-                long totalBytes = 0;
-                foreach (var file in Directory.GetFiles(resourcesDir, "*", SearchOption.AllDirectories))
-                {
-                    if (file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
-                    var len = new FileInfo(file).Length;
-                    totalBytes += len;
-                    CheckOversizedFont(projectRoot, file, len, result);
-                }
+            var assets = new DirectoryInfo(Path.Combine(projectRoot, "Assets"));
+            if (!assets.Exists) return;
 
-                if (totalBytes > MiniGameResourcesBudgetBytes)
-                {
-                    var mb = totalBytes / (1024.0 * 1024.0);
-                    result.Errors.Add(
-                        $"[MiniGameAssets] Assets/Resources total size ({mb:F2} MB) exceeds 4.00 MB MiniGame main-package budget. Move large assets to remote YooAsset bundles.");
-                }
+            long totalBytes = 0;
+            Visit(assets, false);
+            if (totalBytes > MiniGameResourcesBudgetBytes)
+            {
+                result.Errors.Add(
+                    $"[MiniGameAssets] Resources under Assets contain {totalBytes} source bytes (limit {MiniGameResourcesBudgetBytes}). Move large assets to remote YooAsset bundles.");
             }
 
-            var assetsDir = Path.Combine(projectRoot, "Assets");
-            if (Directory.Exists(assetsDir))
+            // Count each file once, even if a Resources folder contains another Resources folder.
+            void Visit(DirectoryInfo directory, bool inResources)
             {
-                foreach (var ext in new[] { "*.ttf", "*.otf" })
+                foreach (var child in directory.EnumerateFileSystemInfos())
                 {
-                    foreach (var fontFile in Directory.GetFiles(assetsDir, ext, SearchOption.AllDirectories))
+                    var name = child.Name;
+                    if (name.StartsWith(".", StringComparison.Ordinal) || name.EndsWith("~", StringComparison.Ordinal))
+                        continue;
+                    if (child is DirectoryInfo folder)
                     {
-                        if (fontFile.IndexOf(Path.DirectorySeparatorChar + "Resources" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0)
-                            continue;
-                        var len = new FileInfo(fontFile).Length;
-                        CheckOversizedFont(projectRoot, fontFile, len, result);
+                        if (!name.Equals("Editor", StringComparison.OrdinalIgnoreCase))
+                            Visit(folder, inResources || name.Equals("Resources", StringComparison.OrdinalIgnoreCase));
+                        continue;
                     }
+
+                    var file = (FileInfo)child;
+                    if (file.Extension.Equals(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (inResources) totalBytes += file.Length;
+                    CheckOversizedFont(projectRoot, file.FullName, file.Length, result);
                 }
             }
         }

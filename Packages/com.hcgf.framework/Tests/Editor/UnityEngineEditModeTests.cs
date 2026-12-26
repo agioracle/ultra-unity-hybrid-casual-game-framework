@@ -300,6 +300,47 @@ namespace HCGF.Framework.Tests
         }
 
         [Test]
+        public void WebGL_ResourcesBudget_CombinesRuntimeFoldersAndRecovers()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "hcgf_budget_" + System.Guid.NewGuid().ToString("N"));
+            const int limit = 4 * 1024 * 1024;
+            void Write(string relative, int size)
+            {
+                var path = Path.Combine(root, "Assets", relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                using var stream = File.Create(path);
+                stream.SetLength(size);
+            }
+
+            BuildPreflightResult Check(BuildTarget target) =>
+                HcgfBuildPreprocessor.ValidateBuild(root, target, releaseMode: true);
+            int BudgetErrors(BuildPreflightResult result) =>
+                result.Errors.FindAll(e => e.StartsWith("[MiniGameAssets]")).Count;
+
+            try
+            {
+                Write("Resources/base.bytes", 1);
+                Write("Game/Resources/Art/title.OTF", limit - 1);
+                Write("Game/Resources/Art/title.OTF.meta", 1);
+                Write("Editor/Resources/tool.bytes", limit);
+                Write("Game/Resources/Editor/tool.ttf", limit);
+                Write("Game/ResourcesBackup/ignored.bytes", limit);
+                var atLimit = Check(BuildTarget.WebGL);
+                Assert.AreEqual(0, BudgetErrors(atLimit));
+                Write("TextMesh Pro/Resources/extra.bytes", 1);
+                Assert.AreEqual(1, BudgetErrors(Check(BuildTarget.WebGL)), "Nested Resources bypassed the 4 MiB limit");
+                Assert.AreEqual(1, atLimit.Warnings.FindAll(w => w.StartsWith("[MiniGameAssets]")).Count);
+                Assert.AreEqual(0, BudgetErrors(Check(BuildTarget.Android)));
+                Write("TextMesh Pro/Resources/extra.bytes", 0);
+                Assert.AreEqual(0, BudgetErrors(Check(BuildTarget.WebGL)));
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        [Test]
         public void BuildProcessors_ValidateBuild_And_IosInfoPlistPatch_WorkCleanly()
         {
             var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
