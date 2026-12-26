@@ -39,6 +39,15 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 
 本地模拟 V1 → Freeze → V2 显示 Drop 3 v2 Frozen。Thaw → Undo → Play 后为每三发落石。按 112、223、334、441 清除 2/8、4/8、6/8、8/8，Continue 进入第二关。返回 Merge 仍为 805 金币，Consent False。控制台有 vibrateShort:ok，仅为工具回执。域名校验开启，未重复申请豁免或重试既有 21100 阻塞，T+G 本版未验。复验须配置受信且获准的服务域名、切换测试端点，再按上表核对 503、恢复、落石间隔和棋盘。
 
+### 三连棋与远征同版复测
+
+沿用上面的 W/T 工程与存档，操作后两份 runtime 清单逐字节匹配，compare 仍为 dfe2d9c7。以下为开发者工具画面读数，W 沿用恢复后的输入坐标，未解决冷启动。E 对照 [PlayMode 用例](ValidationEvidence/dfe2d9c7/PlayMode-cases.txt) 中 Duel 和 Expedition 各两项。
+
+- Live Ops → Line Duel（[规则](Assets/Game/Core/LineDuel.cs)、[结算](Assets/Game/Features/Duel/DuelUseCase.cs)）。4×4 按行从 0 编号，依次点 1、2、3、9，首行 OXXX 获胜。再点空格 9，New Round 后点 0、1、3、10，电脑在 5、2、8 斜线获胜，再点 10。两端终局均锁定，只有玩家胜局记一次。返回后 Quest / XP / Event 在 W 从 71 / 4400 / 88 到 72 / 4450 / 89，在 T 从 70 / 3700 / 74 到 71 / 3750 / 75。
+- Samples → Play Forge Expedition（[操作](Assets/Game/Features/Expedition/ExpeditionPresenter.cs)、[交易](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)、[存档](Assets/Game/Features/Expedition/ExpeditionProgress.cs)）。护甲已满、今日宝箱已领、未授权。双击 Fight，尝试 Fire，再 Charge、Fire，回 Samples 重进。两端均显示 Battle resumed，Boss 8、HP 14、盾 0、能量 0、距攻击 1 步，体力 2/3。依次 Charge 两次、Fire 两次，末次不重复发奖。第二关 Fight 后 Charge、Fire、Charge 两次、Fire、Cut。第三关 Fight 后 Charge、Fire、Shield、Charge 两次、Shield、Fire、Charge、Fire。
+- 每关预期分别加 20、40、60。W 金币 1255 → 1275 → 1315 → 1375，胜场 15 → 18，Tour 7。T 金币 805 → 825 → 865 → 925，胜场 12 → 15，Tour 6。均回第一关，返回 Live Ops 余额一致，三项运营进度未额外增长。再点满级护甲、已领宝箱无增扣，Video 显示 Unavailable，未测真实广告。
+- T 体力耗尽后 Fight 显示 Resting。保留缓存 Compile，余额 925、胜场 15、护甲 3、体力 0 保留。**显示缺陷**：停留跨分钟仍为 0/3，回 Samples 再进才显示 2/3。Fight 后连续 Charge 12 次，显示 Defeat，体力 1/3，余额、胜场与关卡不变。此处仅覆盖本地时间恢复。
+
 ### 构建和磁盘核对
 
 [Editor](ValidationEvidence/dfe2d9c7/Editor.json)、[微信](ValidationEvidence/dfe2d9c7/WeChat.json)、[抖音](ValidationEvidence/dfe2d9c7/Douyin.json) compare 通过，输入和已解析依赖一致。两端各自测试 AppID 以及 [W 65 个文件](ValidationEvidence/dfe2d9c7/WeChat-runtime.json)、[T 12 个文件](ValidationEvidence/dfe2d9c7/Douyin-runtime.json)匹配。排除分包后[微信主目录](ValidationEvidence/dfe2d9c7/WeChat-summary.txt) 1247774 字节，[抖音主目录](ValidationEvidence/dfe2d9c7/Douyin-summary.txt) 854516 字节。两端 websockify 均记录 54998 占用。未验证调试连接、平台最终包体、真机内存及全玩法同版回归。
