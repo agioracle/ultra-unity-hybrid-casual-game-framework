@@ -1,0 +1,3 @@
+wasmcode 64370645 bytes, player matches
+data-package 7920002 bytes, player matches
+Main folder excluding subpackages: 854516 bytes
