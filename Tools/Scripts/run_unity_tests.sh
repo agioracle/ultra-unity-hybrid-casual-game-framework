@@ -328,7 +328,8 @@ run_platform() {
     else
       echo "  Confirmed BFF board recovery and conflict protection"
     fi
-    for required_case in Duel_WinOnce_Restart_AndReturn_ThroughHud \
+    for required_case in EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas \
+      Duel_WinOnce_Restart_AndReturn_ThroughHud \
       Prism_Mirrors_BurstThrottle_And_Three_Stages Prism_AllMirrorLayouts_HaveOneSolutionPerStage \
       Pulse_Chain_Loss_Retry_And_Three_Stages Pulse_Exhaustive_Budget_And_Ring_History \
       Stages_Switch_Clears_Action_And_Resets_The_Previous_Game; do

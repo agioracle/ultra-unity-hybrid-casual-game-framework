@@ -1,0 +1,33 @@
+3843b4d186b2a6be7f9d4bb8da3f2dc3e325221f5a09e0f8c363e486119a9b74  Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs
+5a0d6f0c27026aa7b570e120ed12c691dfddb4a275de208b5a5ea1bafc68ccb5  Tools/Scripts/run_unity_tests.sh
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 29 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 55 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 17 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 38 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 11 passed, 0 failed.
+  [Warning] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IAdMediationProvider' only has DevelopmentSimulation provider 'hcgf.monetization.ads.sim' active.
+  [Warning] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IPurchaseChannel' only has DevelopmentSimulation provider 'hcgf.monetization.iap.channel.sim' active.
+ok  	github.com/hcgf/hcgf-bff/cmd/hcgf-bff	1.594s
+ok  	github.com/hcgf/hcgf-bff/cmd/trail-assets	1.923s
+ok  	github.com/hcgf/hcgf-bff/internal/httpapi	3.071s
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+  Result (Host/EditMode): <test-run id="2" testcasecount="11" result="Passed" total="11" passed="11" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 09:19:19Z" end-time="2026-12-26 09:19:20Z" duration="0.7373811">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 09:19:31Z" end-time="2026-12-26 09:19:31Z" duration="0.1911324">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="45" result="Passed" total="45" passed="45" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 09:20:21Z" end-time="2026-12-26 09:20:49Z" duration="27.9067539">
+  Confirmed EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 09:20:58Z" end-time="2026-12-26 09:20:59Z" duration="0.3132665">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 09:21:06Z" end-time="2026-12-26 09:21:06Z" duration="0.3049108">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 09:21:15Z" end-time="2026-12-26 09:21:15Z" duration="0.2738203">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+<test-case id="1035" name="Device_UnsupportedRecording_AndNumberRush" fullname="Game.Tests.PlayMode.OrbitMergePlayModeTests.Device_UnsupportedRecording_AndNumberRush" methodname="Device_UnsupportedRecording_AndNumberRush" classname="Game.Tests.PlayMode.OrbitMergePlayModeTests" runstate="Runnable" seed="1772378882" result="Passed" start-time="2026-12-26 09:20:28Z" end-time="2026-12-26 09:20:28Z" duration="0.129437" asserts="0">
+<test-case id="1034" name="EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas" fullname="Game.Tests.PlayMode.OrbitMergePlayModeTests.EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas" methodname="EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas" classname="Game.Tests.PlayMode.OrbitMergePlayModeTests" runstate="Runnable" seed="898311217" result="Passed" start-time="2026-12-26 09:20:28Z" end-time="2026-12-26 09:20:28Z" duration="0.127194" asserts="0">

@@ -78,12 +78,13 @@ namespace Game.Tests.PlayMode
             InstallDevice(_saveDir);
         }
 
-        private void InstallDevice(string path)
+        private void InstallDevice(string path, bool useTestServer = true)
         {
             var store = new FileBucketStore(path);
             _override = LifetimeScope.Enqueue(builder =>
             {
                 builder.Register<ISaveBucketStore>(_ => store, Lifetime.Transient);
+                if (!useTestServer) return;
                 var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");
                 if (!ushort.TryParse(port, out var number) || number == 0) return;
                 var session = new BffSessionClient(new UnityHttpService(DevelopmentBff.EditorOrigin(number)));
@@ -1709,6 +1710,65 @@ namespace Game.Tests.PlayMode
                 await scenes.UnloadSceneAsync(content == null ? path : "Assets/Game/Scenes/OrbitTrail");
                 Assert.AreEqual(initial, SceneManager.sceneCount);
                 Assert.IsFalse(SceneManager.GetSceneByPath(path).isLoaded);
+            });
+        }
+
+        [UnityTest]
+        public IEnumerator EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas()
+        {
+            // Keep the generated cloud registration while retaining the isolated file store.
+            _override.Dispose();
+            InstallDevice(_saveDir, useTestServer: false);
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            yield return null;
+
+            var platform = services.Resolve<IPlatformService>();
+            Assert.AreEqual(PlatformKind.Editor, platform.Kind);
+            Assert.IsFalse(platform.IsMiniGame);
+            var safe = Screen.safeArea;
+            Assert.AreEqual(new SafeAreaRect(safe.x, safe.y, safe.width, safe.height), platform.GetSafeArea());
+            var driver = services.Resolve<IHapticsDriver>();
+            Assert.AreEqual("HCGF.Platform.DefaultHapticsDriver", driver.GetType().FullName);
+            driver.Trigger(HapticIntensity.None);
+            driver.Trigger(HapticIntensity.Heavy);
+            var sidebar = services.Resolve<ISidebarService>();
+            Assert.IsFalse(sidebar.IsSupported);
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                var login = await platform.LoginAsync();
+                Assert.IsTrue(login.Succeeded);
+                Assert.AreEqual("guest_local", login.Value);
+                Assert.IsFalse(await sidebar.CheckEnteredFromSidebarAsync());
+                var result = await sidebar.NavigateToSidebarAsync();
+                Assert.IsFalse(result.Succeeded);
+                Assert.AreEqual(HCGF.Kernel.Results.ErrorCode.PlatformUnsupported, result.Reason);
+            });
+
+            var cloud = services.Resolve<ICloudSaveTransport>();
+            Assert.AreEqual("HCGF.Online.Simulation.DevSimCloudSaveTransport", cloud.GetType().FullName);
+            var id = services.Resolve<IPlayerSession>().Current.Scope.StorageId;
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            Click(view.CloudSyncButton);
+            for (int i = 0; i < 120 && !view.RenderedStatusText.StartsWith("Cloud synced"); i++) yield return null;
+            Assert.AreEqual("Cloud synced v1", view.RenderedStatusText);
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                var first = await cloud.GetLatestAsync(id, default);
+                Assert.IsTrue(first.Succeeded);
+                Assert.AreEqual(1, first.Value.Version);
+                Assert.IsTrue(OrbitBoardCheckpoint.TryRead(first.Value.PayloadBase64, out _));
+                var stale = await cloud.PutCasAsync(id, 0, "AQ==", default);
+                Assert.IsTrue(stale.Succeeded);
+                Assert.IsTrue(stale.Value.Conflict);
+                Assert.IsFalse(stale.Value.Succeeded);
+                var latest = await cloud.GetLatestAsync(id, default);
+                Assert.IsTrue(latest.Succeeded);
+                Assert.AreEqual(1, latest.Value.Version);
+                Assert.AreEqual(first.Value.PayloadBase64, latest.Value.PayloadBase64);
             });
         }
 
