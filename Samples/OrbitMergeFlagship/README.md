@@ -130,6 +130,8 @@ go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Li
 
 ### 跨设备恢复合成棋盘
 
+[双客户端复验](Validation.md#基线-82789233)使用独立本地测试库。第二个客户端用同一开发身份 GET /v1/save，保存返回的 payloadBase64，再用当前 version 作为 expectedVersion，PUT 原内容推进版本。首个客户端再点 Cloud Sync CAS 应显示 cloud_version_conflict。进入 Save Lab 确认 Restore Board 显示 Board matches 后才能继续上传。若要验证不同进度保护，第二客户端可用 OrbitBoardCheckpoint.Encode(new OrbitMergeBoard()) 保存初始棋盘，测试后按最新版本写回之前备份，再次确认。
+
 1. 在 Merge 点 Merge Pair，再点 Cloud Sync CAS，记录版本号。用空的本地存档、同一测试账号和同一个 BFF 进入 Live Ops → Save Lab → Restore Board。隔离脚本会为第二台模拟设备创建独立文件目录，无须清空现有存档。若只想在模拟服务试用，从初始棋盘合成一次、同步、Undo 回初始棋盘，再点 Restore Board。
 2. 恢复成功后点 Back to Merge，首次合成后第一行应为 T1、T2、T1、T2，分数 30。Undo 历史不会跨设备迁移。恢复不发金币，不改付费资产、权益、隐私或其他玩法。继续合成至 60 分，再次恢复旧版时应提示 Local board differs。此后上传会返回 restore_required，防止误覆盖。若两端完全一致，Restore Board 只确认版本，允许后续 CAS 上传。
 3. [OrbitBoardCheckpoint 与 RestoreBoardAsync](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 使用 76 字节的 v1 快照。头四字节为十六进制 4F 4D 01 00，随后按小端写入 18 个 Int32，依次为分数、合成次数与按行排列的 16 格。按当前规则回放校验，最多 8192 次合成以限制单次校验耗时。超限、旧版统计摘要或布局不一致时拒绝恢复。更改合成规则须升级格式并提供迁移。

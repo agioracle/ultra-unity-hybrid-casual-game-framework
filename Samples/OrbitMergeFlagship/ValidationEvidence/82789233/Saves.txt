@@ -1,0 +1,41 @@
+--- initial ---
+sessions
+0
+--- after-auth ---
+sessions
+0
+--- retry ---
+sessions
+2
+bucket|version|bytes|records
+HotProgress|1|104|1
+--- conflict-twice ---
+sessions
+3
+bucket|version|bytes|records
+HotProgress|2|104|1
+--- matched-resync ---
+sessions
+3
+bucket|version|bytes|records
+HotProgress|3|104|1
+--- different ---
+sessions
+4
+bucket|version|bytes|records
+HotProgress|4|104|1
+--- blocked ---
+sessions
+4
+bucket|version|bytes|records
+HotProgress|4|104|1
+--- recovered ---
+sessions
+5
+bucket|version|bytes|records
+HotProgress|6|104|1
+--- domain-check ---
+sessions
+5
+bucket|version|bytes|records
+HotProgress|6|104|1

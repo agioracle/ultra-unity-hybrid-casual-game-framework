@@ -1,0 +1,38 @@
+ok 1 - accepts matching player and uncompressed data
+ok 2 - requires a non-blocking monitor unless explicitly reproducing the dialog
+ok 3 - rejects disabled monitoring and ignores comments or unrelated config
+ok 4 - rejects a large cache or a release target exceeding the cache
+ok 5 - rejects stale size with matching binaries
+ok 6 - rejects a different selected project
+ok 7 - rejects a mismatch between the boot script and project without an env override
+ok 8 - rejects leftovers from a previous export
+ok 9 - rejects a same-size stale player
+ok 10 - rejects a local touch diagnostic in an export
+ok 11 - diagnostic runs on a disposable copy only
+ok 12 - input trace counts events without reading touch details
+ok 13 - native control isolates the runtime and counts only delivered events
+ok 14 - rejects a worker diagnostic even when marker comments were stripped
+ok 15 - native worker control starts only on tap and exchanges one message
+ok 16 - rejects a build missing the synchronous WeChat slot bridge
+ok 17 - WeChat slot bridge reads host state and reports failed synchronous operations
+ok 18 - WeChat confirms empty ColdArchive frames without conflating absent or dropped writes
+ok 19 - calibration control maps logical touches to canvas pixels without scaling twice
+ok 20 - only 3D client views include depth, repeated runs and native offsets are safe
+ok 21 - unknown or ambiguous SDK output requires review before writing
+ok 22 - detects scene edits, missing profile and extra generated source even when timestamps agree
+ok 23 - rejects differing inputs, resolved dependencies, network profiles and missing exports
+ok 24 - sample BFF saves, entitlements and reward replays across processes
+# Both PUT/POST orders: 401, v1, 400/403 preserved v1, 409 with remote, v2, hot v0
+# Both views: 401, empty, dev grant, restart, denied refund, refund x2, one revocation, B isolated
+# 64 PUT/POST races, one commit and one matching remote conflict each. Restart v64, other bucket and owner unchanged
+# Two processes, 16 HTTP grants, one commit. Restart replay unchanged. Owner/source/order/amount 409. Wallets A 7/4, B 0/0
+ok 25 - reports IDE changes and private URL override separately without exposing ID or writing files
+ok 26 - rejects stale code, missing entry point and substituted subpackage
+ok 27 - rejects a changed original even if the runtime copy matches it
+ok 28 - rejects stale manifest hashes
+ok 29 - rejects wrong project or private identity and invalid check flags
+ok 30 - ignores the known IDE log only, not executable files in its directory
+ok 31 - rejects an in-place run or a linked runtime file
+# tests 31
+# pass 31
+# fail 0

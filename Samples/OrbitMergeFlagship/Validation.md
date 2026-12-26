@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-26，以 [809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
+2026-12-26，以 [82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
 | 主状态 | 数量 | 认定范围 |
 | --- | ---: | --- |
@@ -24,7 +24,7 @@
 | 输入一致性与门禁 | 通过 | [三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
 | 三端共同交互 | 通过 | [前版 Cargo、Slide 与远征](#基线-6d64a876) 通过。以下为历史专项。 Device → 数字挑战 → 结算。E/W 验不支持降级，T 录屏中通关。W 首触另列为平台兼容性待确认，[W/T 已补测远征、Cargo 和 Slide](#微信重载与三端玩法对照)，T 使用导出后处理 |
 | 微信冷启动 | P1 待确认，未通过 | 不阻塞开发集成和其余验证。[历史成功](#基线-6d64a876)与[失败对照](#微信重载与三端玩法对照)均保留。原生 Canvas 也能复现，根因与真机影响未知。见[原生画布与校准](#w-原生画布对照) |
-| Go 存档 | 本机通过 | [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
+| Go 存档 | 本机通过 | [双写冲突及 T 棋盘保护](#基线-82789233)。 [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组为 3 通过（含本机）、1 部分、1 项 P1 待确认。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
@@ -43,6 +43,19 @@
 | 重载，按 1、2、3、7、6、10，发 CRITICAL，再按 9、8、12、13、14、15、11 | Tiles 7/14 → 14/14，Pool 6/0 → 13/0，任务 +1、XP +50、活动分 +1。Restart 后 0/6，再发 CRITICAL 并走到格 1 为 1/0。卸载、重载为 0/4，再卸载 Scenes、Pool、Refs 全零 |
 
 T 胶囊仍连续触发 onHide 与 onShow，未取得足够长的隐藏窗口，持续后台静音未验。W 的 Actions → event simulate 可选 memory warning，打开时显示等级 5，未发送。本轮未能进入 W 资源面板，沿用其样本按钮历史证据，平台告警链路未验。微信 P1 输入兼容性状态不变。
+
+## 基线 82789233
+
+2026-12-26，6652cc0。[Editor 输入](ValidationEvidence/82789233/Editor-inputs.json) 共 924 项，与 809a35a5 相比仅 Go 存储及重建的分析器 DLL 有差异。[W](ValidationEvidence/eeb14372/WeChat-runtime.json)、[T](ValidationEvidence/eeb14372/Douyin-runtime.json) 运行文件报告与 eeb14372 一致。复用开发包连接新版 G，未重建小游戏。W 点击同步仍显示 Loaded，未取得本轮 W 写入证据，不重试首触专项。
+
+| 环境与预期 | 操作及实测 |
+| --- | --- |
+| G 同版双写只能有一个成功，冲突方应得到当前记录 | [改前 POST 500](ValidationEvidence/82789233/Before.txt)。[条件写入](../../Server/hcgf-bff/internal/store/sqlite_store.go) 后，[双进程](../../Tools/Verification/orbit-bff.test.cjs) 共享 SQLite，空桶带版本 3 返回 409 和 v0。64 轮 PUT 与 POST 分别提交不同内容，每轮一笔 200、一笔 409，remote 等于成功响应。重启读回 v64，另一账户和 ColdArchive 未变。[Node 31 项](ValidationEvidence/82789233/Node-summary.txt) |
+| E+G 现有存档与商业流程不回退 | [隔离运行](ValidationEvidence/82789233/Editor-summary.txt) Host 13+2、Samples 50、Grant 三次各 1 通过，含本地 Go 冲突与账号隔离。[门禁](ValidationEvidence/82789233/Gates-summary.txt) .NET 215、Go race 26 |
+| T+G 同一棋盘出现较新版本时不得直接覆盖 | [操作入口](README.md#跨设备恢复合成棋盘) · [实现](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) · [数据库分段记录](ValidationEvidence/82789233/Saves.txt)。空库首次 Cloud Sync CAS 报 network_unavailable，重试 v1。第二个本地 HTTPS 客户端用同一开发账号原样写 v2。T 连点两次同步均 cloud_version_conflict，仍 v2。Live Ops → Save Lab → Restore Board 提示 Board matches v2，返回 Merge 同步至 v3 |
+| T+G 不同棋盘保留双方进度，核对一致后解除保护 | 第二客户端备份 v3，写入初始棋盘 v4。T 同步期间切页尝试恢复提示不可用，后续一次读取 network_unavailable，重试显示 「Local board differs. Kept both.」。回到 Merge 同步提示 restore_required，库仍 v4。第二客户端写回备份成为 v5。T 恢复提示 Board matches v5，同步至 v6，库中载荷与 v3 逐字节一致。只验证拒绝覆盖和重新确认，未自动合并两个棋盘 |
+
+T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domain list，库仍 v6。两端配置均与原件一致。临时 G 已停止，私钥已删除。仅清理 orbit-cas.k8NlTIYR 隔离工程内两个无占用的 Library/PackageCache，可用空间从 4,245,740 到 4,255,564 KiB，净增约 9.6 MiB。保留日志与复现数据。正式域名、真实身份和长时间锁竞争未验。
 
 ## 基线 809a35a5
 
@@ -2514,7 +2527,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.monetization.opportunities`](../../Packages/com.hcgf.monetization/Runtime/Opportunities/OpportunitiesModule.cs) | 模块 | 实 E Summit 互斥与预算，商店模拟 | E Summit 互斥与预算 | E Summit 排斥与预算 | [SummitPanel](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | Live Ops 的 Free 和 Swap 分别展示免费与金币策略。Summit 三选一及排序已在 E、W、T 实测，见文首 | [历史](#summit-单局补给与多选一) |
 | [`hcgf.network.unity`](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs) | IHttpService | 实 [E 暂停超时、W/T 迟到响应](#基线-eeb14372)，[W/G、T/G 历史 HTTPS](#同版双端本地服务) | E 请求头保护，E+G HTTP，W+G 调试 HTTPS，T 受阻 | E+G HTTP，W+G 回环 HTTPS 调试豁免 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 用 UnityHttpService 访问回环地址，鉴权与云档通过。W+G 已写入，T+G 临时调试联通，恢复校验后域名受限，见 [HTTPS-1](#https-1-本机联调与首触) | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.bff.http`](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) | IBffHttpClient | 实 E/G 会话隔离、[W/T 开发会话续期与共存](#基线-6e7fa710) | E+G 会话隔离，W+G 开发会话，T 受阻 | E+G 账号隔离，W+G 两个开发身份 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G、W+G 校时及开发凭据联调。T+G 开发会话见 [HTTPS-1](#https-1-本机联调与首触)。失效并发重试仅有 .NET 测试证据 | [W/T+G](#https-1-本机联调与首触) |
-| [`hcgf.online.cloud`](../../Packages/com.hcgf.online/Runtime/OnlineModules.cs) | 模块 | 实 E/G、W/G Race 合并及拒绝，[T/G 调试通过](#同版双端本地服务) | E/W+G Race 冲突与权限拒绝，T 受阻 | E/W+G 归档冲突与合并 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | Cloud Sync CAS 后读取同一账号。E+G 已验冲突、隔离与新目录恢复合成棋盘，其他玩法仍待验 | [E+G历史](#合成棋盘云端恢复) |
+| [`hcgf.online.cloud`](../../Packages/com.hcgf.online/Runtime/OnlineModules.cs) | 模块 | 实 [T/G 棋盘冲突保护](#基线-82789233)，E/G、W/G Race 合并及拒绝，[T/G 调试通过](#同版双端本地服务) | E/W+G Race 冲突与权限拒绝，T 受阻 | E/W+G 归档冲突与合并 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | Cloud Sync CAS 后读取同一账号。E+G 已验冲突、隔离与新目录恢复合成棋盘，其他玩法仍待验 | [E+G历史](#合成棋盘云端恢复) |
 | [`hcgf.online.cloud.http`](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) | ICloudSaveTransport | 实 E/G、W/G [冲突、拒绝与复读](#基线-6d64a876)，[T/G 调试通过](#同版双端本地服务) | E/W+G 409、403 与复读，T 受阻 | E+G 恢复，W+G 同档 v1、冲突合并 v2 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 测试注入 HttpCloudSaveTransport，读回 score=30 和 merges=1。W+G 使用生成选择，SQLite 读回 v1、v2。T+G 重启核对 v1 见 [HTTPS-1](#https-1-本机联调与首触) | [T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.cloud.sim`](../../Packages/com.hcgf.online/Runtime/Simulation/OnlineSimulationProviders.cs) | ICloudSaveTransport | 模 E EditorDefaults CAS | E EditorDefaults 模拟 CAS | E 模拟 v1，旧写冲突后原值保留 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | Cloud Sync CAS。W 显示 v1，T 显示 v2。仅内存模拟 | [模拟](#七玩法构建回归记录) |
 | [`hcgf.platform.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IPlatformService | 实 E EditorDefaults 降级 | E EditorDefaults 设备降级 | E Editor、安全区、本地游客 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 加载场景到 FirstInteractive 和 CommercialReady，未验证真机 | [E历史](#boot-编译选择与启动时间) |
