@@ -1,0 +1,7 @@
+ok 18 - WeChat confirms empty ColdArchive frames without conflating absent or dropped writes
+# tests 18
+# pass 18
+# fail 0
+wasmcode 7691129 bytes, player matches
+data-package 7994508 bytes, player matches
+Main folder excluding subpackages: 1247930 bytes

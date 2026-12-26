@@ -2,6 +2,28 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 3edecd5e
+
+2026-12-26，微信零字节帧修复 0360bf8。[输入清单](ValidationEvidence/3edecd5e/Editor-inputs.json) 910 项中 909 项与该提交相同，分析器由源码重建。相对 fa0df684 只变更微信桥、桥接回归测试和重建的分析器。下方原有矩阵末列保留旧批次，避免把旧运行记录合并进本批。
+
+- [全量门禁](ValidationEvidence/3edecd5e/Gates-summary.txt) 通过 202 项 .NET、CLI、BaselineGate 和 Go -race。两个商业化模拟警告仍在。
+- [Unity 2022.3.62f3](ValidationEvidence/3edecd5e/Editor-summary.txt) 隔离主工程 11/11、2/2，独立样本 43/43。[XML 用例名与结果](ValidationEvidence/3edecd5e/PlayMode-cases.txt) 包含事件、远征、账号切换、云端冲突、回执绑定及场景释放。G 跨进程三轮各 1/1，单笔发放 7 宝石，操作数保持 1。使用开发凭据和本地 SQLite。
+- [微信导出](ValidationEvidence/3edecd5e/WeChat-summary.txt) 18/18。新增用例在旧脚本上 17/18，首次空帧读回失败。修复只在[微信存储桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre)区分空帧与缺键，保留原有逐字节读回要求，静默丢写仍失败。见[存储约定](../../Docs/modules/save-and-data.md#小游戏同步存储)。
+
+已在隔离源码根执行 orbit-baseline.cjs compare。[Editor](ValidationEvidence/3edecd5e/Editor.json)、[W](ValidationEvidence/3edecd5e/WeChat.json)、[T](ValidationEvidence/3edecd5e/Douyin.json) 的源码指纹和 UPM 锁一致，两端均用开发 HTTPS 回环配置、模拟商业化，分别核对测试 AppID。沿用同版本的隔离 Unity 编辑器，只挂载 WebGL 模块。主目录扣除分包后 W 1247930 字节、T 854672 字节。均已核对分包与各自播放器输出。未测真机包体和进程峰值。本轮 G 仅覆盖 Editor 联调，小游戏未连接 G，T 域名限制未解除。
+
+### 微信宿主队列修复回归
+
+对照[修复前证据](#音频资源与本地事件)。开发者工具 2.01.2510280，库 3.18.1。检查测试 AppID、运行文件和构建副本后 Reload This Project。Platform ready、Loaded 后直接点击 Samples 中心仍无响应，偏移位置也无响应。以下操作在 Home → 1001 恢复并校准后完成。GL_INVALID_ENUM、worker 提示和 ReportGameStart 提示仍出现。
+
+1. Samples → Online → Analytics → Host / RAM，Allow → Burst → Pause → Inspect。Queue 8，Masked，Errors 0。经 Systems → Trail → Slide → Merge 重建场景。重新进入 Host，Track → Inspect 确认授权关、A/B 均为 0，原数据仍为 Masked。
+2. Allow → Send → Send → Inspect，A/B 各 8，Batches 1，Stored 0 B、Write errors 0。再 Deny → Inspect，错误仍为 0。旧版相同步骤为 2 → 3。
+3. Reset → Allow → Queue → Pause → Inspect，读回 60 B、Masked、Errors 0。Reload → Deny → Allow → Reload → Send → Inspect，A/B、批次、字节、写入错误全部为 0。说明在读取前撤权也能清空，重新授权不会重放。最后 Deny 返回主界面，Consent False。只使用 [EventLab](Assets/Game/Bootstrap/EventLab.cs) 合成事件和本地观察器。仍待真机强退和 SDK 实测。
+
+### 抖音宿主队列对照
+
+在抖音开发者工具重新 Compile。日志中的代码包 a6602d35bdf1240b、数据包 aaa21a2dbdaf1460 与导出目录一致，分别 64349223 和 7917382 字节。首次点击 Samples 生效。重复上述三步，480 B 脱敏队列在 Slide 往返后仍在，授权关闭时 A/B 均为 0。授权后连续发送两次，A/B 各 8，1 批，Stored 0 B、Write errors 0，撤权后仍为 0。再写 60 B，重建管线后先撤权，再授权重建发送，A/B、批次、字节和写入错误均为 0。退出后主游戏 Consent False。两端均未更改开发工具的域名和证书校验选项。
+
 ## 基线 fa0df684
 
 2026-12-26，源码节点 d74e9ba。隔离目录从 82a7b64 加入本次关卡拆分、测试及脚本。910 项输入中 909 项与提交逐字节相同，分析器由源码重建。三端清单 compare 通过，见 [Editor](ValidationEvidence/fa0df684/Editor.json)、[微信](ValidationEvidence/fa0df684/WeChat.json)、[抖音](ValidationEvidence/fa0df684/Douyin.json)。保留各平台的导出差异。以下为开发者工具操作记录，真机另验。
