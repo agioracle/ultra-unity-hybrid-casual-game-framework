@@ -45,6 +45,7 @@ done
 test -s "$project/Library/ScriptAssemblies/HCGF.Adapter.Douyin.Bridge.dll"
 out="$project/BuildTT/tt-minigame"
 for file in game.js game.json project.config.json; do test -s "$out/$file"; done
+node "$repo/Tools/Verification/Douyin/texture-depth.cjs" "$project/BuildTT"
 node "$repo/Tools/Verification/Douyin/check-export.cjs" "$project/BuildTT"
 echo "Development export: $out"
 

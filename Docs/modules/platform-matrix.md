@@ -68,6 +68,8 @@ flowchart LR
 
 隔离验证用 TTSDK 6.9.4。目录名是 com.bytedance.starksdk，脚本程序集是 com.bytedance.ttsdk.ref 和 TTLitJson，主 API 由 ttsdk.dll 提供。在 WebGL 目标设置 HCGF_HAS_DOUYIN_SDK。导出使用新版包体、WebGL 2 和开发构建。旧包体标记会使此版本的 DouyinBuilder.BuildWebGL 断言失败。
 
+[抖音样本导出脚本](../../Tools/Scripts/export_sample_douyin.sh) 在校验包体前运行 [3D 纹理适配](../../Tools/Verification/Douyin/texture-depth.cjs)。Unity 2022.3.62f3 原始 WebGL 2 通过堆和偏移传递数据。TTSDK 6.9.4 转换后的 texImage3D 和 texSubImage3D 只构造一层像素视图。对已识别的紧密分层布局，按 height × depth 行计算视图，沿用原格式和行对齐。保留原生重载、缓冲区偏移、空纹理和二维调用。未覆盖非默认 UNPACK_IMAGE_HEIGHT 或跳过层的布局。仅修改开发导出副本，不改 SDK。升级后如调用形态不匹配，导出中止，需比对 webgl/Build 与 tt-minigame 下的 webgl.framework.js 再复验。用 node --test Tools/Verification/Douyin/texture-depth.test.cjs 检查重复执行和未知版本保护。
+
 TTSDK 的 SafeArea 是值类型，缺失或尺寸无效时回退到 Screen.safeArea。广告回调要用 SDK 自定义委托，保证取消订阅时仍是同一个实例。检查侧边栏场景用 TTSideBar.SceneEnum.SideBar，跳转参数用 JsonData。离线编译桩和 BaselineGate 同步检查了这些接口与程序集约束。真实广告、支付、侧边栏事件和安全区尺寸仍需渠道验证。
 
 ### 开发包的装配与裁剪检查
