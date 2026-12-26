@@ -718,8 +718,9 @@ Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcg
 
 1. 从 Live Ops → Config Lab 进入，若已参加实验先 Thaw、Exit AB、Allow。按 V1，确认 Drop 3。按顶部 BFF 503，预期 HTTP 503，仍是 Drop 3、v1。
 2. Freeze 后按顶部 Fetch。服务器返回 6 时版本转为 go-6，但 Drop 仍为 3。按 Thaw 后变为 6。
-3. 再按 BFF 503，随后 Undo 应回到 v1。再次 Fetch 成功后点 Play，Meteor 显示 Drop in 6。点击底行发射一次，剩余次数变为 5。
-4. 在请求未完成时退出面板或点击本地载荷，迟到结果不应覆盖新状态。隔离测试脚本固定下发 4，运行同一路径并检查 4 → 3。
+3. 保持服务端配置不变，再按 Fetch 并等到 BFF applied。按 BFF 503，随后 Undo 应回到 v1、Drop 3。再按 Undo 应提示 No previous version。再次 Fetch 成功后点 Play，Meteor 显示 Drop in 6。点击底行发射一次，剩余次数变为 5。
+4. 无后端时可点 V1 → V2 → V2 → Undo，检查 Drop 3、v1。再按 Undo 应提示 No previous version。重复应用同一份配置不能占用唯一的回滚位置。
+5. 在请求未完成时退出面板或点击本地载荷，迟到结果不应覆盖新状态。隔离测试脚本固定下发 4，运行同一路径并检查 4 → 3。
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 只在开发环境装配 [MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs)。它用 IBffHttpClient 访问[开发接口](../../Server/hcgf-bff/api/openapi.yaml)，检查返回账号、请求发起时的会话以及发射间隔范围。版本名 go-N 根据下发的间隔生成。正式 BFF 不注册此测试路由。完整的线上版本发布、灰度和平台登录仍需项目接入。
 

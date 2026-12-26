@@ -2042,9 +2042,13 @@ namespace Game.Tests.PlayMode
             StringAssert.Contains("Drop 3   go-4", view.RenderedStatsText);
             Tap(11);
             StringAssert.Contains("Drop 4   go-4", view.RenderedStatsText);
+            // Polling an unchanged deployment must not erase the previous rollback target.
+            yield return Fetch(false);
             yield return Fetch(true);
             Tap(3);
             StringAssert.Contains("Drop 3   v1", view.RenderedStatsText);
+            Tap(3);
+            StringAssert.Contains("No previous version", view.RenderedStatusText);
             Click(view.QueueButton);
             Tap(1);
             yield return new WaitForSeconds(.2f);
