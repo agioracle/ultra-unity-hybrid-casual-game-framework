@@ -71,7 +71,7 @@ namespace Game.Features.OrbitMerge
                 if (view == null) return;
                 view.Render(in state);
                 if (state.Mode == BoardMode.Duel) _duel.Render(view, state.Cells, state.Finished);
-                if (state.Mode == BoardMode.Prism || state.Mode == BoardMode.Pulse)
+                if (state.StageNumber > 0)
                     _stages.Render(view, state.Mode, state.StageNumber, state.RoundStats, state.Cells, state.Finished, state.StageWon);
             }).AddTo(bag);
 

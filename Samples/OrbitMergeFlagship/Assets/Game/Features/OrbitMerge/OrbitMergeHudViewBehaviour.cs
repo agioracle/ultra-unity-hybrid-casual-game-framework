@@ -423,14 +423,14 @@ namespace Game.Features.OrbitMerge
             _modeLabel.text = state.Mode == BoardMode.Duel ? "Merge" : "Line Duel";
             _memoryLabel.text = memory ? "Merge" : "Memory";
             _lightsLabel.text = lights ? "Merge" : "Lights Out";
-            if (!pulse && !prism) _primaryLabel.text = trail ? (_trailActive ? "Restart" : "Back to Merge") : forge ? (state.Finished ? "Continue" : "Restart") : panel ? "Back to Merge" : meteor ? (state.Finished ? "Continue" : "Restart") : merge ? "Merge Pair" : lights || cargo ? (state.Finished ? "Next Level" : "Restart") : "New Round";
+            if (state.StageNumber == 0) _primaryLabel.text = trail ? (_trailActive ? "Restart" : "Back to Merge") : forge ? (state.Finished ? "Continue" : "Restart") : panel ? "Back to Merge" : meteor ? (state.Finished ? "Continue" : "Restart") : merge ? "Merge Pair" : cargo ? (state.Finished ? "Next Level" : "Restart") : "New Round";
             _undoButton.gameObject.SetActive(_trailActive || merge || cargo || live || beacon || saveLab);
             _cloudSyncButton.gameObject.SetActive(orderLab || eventLab || debugLab || _trailActive || merge || live || saveLab);
             if (_statusLabel != null)
                 _statusLabel.text = state.Status ?? string.Empty;
-            if (state.Mode == BoardMode.Duel || pulse || prism) return;
+            if (state.Mode == BoardMode.Duel || state.StageNumber > 0) return;
             if (_headerLabel != null)
-                _headerLabel.text = rail ? "Rail Yard   /   Tap top then track or Ship" : _sessionLab ? "Sessions   /   Local accounts" : eventLab ? "Events   /   Local observers only" : summit ? "Summit   /   Reach 15   /   Practice gear" : orderLab ? "Order Lab   /   Test store only" : adLab ? "Ad Lab   /   Simulation only" : device ? "Device   /   Number Rush" : trail ? "Trail   /   Load or Slide" : vault ? "Vault   /   Simulated fuel   /   Spend 2" : forge ? "Forge Duel   /   Plan three skills" : debugLab ? "Debug Lab   /   Simulated time" : saveLab ? "Save Lab   /   Slots + Cloud Race" : beacon ? "Beacon   /   Chase the signal" : config ? "Config Lab   /   Meteor" : sound ? "Sound Lab   /   Local assets" : live ? "Live Ops   /   Local demo" : snake ? "Snake   /   Step by step" : meteor ? "Meteor Defense" : cargo ? "Cargo   /   Push the box" : memory ? "Memory Pairs" : lights ? "Lights Out" :
+                _headerLabel.text = rail ? "Rail Yard   /   Tap top then track or Ship" : _sessionLab ? "Sessions   /   Local accounts" : eventLab ? "Events   /   Local observers only" : summit ? "Summit   /   Reach 15   /   Practice gear" : orderLab ? "Order Lab   /   Test store only" : adLab ? "Ad Lab   /   Simulation only" : device ? "Device   /   Number Rush" : trail ? "Trail   /   Load or Slide" : vault ? "Vault   /   Simulated fuel   /   Spend 2" : forge ? "Forge Duel   /   Plan three skills" : debugLab ? "Debug Lab   /   Simulated time" : saveLab ? "Save Lab   /   Slots + Cloud Race" : beacon ? "Beacon   /   Chase the signal" : config ? "Config Lab   /   Meteor" : sound ? "Sound Lab   /   Local assets" : live ? "Live Ops   /   Local demo" : snake ? "Snake   /   Step by step" : meteor ? "Meteor Defense" : cargo ? "Cargo   /   Push the box" :
                     $"{state.Title} [{state.Language}]   /   Home {state.Unread}";
             if (_statsLabel != null)
                 _statsLabel.text = !merge ? state.RoundStats : $"Score: {state.Score}/{state.TargetScore} | Coins: {state.Coins} | PaidGems: {state.PaidGems} | NoAds: {state.HasNoAds} | Consent: {state.ConsentGranted}";
@@ -483,16 +483,13 @@ namespace Game.Features.OrbitMerge
                         continue;
                     }
                     _cellLabels[i].fontSize = panel || beacon ? 32 : 50;
-                    _cellButtons[i].interactable = device ? cell > 0 : beacon ? !state.Finished && !state.BeaconPaused : panel || !merge && !state.Finished && (meteor ? i >= 12 : snake || cargo || memory || lights);
+                    _cellButtons[i].interactable = device ? cell > 0 : beacon ? !state.Finished && !state.BeaconPaused : panel || !merge && !state.Finished && (meteor ? i >= 12 : snake || cargo);
                     _cellLabels[i].color = beacon ? (cell == 1 ? Color.yellow : cell == 2 ? Color.cyan : Color.gray) : panel ? (i < 4 ? Color.cyan : i >= 8 && i < 12 ? Color.yellow : Color.white) :
                         snake ? (cell == 3 ? Color.yellow : cell == 1 ? Color.cyan : cell == 2 ? Color.green : Color.gray) :
                         meteor ? (cell > 0 ? new Color(1f, .56f, .28f) : cell < 0 ? Color.cyan : Color.gray) :
-                        lights && cell == 1 ? new Color(1f, .85f, .25f) :
-                        memory && cell != 0 ? new Color(.45f, 1f, .83f) : Color.white;
+                        Color.white;
                     _cellLabels[i].text = _sessionLab ? SessionActions[i] : eventLab ? EventActions[i] : orderLab ? OrderActions[i] : adLab ? AdActions[i] : device ? (i < 8 ? DevicePanel.Actions[i] : cell == 0 ? "" : cell.ToString()) : vault ? VaultActions[i] : debugLab ? DebugActions[i] : saveLab ? SaveActions[i] : beacon ? (cell == 1 ? "GO" : cell == 2 ? "NEXT" : ".") : config ? ConfigPanel.Labels[i] : sound ? SoundPanel.Labels[i] : live ? LiveOpsPanel.Labels[i] : snake ? ".HoF"[cell].ToString() : meteor ? (cell < 0 ? "^" : cell == 0 ? "." : cell.ToString()) :
                         cargo ? ".PBD#"[cell].ToString() :
-                        lights ? (cell == 1 ? "ON" : "-") :
-                        memory ? (cell == 0 ? "?" : ((char)('A' + cell - 1)).ToString()) :
                         cell > 0 ? "T" + cell : ".";
                 }
             }

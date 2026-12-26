@@ -10,6 +10,21 @@ namespace Game.Features.Stages
         public void Render(IStageView view, BoardMode mode, int stage, string stats, IReadOnlyList<int> cells,
             bool finished, bool won)
         {
+            if (mode == BoardMode.Memory || mode == BoardMode.Lights)
+            {
+                bool memory = mode == BoardMode.Memory;
+                view.SetStageHeading(memory ? "Memory Pairs" : "Lights Out", stats,
+                    memory ? "New Round" : won ? "Next Level" : "Restart");
+                for (var i = 0; i < cells.Count; i++)
+                {
+                    var value = cells[i];
+                    var label = memory ? (value == 0 ? "?" : ((char)('A' + value - 1)).ToString()) :
+                        value == 1 ? "ON" : "-";
+                    var tint = value == 0 ? Color.white : memory ? new Color(.45f, 1f, .83f) : new Color(1f, .85f, .25f);
+                    view.SetStageCell(i, label, 50, tint, !finished);
+                }
+                return;
+            }
             var title = mode == BoardMode.Pulse ? "Pulse   /   Clear all fuses" :
                 stage == 3 ? "Prism   /   All * and 8 hits to X" : "Prism   /   Collect all * then reach X";
             view.SetStageHeading(title, stats, won ? "Next Stage" : "Retry");

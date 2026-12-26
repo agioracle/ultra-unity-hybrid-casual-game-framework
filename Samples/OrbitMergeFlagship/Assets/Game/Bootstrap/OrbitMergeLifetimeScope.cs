@@ -480,6 +480,8 @@ namespace Game.Bootstrap
             registrar.RegisterFactory<OrbitMergeUseCase>(r =>
             {
                 var pipeline = r.Resolve<AnalyticsPipelineService>();
+                var memory = new MemoryUseCase(r.Resolve<IHapticsService>());
+                var lights = new LightsUseCase(r.Resolve<IHapticsService>());
                 return new OrbitMergeUseCase(
                     r.Resolve<OrbitMergeSaveModel>(),
                     r.Resolve<OrbitPreferences>(),
@@ -516,6 +518,8 @@ namespace Game.Bootstrap
                     () => new DuelUseCase(),
                     mode => mode switch
                     {
+                        Game.Core.BoardMode.Memory => memory,
+                        Game.Core.BoardMode.Lights => lights.Open(),
                         Game.Core.BoardMode.Prism => new PrismUseCase(r.Resolve<IHapticsService>()),
                         Game.Core.BoardMode.Pulse => new PulseUseCase(r.Resolve<IHapticsService>()),
                         _ => throw new ArgumentOutOfRangeException(nameof(mode))

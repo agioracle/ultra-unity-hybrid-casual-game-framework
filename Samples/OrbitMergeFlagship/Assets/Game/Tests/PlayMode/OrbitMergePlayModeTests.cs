@@ -2276,6 +2276,13 @@ namespace Game.Tests.PlayMode
             Click(view.CellButton(10));
             StringAssert.Contains("All lights off", view.RenderedStatusText);
             Assert.IsFalse(view.CellButton(0).interactable);
+            // Leaving a win without pressing Next Level must not advance the level.
+            Click(view.LightsButton);
+            Assert.AreEqual(mergeStats, view.RenderedStatsText);
+            Click(view.LightsButton);
+            StringAssert.Contains("Level 1", view.RenderedStatsText);
+            Click(view.CellButton(0));
+            Click(view.CellButton(10));
             Click(view.MergeButton);
             StringAssert.Contains("Level 2", view.RenderedStatsText);
             Click(view.CellButton(1));
@@ -2303,6 +2310,20 @@ namespace Game.Tests.PlayMode
                 Click(view.CellButton(i));
             }
             StringAssert.Contains("All pairs found", view.RenderedStatusText);
+            Assert.IsFalse(view.CellButton(0).interactable);
+            Click(view.LightsButton);
+            StringAssert.Contains("Level 2", view.RenderedStatsText);
+            StringAssert.Contains("Moves: 0", view.RenderedStatsText);
+            Click(view.MemoryButton);
+            StringAssert.Contains("Pairs: 0/8", view.RenderedStatsText);
+            for (int i = 0; i < 16; i++) Assert.AreEqual("?", Card(i));
+            var changed = false;
+            for (int i = 0; i < 16; i++)
+            {
+                Click(view.CellButton(i));
+                changed |= letters[i] != Card(i);
+            }
+            Assert.IsTrue(changed, "Reopening Memory must use the next deal");
             Click(view.MemoryButton);
             Assert.AreEqual(mergeStats, view.RenderedStatsText);
             Assert.AreEqual(alreadyEarned, inv.GetTotal("coins"));

@@ -26,8 +26,8 @@ namespace Game.Features.SampleMenu
             {
                 new SampleEntry(BoardMode.Merge, "Orbit Merge  /  Undo and rewards", "Core/OrbitMergeBoard.cs"),
                 new SampleEntry(BoardMode.Duel, "Line Duel  /  Utility AI", "Features/Duel/DuelUseCase.cs"),
-                new SampleEntry(BoardMode.Memory, "Memory Pairs  /  Seeded deal", "Core/PuzzleRounds.cs"),
-                new SampleEntry(BoardMode.Lights, "Lights Out  /  Toggle a cross", "Core/PuzzleRounds.cs"),
+                new SampleEntry(BoardMode.Memory, "Memory Pairs  /  Seeded deal", "Features/Stages/MemoryUseCase.cs"),
+                new SampleEntry(BoardMode.Lights, "Lights Out  /  Toggle a cross", "Features/Stages/LightsUseCase.cs"),
                 new SampleEntry(BoardMode.Cargo, "Cargo  /  Push, undo and redo", "Core/PuzzleRounds.cs"),
                 new SampleEntry(BoardMode.Prism, "Prism  /  Mirrors and haptics", "Core/PrismRound.cs"),
                 new SampleEntry(BoardMode.Pulse, "Pulse  /  Chain reactions", "Core/PulseRound.cs")

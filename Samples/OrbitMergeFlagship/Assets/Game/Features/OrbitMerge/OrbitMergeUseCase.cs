@@ -456,10 +456,6 @@ namespace Game.Features.OrbitMerge
         private IStageGame _stageGame;
         private readonly Func<IDuelRound> _createDuel;
         private IDuelRound _duel;
-        private MemoryPairs _memory;
-        private SwitchGrid _lights;
-        private int _level = 1;
-        private ulong _deal;
 
         public BoardMode CurrentMode => _mode;
 
@@ -499,8 +495,6 @@ namespace Game.Features.OrbitMerge
             _mode = mode == _mode ? BoardMode.Merge : mode;
             _stageGame = null;
             _duel = null;
-            _memory = null;
-            _lights = null;
             _meteor = null;
             _snake = null;
             _body.Clear();
@@ -584,6 +578,8 @@ namespace Game.Features.OrbitMerge
                     _cargo = new CargoRound(_moves, _stage);
                     PublishState("Tap next to P. Push B onto D. # is a wall.");
                     break;
+                case BoardMode.Memory:
+                case BoardMode.Lights:
                 case BoardMode.Prism:
                 case BoardMode.Pulse:
                     _stageGame ??= _createStage(_mode);
@@ -593,15 +589,6 @@ namespace Game.Features.OrbitMerge
                 case BoardMode.Duel:
                     _duel = _createDuel();
                     PublishState(_duel.Status);
-                    break;
-                case BoardMode.Memory:
-                    _memory = new MemoryPairs(++_deal);
-                    PublishState("Find all eight pairs. Tap another card after a miss.");
-                    break;
-                case BoardMode.Lights:
-                    if (_lights?.Finished == true) _level++;
-                    _lights = new SwitchGrid(_level);
-                    PublishState("Switch off every light. Each tap flips a cross.");
                     break;
             }
         }
@@ -814,15 +801,10 @@ namespace Game.Features.OrbitMerge
                     "Numbers show hits left. Fire in the same lane.";
             else if (_cargo != null && _cargo.Move(index))
                 message = _cargo.Finished ? "Delivered!" : "Push B onto D. Undo to escape a dead end.";
-            else if (_memory != null && _memory.Flip(index))
-                message = _memory.Finished ? "All pairs found!" : "Match two letters.";
-            else if (_lights != null && _lights.Press(index))
-                message = _lights.Finished ? "All lights off!" : "Tap a tile to flip it and its neighbors.";
             else if (_duel != null && _duel.Play(index))
                 message = _duel.Status;
             else return;
-            var won = _stageGame?.Won == true || _beacon.Round?.Won == true || _snake?.Won == true || _meteor?.Won == true || _cargo?.Finished == true || _memory?.Finished == true ||
-                _lights?.Finished == true || _duel?.Won == true;
+            var won = _stageGame?.Won == true || _beacon.Round?.Won == true || _snake?.Won == true || _meteor?.Won == true || _cargo?.Finished == true || _duel?.Won == true;
             if (won && !_winRecorded)
             {
                 _winRecorded = true;
@@ -1111,7 +1093,7 @@ namespace Game.Features.OrbitMerge
             var cellsCopy = new int[OrbitMergeBoard.CellCount];
             for (var i = 0; i < OrbitMergeBoard.CellCount; i++)
                 cellsCopy[i] = _stageGame != null ? _stageGame[i] :
-                    _mode == BoardMode.Rail ? _rail.Cell(i) : _mode == BoardMode.Summit ? _summit.Cell(i) : _mode == BoardMode.Device ? _device.Cell(i) : _mode == BoardMode.Trail ? (_trail?[i] ?? -1) : _forge != null ? (i == 7 ? _forge.Attack : (int)_forge[i - 4]) : _beacon.Round?[i] ?? _snake?[i] ?? _meteor?[i] ?? _cargo?[i] ?? _memory?[i] ?? _lights?[i] ?? _duel?[i] ?? _board.GetCell(i);
+                    _mode == BoardMode.Rail ? _rail.Cell(i) : _mode == BoardMode.Summit ? _summit.Cell(i) : _mode == BoardMode.Device ? _device.Cell(i) : _mode == BoardMode.Trail ? (_trail?[i] ?? -1) : _forge != null ? (i == 7 ? _forge.Attack : (int)_forge[i - 4]) : _beacon.Round?[i] ?? _snake?[i] ?? _meteor?[i] ?? _cargo?[i] ?? _duel?[i] ?? _board.GetCell(i);
 
             var title = _loc != null ? _loc.Get(LocalizationKeys.item_coins) : "Orbit Merge";
             return new OrbitMergeHudState(
@@ -1134,7 +1116,7 @@ namespace Game.Features.OrbitMerge
                 mode: _mode,
                 beaconPaused: _beacon.Paused,
                 stageWon: _stageGame?.Won == true, stageNumber: _stageGame?.Stage ?? 0,
-                finished: _stageGame?.Finished ?? _trail?.Won ?? _forge?.Finished ?? _beacon.Round?.Finished ?? _snake?.Finished ?? _meteor?.Finished ?? _cargo?.Finished ?? _memory?.Finished ?? _lights?.Finished ?? _duel?.Finished ?? false,
+                finished: _stageGame?.Finished ?? _trail?.Won ?? _forge?.Finished ?? _beacon.Round?.Finished ?? _snake?.Finished ?? _meteor?.Finished ?? _cargo?.Finished ?? _duel?.Finished ?? false,
                 roundStats: _stageGame != null ? _stageGame.Stats :
                     _mode == BoardMode.Trail ? (_trail == null ? $"OrbitTrail   Scenes {(_trailStage.Loaded ? 1 : 0)}   {_trailStage.MarkerStats}" :
                         $"Scenes 1   Tiles {_trail.Count}/{_trail.Target}   {_trailStage.MarkerStats}") : _forge != null ? $"Boss {_forge.Stage}/3   HP {_forge.State.Boss}   You {_forge.State.Health}   Energy {_forge.State.Energy}   Block {_forge.State.Shield}" :
@@ -1143,8 +1125,7 @@ namespace Game.Features.OrbitMerge
                     _snake != null ? $"Fruit {_snake.Eaten}/5     Length {_body.Length}     Reused {_body.Reused}" :
                     _meteor != null ? $"Sector {_sector}/4    Cleared {_meteor.Destroyed}/8    Drop in {_meteor.UntilDrop}" :
                     _cargo != null ? $"Dock {_stage}/2     Steps: {_cargo.Steps}     Redo: {(_moves.CanRedo ? "yes" : "no")}" :
-                    _memory != null ? $"Pairs: {_memory.Pairs}/8     Attempts: {_memory.Attempts}" :
-                    _lights != null ? $"Level {_level}     Moves: {_lights.Moves}" : string.Empty);
+                    string.Empty);
         }
 
         public void Dispose()

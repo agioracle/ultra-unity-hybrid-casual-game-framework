@@ -277,6 +277,10 @@ dbdir=$(mktemp -d)
 
 ### 记忆配对和关灯解谜
 
+从 Samples 大厅或棋盘上方进入。接入时先看 [纯核规则](Assets/Game/Core/PuzzleRounds.cs)，再看 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 如何给每个 OrbitMergeUseCase 分配独立的 [MemoryUseCase](Assets/Game/Features/Stages/MemoryUseCase.cs) 和 [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs)。两者都实现 [IStageGame](Assets/Game/Features/Stages/Contracts/StageContracts.cs)。宿主用 StartRound 开局，只对 Tap 返回 true 的操作刷新状态并检查胜利。由宿主记录每局首次胜利，[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 把格值转成标签、颜色和按钮状态。
+
+切换检查可按以下步骤操作。在 Lights Out 过关后直接退出，重进仍在原关。只有 Next Level 才推进关卡。进入第二关后切到 Memory，翻牌再切回，第二关步数应归零。再次打开 Memory 应看到 16 张盖牌，按相同顺序翻开时牌序已更新。局号和关卡只在当前实例内保留。
+
 - 点击 Memory 后，每次翻开两张卡。相同字母保持可见，错配在下次翻牌时盖回。找齐八对后点 New Round 重新洗牌。`Core/PuzzleRounds.cs` 使用 DeterministicRng 和 Fisher–Yates 洗牌，相同种子的牌序一致。
 - 点击 Lights Out 后，每次点击切换该格及上下左右的邻格。第一关依次点击左上角、第三行第三列即可全灭，再点 Next Level。未完成时 Restart 还原当局。关卡由可逆动作生成。
 - 再点当前模式的 Merge 可返回合成，四个练习模式都不会改写合成钱包。触觉效果通过 IHapticsService 转发，强度与节流在平台层处理。
