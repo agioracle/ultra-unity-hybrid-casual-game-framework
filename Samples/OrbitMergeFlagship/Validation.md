@@ -40,6 +40,22 @@
 
 空设备仅在 IDE 临时副本给 HcgfWeChatStorage 键加独立前缀，未动 WASM、分包或原始导出。切换后首次点击 Samples 中心和偏移位置均无响应，Home → 1001 后执行恢复。测试结束已逐字节还原运行脚本、重载、停止 G 并删除临时私钥。原空间重载后仍有 980 金币、200 付费宝石、NoAds True、Consent False。上述过程不计入首次触摸通过。
 
+### 两端模拟广告与双账本
+
+2026-12-26，W 和 T 在上述开发者工具运行同一基线，W 首次点击 Samples 无响应，沿用 Home → 1001 后校准的坐标。两端均从 Samples → Store 进入。E 同版[用例记录](ValidationEvidence/3edecd5e/PlayMode-cases.txt)中 AdLab_Consent_Banner_FrozenRetry_AndReplay 和 Vault_Rollback_Recall_DualSpend_AndExpiry 已通过。下表记录本次 W、T 的界面观察，包含额外的撤权重试和余额耗尽对照。两端使用独立内存钱包和模拟渠道，无真实扣费、归因上报或广告素材。
+
+| 入口与操作 | 预期 | W、T 结果一致 |
+| --- | --- | --- |
+| [Ads](Assets/Game/Bootstrap/AdLab.cs) → Watch → Allow → Banner → Lost | 未授权拒绝，回调超时后不发奖 | consent_required → Banner On、PendingRecovery ad_unconfirmed、Ignored 1，金币和 Events 都为 0 |
+| Deny → Retry → Allow → Retry → Quote | 撤权阻止重试，重新授权后按原报价发放 | Banner Off，consent_required，Ignored 1，余额 0。随后 Frozen 20 Fulfilled，余额 20，Events 1 |
+| Replay → Cancel → Failed → NoFill → Offline，随后 Dup Rev → Replay 两次 | 失败路径无新增奖励，重复收入通知只对应一次奖励 | 首组结束 network_unavailable，余额 20、Events 1、Ignored 4。次组结束 Paid +0，余额 40、Events 3、Ignored 5。Events 统计原始通知，未验证归因渠道去重 |
+| Banner → NoAds → Banner → Deny → Back to Merge | 免广告阻止横幅，实验不改变主游戏 | Banner blocked。主钱包 W 980 金币和 200 模拟宝石，T 480 和 100，均与进入前相同，Consent False |
+| [Economy](Assets/Game/Bootstrap/VaultLab.cs) → Reset → −90s → Free only → Reload → +60s → +30s → Sync，随后 +60s → Sync → Reload → Audit | 回拨不提前恢复，实际经过一分钟才补 1 | 300 秒 Recovered 0，Free 1 Paid 2 Seq 3。360 秒 Free 2 Paid 2 Seq 4，流水 offline_regen Free 1 Paid 0 |
+| Reset → +300s → Recall → Reload → Sync，再两轮 +30s → Sync 后 Gift 4 | 满额时间不积攒，赠送不超限 | 600 秒 Recovered 0，Free 3 Paid 0。660 秒 Free 5 Paid 0，Overflow 3 |
+| Reset → Free 1st → Free only，再 Free 1st → Reload → Audit | 仅免费不足拒绝，优先免费可扣两类本地燃料 | No charge，Free 1 Paid 2 Seq 2。随后 Free 0 Paid 1 Seq 3，流水 −1、−1 |
+| 接上行 Key 两次 → +30s → Prune → +30s → Reload → Prune | 同编号只过期一次 | 360 秒 Expired keys 1，Keys 0 Seq 6 |
+| Reset → Paid 1st → Audit。再 Reset → Paid only → Reload → Audit → Paid only → Paid 1st → Reload → Audit | 付费余额耗尽后，只有优先策略能改扣免费 | 两种首次流水均为 0、−2。第二次仅付费 No charge，Free 3 Paid 0 Seq 2。改用优先策略后 Free 1 Paid 0 Seq 3，流水 −2、0 |
+
 ## 基线 fa0df684
 
 2026-12-26，源码节点 d74e9ba。隔离目录从 82a7b64 加入本次关卡拆分、测试及脚本。910 项输入中 909 项与提交逐字节相同，分析器由源码重建。三端清单 compare 通过，见 [Editor](ValidationEvidence/fa0df684/Editor.json)、[微信](ValidationEvidence/fa0df684/WeChat.json)、[抖音](ValidationEvidence/fa0df684/Douyin.json)。保留各平台的导出差异。以下为开发者工具操作记录，真机另验。

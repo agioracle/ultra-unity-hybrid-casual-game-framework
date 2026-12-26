@@ -381,7 +381,7 @@ dbdir=$(mktemp -d)
 
 ### Vault 双账本与离线恢复
 
-进入 Live Ops，点顶栏 Vault（合成页同一位置为 Queue）。Reset 建立独立内存档，显示模拟时间 300 秒、免费燃料 3、付费燃料 2。上限 5，每 60 秒恢复 1 点免费燃料。时间按钮只改变演示时间，Sync 计算恢复，Reload 从内存档读取余额与恢复起点，Audit 查看最后一笔流水。返回合成盘后再次进入保留状态，重启样本后清空。
+点击 **Samples → Store → Economy**，或进入 Live Ops，点顶栏 Vault。Reset 建立独立内存档，显示模拟时间 300 秒、免费燃料 3、付费燃料 2。上限 5，每 60 秒恢复 1 点免费燃料。时间按钮只改变演示时间，Sync 计算恢复，Reload 从内存档读取余额与恢复起点，Audit 查看最后一笔流水。返回合成盘后再次进入保留状态，重启样本后清空。
 
 | 操作顺序 | 应看到的结果 |
 | --- | --- |
@@ -391,6 +391,7 @@ dbdir=$(mktemp -d)
 | 接上行 → +30s → Sync → +30s → Sync → Gift 4 | 两次分别恢复 0 和 1，礼物只入账 1，溢出 3 |
 | Reset → Free 1st → Free only → Free 1st | 每次消耗 2。第二次免费余额不足，拒绝且 Seq 不变。第三次可混用本地两类燃料，剩免费 0、付费 1 |
 | Reset → Paid 1st → Audit，另试 Reset → Paid only | 两种方式均先消耗模拟付费燃料 2，剩免费 3 |
+| Reset → Paid only → Paid only → Paid 1st → Reload → Audit | 第一次耗尽付费燃料。第二次拒绝，仍为 Free 3、Paid 0、Seq 2。改用优先付费后可扣免费燃料，剩 Free 1、Paid 0、Seq 3。流水为 Free −2、Paid 0 |
 | Key → Key → +30s → Prune → +30s → Reload → Prune | 同一编号只能添加一次。30 秒保留，60 秒到期移除 |
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 装配隔离存储，[VaultLab](Assets/Game/Bootstrap/VaultLab.cs) 展示 DualLedgerInventoryModel 的批次操作和提交结果，[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 通过 UI 射线点击复测。这里的 Paid 和 Recall 都是本地演示。涉及真实付费资产时，按[商业履约说明](../../Docs/modules/monetization-sdk.md) 接入服务端确认与幂等补偿。
@@ -527,7 +528,9 @@ Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 G
 | Reset → Allow → Lost → 立即 Reset | 在 Waiting 提示消失前重置。等一秒，仍显示 Private wallet，金币、Events 均为 0，Quote 查不到旧报价 |
 | Allow → Lost → 立即 Back to Merge | 等一秒，主游戏余额和授权不变，控制台没有存档归属异常。退出时立即解绑界面，等旧请求写完自己的报价状态后再释放其内存账户 |
 
-[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 只在开发模拟提供者可用时创建实验服务。[AdLab](Assets/Game/Bootstrap/AdLab.cs) 展示如何读取冻结报价、复用操作 ID、区分收入通知与发奖。Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcgf.framework/Modules/Platform/AdCallback.cs)，将超时缩至 350 毫秒。每次模拟播放结束或超时后，实验页再注入一次成功回调。Ignored 表示被拒绝的迟到或重复回调数。Dup Rev 与 Replay 分别演示重复收入通知和相同操作重放。实际渠道是否发送多次关闭回调仍需真机验证。
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 只在开发模拟提供者可用时创建实验服务。[AdLab](Assets/Game/Bootstrap/AdLab.cs) 展示如何读取冻结报价、复用操作 ID、区分收入通知与发奖。可单独执行 Reset → Allow → Banner → Lost，等待 ad_unconfirmed 后点 Deny → Retry。应返回 consent_required，横幅关闭，钱包与 Events 仍为 0。再点 Allow → Retry → Quote，检查 Frozen 20 Fulfilled，Events 为 1。重试前重新检查授权，保留原报价。
+
+Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcgf.framework/Modules/Platform/AdCallback.cs)，将超时缩至 350 毫秒。每次模拟播放结束或超时后，实验页再注入一次成功回调。Ignored 表示被拒绝的迟到或重复回调数。Dup Rev 与 Replay 分别演示重复收入通知和相同操作重放。实际渠道是否发送多次关闭回调仍需真机验证。
 
 #### 用本机 Go 服务校时
 
