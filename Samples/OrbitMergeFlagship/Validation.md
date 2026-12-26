@@ -6,7 +6,7 @@
 
 ## 原生收据确认回归
 
-2026-12-26，修复提交 `a04e36d`。默认 Editor 输入为 `aa53ee33`，相对 [fd11fbb1 的 914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)仅变更 NativePlatformAdapters.cs 和门禁重建的分析器 DLL。可选实验 `0c409301` 在默认输入上仅改组合根和程序集引用。[差异哈希](ValidationEvidence/aa53ee33/inputs.json)按顺序覆盖原 files 同名键后重新计算 SHA-256，两次均与记录相符。小游戏本轮未重导，W/T 实测仍见 [fd11fbb1](#基线-fd11fbb1)。本次未接入真实商店、签名或原生平台登录。
+2026-12-26，修复提交 `a04e36d`。默认 Editor 输入为 `aa53ee33`，相对 [fd11fbb1 的 914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)仅变更 NativePlatformAdapters.cs 和门禁重建的分析器 DLL。可选实验 `0c409301` 在默认输入上仅改组合根和程序集引用。[差异哈希](ValidationEvidence/aa53ee33/inputs.json)按顺序覆盖原 files 同名键后重新计算 SHA-256，两次均与记录相符。小游戏默认装配另见[运营与奖励对照](#aa53ee33-运营与奖励对照)。本次未接入真实商店、签名或原生平台登录。
 
 | 环境 | 验收步骤与标准 | 实测 |
 | --- | --- | --- |
@@ -15,6 +15,18 @@
 | E+G [默认装配](ValidationEvidence/aa53ee33/normal.txt) | 回归默认 TestStore、服务端验单、丢确认、跨进程补发 | 主工程 11+2、独立样本 46 项通过。两种装配跨进程均只记 1 笔、7 颗宝石。[默认](ValidationEvidence/aa53ee33/Editor.json)和[可选](ValidationEvidence/aa53ee33/NativeLab.json)分别保留 Unity 导入差异及依赖锁 |
 
 核对物理路径、锁和进程后，仅清理实验副本克隆的 PackageCache。清理前后可用空间 21,668,820 → 21,671,904 KiB，增加 3,084 KiB。默认副本仍保留。
+
+### aa53ee33 运营与奖励对照
+
+补测日期为 2026-12-26。[微信](ValidationEvidence/aa53ee33/WeChat.json)和[抖音](ValidationEvidence/aa53ee33/Douyin.json)均从默认装配导出，三端输入及 UPM 锁一致。开发者工具前后分别核对[微信 65 个文件](ValidationEvidence/aa53ee33/WeChat-runtime.json)和[抖音 12 个文件](ValidationEvidence/aa53ee33/Douyin-runtime.json)，测试 AppID 匹配。T 保持域名校验开启。下表使用本机存档、[本地奖励](Assets/Game/Bootstrap/LiveOpsBindings.cs)和模拟活动时间，不调用渠道或 G。
+
+| 入口及操作 | 预期与实测 |
+| --- | --- |
+| T Compile → Live Ops，W 完整重载 → Live Ops | 两端均首点进入。T 控制台见数据 f426cd6307827495，初始 700 金币。W 见 Platform ready、Loaded，初始 1220 金币，仍有 GL_INVALID_ENUM。未用模拟 Home，未证明 W 普通编译首触已修复 |
+| Early → Prize → Grace → Prize → End → Prize → Open | T 首次 event_closed，宽限期发 40 至 740，结束后重领提示 Prize already claimed。W 旧档宽限期提示已领，仍为 1220 |
+| Daily、Quest、Pass、Gift 各连点两次，VIP → Stats，再点前四项和 Prize、Stats | W 最终 1255，签到 2、当日礼包 1。T 最终 805，签到 1、当日礼包 1。再次领取两端余额、次数不变。只记录累计结果，旧档领取状态不同，不推断各项都首次发奖 |
+
+两次导出都有 54998 端口占用提示，调试代理未验。核实临时工程来源、进程、锁与文件指纹后，仅清理这两份导出副本的 Library。W 可用 KiB 14,163,632 → 16,570,328，T 16,525,648 → 19,091,340，合计增加约 4.74 GiB。保留导出及验证材料。
 
 ## 基线 fd11fbb1
 
