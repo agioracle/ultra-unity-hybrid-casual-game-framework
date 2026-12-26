@@ -333,7 +333,7 @@ dbdir=$(mktemp -d)
 
 ### Sound Lab 资源租约与音频
 
-选择 Live Ops，点击原 Cloud Sync CAS 位置的 Sound Lab。首次测试前按 Drop 清空音频，使用较低的设备音量。只有点 Loop 或 Pop 才请求播放。Back to Merge 保留音乐，可回到面板按 Stop 或 Drop 停止。
+从 **Samples → Systems → Audio** 进入，或选择 Live Ops，点击原 Cloud Sync CAS 位置的 Sound Lab。首次测试前按 Drop 清空音频，使用较低的设备音量。只有点 Loop 或 Pop 才请求播放。Back to Merge 保留音乐，可回到面板按 Stop 或 Drop 停止。
 
 | 操作 | 观察内容 |
 | --- | --- |
@@ -344,6 +344,8 @@ dbdir=$(mktemp -d)
 | M Vol、S Vol、Music、SFX | 两路音量分别在 100%、50%、25% 之间循环，两路静音独立。重启后检查开关，再打开检查音量。音量偏好保存在 Prefs，重启不自动播放 |
 
 [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) 给框架的 LocalAssetService 注册两段短素材和探针。[SoundPanel](Assets/Game/Features/OrbitMerge/SoundPanel.cs) 通过 IAssetService 和 IAudioService 操作。Cache 和 Refs 分别为本地服务全局缓存条目数、活跃租约总数，均不代表物理内存。两段素材由 Sound 原创生成，转换为 24 kHz 单声道 WAV，位于 [Resources](Assets/Game/Resources/)。
+
+排查首次播放漏音时，先 Drop → Hold。这里会加载 Pop，但不会播放。Free → Trim 后单点 Loop，监听至少 10 秒，检查 8 秒后是否重新开始。再 Drop → Cancel → Pop → Status → Pop，分别核对缓存为空和命中缓存时的两次输出。抖音开发工具可能在第一次读取 Pop 长度时打印未加载提示。请同时检查实际声音和引用计数，保留原始提示。参见[调用顺序与两端复验](Validation.md#音频首次加载与循环播放)。
 
 ### Trail 一笔走遍附加场景
 

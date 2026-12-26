@@ -23,6 +23,44 @@
 
 独立复跑使用 0d058be 的 git archive。verify_all.sh 通过 202 项 .NET、BaselineGate、CLI 和 Go -race。run_unity_tests.sh all 退出码 0，主工程 11/11、2/2，样本 XML 中 43 个用例名称与结果逐个匹配上方 PlayMode 清单。GrantStart、GrantResume、GrantDone 各 1/1，操作数、宝石、会话为 1/7/1 → 1/7/2 → 1/7/2。复跑没有重新导出小游戏。单独提交的只读工具 1c079ea 与基线脚本合计 9/9 Node 测试通过，覆盖额外脚本、分包替换、私有配置覆盖和软链接。
 
+### 音频首次加载与循环播放
+
+2026-12-26，基线 3edecd5e。Samples → Systems → Audio，参见[操作步骤](README.md#sound-lab-资源租约与音频)、[资源加载](Assets/Game/Bootstrap/SoundBindings.cs)、[租约和取消](Assets/Game/Features/OrbitMerge/SoundPanel.cs)。W 沿用已恢复的输入，T 在还原播放器并自动重载后由主界面首次点击进入。两端均采集系统输出，未改系统音量。原包复测后再次运行 orbit-runtime.cjs，结果与两份运行清单一致。
+
+| 原包步骤 | 预期 | W、T 实际结果 |
+| --- | --- | --- |
+| Drop → Cancel → Pop → Status → Pop → Status | 取消不占资源，首次和缓存命中各出声一次 | Cancelled before load，Cache 0、Refs 0。W 游戏音量 50%，4.54 秒录音有两次短音效。T 音量 100%，2.44 秒也有两次，控制台仍报两条长度提示。均为 1/1、No manual lease |
+| Hold → Low Mem → Status，再 Free → Low Mem → Fail | 低内存时保留手动引用，注入失败不留缓存 | 两端先显示 Holding a manual Pop lease，1/1，随后 Injected load failure，0/0。仅模拟低内存 |
+| Retry → Trim → Retry | 重试可加载，未持有时可移除并重建 | Trim 后 Unused assets evicted，0/0。再 Retry 后 Probe ready，1/0 |
+| Loop → Status → Drop，再从空缓存单独播放超过 8 秒并 Drop | 能听到音轨，释放后归零，跨过素材末尾可重复播放 | 短测停止后均为 0/0。长测 W 10.92 秒、T 10.02 秒，均听到开头再次播放。源 WAV 24 kHz 单声道、192000 帧。未量化循环接缝或真机延迟 |
+
+**抖音诊断副本**。先在原包 Drop → Hold，单独加载 Pop 就新增两条 `Trying to get length of sound which is not loaded.`。重复 Hold 没有新增。Free → Trim → Loop 没有新增。随后只在临时 IDE 副本的播放器导入表记录 UnitySoundAdapter 音频调用返回值。相同操作的连续相同记录会折叠，不能用于统计调用次数。未改 SDK、WASM、数据包或原始导出。下面摘录控制台顺序。
+
+```text
+Hold
+[OrbitAudio] Load clip -> 1
+Trying to get length of sound which is not loaded.
+Trying to get length of sound which is not loaded.
+[OrbitAudio] GetLength 1 -> 0
+[OrbitAudio] GetLoadState 1 -> 1
+[OrbitAudio] GetLoadState 1 -> 0
+Warm
+[OrbitAudio] Load clip -> 2
+[OrbitAudio] GetLength 2 -> 0
+[OrbitAudio] GetLoadState 2 -> 0
+Pop
+[OrbitAudio] GetLength 1 -> 22463.4375
+[OrbitAudio] Play 1 -> undefined
+Loop
+[OrbitAudio] GetLength 2 -> 0
+[OrbitAudio] Play 2 -> undefined
+Drop
+[OrbitAudio] ReleaseInstance 1 -> undefined
+[OrbitAudio] ReleaseInstance 2 -> undefined
+```
+
+释放后直接点 Pop，实例 4 再次出现两条提示、长度 0、状态 1 → 0、长度 22463.4375、Play。可定位到冷加载短音效时的首次长度查询，发生在第一次播放之前。Loop 长度返回 0 仍能播放。保持按加载状态等待的现有策略，不以长度大于零作为播放条件。尚未确认插件内部原因，需在真机和后续 SDK 版本复查，不能把告警记为已消除。
+
 ### 微信宿主队列修复回归
 
 对照[修复前证据](#音频资源与本地事件)。开发者工具 2.01.2510280，库 3.18.1。检查测试 AppID、运行文件和构建副本后 Reload This Project。Platform ready、Loaded 后直接点击 Samples 中心仍无响应，偏移位置也无响应。以下操作在 Home → 1001 恢复并校准后完成。GL_INVALID_ENUM、worker 提示和 ReportGameStart 提示仍出现。
@@ -1287,9 +1325,9 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.ads.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IAdMediationProvider | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [开发包接入](README.md#平台广告开发包) | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) | 未验真实广告位 | T 未选用，缺测试广告位 |
 | [`hcgf.ads.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IAdMediationProvider | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [开发包接入](README.md#平台广告开发包) | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) | 未验真实广告位 | W 未选用，缺测试广告位 |
 | [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | [模拟](#events-埋点、归因与追踪) | W/T 本地脱敏与撤权，W 空帧写入异常 | E EventLab，W/T [脱敏、清队列与撤权](#微信宿主队列修复回归)，本地观察器 |
-| [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | [历史](#trail-预制体与资源回归) | E 本地 Slide，W/T 低内存模拟与卸载 | E Assets 并发取消与释放，W/T 待验 |
+| [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | [历史](#trail-预制体与资源回归) | E 本地 Slide，W/T 低内存模拟与卸载 | E Assets 并发取消与释放，W/T [音频租约与回收](#音频首次加载与循环播放) |
 | [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [E历史](#yooasset-版-trail) | 未选用 | 未单独验证 |
-| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | [历史](#sound-lab-解码回归) | W/T 实测 Pop 与释放，T 仍有长度提示 | 待单独复验 |
+| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | [历史](#sound-lab-解码回归) | W/T 实测 Pop 与释放，T 仍有长度提示 | W/T [首次播放和循环](#音频首次加载与循环播放)，T 长度提示仍在 |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) | E+G 失败重试与冻结 | E ConfigLab 冻结和回滚，E+G 失败重试 |
 | [`hcgf.debug`](../../Packages/com.hcgf.framework/Modules/Debug/DebugCommandRegistry.cs) | 模块 | Live Ops → Debug Lab。非开发装配见 PlatformStudio.Tests，实际发布包待验 | [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) | [历史](#debug-lab-模块就绪与授权) | E 检查 13 个模块 | E DebugLab 注册与校时 |
 | [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | [历史](#vault-双账本与离线恢复) | W/T 远征结算净增 100 | E Vault，W/T [双账本与恢复](#两端模拟广告与双账本) |
