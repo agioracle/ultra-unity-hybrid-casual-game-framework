@@ -97,7 +97,7 @@ namespace Game.Features.OrbitMerge
             "Back", "Clear", "Fight", "Stop"
         };
         private static readonly string[] Slots = { "-", "Charge", "Cut", "Shield", "Fire" };
-        private bool _saveLab, _sessionLab, _summitLab;
+        private bool _saveLab, _sessionLab, _summitLab, _devicePanel;
         private static readonly string[] RailActions = { "Ship", "Switch", "Fault", "Retry" };
         private static readonly string[] RailTiles = { ".", "A", "B", "C", "D" };
         private static readonly Color[] RailColors = { Color.gray, Color.cyan, Color.yellow, Color.green, new Color(1f,.55f,.48f) };
@@ -221,7 +221,7 @@ namespace Game.Features.OrbitMerge
                 if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Vault);
                 else if (_showDebugEntries) ModeClicked?.Invoke(BoardMode.Summit);
                 else if (_sessionLab || _saveLab) ModeClicked?.Invoke(BoardMode.Rail);
-                else if (_showEventActions || _configEntries) CellClicked?.Invoke(16);
+                else if (_showEventActions || _configEntries || _devicePanel) CellClicked?.Invoke(16);
                 else PreferenceClicked?.Invoke(PreferenceAction.QueueEvent);
             });
             _flushLabel = _flushButton.GetComponentInChildren<TMP_Text>();
@@ -415,8 +415,9 @@ namespace Game.Features.OrbitMerge
             _trailActive = trail && state.CanUndo;
             _flushLabel.text = saveLab ? "Race" : config ? "BFF 503" : eventLab ? "Revenue" : debugLab ? "Events" : live ? "Trail" : "Flush";
             var vault = state.Mode == BoardMode.Vault;
-            _queueLabel.text = config ? "Fetch" : _sessionLab || saveLab ? "Rail Yard" : eventLab ? "Trace" : debugLab ? "Summit" : live ? "Vault" : "Queue";
-            var device = state.Mode == BoardMode.Device;
+            _devicePanel = state.Mode == BoardMode.Device;
+            _queueLabel.text = _devicePanel ? "Open Bar" : config ? "Fetch" : _sessionLab || saveLab ? "Rail Yard" : eventLab ? "Trace" : debugLab ? "Summit" : live ? "Vault" : "Queue";
+            var device = _devicePanel;
             if (live || saveLab || debugLab)
             {
                 _inboxLabel.text = live ? "Device" : debugLab ? "Boot" : "Pulse";

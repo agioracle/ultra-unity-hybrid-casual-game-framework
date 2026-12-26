@@ -77,6 +77,7 @@ go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Li
 打开 Live Ops，点底部原 Inbox 位置的 Device。下方两排按 1 到 8 依次点击，点错重置，成功显示 Win。点 Merge 返回原棋盘。此挑战不发奖、不写入合成进度。
 
 - Area 显示平台返回的安全区原点和尺寸。Sidebar 查询是否确认侧边栏进入，未确认不代表平台不支持。30 FPS 和 60 FPS 只设置目标值，本次运行中有效。
+- 抖音普通启动先点 Sidebar，预期 unconfirmed。点顶部 Open Bar 先检查宿主支持，再尝试跳转，6 秒内没有回调则显示超时。跳转本身不改变来源。用测试账号从抖音侧边栏卡片回到游戏后再点 Sidebar，预期 confirmed。普通切后台再回来应恢复 unconfirmed。未接入时显示 unavailable。按钮不发奖，来源查询结果不能用于服务端验奖。
 - 录屏不可用时显示 Rec N/A。抖音允许录屏时，点 Record 主动申请最多 30 秒的静音游戏录制，再体验数字挑战。点 Stop 后用 Status 刷新，只有 Ready 表示收到了非空片段路径。若 SDK 没有返回停止回调，10 秒后再点 Status 应显示 Failed (-4)。Discard 或退出会放弃该路径，不保证删除平台文件。示例不会分享视频。
 - [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入三个平台契约。[面板](Assets/Game/Features/OrbitMerge/DevicePanel.cs)只调用契约。[录屏适配器](../../Packages/com.hcgf.adapter.douyin/Runtime/DouyinMiniGameAdapters.cs)按会话隔离回调。
 

@@ -53,9 +53,40 @@ namespace Game.Features.OrbitMerge
             _next = 1;
         }
 
+        private async UniTask<string> SidebarAsync(bool navigate, CancellationToken ct)
+        {
+            if (!_sidebar.IsSupported) return "Sidebar unavailable.";
+            using var query = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _query = query;
+            using var timer = query.CancelAfterSlim(TimeSpan.FromSeconds(6));
+            try
+            {
+                string message;
+                if (navigate)
+                {
+                    var result = await _sidebar.NavigateToSidebarAsync(query.Token);
+                    message = result.Succeeded ? "Opened. Return and tap Sidebar." : "Sidebar could not open.";
+                }
+                else
+                {
+                    bool entered = await _sidebar.CheckEnteredFromSidebarAsync(query.Token);
+                    message = entered ? "Sidebar entry confirmed." : "Sidebar entry unconfirmed.";
+                }
+                if (query != _query || ct.IsCancellationRequested) return null;
+                if (!query.IsCancellationRequested) return message;
+            }
+            catch (OperationCanceledException) when (query.IsCancellationRequested)
+            {
+                if (query != _query || ct.IsCancellationRequested) return null;
+            }
+            finally { if (_query == query) _query = null; }
+            return "Sidebar request timed out.";
+        }
+
         public async UniTask<string> TapAsync(int index, CancellationToken ct)
         {
             CancelQuery();
+            if (index == 16) return await SidebarAsync(true, ct);
             if (Cell(index) == 0) return null;
             if (index >= 8)
             {
@@ -67,22 +98,7 @@ namespace Game.Features.OrbitMerge
                 case 0:
                     var r = _platform.GetSafeArea();
                     return $"Area {r.X:0},{r.Y:0}   {r.Width:0} x {r.Height:0}";
-                case 1:
-                    if (!_sidebar.IsSupported) return "Sidebar unavailable.";
-                    using (var query = CancellationTokenSource.CreateLinkedTokenSource(ct))
-                    {
-                        _query = query;
-                        using var timer = query.CancelAfterSlim(TimeSpan.FromSeconds(6));
-                        try
-                        {
-                            bool entered = await _sidebar.CheckEnteredFromSidebarAsync(query.Token);
-                            if (query != _query) return null;
-                            if (!query.IsCancellationRequested) return entered ? "Sidebar entry confirmed." : "Sidebar entry unconfirmed.";
-                        }
-                        catch (OperationCanceledException) { if (query != _query) return null; }
-                        finally { if (_query == query) _query = null; }
-                        return ct.IsCancellationRequested ? null : "Sidebar query cancelled or timed out.";
-                    }
+                case 1: return await SidebarAsync(false, ct);
                 case 2:
                 case 3:
                     int fps = index == 2 ? 30 : 60;

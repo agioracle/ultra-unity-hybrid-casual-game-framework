@@ -1902,6 +1902,8 @@ namespace Game.Tests.PlayMode
             StringAssert.Contains("Sidebar unavailable", view.RenderedStatusText);
             Click(view.CellButton(0));
             StringAssert.Contains("Area ", view.RenderedStatusText);
+            Click(view.QueueButton);
+            StringAssert.Contains("Sidebar unavailable", view.RenderedStatusText);
             Click(view.CellButton(8));
             StringAssert.Contains("Wrong order", view.RenderedStatusText);
             foreach (int index in new[] { 9, 14, 11, 8, 13, 10, 15, 12 }) Click(view.CellButton(index));
