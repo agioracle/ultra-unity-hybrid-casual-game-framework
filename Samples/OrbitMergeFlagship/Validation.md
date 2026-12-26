@@ -4,6 +4,18 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 原生收据确认回归
+
+2026-12-26，修复提交 `a04e36d`。默认 Editor 输入为 `aa53ee33`，相对 [fd11fbb1 的 914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)仅变更 NativePlatformAdapters.cs 和门禁重建的分析器 DLL。可选实验 `0c409301` 在默认输入上仅改组合根和程序集引用。[差异哈希](ValidationEvidence/aa53ee33/inputs.json)按顺序覆盖原 files 同名键后重新计算 SHA-256，两次均与记录相符。小游戏本轮未重导，W/T 实测仍见 [fd11fbb1](#基线-fd11fbb1)。本次未接入真实商店、签名或原生平台登录。
+
+| 环境 | 验收步骤与标准 | 实测 |
+| --- | --- | --- |
+| .NET [适配器用例](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs) | 只提供购买委托，新购应禁用，直接调用也不得扣款。补齐委托后使确认失败，再只保留确认委托恢复原交易 | [修复前](ValidationEvidence/aa53ee33/before.txt)缺少确认委托仍返回成功。[修复后](ValidationEvidence/aa53ee33/gates.txt)一次结账、两次确认，缺委托时零次结账。209 项 .NET、18 项 Go 含竞态检查通过。首次全量门禁因隔离目录缺少 runtimeconfig 中断，移开中间产物后重跑通过 |
+| E+G [原生通道实验](README.md#原生商店确认实验) | 在独立副本应用补丁，Live Ops → Debug Lab → Order Lab。Catalog、Bundle、Replay、Alias、错单、取消、DropAck、Reload、Recover 两次。丢确认只能重试确认 | [实验结果](ValidationEvidence/aa53ee33/variant.txt) 46 项通过。ReceiptBinding_AndLostAck 从 2000/50、Pending 0、Ack 1 到 2000/550、Pending 1、Ack 2，重读为 Fulfilled。恢复两次后又建两笔推送待单，此时 2000/550、Pending 2、Ack 3。真实本机 HTTP，模拟商店。移除确认委托的负向对照仅在 .NET 执行 |
+| E+G [默认装配](ValidationEvidence/aa53ee33/normal.txt) | 回归默认 TestStore、服务端验单、丢确认、跨进程补发 | 主工程 11+2、独立样本 46 项通过。两种装配跨进程均只记 1 笔、7 颗宝石。[默认](ValidationEvidence/aa53ee33/Editor.json)和[可选](ValidationEvidence/aa53ee33/NativeLab.json)分别保留 Unity 导入差异及依赖锁 |
+
+核对物理路径、锁和进程后，仅清理实验副本克隆的 PackageCache。清理前后可用空间 21,668,820 → 21,671,904 KiB，增加 3,084 KiB。默认副本仍保留。
+
 ## 基线 fd11fbb1
 
 2026-12-26，修复提交 `10e32b5`。与 [dc50e133](#基线-dc50e133) 相比，[914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)中仅两个池实现、PlayMode 测试和门禁重建的分析器 DLL 变化。除 DLL 外均与 Git 提交相同。重点复验 Snake 数据池和 Trail 预制体池。以下区分同版实测、前版沿用和未验证项。
@@ -1770,7 +1782,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [机会编排](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | Summit → 选择补给后改选，余额不足时重试 | E Summit 验证互斥与预算，商店结算为模拟。未证明平台购买闭环 |
 | [双账本](Assets/Game/Bootstrap/VaultLab.cs) | Vault 双路径见文首，另试 Paid only 超余额、Gift 4 溢出、Key 重复和 Prune | E Vault，W/T 复验扣回后重载。N Regen_Clawback。真实付费余额必须经远端权威接口 |
 | [录制、侧边栏、登录与分享](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Record、Stop、Status、Discard、Sidebar，检查不支持时返回和退出清理 | E Device 为不支持路径。T 录制与侧边栏本轮未验。缺真实登录、分享与真机文件复验 |
-| [原生渠道](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) | Samples 未装配 Android/iOS 商店和平台委托。注入前查登录、分享、商品元数据、购买就绪状态，再接测试商店 | 无委托应返回 NotReady 或 NotInstalled。N Adapters_Native 只覆盖协议与能力。需原生构建、签名、授权账号、渠道 SDK 与回执验证 |
+| [原生渠道](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) | [可选实验](#原生收据确认回归)使用模拟商店委托，默认未装配 Android/iOS 商店和平台委托。注入前查登录、分享、商品元数据、购买就绪状态，再接测试商店 | 无委托应返回 NotReady 或 NotInstalled。N Adapters_Native 只覆盖协议与能力。需原生构建、签名、授权账号、渠道 SDK 与回执验证 |
 | [HTTP 与会话](SourceIndex.md#network) | [本机 Go 联调](README.md#本机-go-联调)，检查 /healthz、/v1/time、/v1/auth/session 和 /v1/dev/meteor。切号再请求，禁用开发接口后重试 | E+G LocalGoBff_Session、ConfigLab，W+G 回环测试，T 域名受阻。N Network_SameOrigin、TestDevMeteorConfig。G 另验健康检查和缺验证器拒绝，未验生产身份和公网配置 |
 | [云存档](SourceIndex.md#cloudsave) | [Race](Assets/Game/Bootstrap/CloudRace.cs) 经 /v1/save 读写，旧版本提交后合并再读。Save Lab → Cloud Move 经 /v1/account/migrate-guest 重放 | E+G 冲突及隔离通过，W+G 同档与冲突合并通过。N TestGuestMigration、TestCloudSaveCAS。当前未逐项复测迁移、PUT/POST 等价性和所有权威模式 |
 | [预下单与验单](Assets/Game/Bootstrap/OrderLab.cs) | Order Lab → Catalog、Bundle。GET /v1/monetization/catalog，/v1/iap 下 precreate、verify-receipt、webhook/push、orders/:orderId、refund。试错单回执、丢确认、退款重放 | E+G OrderLab 与隔离脚本确认推送和退款，N TestReceiptBound、TestRefund。未接商店签名、真实支付回调或预下单渠道 |
@@ -1851,7 +1863,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | 生产身份验证器、订单验签实现和激励凭据验证端 | 关闭开发身份，分别提交有效、过期、跨账号和重复的测试凭据，核对服务端会话、订单与奖励流水 | 缺验证器时拒绝。有效凭据只作用于对应用户一次，重放不增发。当前拒绝路径不证明有效凭据可用 |
 | 统计和归因 SDK、测试应用与可查询的后台 | 清除授权后启动，先拒绝再授权，断网产生事件后恢复，再撤回同意 | 对照后台事件及设备网络记录。授权前零初始化零上报，恢复后脱敏且不重复，撤回后停止 |
 | 资源 CDN、版本清单与可回退内容 | Trail 首装下载、缓存命中、缺包和坏包、切回可用版本，在两平台冷启动复查 | 错包不得进入场景，恢复后可重新进入，核对下载量及存储预算。本机回环不能证明 CDN 与平台缓存行为 |
-| Android/iOS 签名工程、平台委托与 Google/Apple 测试商店 | 先移除委托核对不可用状态，再注入真实桥，查询商品、取消、购买、恢复、退款 | 无委托不得宣告就绪。商店、服务端和本地权益一致。当前 Samples 未接入原生委托 |
+| Android/iOS 签名工程、平台委托与 Google/Apple 测试商店 | 先移除委托核对不可用状态，再注入真实桥，查询商品、取消、购买、恢复、退款 | 无委托不得宣告就绪。商店、服务端和本地权益一致。仅[可选实验](#原生收据确认回归)接入模拟商店委托，未验真实 SDK |
 | W/T 测试广告位与授权 | 拒绝同意 → Watch Rewarded Ad，再授权并分别中断、看完、重复回调，最后 Show Interstitial | 拒绝时零 SDK 初始化与上报，中断不发奖，完整播放仅一份奖励，免广告用户不弹插屏。须核对平台日志与账本 |
 | W/T 测试商品、支付沙箱、服务端凭证和回调地址 | Buy No-Ads Pack，依次覆盖取消、待确认、重启补单、重复通知、退款 | 取消零发奖，平台验签后仅一次到账，退款后权益与钱包一致。开发收据不能证明防重放或真实退款 |
 | 平台登录凭据、受信域名、两个测试账号 | 接入平台 LoginAsync 换取服务端会话，A 上传后切 B，清空隔离测试目录再登录 A 恢复 | B 不能读写 A 的档，过期写入拒绝，A 的棋盘与版本匹配。现有 [Sessions](#sessions-切号与延迟写入) 和 [云档](#合成棋盘云端恢复) 仅作分段证据 |

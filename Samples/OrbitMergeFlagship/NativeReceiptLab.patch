@@ -1,0 +1,39 @@
+--- a/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Game.Bootstrap.asmdef
++++ b/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Game.Bootstrap.asmdef
+@@ -11,4 +11,5 @@
+     "HCGF.UI",
+     "HCGF.Platform",
++    "HCGF.Adapter.Native",
+     "HCGF.Network",
+     "HCGF.Audio",
+--- a/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs
++++ b/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs
+@@ -236,5 +236,20 @@
+             var catalog = new ProductCatalog(requireRegisteredProducts: true, storeId: "apple");
+             catalog.AddSource(new BffProductCatalogSource(http));
+-            var channel = new OrderLab.TestStore();
++            var store = new OrderLab.TestStore();
++            var channel = new HCGF.Adapter.Native.NativeReceiptPullPurchaseChannel(
++                storeId: "apple",
++                storeBridge: (sku, order, ct) =>
++                {
++                    string id = null;
++                    foreach (var item in catalog.AllProducts)
++                    {
++                        if (item.ResolveStoreSku("apple") != sku) continue;
++                        if (id != null) throw new InvalidOperationException("Duplicate lab SKU");
++                        id = item.ProductId;
++                    }
++                    if (id == null) throw new InvalidOperationException("Unknown lab SKU");
++                    return store.ExecuteStoreCheckoutAsync(id, sku, order, ct);
++                },
++                ackBridge: store.AcknowledgeOrConsumeAsync);
+             var items = new DualLedgerInventoryModel();
+             var claims = new LocalClaimLedgerModel();
+@@ -254,5 +269,5 @@
+             var processor = new PurchaseOrderProcessor(channel, gateway, save, orders, entitlements, fulfillment, guard, catalog: catalog);
+             var purchases = new PurchaseService(channel, gateway, owner, save, orders, processor, entitlements, fulfillment, guard, catalog);
+-            return new OrderLab.Run(owner, gateway, catalog, channel, items, orders, save, purchases, processor, entitlements, fulfillment, client,
++            return new OrderLab.Run(owner, gateway, catalog, store, items, orders, save, purchases, processor, entitlements, fulfillment, client,
+                 new BffRevocationSyncService(client, owner, purchases), refunds, claims, pending);
+         }

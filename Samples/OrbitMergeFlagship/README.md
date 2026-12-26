@@ -561,6 +561,21 @@ Sync Refunds 使用成交订单的 localPaid 明细。整份礼包用同一订�
 
 Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 Go 确认后、本地 HotProgress 提交前主动抛出实验异常，验证本地回滚。Reload 只重读内存桶。后续点击使用同一操作号和同一份奖励重试。退出页面或 Reset 会更换实验账户，不能用来模拟进程重启。开发 BFF 允许无平台证明的请求，生产环境必须配置服务端验奖，禁止将客户端传入的数量当作可信凭据。
 
+#### 原生商店确认实验
+
+在独立的干净副本根目录运行下列命令。可选的[接入补丁](NativeReceiptLab.patch)只修改 Game.Bootstrap 的引用与 CreateOrderRun，不改变默认小游戏装配。需要从编译开始观察时，在第二步之后打开 Samples 工程，按上节配置本机 BFF 并进入 Order Lab。
+
+```sh
+git apply --check Samples/OrbitMergeFlagship/NativeReceiptLab.patch
+git apply Samples/OrbitMergeFlagship/NativeReceiptLab.patch
+./Tools/Scripts/run_unity_tests.sh sample
+git apply -R Samples/OrbitMergeFlagship/NativeReceiptLab.patch
+```
+
+实验使用 [NativeReceiptPullPurchaseChannel](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs)。购买委托按 Apple SKU 反查实验商品，将订单号转交 TestStore。确认委托接收原交易令牌。TestStore 生成模拟收据，本地 Go 服务通过 HTTP 验单。运行 ReceiptBinding_AndLostAck 用例，或依次点 Catalog、Bundle，再按上表操作 DropAck、Reload 和两次 Recover。第二次恢复不得再次确认或发奖。
+
+负向对照可在副本里去掉 ackBridge 参数，重新进入实验。预期新购被拒、商店调用数为零。恢复委托后再做正常流程。具体断言见 [NativeReceiptConfirmation](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs)。发布前替换两个模拟委托和开发验单服务，按[商店验收要求](Validation.md#渠道与真机复验)测试真实回执与补单。
+
 #### Ad Lab 广告与奖励
 
 默认模拟开发包中进入 **Samples → Store → Ads** 或 **Live Ops → Debug Lab → Ad Lab**。使用独立内存账户、模拟渠道、私有故障源和框架实际存档、报价、权益与履约服务。这里的 Allow / Deny 仅改变实验授权，主游戏的广告和支付按钮在实验期间禁用。上方的 Events 统计模拟渠道的收入通知次数。Banner On 表示模拟渠道已接收展示请求。页面不展示真实广告素材。
