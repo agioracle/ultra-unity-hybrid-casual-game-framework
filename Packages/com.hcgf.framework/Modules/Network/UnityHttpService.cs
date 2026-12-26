@@ -46,7 +46,7 @@ namespace HCGF.Network
     {
         private static readonly HashSet<string> SensitiveHeaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "Authorization", "Cookie", "X-Api-Key", "X-Auth-Token"
+            "Authorization", "Cookie", "X-Api-Key", "X-Auth-Token", "X-Server-Authority-Token"
         };
 
         public static void ValidateHeader(string name, string value)

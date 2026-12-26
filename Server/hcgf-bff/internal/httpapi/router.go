@@ -15,11 +15,16 @@ import (
 // and returns the authoritative player scopeId.
 type IdentityVerifier func(scopeID, credential string) (string, error)
 
+// SaveAuthorityVerifier authorizes an exact CAS write. Configuring it requires
+// proof for ALL client saves, including requests that omit the authority header.
+type SaveAuthorityVerifier func(scopeID, bucket string, expectedVersion int64, payloadBase64, proof string) error
+
 type RouterConfig struct {
-	WebhookSecret        string
-	AllowInsecureDevAuth bool
-	IdentityVerifier     IdentityVerifier
-	DevMeteorInterval    int
+	WebhookSecret         string
+	AllowInsecureDevAuth  bool
+	IdentityVerifier      IdentityVerifier
+	SaveAuthorityVerifier SaveAuthorityVerifier
+	DevMeteorInterval     int
 }
 
 func verifySecret(provided, expected string) bool {
@@ -142,12 +147,21 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 	}
 
 	storageFailure := func(c *gin.Context) { c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_unavailable"}) }
+	saveBucket := func(c *gin.Context, body string) string {
+		if name := strings.TrimSpace(body); name != "" {
+			return name
+		}
+		if name := strings.TrimSpace(c.Query("bucket")); name != "" {
+			return name
+		}
+		return "HotProgress"
+	}
 	r.GET("/v1/save", func(c *gin.Context) {
 		scope, ok := auth(c)
 		if !ok {
 			return
 		}
-		bucket := c.DefaultQuery("bucket", "HotProgress")
+		bucket := saveBucket(c, "")
 		rec, exists, err := st.GetSaveBucket(scope, bucket)
 		if err != nil {
 			storageFailure(c)
@@ -175,13 +189,18 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
 			return
 		}
-		bucket := strings.TrimSpace(req.Bucket)
-		if bucket == "" {
-			bucket = c.DefaultQuery("bucket", "HotProgress")
-		}
+		bucket := saveBucket(c, req.Bucket)
 		if strings.EqualFold(bucket, "CommercialLedger") {
 			c.JSON(http.StatusForbidden, gin.H{"error": "commercial_ledger_server_authoritative"})
 			return
+		}
+		proofs := c.Request.Header.Values("X-Server-Authority-Token")
+		if verify := cfg.SaveAuthorityVerifier; verify != nil || len(proofs) != 0 {
+			if verify == nil || len(proofs) != 1 || strings.TrimSpace(proofs[0]) == "" ||
+				verify(scope, bucket, req.ExpectedVersion, req.PayloadBase64, proofs[0]) != nil {
+				c.JSON(http.StatusForbidden, gin.H{"error": "save_authority_required"})
+				return
+			}
 		}
 		rec, err := st.PutSaveBucketCAS(scope, bucket, req.ExpectedVersion, req.PayloadBase64)
 		if errors.Is(err, store.ErrVersionConflict) {

@@ -157,6 +157,8 @@ paths:
     put:
       tags: [CloudSave]
       summary: Bucket-scoped compare-and-swap (CAS) cloud save upload
+      parameters:
+        - $ref: "#/components/parameters/SaveAuthority"
       security:
         - bearerAuth: []
       requestBody:
@@ -177,7 +179,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Client overwrite of CommercialLedger is forbidden
+          description: CommercialLedger write forbidden or save authority proof missing, invalid or unsupported
           content:
             application/json:
               schema:
@@ -205,6 +207,8 @@ paths:
     post:
       tags: [CloudSave]
       summary: Bucket-scoped CAS cloud save upload (POST alias for MiniGame HTTP compatibility)
+      parameters:
+        - $ref: "#/components/parameters/SaveAuthority"
       security:
         - bearerAuth: []
       requestBody:
@@ -225,7 +229,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Client overwrite of CommercialLedger is forbidden
+          description: CommercialLedger write forbidden or save authority proof missing, invalid or unsupported
           content:
             application/json:
               schema:
@@ -722,6 +726,14 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
 components:
+  parameters:
+    SaveAuthority:
+      name: X-Server-Authority-Token
+      in: header
+      description: Required for all writes on a server configured with SaveAuthorityVerifier. Omit on local-first servers, which reject proofs.
+      schema:
+        type: string
+        minLength: 1
   securitySchemes:
     bearerAuth:
       type: http

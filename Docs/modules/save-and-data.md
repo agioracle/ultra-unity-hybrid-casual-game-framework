@@ -55,7 +55,8 @@ sequenceDiagram
   - `ModeA_PureOffline`：纯本地，不访问云端。Push 的 `offline_noop` 只返回当前账号、所请求桶的已知版本，未读过该桶或尚未登录时返回 0。该结果不代表已上传，也不会推进版本。`LastKnownServerVersion` 仅对应 HotProgress。
   - `ModeB_LocalFirstCloudProgress`：本地优先，异步上传/拉取进度快照。
   - `ModeC_HybridAuthoritative`：按桶隔离 CAS（`IBucketedCloudSaveTransport`），进度本地可写，商业/付费由服务端权威。
-  - `ModeD_ServerAuthoritative`：需携带 `serverAuthorityToken` 的服务端权威写入。
+  - `ModeD_ServerAuthoritative`：需携带 `serverAuthorityToken` 的服务端权威写入。部署时在 [Go 路由](../../Server/hcgf-bff/internal/httpapi/router.go) 的 `RouterConfig.SaveAuthorityVerifier` 注入业务校验器，绑定已认证账号、规范化桶名、预期版本、完整载荷和凭证。启用后所有 POST/PUT 存档请求都必须提供有效凭证，校验通过仍要执行 CAS。客户端不能写 CommercialLedger。
+  - 默认 Go 启动程序未配置签发和校验服务，支持普通进度 CAS，带权威请求头一律返回 403。它**不能部署为 Mode D 服务**。只改客户端 Mode 无法限制其他客户端普通写入。正向校验示例见 [TestSaveAuthorityBoundWrite](../../Server/hcgf-bff/internal/httpapi/router_test.go)，其中固定字符串仅用于测试。生产须从受信服务获取与本次写入绑定的凭证，不可将签发密钥放在客户端。
 - **CAS 冲突处理**。同一个 [CloudSaveSyncService](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs) 对同账号、同桶只允许一个在途读写，其余返回 busy。调用方应等待当前操作完成。并发设备各有自己的版本缓存。
   - 默认 KeepRemote 收到 409 后只更新观察到的版本。重复 Push 仍拒绝，直到成功 Pull 对应桶。调用方须校验并合并拉取的内容再提交，成功拉取本身不会合并业务数据。LastConflictRemoteDocument 只对发生冲突的会话可见。切号时丢弃旧的拉取结果，写入响应遇到切号按 PendingRecovery 处理。
   - 仅在业务明确允许本地覆盖时传 PreferLocalOverwrite。冲突后最多额外写一次，若再次冲突，保留最新远端文档。Mode D 不自动重试。跨桶请求或 Mode D 写入要求 IBucketedCloudSaveTransport，防止旧传输把其他桶写入 HotProgress 或丢弃权威令牌。实际令牌校验需服务端实现。
@@ -67,7 +68,7 @@ sequenceDiagram
   - [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) 在首次认证及 401 刷新时要求响应提供非空字符串 `token`，且字符串 `scopeId` 与请求按序数相等。身份映射改变时应先走显式切号流程。取消后迟到的认证响应不会填充缓存。自定义 BFF 和测试桩必须提供这两个字段。
   - [HttpCloudSaveTransport](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) 校验读取、409 冲突文档和成功回执中的作用域、桶、非负整数版本及字符串载荷。旧协议省略桶仅适用于 HotProgress。写入成功必须回显同一载荷，版本为期望值加一。回执校验失败时远端可能已提交，应重新读取并比对，禁止直接覆盖。此处不校验业务快照内容。
   - Go 的 `Repository.GetSave` 和 `GetSaveBucket` 返回记录、是否存在、错误三个值。自定义仓库需同步调整。仅缺记录返回版本 0，数据库读取失败返回 HTTP 503，禁止按新玩家处理。空桶写入冲突的 remote 仍携带账号和桶。
-  - `HttpCloudSaveTransport` 拉取非 `HotProgress` 桶使用 `GET /v1/save?bucket=<Bucket>`，写入统一走 `POST /v1/save`（兼容小游戏 HTTP 限制，请求体含 `bucket`/`expectedVersion`/`payloadBase64`，`ModeD` 附加请求头 `X-Server-Authority-Token`）；游客迁移时同步携带 `fromGuestToken`。
+  - `HttpCloudSaveTransport` 拉取非 `HotProgress` 桶使用 `GET /v1/save?bucket=<Bucket>`，写入统一走 `POST /v1/save`（兼容小游戏 HTTP 限制，请求体含 `bucket`/`expectedVersion`/`payloadBase64`，`ModeD` 附加请求头 `X-Server-Authority-Token`）。UnityHttpService 与 Authorization 同样限制该请求头的目标来源。游客迁移时同步携带 `fromGuestToken`。
 
 ## 4. 生命周期、并发与升级契约
 

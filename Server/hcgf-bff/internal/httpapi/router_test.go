@@ -46,6 +46,79 @@ func issueToken(t *testing.T, r http.Handler, scopeID string) string {
 	return out.Token
 }
 
+func TestSaveAuthorityUnconfigured(t *testing.T) {
+	st := store.NewMemoryStore()
+	defer st.Close()
+	r := NewRouter(st, "sec")
+	const scope = "com.studio.ultra|app|p1"
+	tok := issueToken(t, r, scope)
+	data := map[string]any{"expectedVersion": 0, "payloadBase64": "AQID"}
+	for _, method := range []string{"POST", "PUT"} {
+		for _, proof := range []string{"not-issued", ""} {
+			res := doJSON(t, r, method, "/v1/save", tok, data, [2]string{"X-Server-Authority-Token", proof})
+			if res.Code != http.StatusForbidden {
+				t.Errorf("%s without verifier returned %d", method, res.Code)
+			}
+		}
+		res := doJSON(t, r, method, "/v1/save?bucket=%20CommercialLedger%20", tok, data)
+		if res.Code != http.StatusForbidden {
+			t.Errorf("%s ledger returned %d", method, res.Code)
+		}
+	}
+	for _, bucket := range []string{"HotProgress", "CommercialLedger"} {
+		if _, found, err := st.GetSaveBucket(scope, bucket); found || err != nil {
+			t.Errorf("unexpected %s state: found=%t err=%v", bucket, found, err)
+		}
+	}
+}
+
+func TestSaveAuthorityBoundWrite(t *testing.T) {
+	st := store.NewMemoryStore()
+	defer st.Close()
+	const scope = "com.studio.ultra|app|p1"
+	r := NewRouterWithConfig(st, RouterConfig{
+		AllowInsecureDevAuth: true,
+		SaveAuthorityVerifier: func(owner, bucket string, version int64, payload, proof string) error {
+			if owner == scope && bucket == "ColdArchive" && version == 0 && payload == "AQID" && proof == "fixture" {
+				return nil
+			}
+			return store.ErrVerificationFailed
+		},
+	})
+	tok := issueToken(t, r, scope)
+	other := issueToken(t, r, "com.studio.ultra|app|p2")
+	const header = "X-Server-Authority-Token"
+	for _, tc := range []struct {
+		method, owner, bucket, payload, proof string
+		version                               int
+		want                                  int
+	}{
+		{"POST", tok, "ColdArchive", "AQID", "", 0, 403},
+		{"PUT", tok, "ColdArchive", "AQID", "wrong", 0, 403},
+		{"POST", other, "ColdArchive", "AQID", "fixture", 0, 403},
+		{"PUT", tok, "HotProgress", "AQID", "fixture", 0, 403},
+		{"POST", tok, "ColdArchive", "BAUG", "fixture", 0, 403},
+		{"PUT", tok, "ColdArchive", "AQID", "fixture", 1, 403},
+		{"POST", tok, "ColdArchive", "AQID", "fixture", 0, 200},
+		{"PUT", tok, "ColdArchive", "AQID", "fixture", 0, 409},
+		{"POST", tok, "ColdArchive", "AQID", "", 1, 403},
+	} {
+		var headers [][2]string
+		if tc.proof != "" {
+			headers = append(headers, [2]string{header, tc.proof})
+		}
+		data := map[string]any{"bucket": tc.bucket, "expectedVersion": tc.version, "payloadBase64": tc.payload}
+		res := doJSON(t, r, tc.method, "/v1/save", tc.owner, data, headers...)
+		if res.Code != tc.want {
+			t.Errorf("%s %s version %d: got %d want %d", tc.method, tc.bucket, tc.version, res.Code, tc.want)
+		}
+	}
+	rec, found, err := st.GetSaveBucket(scope, "ColdArchive")
+	if err != nil || !found || rec.Version != 1 || rec.PayloadBase64 != "AQID" {
+		t.Fatalf("unexpected archive: %+v found=%t err=%v", rec, found, err)
+	}
+}
+
 func TestCloudSaveCAS_And_409Conflict(t *testing.T) {
 	st := store.NewMemoryStore()
 	r := NewRouter(st, "sec")

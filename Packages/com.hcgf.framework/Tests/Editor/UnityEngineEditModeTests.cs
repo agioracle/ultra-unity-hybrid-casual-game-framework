@@ -25,6 +25,20 @@ namespace HCGF.Framework.Tests
         private sealed class SampleView : ViewBase { }
 
         [Test]
+        public void CloudSave_AuthorityHeaderStaysOnTrustedOrigin()
+        {
+            var origin = new System.Uri("https://game.example");
+            const string key = "x-server-authority-token";
+            var proof = new Dictionary<string, string> { [key] = "fixture" };
+            var same = HttpSecurityPolicy.BuildSafeHeaderSnapshot(origin, "https://game.example/v1/save", null, proof);
+            Assert.AreEqual("fixture", same["X-Server-Authority-Token"]);
+            const string other = "https://cdn.example/data";
+            Assert.IsFalse(HttpSecurityPolicy.BuildSafeHeaderSnapshot(origin, other, proof, null).ContainsKey(key));
+            Assert.Throws<System.InvalidOperationException>(() =>
+                HttpSecurityPolicy.BuildSafeHeaderSnapshot(origin, other, null, proof));
+        }
+
+        [Test]
         public void ViewBase_TogglesCanvasAndCanvasGroupWithoutDeactivatingGameObject()
         {
             var go = new GameObject("TestView");
