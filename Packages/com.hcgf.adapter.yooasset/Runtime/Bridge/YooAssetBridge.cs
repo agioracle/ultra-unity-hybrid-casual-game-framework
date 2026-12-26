@@ -1,5 +1,6 @@
 #if HCGF_HAS_YOOASSET
 using System;
+using Files = global::YooAsset.FileSystemParameters;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -18,6 +19,7 @@ namespace HCGF.Adapter.YooAsset
         private readonly string _packageName;
         private readonly int _maxConcurrentDownloads;
         private readonly int _downloadRetryCount;
+        public int ActiveLeaseCount { get; private set; }
         public int Order => 25;
 
         public YooAssetService(
@@ -32,8 +34,9 @@ namespace HCGF.Adapter.YooAsset
 
         public bool ContainsAddress(string address)
         {
+            if (!global::YooAsset.YooAssets.Initialized) return false;
             var pkg = global::YooAsset.YooAssets.TryGetPackage(_packageName);
-            return pkg != null && !string.IsNullOrEmpty(address) && pkg.CheckLocationValid(address);
+            return pkg != null && pkg.PackageValid && !string.IsNullOrEmpty(address) && pkg.CheckLocationValid(address);
         }
 
         public async UniTask<AssetLease<T>> LoadAsync<T>(string address, CancellationToken ct = default) where T : class
@@ -50,19 +53,30 @@ namespace HCGF.Adapter.YooAsset
                 }
                 await UniTask.Yield();
             }
+            if (ct.IsCancellationRequested)
+            {
+                handle.Release();
+                ct.ThrowIfCancellationRequested();
+            }
             if (handle.Status != global::YooAsset.EOperationStatus.Succeed || !(handle.AssetObject is T typed))
             {
                 var err = handle.LastError;
                 handle.Release();
                 throw new InvalidOperationException($"YooAsset load failed for '{address}' as '{typeof(T).Name}': {err}");
             }
-            return new AssetLease<T>(address, typed, () => handle.Release());
+            ActiveLeaseCount++;
+            return new AssetLease<T>(address, typed, () =>
+            {
+                handle.Release();
+                ActiveLeaseCount--;
+            });
         }
 
         public async UniTask PreloadGroupAsync(string groupId, CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             var pkg = global::YooAsset.YooAssets.TryGetPackage(_packageName);
-            if (pkg == null) return;
+            if (pkg == null || !pkg.PackageValid) throw new InvalidOperationException($"Package '{_packageName}' is not initialized.");
             var dl = pkg.CreateResourceDownloader(groupId, _maxConcurrentDownloads, _downloadRetryCount);
             if (dl.TotalDownloadCount == 0) return;
             dl.BeginDownload();
@@ -75,6 +89,7 @@ namespace HCGF.Adapter.YooAsset
                 }
                 await UniTask.Yield();
             }
+            ct.ThrowIfCancellationRequested();
             if (dl.Status != global::YooAsset.EOperationStatus.Succeed)
                 throw new InvalidOperationException($"YooAsset preload failed for tag '{groupId}': {dl.Error}");
         }
@@ -83,6 +98,7 @@ namespace HCGF.Adapter.YooAsset
         {
             var pkg = global::YooAsset.YooAssets.TryGetPackage(_packageName);
             if (pkg == null) return;
+            ct.ThrowIfCancellationRequested();
             var op = pkg.UnloadUnusedAssetsAsync();
             while (!op.IsDone) await UniTask.Yield();
         }
@@ -120,7 +136,11 @@ namespace HCGF.Adapter.YooAsset
             if (string.IsNullOrWhiteSpace(location)) throw new ArgumentException("Scene location required.", nameof(location));
             ct.ThrowIfCancellationRequested();
 
-            if (mode == SceneLoadMode.Additive && _loadedHandles.ContainsKey(location))
+            var pkg = global::YooAsset.YooAssets.GetPackage(_packageName);
+            var info = pkg.GetAssetInfo(location);
+            if (info.IsInvalid) throw new InvalidOperationException($"Unknown scene '{location}'.");
+            string key = info.AssetPath;
+            if (mode == SceneLoadMode.Additive && _loadedHandles.ContainsKey(key))
                 throw new InvalidOperationException($"Scene '{location}' is already loaded.");
 
             _isTransitioning = true;
@@ -132,25 +152,36 @@ namespace HCGF.Adapter.YooAsset
                     _loadedHandles.Clear();
                 }
 
-                var pkg = global::YooAsset.YooAssets.GetPackage(_packageName);
                 var unityMode = mode == SceneLoadMode.Additive ? LoadSceneMode.Additive : LoadSceneMode.Single;
                 var handle = pkg.LoadSceneAsync(location, unityMode, suspendLoad: false);
+                // A Unity scene load cannot be interrupted. Drain it before rolling back
+                // additive loads so an immediate retry never races an orphaned scene.
+                Exception progressError = null;
                 while (!handle.IsDone)
                 {
-                    if (ct.IsCancellationRequested)
+                    if (progressError == null && !ct.IsCancellationRequested)
                     {
-                        handle.UnloadAsync();
-                        ct.ThrowIfCancellationRequested();
+                        try { progress?.Report(handle.Progress); }
+                        catch (Exception ex) { progressError = ex; }
                     }
-                    progress?.Report(handle.Progress);
                     await UniTask.Yield();
                 }
-
                 if (handle.Status != global::YooAsset.EOperationStatus.Succeed)
                     throw new InvalidOperationException($"YooAsset scene load failed for '{location}': {handle.LastError}");
 
-                _loadedHandles[location] = handle;
-                progress?.Report(1f);
+                _loadedHandles[key] = handle;
+                if (progressError == null && !ct.IsCancellationRequested)
+                {
+                    try { progress?.Report(1f); }
+                    catch (Exception ex) { progressError = ex; }
+                }
+                if (mode == SceneLoadMode.Additive && (ct.IsCancellationRequested || progressError != null || _shuttingDown))
+                {
+                    await UnloadTrackedAsync(key, handle);
+                    if (progressError != null) throw progressError;
+                    throw new OperationCanceledException(ct);
+                }
+                if (progressError != null) throw progressError;
             }
             finally
             {
@@ -161,15 +192,23 @@ namespace HCGF.Adapter.YooAsset
         public async UniTask UnloadSceneAsync(string location, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(location)) return;
-            if (!_loadedHandles.TryGetValue(location, out var handle)) return;
-            _loadedHandles.Remove(location);
+            if (_loadedHandles.Count == 0) return;
+            var info = global::YooAsset.YooAssets.GetPackage(_packageName).GetAssetInfo(location);
+            if (info.IsInvalid || !_loadedHandles.TryGetValue(info.AssetPath, out var handle)) return;
+            if (_isTransitioning) throw new InvalidOperationException("A scene transition is already in progress.");
+            ct.ThrowIfCancellationRequested();
+            _isTransitioning = true;
+            try { await UnloadTrackedAsync(info.AssetPath, handle); }
+            finally { _isTransitioning = false; }
+        }
 
+        private async UniTask UnloadTrackedAsync(string location, global::YooAsset.SceneHandle handle)
+        {
             var op = handle.UnloadAsync();
-            while (!op.IsDone)
-            {
-                ct.ThrowIfCancellationRequested();
-                await UniTask.Yield();
-            }
+            while (!op.IsDone) await UniTask.Yield();
+            if (op.Status != global::YooAsset.EOperationStatus.Succeed)
+                throw new InvalidOperationException($"Failed to unload '{location}': {op.Error}");
+            _loadedHandles.Remove(location);
         }
 
         public UniTask ShutdownAsync(CancellationToken ct = default)
@@ -208,6 +247,51 @@ namespace HCGF.Adapter.YooAsset
             _platform = platform;
         }
 
+        private sealed class Remote : global::YooAsset.IRemoteServices
+        {
+            private readonly string _main, _fallback;
+            public Remote(YooInitProfile profile)
+            {
+                _main = profile.RemoteBaseUrl.TrimEnd('/');
+                _fallback = string.IsNullOrWhiteSpace(profile.FallbackBaseUrl) ? _main : profile.FallbackBaseUrl.TrimEnd('/');
+            }
+            public string GetRemoteMainURL(string fileName) => _main + "/" + fileName;
+            public string GetRemoteFallbackURL(string fileName) => _fallback + "/" + fileName;
+        }
+
+        private global::YooAsset.InitializeParameters Parameters(YooInitProfile profile)
+        {
+            switch (profile.PlayMode)
+            {
+                case YooPlayModeChoice.EditorSimulate:
+                    var result = global::YooAsset.EditorSimulateModeHelper.SimulateBuild(profile.PackageName);
+                    return new global::YooAsset.EditorSimulateModeParameters
+                    {
+                        EditorFileSystemParameters = Files.CreateDefaultEditorFileSystemParameters(result.PackageRootDirectory)
+                    };
+                case YooPlayModeChoice.WebRemote:
+                    var web = new global::YooAsset.WebPlayModeParameters();
+                    if (string.IsNullOrWhiteSpace(profile.RemoteBaseUrl))
+                        web.WebServerFileSystemParameters = Files.CreateDefaultWebServerFileSystemParameters();
+                    else
+                        web.WebRemoteFileSystemParameters = Files.CreateDefaultWebRemoteFileSystemParameters(new Remote(profile));
+                    return web;
+                case YooPlayModeChoice.HostRemote:
+                    return new global::YooAsset.HostPlayModeParameters
+                    {
+                        BuildinFileSystemParameters = (_platform & HcgfPlatforms.Editor) != 0 ? null : Files.CreateDefaultBuildinFileSystemParameters(),
+                        CacheFileSystemParameters = Files.CreateDefaultCacheFileSystemParameters(new Remote(profile),
+                            packageRoot: (_platform & HcgfPlatforms.Editor) != 0 ? _settings.EditorRemoteCacheRoot : null)
+                    };
+                default:
+                    return new global::YooAsset.OfflinePlayModeParameters
+                    {
+                        BuildinFileSystemParameters = Files.CreateDefaultBuildinFileSystemParameters(
+                            packageRoot: (_platform & HcgfPlatforms.Editor) != 0 ? _settings.EditorOfflinePackageRoot : null)
+                    };
+            }
+        }
+
         public async UniTask ExecuteAsync(CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
@@ -217,33 +301,15 @@ namespace HCGF.Adapter.YooAsset
             var profile = YooInitParametersFactory.SelectProfile(_platform, _settings);
             var pkg = global::YooAsset.YooAssets.TryGetPackage(profile.PackageName)
                 ?? global::YooAsset.YooAssets.CreatePackage(profile.PackageName);
-            global::YooAsset.YooAssets.SetDefaultPackage(pkg);
 
-            global::YooAsset.InitializeParameters initParams;
-            switch (profile.PlayMode)
+            if (pkg.InitializeStatus != global::YooAsset.EOperationStatus.Succeed)
             {
-                case YooPlayModeChoice.EditorSimulate:
-                    initParams = new global::YooAsset.EditorSimulateModeParameters();
-                    break;
-                case YooPlayModeChoice.WebRemote:
-                    initParams = new global::YooAsset.WebPlayModeParameters();
-                    break;
-                case YooPlayModeChoice.HostRemote:
-                    initParams = new global::YooAsset.HostPlayModeParameters();
-                    break;
-                default:
-                    initParams = new global::YooAsset.OfflinePlayModeParameters();
-                    break;
-            }
-
-            var initOp = pkg.InitializeAsync(initParams);
-            while (!initOp.IsDone)
-            {
+                var initOp = pkg.InitializeAsync(Parameters(profile));
+                while (!initOp.IsDone) await UniTask.Yield();
                 ct.ThrowIfCancellationRequested();
-                await UniTask.Yield();
+                if (initOp.Status != global::YooAsset.EOperationStatus.Succeed)
+                    throw new InvalidOperationException($"YooAsset package '{profile.PackageName}' init failed: {initOp.Error}");
             }
-            if (initOp.Status != global::YooAsset.EOperationStatus.Succeed)
-                throw new InvalidOperationException($"YooAsset package '{profile.PackageName}' init failed: {initOp.Error}");
 
             var verOp = pkg.RequestPackageVersionAsync();
             while (!verOp.IsDone)
@@ -263,6 +329,8 @@ namespace HCGF.Adapter.YooAsset
             if (manOp.Status != global::YooAsset.EOperationStatus.Succeed)
                 throw new InvalidOperationException($"YooAsset package '{profile.PackageName}' manifest update failed: {manOp.Error}");
 
+            ct.ThrowIfCancellationRequested();
+            if (_settings.SetAsDefaultPackage) global::YooAsset.YooAssets.SetDefaultPackage(pkg);
             if (_preload != null && _settings.BootPreloadTags != null && _settings.BootPreloadTags.Length > 0)
                 _preload.EnqueueTags(_settings.BootPreloadTags);
         }

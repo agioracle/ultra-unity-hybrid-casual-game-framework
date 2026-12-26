@@ -112,7 +112,9 @@ namespace HCGF.Runtime.Assets
                 {
                     // Decouple underlying load from caller 1's CancellationToken so caller 1 cancelling never kills caller 2
                     loadTask = LoadIsolatedAsync(address, spec.Loader, spec.Unloader);
-                    _inFlight[address] = loadTask;
+                    // A synchronous loader already ran its finally block. Publishing that
+                    // completed task would resurrect evicted objects or cache a failure forever.
+                    if (!loadTask.IsCompleted) _inFlight[address] = loadTask;
                 }
 
                 // Wait for shared load while still allowing THIS caller to cancel its own wait
@@ -128,6 +130,7 @@ namespace HCGF.Runtime.Assets
                     }
                 }
                 loaded = await loadTask;
+                ct.ThrowIfCancellationRequested();
 
                 if (!_cache.TryGetValue(address, out cached))
                 {
@@ -161,6 +164,7 @@ namespace HCGF.Runtime.Assets
             try
             {
                 var loaded = await loader(CancellationToken.None);
+                if (loaded == null) throw new InvalidOperationException($"Loader returned null for '{address}'.");
                 // Always cache with RefCount=0 even if all callers cancelled so UnloadUnusedAsync can reclaim it (zero leaks!)
                 if (!_cache.ContainsKey(address))
                     _cache[address] = new CacheEntry { Asset = loaded, RefCount = 0, Unloader = unloader };
@@ -199,14 +203,18 @@ namespace HCGF.Runtime.Assets
 
         public UniTask UnloadUnusedAsync(CancellationToken ct = default)
         {
-            var toRemove = new List<string>();
+            ct.ThrowIfCancellationRequested();
+            var toRemove = new List<KeyValuePair<string, CacheEntry>>();
             foreach (var kv in _cache)
-                if (kv.Value.RefCount == 0) toRemove.Add(kv.Key);
+                if (kv.Value.RefCount == 0) toRemove.Add(kv);
 
             for (var i = 0; i < toRemove.Count; i++)
             {
-                var key = toRemove[i];
-                var entry = _cache[key];
+                ct.ThrowIfCancellationRequested();
+                var key = toRemove[i].Key;
+                // Earlier unloaders can acquire a lease, replace an entry or trim recursively.
+                if (!_cache.TryGetValue(key, out var entry) || !ReferenceEquals(entry, toRemove[i].Value) ||
+                    entry.RefCount != 0) continue;
                 _cache.Remove(key);
                 entry.Unloader?.Invoke(entry.Asset);
             }

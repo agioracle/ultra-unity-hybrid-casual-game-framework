@@ -39,6 +39,14 @@ namespace HCGF.Adapter.YooAsset
         public static YooInitProfile SelectProfile(HcgfPlatforms platform, YooAssetRuntimeSettings settings)
         {
             var cfg = settings ?? new YooAssetRuntimeSettings();
+            if ((platform & HcgfPlatforms.Editor) != 0 && !string.IsNullOrWhiteSpace(cfg.EditorRemoteCacheRoot))
+            {
+                if (!cfg.UseRemoteCdn || string.IsNullOrWhiteSpace(cfg.RemoteBaseUrl) || !string.IsNullOrWhiteSpace(cfg.EditorOfflinePackageRoot))
+                    throw new ArgumentException("Editor remote cache requires a CDN address and no offline package override.");
+                return new YooInitProfile(cfg.PackageName, YooPlayModeChoice.HostRemote, cfg.RemoteBaseUrl, cfg.FallbackBaseUrl);
+            }
+            if ((platform & HcgfPlatforms.Editor) != 0 && !string.IsNullOrWhiteSpace(cfg.EditorOfflinePackageRoot))
+                return new YooInitProfile(cfg.PackageName, YooPlayModeChoice.OfflineBundle);
             return SelectProfile(platform, cfg.UseRemoteCdn, cfg.RemoteBaseUrl, cfg.FallbackBaseUrl, cfg.PackageName);
         }
 
@@ -69,6 +77,7 @@ namespace HCGF.Adapter.YooAsset
         public int CompletedCount { get; private set; }
         public int FailedCount { get; private set; }
 
+        [HCGF.Contracts.Modules.Preserve]
         public TagPreloadService(IAssetService assets)
         {
             _assets = assets ?? throw new ArgumentNullException(nameof(assets));
