@@ -4,6 +4,47 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 dfe2d9c7
+
+2026-12-26，样本提交 72e9318。[输入清单](ValidationEvidence/dfe2d9c7/Editor-inputs.json)包含异步授权修复、配置取消保护与 Test Refs。重新用 Roslyn 检查了 [107 个接口](SourceIndex.md)的声明、成员、派生类型所在文件及样本引用。34 个未直接命名，不据此计算实测通过率。
+
+### Test Refs 和游戏配置隔离
+
+[操作说明](README.md#config-lab-跨表引用与取消恢复) · [加载和校验](Assets/Game/Bootstrap/ReferenceTrial.cs) · [注入](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [功能入口](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) · [按钮测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)
+
+| Live Ops → Config Lab | 预期 | E 隔离 PlayMode |
+| --- | --- | --- |
+| 连点 Test Refs 三次 | 先因奖励缺失拒绝发布，再于校验中取消。两次都保留原道具和关卡表。最后用新令牌同时替换 | 连跑两轮，每轮 Bad ref blocked 50 coins → Canceled 50 coins → Retry applied 90 coins。状态取自实际生效的表，服务检查两个对象的引用 |
+| 再点 Table 三次 | 游戏实例和试验实例不共享配置写入 | 游戏的两张表实例未变，50 coins → 80 coins → 5 gems |
+| V1 → BFF 503 → Fetch，冻结与重试 | 网络失败保留旧值，有效载荷可重新应用 | LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play 通过。G 参与远程配置，不参与内存表校验 |
+
+[门禁](ValidationEvidence/dfe2d9c7/Gates-summary.txt)通过 213 项 .NET、20 项 Go。[Editor 实测](ValidationEvidence/dfe2d9c7/Editor-summary.txt)主工程 12+2、[独立样本 48 项](ValidationEvidence/dfe2d9c7/PlayMode-cases.txt)、三次冷启动恢复通过。静态表候选数据为内存注入，广告为模拟，延迟隐私桥只有测试入口。
+
+### 微信配置和实战
+
+Stable 2.01.2510280、基础库 3.18.1、iPhone 12/13 Pro 75%。完整重载见数据包 8005274 字节、Cloud transport: loopback BFF、Platform ready。**首触失败**。点可见 Live Ops 中心 (283,210) 与校准点 (310,157) 均未进入，Home → 1001 后同一校准点才进入。下面均为校准后实测。另见 [原生触点对照](#微信原生坐标对照)。仍有 GL_INVALID_ENUM、ReportGameStart 开发提示与 worker 上报不支持，不能依据本机自动化认定人工或真机输入结果。
+
+| 操作 | 预期与 W 实测 |
+| --- | --- |
+| Config Lab → Test Refs 三次 → Table 三次 | 试验显示故障保留 50、取消保留 50、重试生效 90，正式表仍为 50 coins、80 coins、5 gems |
+| V1 → BFF 503 → Fetch → 再 Fetch 后 Undo | 本机 [MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs) 走 [Go 开发接口](../../Server/hcgf-bff/internal/httpapi/router.go)。控制台和界面均为 HTTP 503，保留 Drop 3 v1。重试显示 BFF applied、Drop 6 go-6。再取同版后回滚到 Drop 3 v1 |
+| Privacy → Decline → Watch Rewarded Ad → Fetch → Play | 激励返回 consent_required。陨石第一关显示 Drop in 6。按从左到右 1–4 号炮台射击 11244，第五发后剩 1，第六发点 4 后新一波出现，计数恢复 6。再射 223444、334111、441，8/8 Sector clear。Continue 到第二关，仍为 6 |
+| Merge → Cloud Sync CAS | 微信显示 Cloud synced v1、105 分、首行 1/1/3/2、金币 1255、Consent False。[SQLite 脱敏核对](ValidationEvidence/dfe2d9c7/WeChat-Go.json)会话 0 → 1，HotProgress v1 解码为 76 字节，105 分、3 次合并，棋盘一致，完整性检查通过 |
+
+本轮服务只监听 127.0.0.1:49690，开发鉴权，独立空库，HCGF_DEV_METEOR_INTERVAL=6，单日临时证书。微信沿用已有测试配置，未改系统信任。联调后已停止服务、移除私钥。此项证明本地开发网络可用，仍待正式域名、受信证书及真实登录验收。
+
+### 抖音配置和实战
+
+iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称过期」，进入 Platform ready，账号名称状态需在发布前确认。未切后台，首次点 Live Ops 即进入。Config Lab → Test Refs 依次显示 Bad ref blocked 50 coins、Canceled 50 coins、Retry applied 90 coins。Table 三次仍为 50 coins、80 coins、5 gems。Privacy → Decline → Watch Rewarded Ad 返回 consent_required。
+
+本地模拟 V1 → Freeze → V2 显示 Drop 3 v2 Frozen。Thaw → Undo → Play 后为每三发落石。按 112、223、334、441 清除 2/8、4/8、6/8、8/8，Continue 进入第二关。返回 Merge 仍为 805 金币，Consent False。控制台有 vibrateShort:ok，仅为工具回执。域名校验开启，未重复申请豁免或重试既有 21100 阻塞，T+G 本版未验。复验须配置受信且获准的服务域名、切换测试端点，再按上表核对 503、恢复、落石间隔和棋盘。
+
+### 构建和磁盘核对
+
+[Editor](ValidationEvidence/dfe2d9c7/Editor.json)、[微信](ValidationEvidence/dfe2d9c7/WeChat.json)、[抖音](ValidationEvidence/dfe2d9c7/Douyin.json) compare 通过，输入和已解析依赖一致。两端各自测试 AppID 以及 [W 65 个文件](ValidationEvidence/dfe2d9c7/WeChat-runtime.json)、[T 12 个文件](ValidationEvidence/dfe2d9c7/Douyin-runtime.json)匹配。排除分包后[微信主目录](ValidationEvidence/dfe2d9c7/WeChat-summary.txt) 1247774 字节，[抖音主目录](ValidationEvidence/dfe2d9c7/Douyin-summary.txt) 854516 字节。两端 websockify 均记录 54998 占用。未验证调试连接、平台最终包体、真机内存及全玩法同版回归。
+
+仅移除本轮 orbit-wechat.ISUt6DPn 与 orbit-douyin.Khyrdb8F 下独立样本的 Library。已核对导出日志、物理路径、进程、Unity 锁和文件占用，清理前后复核导出包和运行副本。保留工程、导出与日志。可用空间 8959592 → 14036976 KiB，净增约 4.84 GiB。
+
 ## 基线 3d23bb15
 
 ### 取消跨表校验后保留可用配置
@@ -1965,7 +2006,8 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [资源、场景和池](SourceIndex.md#asset) | [Trail](Assets/Game/Bootstrap/TrailStage.cs)、[标记池](Assets/Game/Bootstrap/TrailMarkers.cs)、Slide、Snake | 并发取同一预制体，取消一方，另一方可用。卸载再进，预热中释放后不得回填 | E Assets_Concurrent、Pool、Trail。N ObjectPool。E IPoolable 回调异常与再租恢复通过。W/T Trail 与 Snake，低内存为模拟。真机压力未验 |
 | [YooAsset](Assets/Game/Optional/YooTrail/YooTrail.cs) | [可选装配](README.md#trail-离线实体包)与[本机服务](README.md#trail-本机下载与缓存) | 预载标签、暂停、恢复。使主备返回 503，再恢复服务，只补缺失包并重启复用 | E 另装 2.3.18，[离线](ValidationEvidence/fd11fbb1/YooAsset-offline.txt)、[本机 HTTP](ValidationEvidence/fd11fbb1/YooAsset-remote.txt)实测。N YooAsset_InitProfileSelector。未验公网 CDN |
 | [存档、迁移、幂等](SourceIndex.md#save) | [Save Lab](Assets/Game/Bootstrap/SaveLab.cs) → Seed、Upgrade、+10、Reload、Damage、Retry，另走 Move A to B | 坏槽回退，写入不确定时只允许原事务重试，迁移不能覆盖已有目标 | E SaveLab 两项为实验存储，N Save_Indeterminate、Save_UnknownModuleKey。W/T 重启保留三局进度，非容量耗尽测试 |
-| [配置与本地化](SourceIndex.md#config) | [Config Lab](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) → V1、BFF 503、Fetch 两次、Undo，主界面切语言 | 失败保留旧值，同版重放不挤掉回滚点。切语言后刷新文案 | E ConfigLab、E+G LocalGoBff_ConfigLab，N Config_AtomicLoad。未复测全部文案和跨表错误提示 |
+| [IConfigReferenceValidator](../../Packages/com.hcgf.framework/Contracts/ConfigContracts.cs#L8) | Live Ops → Config Lab → [Test Refs](Assets/Game/Bootstrap/ReferenceTrial.cs) 连点三次 | 坏引用、校验中取消均保留两张旧表。修复后重试一起切换。Table 仍读游戏配置 | [dfe2d9c7](#基线-dfe2d9c7) 隔离内存载荷。G 不参与 |
+| [配置与本地化](SourceIndex.md#config) | [Config Lab](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) → V1、BFF 503、Fetch 两次、Undo，主界面切语言 | 失败保留旧值，同版重放不挤掉回滚点。切语言后刷新文案 | E ConfigLab、E+G LocalGoBff_ConfigLab，N Config_AtomicLoad。跨表失败恢复见 Test Refs，未复测全部文案 |
 | [UI 与表现层](SourceIndex.md#ui) | [大厅](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs)、Popup Tour、Cancel UI | 缓存重开，取消异步打开后不得弹出旧窗口。调整安全区检查按钮可点 | E SamplesMenu、PopupProbe、PopupTour、Hud。N UI_Fullscreen。转场插件与物理返回键未逐一验证 |
 | [音频与触感](Assets/Game/Bootstrap/SoundBindings.cs) | Sound Lab 循环、静音、中断、释放，Line Duel 连击 | 中断配对，无重复播放。节流后仍可触发 | E 主流程和 Prism。T 多次振动回执。N Audio_DualFlag。未验证真机听感与振感 |
 | [运营模板](../../Tools/Templates/Features) | [Live Ops](Assets/Game/Bootstrap/LiveOpsBindings.cs) → Daily、Gift、Quest、Pass、VIP、Prize | 每日奖励不重领，未达标和无权益拒绝，活动从 Open 切 Grace 再 End，结算一次 | N StandaloneSample_TracksFeatureTemplates 只比对模板。W/T 仅本轮成长计数。五个领取路径未逐项复测 |
@@ -1999,7 +2041,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ### 间接使用和未接入的接口
 
-[源码反查](SourceIndex.md)中样本非测试代码未直接命名的 35 个接口按路径归组。第一列链接到契约，具体实现见反查表第三列。第二列含待执行步骤，第三列限定已取得的证据。需要注入故障或替换实现的步骤只在隔离测试中执行。
+[源码反查](SourceIndex.md)中样本非测试代码未直接命名的 34 个接口按路径归组。第一列链接到契约，具体实现见反查表第三列。第二列含待执行步骤，第三列限定已取得的证据。需要注入故障或替换实现的步骤只在隔离测试中执行。
 
 | 契约 | 入口、验证与失败恢复 | 已验证范围和缺口 |
 | --- | --- | --- |
@@ -2007,7 +2049,6 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [IBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L23)、[IDependentBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L36) | Debug Lab → Boot 核对启动阶段。为带依赖步骤构造环并拒绝未授权启动 | N StagedBoot。E 只看启动结果，未在小游戏注入依赖环 |
 | [ICapabilityReadiness](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L84)、[IDebugCommandRegistry](../../Packages/com.hcgf.framework/Contracts/DebugContracts.cs#L24) | Debug Lab 查询广告就绪状态。Bind、Swap、Drop 后旧命令不可执行，发布版不允许开发绑定 | E DebugLab、N Debug_ReleaseInstaller。渠道就绪未验 |
 | [IAsyncCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L26) | Forge Duel 通过 ForgeTurn.Step 实现 IAsyncUndoableCommand。执行中停止再重开，撤销后状态一致 | E Forge。异常中断的逐个命令分支未全验 |
-| [IConfigReferenceValidator](../../Packages/com.hcgf.framework/Contracts/ConfigContracts.cs#L8) | 隔离配置表故意引用不存在的行，再修正引用重新加载。失败不得部分替换 | N Config_AtomicLoad。Config Lab 演示远程配置，没有表引用注入入口 |
 | [IHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L25)、[IPerRequestHeaderHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L36)、[IHttpTransport](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs#L33)、[IServerTimeSyncSink](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L15) | Debug Lab → BFF，校时不改变实验时钟。错误来源不应带出凭据，断网再恢复 | E+G DebugLab_LocalGoTime，N Network_SameOrigin。未验公网 |
 | [IBucketedCloudSaveTransport](../../Packages/com.hcgf.framework/Contracts/CloudSaveContracts.cs#L64) | Save Lab → Race，旧版本写入失败后合并，归档递增且不覆盖热档 | E/W+G 409 后合并，独立账号隔离见 E+G。未验跨真机 |
 | [ISyncStorageBridge](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs#L25) | 三连棋胜利后重启。Host Slots 注入丢写检查旧槽，恢复写入再读 | 本轮宿主持久化见文首，丢写仅历史，剩余空间 API 未逐端验证 |
