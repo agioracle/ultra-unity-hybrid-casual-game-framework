@@ -24,6 +24,7 @@ using HCGF.Runtime.Time;
 
 namespace HCGF.Runtime.Providers
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class RuntimeSystemClock : IClock
     {
         public long UtcNowMilliseconds => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

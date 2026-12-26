@@ -74,6 +74,25 @@ namespace HCGF.Runtime.DI
             }, Lifetime.Transient);
         }
 
+#if ENABLE_IL2CPP
+        // Generic interface calls alone can leave IL2CPP without a shared implementation
+        // for a registrar overload. Root each reference-type signature without executing it.
+        [UnityEngine.Scripting.Preserve]
+        private static void PreserveRegistrarMethods(VContainerRegistrar registrar, VContainerResolverAdapter resolver)
+        {
+            registrar.RegisterSingleton<object>();
+            registrar.RegisterSingleton<object, object>();
+            registrar.RegisterSingleton<object, object, object>();
+            registrar.RegisterSingletonAsSelfAnd<object, object>();
+            registrar.RegisterSingletonAsSelfAnd<object, object, object>();
+            registrar.RegisterTransient<object, object>();
+            registrar.RegisterInstance<object>(null);
+            registrar.RegisterFactory<object>(_ => null);
+            resolver.Resolve<object>();
+            resolver.TryResolve<object>(out _);
+        }
+#endif
+
         private sealed class FactoryDisposableTracker : IDisposable
         {
             private readonly List<IDisposable> _tracked = new List<IDisposable>();

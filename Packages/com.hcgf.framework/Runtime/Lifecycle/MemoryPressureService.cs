@@ -11,6 +11,7 @@ namespace HCGF.Runtime.Lifecycle
     {
         private readonly IReadOnlyList<IMemoryPressureResponder> _responders;
         private readonly Action<Exception> _errorHandler;
+        private bool _disposed;
 
         public MemoryPressureService(IEnumerable<IMemoryPressureResponder> responders = null, Action<Exception> errorHandler = null)
         {
@@ -28,20 +29,24 @@ namespace HCGF.Runtime.Lifecycle
         {
             for (var i = 0; i < _responders.Count; i++)
             {
-                if (ct.IsCancellationRequested) return;
+                if (_disposed || ct.IsCancellationRequested) return;
                 try
                 {
                     await _responders[i].TrimMemoryAsync(level, ct);
                 }
                 catch (Exception ex)
                 {
-                    _errorHandler?.Invoke(ex);
+                    if (_disposed || ct.IsCancellationRequested) return;
+                    try { _errorHandler?.Invoke(ex); }
+                    catch (Exception) { /* Continue trimming if diagnostics also fail. */ }
                 }
             }
         }
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
 #if UNITY_5_3_OR_NEWER
             UnityEngine.Application.lowMemory -= OnUnityLowMemory;
 #endif

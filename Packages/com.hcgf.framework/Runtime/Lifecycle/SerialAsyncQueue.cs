@@ -72,6 +72,7 @@ namespace HCGF.Runtime.Lifecycle
         {
             if (_disposed) return;
             _disposed = true;
+            StepFailed = null;
 
             _queue.Clear();
             var oldCts = _cts;
@@ -109,7 +110,16 @@ namespace HCGF.Runtime.Lifecycle
                     }
                     catch (Exception ex)
                     {
-                        StepFailed?.Invoke(ex);
+                        var observers = StepFailed;
+                        if (!_disposed && !token.IsCancellationRequested && observers != null)
+                        {
+                            foreach (Action<Exception> observer in observers.GetInvocationList())
+                            {
+                                if (_disposed || token.IsCancellationRequested) break;
+                                try { observer(ex); }
+                                catch (Exception) { /* A failing diagnostic must not break FIFO delivery. */ }
+                            }
+                        }
                     }
                 }
             }

@@ -38,14 +38,26 @@ namespace HCGF.Runtime.Tests
         {
             Run(nameof(Save_DualSlotCorruptionSelfHeals), Save_DualSlotCorruptionSelfHeals);
             Run(nameof(Save_UnknownModuleKeyPreservedVerbatim), Save_UnknownModuleKeyPreservedVerbatim);
+            Run(nameof(Save_FailedAccountLoadBlocksWrites), Save_FailedAccountLoadBlocksWrites);
+            Run(nameof(Save_MigrationBeyondTargetRejected), Save_MigrationBeyondTargetRejected);
             Run(nameof(Save_SchemaMigrationChainV1ToV3), Save_SchemaMigrationChainV1ToV3);
             Run(nameof(Save_BatchRollbackOnDisposeAndCapacityExceeded), Save_BatchRollbackOnDisposeAndCapacityExceeded);
+            Run(nameof(Assets_TrimPreservesReacquiredEntry), Assets_TrimPreservesReacquiredEntry);
+            Run(nameof(Pressure_FaultIsolation), Pressure_FaultIsolation);
+            Run(nameof(Pressure_TeardownStopsFanout), Pressure_TeardownStopsFanout);
+            Run(nameof(Bus_DuplicateHandlersKeepOrder), Bus_DuplicateHandlersKeepOrder);
+            Run(nameof(Bus_BrokenDiagnosticsDoNotBreakPublish), Bus_BrokenDiagnosticsDoNotBreakPublish);
+            Run(nameof(Queue_DisposeSuppressesLateFailure), Queue_DisposeSuppressesLateFailure);
+            Run(nameof(Queue_BrokenObserverDoesNotHideFailure), Queue_BrokenObserverDoesNotHideFailure);
+            Run(nameof(Session_DisposeFencesPendingSave), Session_DisposeFencesPendingSave);
+            Run(nameof(Session_RejectReentrantSignIn), Session_RejectReentrantSignIn);
             Run(nameof(Save_OwnerSwitchFencesStaleBatch), Save_OwnerSwitchFencesStaleBatch);
             Run(nameof(Save_IndeterminateLockAndExactRetryRecovery), Save_IndeterminateLockAndExactRetryRecovery);
             Run(nameof(Save_FileBucketStoreRoundTripOnDisk), Save_FileBucketStoreRoundTripOnDisk);
             Run(nameof(StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate), StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate);
             Run(nameof(WindowScope_100CyclesZeroSubscriptionLeak), WindowScope_100CyclesZeroSubscriptionLeak);
             Run(nameof(ObjectPool_GenerationFencingAndLowMemoryTrim), ObjectPool_GenerationFencingAndLowMemoryTrim);
+            Run(nameof(LocalAssets_CancellationAndRecovery), LocalAssets_CancellationAndRecovery);
             Run(nameof(LocalAssetService_CoalescingLeaseAndEviction), LocalAssetService_CoalescingLeaseAndEviction);
             Run(nameof(OperationTracer_CorrelatesByIdAndBoundsCapacity), OperationTracer_CorrelatesByIdAndBoundsCapacity);
             Run(nameof(SteadyState_ZeroGcAllocationAcross1000Frames), SteadyState_ZeroGcAllocationAcross1000Frames);
@@ -59,6 +71,8 @@ namespace HCGF.Runtime.Tests
             Run(nameof(BootProgressEvent_MainThreadGuard_And_HcgfLog), BootProgressEvent_MainThreadGuard_And_HcgfLog);
             Run(nameof(RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag), RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag);
             Run(nameof(Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue), Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue);
+            Run(nameof(Commands_LastStepCancellationRollsBack), Commands_LastStepCancellationRollsBack);
+            Run(nameof(Commands_ThrowingGuardIsIsolated), Commands_ThrowingGuardIsIsolated);
             Run(nameof(Commands_Composite_HistoryTransactions_Queue_And_Buffer), Commands_Composite_HistoryTransactions_Queue_And_Buffer);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
@@ -115,6 +129,53 @@ namespace HCGF.Runtime.Tests
                 await UniTask.Yield();
                 _state[0] -= _delta;
             }
+        }
+
+        private sealed class EndStep : IAsyncUndoableCommand
+        {
+            public Action OnApply;
+            public int Balance;
+            public UniTask ExecuteAsync(CancellationToken ct = default)
+            {
+                Balance++;
+                OnApply();
+                return UniTask.CompletedTask;
+            }
+            public UniTask UndoAsync(CancellationToken ct = default)
+            {
+                ct.ThrowIfCancellationRequested();
+                Balance--;
+                return UniTask.CompletedTask;
+            }
+        }
+
+        private sealed class BrokenGuard : ICommand, IConditionalCommand
+        {
+            public bool CanExecute() => throw new InvalidOperationException("bad_guard");
+            public void Execute() => throw new InvalidOperationException("must not run");
+        }
+
+        private static void Commands_LastStepCancellationRollsBack()
+        {
+            using var queue = new CommandQueue();
+            var last = new EndStep { OnApply = queue.CancelCurrent };
+            var failed = 0;
+            queue.Observed += e => { if (e.Kind == CommandExecutionKind.Faulted) failed++; };
+            queue.Enqueue(new AsyncCompositeCommand(new[] { last }));
+            queue.DrainAsync().GetAwaiter().GetResult();
+            Assert(last.Balance == 0 && failed == 1, "Cancellation from final step committed a partial turn");
+        }
+
+        private static void Commands_ThrowingGuardIsIsolated()
+        {
+            using var queue = new CommandQueue();
+            var value = new int[1];
+            var failed = 0;
+            queue.Observed += e => { if (e.Error?.Message == "bad_guard") failed++; };
+            queue.Enqueue(new BrokenGuard());
+            queue.Enqueue(new AddValueCmd(value, 2));
+            queue.DrainAsync().GetAwaiter().GetResult();
+            Assert(value[0] == 2 && failed == 1, "Guard fault must respect ContinueOnFault");
         }
 
         private static void Commands_Composite_HistoryTransactions_Queue_And_Buffer()
@@ -207,6 +268,7 @@ namespace HCGF.Runtime.Tests
             var reloaded = new CounterModel("test.counter", SaveBucket.HotProgress, 1);
             var save2 = new ShardedSaveService(store, session, new ISaveableModel[] { reloaded });
             save2.LoadForCurrentSession();
+            Assert(save2.LastLoadHadCorruption, "Fallback silently hid a damaged slot.");
             Assert(reloaded.Value == 10 && save2.GetSequence(SaveBucket.HotProgress) == 1, $"Expected fallback to 10, got {reloaded.Value}");
         }
 
@@ -237,6 +299,53 @@ namespace HCGF.Runtime.Tests
             var s3 = new ShardedSaveService(store, session, new ISaveableModel[] { m1c, m2c });
             s3.LoadForCurrentSession();
             Assert(m1c.Value == 9 && m2c.Value == 777, $"Unknown module record lost: m1={m1c.Value}, m2={m2c.Value}");
+        }
+
+        private static void Save_FailedAccountLoadBlocksWrites()
+        {
+            var store = new InMemoryBucketStore();
+            using var session = CreateSignedInSession("legacy");
+            var old = new CounterModel("player", SaveBucket.HotProgress, 1);
+            var writer = new ShardedSaveService(store, session, new[] { old });
+            writer.LoadForCurrentSession();
+            CommitValue(writer, old, 42);
+            var legacy = session.Current.Scope;
+            session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("other")), true);
+            var hot = new CounterModel("player", SaveBucket.HotProgress, 2);
+            var cold = new CounterModel("archive", SaveBucket.ColdArchive, 1);
+            var reader = new ShardedSaveService(store, session, new[] { hot, cold });
+            reader.LoadForCurrentSession();
+            CommitValue(reader, cold, 77);
+            session.SignIn(legacy, true);
+            bool rejected = false;
+            try { reader.LoadForCurrentSession(); }
+            catch (InvalidOperationException e) when (e.Message.Contains("Missing ISaveMigrator")) { rejected = true; }
+            Assert(rejected && !reader.IsLoaded, "Failed migration left the previous save writable.");
+            Assert(cold.Value == 0, "Previous player's archive remained visible after a failed switch.");
+            Assert(!reader.ResetProgress().Succeeded, "Reset accepted a partially loaded account.");
+            bool blocked = false;
+            try { using var batch = reader.BeginBatch(SaveBucket.ColdArchive); }
+            catch (InvalidOperationException) { blocked = true; }
+            Assert(blocked, "Partially loaded account accepted a batch.");
+            writer.LoadForCurrentSession();
+            Assert(old.Value == 42, "Failed load overwrote the legacy record.");
+        }
+
+        private static void Save_MigrationBeyondTargetRejected()
+        {
+            using var session = CreateSignedInSession("legacy");
+            var store = new InMemoryBucketStore();
+            var old = new CounterModel("version", SaveBucket.HotProgress, 1);
+            var writer = new ShardedSaveService(store, session, new[] { old });
+            writer.LoadForCurrentSession();
+            CommitValue(writer, old, 5);
+            var current = new CounterModel("version", SaveBucket.HotProgress, 2);
+            var reader = new ShardedSaveService(store, session, new[] { current },
+                new[] { new AddOffsetMigrator("version", 1, 3, 20) });
+            bool rejected = false;
+            try { reader.LoadForCurrentSession(); }
+            catch (InvalidOperationException) { rejected = true; }
+            Assert(rejected && !reader.IsLoaded && current.Value == 0, "Migration overshot runtime schema.");
         }
 
         private static void Save_SchemaMigrationChainV1ToV3()
@@ -284,6 +393,151 @@ namespace HCGF.Runtime.Tests
                 Assert(res.Status == SaveCommitStatus.NotCommitted && res.Reason == ErrorCode.StorageCapacityExceeded, "Capacity rejection failed");
             }
             Assert(m.Value == 42, "Capacity rollback failed");
+        }
+
+        private static void Assets_TrimPreservesReacquiredEntry()
+        {
+            var assets = new LocalAssetService();
+            AssetLease<string> live = default;
+            int unloaded = 0;
+            void Unload(string key)
+            {
+                if (++unloaded == 1)
+                    live = assets.LoadAsync<string>(key == "a" ? "b" : "a").GetAwaiter().GetResult();
+            }
+            foreach (string key in new[] { "a", "b" })
+            {
+                assets.RegisterLogicalAddress<string>(key, _ => UniTask.FromResult(key), Unload);
+                assets.LoadAsync<string>(key).GetAwaiter().GetResult().Dispose();
+            }
+            assets.UnloadUnusedAsync().GetAwaiter().GetResult();
+            Assert(unloaded == 1 && assets.CachedCount == 1 && live.IsValid, "Unloaded newly leased asset");
+            live.Dispose();
+            assets.UnloadUnusedAsync().GetAwaiter().GetResult();
+            Assert(unloaded == 2 && assets.CachedCount == 0, "Released asset was not collected");
+        }
+
+        private sealed class PressureProbe : IMemoryPressureResponder
+        {
+            public int Order { get; set; }
+            public Action Visit;
+            public UniTask TrimMemoryAsync(int level, CancellationToken ct)
+            {
+                Visit();
+                return UniTask.CompletedTask;
+            }
+        }
+
+        private static void Pressure_FaultIsolation()
+        {
+            int calls = 0;
+            using var pressure = new MemoryPressureService(new[]
+            {
+                new PressureProbe { Order = 10, Visit = () => calls++ },
+                new PressureProbe { Order = 1, Visit = () => throw new Exception("trim failure") }
+            }, ex => throw new Exception("reporter failure"));
+            pressure.TrimMemoryAsync(1).GetAwaiter().GetResult();
+            Assert(calls == 1, "Later responder skipped");
+        }
+
+        private static void Pressure_TeardownStopsFanout()
+        {
+            int calls = 0;
+            MemoryPressureService pressure = null;
+            pressure = new MemoryPressureService(new[]
+            {
+                new PressureProbe { Order = 1, Visit = () => pressure.Dispose() },
+                new PressureProbe { Order = 10, Visit = () => calls++ }
+            });
+            pressure.TrimMemoryAsync(1).GetAwaiter().GetResult();
+            pressure.TrimMemoryAsync(1).GetAwaiter().GetResult();
+            Assert(calls == 0, "Responders reached after shutdown");
+        }
+
+        private static void Bus_DuplicateHandlersKeepOrder()
+        {
+            var bus = new StructEventBus();
+            string log = "";
+            Action<int> append = _ => log += "A";
+            using var first = bus.Subscribe(append);
+            using var middle = bus.Subscribe<int>(_ => log += "B");
+            var last = bus.Subscribe(append);
+            last.Dispose();
+            bus.Publish(1);
+            Assert(log == "AB", "Unsubscribed wrong handler: " + log);
+        }
+
+        private static void Bus_BrokenDiagnosticsDoNotBreakPublish()
+        {
+            var bus = new StructEventBus { ErrorHandler = ex => throw new Exception("diagnostic failure") };
+            int received = 0;
+            using var broken = bus.Subscribe<int>(_ => throw new Exception("handler failure"));
+            using var next = bus.Subscribe<int>(_ => received++);
+            bus.Publish(1);
+            Assert(received == 1, "Lost event after diagnostic failure");
+        }
+
+        private static void Queue_DisposeSuppressesLateFailure()
+        {
+            var queue = new SerialAsyncQueue();
+            var gate = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            int failures = 0;
+            queue.StepFailed += _ => failures++;
+            queue.Enqueue(async ct => { await gate.Task; throw new InvalidOperationException("old owner"); });
+            queue.Dispose();
+            gate.SetResult(true);
+            queue.WaitIdleAsync().AsTask().GetAwaiter().GetResult();
+            Assert(failures == 0, "Old step notified observers after disposal");
+        }
+
+        private static void Queue_BrokenObserverDoesNotHideFailure()
+        {
+            using var queue = new SerialAsyncQueue();
+            int failures = 0;
+            queue.StepFailed += ex => throw new Exception("broken observer");
+            queue.StepFailed += ex => failures++;
+            queue.Enqueue(ct => throw new Exception("step failure"));
+            Assert(failures == 1, "Second observer missed failure");
+        }
+
+        private static void Session_DisposeFencesPendingSave()
+        {
+            using var scopes = new LifecycleScopeRegistry();
+            var session = new PlayerSessionService(scopes);
+            var old = session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("alice")), true);
+            var m = new CounterModel("c", SaveBucket.HotProgress, 1);
+            var save = new ShardedSaveService(new InMemoryBucketStore(), session, new ISaveableModel[] { m });
+            save.LoadForCurrentSession();
+            using var batch = save.BeginBatch(SaveBucket.HotProgress);
+            m.Set(batch, 42);
+            var run = scopes.RunScope.Token;
+            var game = scopes.GameSessionScope.Token;
+            bool stale = false;
+            using var registration = session.PlayerScope.Token.Register(() => stale = !session.IsCurrent(old));
+            session.Dispose();
+            session.Dispose();
+            var result = save.Commit(batch);
+            Assert(result.Reason == ErrorCode.OwnerChanged && m.Value == 0, "Closed session committed stale batch");
+            Assert(stale && !session.Current.IsReady && run.IsCancellationRequested && game.IsCancellationRequested, "Session still live at disposal");
+            Assert(!scopes.TransactionScope.Token.IsCancellationRequested, "Session cancelled transaction");
+            try { session.SignIn(old.Scope, true); }
+            catch (ObjectDisposedException) { return; }
+            Assert(false, "Disposed session reopened");
+        }
+
+        private static void Session_RejectReentrantSignIn()
+        {
+            using var session = CreateSignedInSession("alice");
+            var alice = session.Current;
+            bool rejected = false;
+            using var registration = session.PlayerScope.Token.Register(() =>
+            {
+                try { session.SignIn(alice.Scope, true); }
+                catch (InvalidOperationException) { rejected = true; }
+            });
+            var bob = new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("bob"));
+            var result = session.SignIn(bob, true);
+            Assert(rejected && result.Scope.Equals(bob) && session.IsCurrent(result), "Stale cancellation callback replaced new owner");
         }
 
         private static void Save_OwnerSwitchFencesStaleBatch()
@@ -414,6 +668,41 @@ namespace HCGF.Runtime.Tests
             Assert(pool.IdleCount == 0 && destroyed == 1, "Low-memory trim failed");
         }
 
+        private static void LocalAssets_CancellationAndRecovery()
+        {
+            var assets = new LocalAssetService(1);
+            using var cancel = new CancellationTokenSource();
+            var ready = new System.Threading.Tasks.TaskCompletionSource<string>();
+            int loads = 0;
+            assets.RegisterLogicalAddress<string>("shared", async ct =>
+            {
+                loads++;
+                return await ready.Task;
+            });
+            var first = assets.LoadAsync<string>("shared", "first", cancel.Token).AsTask();
+            var second = assets.LoadAsync<string>("shared", "second").AsTask();
+            cancel.Cancel();
+            Assert(first.IsCanceled && !second.IsCompleted, "Cancellation leaked to another waiter");
+            ready.SetResult("ok");
+            using (var active = second.GetAwaiter().GetResult())
+            {
+                var diag = assets.GetActiveLeaseDiagnostics();
+                Assert(loads == 1 && active.Asset == "ok" && diag.Count == 1 && diag[0].RefCount == 1 &&
+                    diag[0].Owners[0] == "second", "Cancelled wait retained a lease or started a second load");
+            }
+            try { assets.UnloadUnusedAsync(cancel.Token).AsTask().GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { }
+            Assert(assets.CachedCount == 1, "Cancelled trim evicted assets");
+            assets.UnloadUnusedAsync().AsTask().GetAwaiter().GetResult();
+            int calls = 0;
+            assets.RegisterLogicalAddress("empty", ct => UniTask.FromResult<string>(++calls == 1 ? null : "retry"));
+            try { assets.LoadAsync<string>("empty").AsTask().GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { }
+            Assert(assets.CachedCount == 0, "Null result poisoned cache");
+            using var retry = assets.LoadAsync<string>("empty").AsTask().GetAwaiter().GetResult();
+            Assert(retry.Asset == "retry", "Null result blocked a valid retry");
+        }
+
         private static void LocalAssetService_CoalescingLeaseAndEviction()
         {
             var assets = new LocalAssetService();
@@ -429,6 +718,23 @@ namespace HCGF.Runtime.Tests
 
             assets.UnloadUnusedAsync().AsTask().GetAwaiter().GetResult();
             Assert(assets.CachedCount == 0 && unloads == 1, "Eviction failed");
+            using (var reloaded = assets.LoadAsync<string>("ui/home").AsTask().GetAwaiter().GetResult())
+            {
+                Assert(loads == 2, "Sync reload returned an evicted asset");
+                assets.UnloadUnusedAsync().AsTask().GetAwaiter().GetResult();
+                Assert(unloads == 1 && reloaded.IsValid, "Active lease evicted");
+            }
+
+            int attempts = 0;
+            assets.RegisterLogicalAddress("retry", ct =>
+            {
+                if (++attempts == 1) throw new InvalidOperationException("temporary failure");
+                return UniTask.FromResult("recovered");
+            });
+            try { assets.LoadAsync<string>("retry").AsTask().GetAwaiter().GetResult(); }
+            catch (InvalidOperationException ex) when (ex.Message == "temporary failure") { }
+            using var retry = assets.LoadAsync<string>("retry").AsTask().GetAwaiter().GetResult();
+            Assert(attempts == 2 && retry.Asset == "recovered", "Failed load poisoned subsequent requests");
         }
 
         private static void OperationTracer_CorrelatesByIdAndBoundsCapacity()
@@ -854,6 +1160,21 @@ namespace HCGF.Runtime.Tests
             Assert(timers.Cancel(hRepeat) && !timers.Cancel(hRepeat), "Repeat cancel idempotency failed.");
             timers.Tick(1.0f, 1.0f);
             Assert(repeatHits == 2 && timers.ActiveCount == 0, "Cancelled timer fired.");
+
+            // A callback can recycle a later slot. Its new deadline starts after this tick.
+            var clock = new TimerService();
+            var replaced = default(HCGF.Contracts.Time.TimerHandle);
+            int hits = 0;
+            clock.Schedule(1f, () =>
+            {
+                clock.Cancel(replaced);
+                clock.Schedule(.5f, () => hits++);
+            });
+            replaced = clock.Schedule(2f, () => hits += 10);
+            clock.Tick(1f, 1f);
+            Assert(hits == 0 && clock.ActiveCount == 1, "New timer consumed elapsed time before it existed.");
+            clock.Tick(.5f, .5f);
+            Assert(hits == 1 && clock.ActiveCount == 0, "Recycled timer did not respect the next tick.");
 
             // Steady-state 0 GC verification across 1,000 schedule+tick cycles
             Action noop = () => { };

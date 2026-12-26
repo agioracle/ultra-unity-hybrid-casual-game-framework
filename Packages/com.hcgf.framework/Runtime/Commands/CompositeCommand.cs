@@ -106,6 +106,8 @@ namespace HCGF.Runtime.Commands
                     ct.ThrowIfCancellationRequested();
                     await _commands[i].ExecuteAsync(ct);
                     executed++;
+                    // A step may complete after cancellation, including the last one.
+                    ct.ThrowIfCancellationRequested();
                 }
             }
             catch

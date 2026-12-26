@@ -61,14 +61,13 @@ namespace HCGF.Runtime.Commands
                     ct.ThrowIfCancellationRequested();
                     var item = _pending.Dequeue();
 
-                    if (item is IConditionalCommand cond && !cond.CanExecute())
-                    {
-                        Observed?.Invoke(new CommandExecutionEvent(item, CommandExecutionKind.Skipped));
-                        continue;
-                    }
-
                     try
                     {
+                        if (item is IConditionalCommand cond && !cond.CanExecute())
+                        {
+                            Observed?.Invoke(new CommandExecutionEvent(item, CommandExecutionKind.Skipped));
+                            continue;
+                        }
                         if (item is IAsyncCommand asyncCmd)
                         {
                             using (_currentCts = CancellationTokenSource.CreateLinkedTokenSource(ct))

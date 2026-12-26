@@ -230,6 +230,38 @@ namespace HCGF.Runtime.Settings
         public HcgfPlatforms ActivePlatform { get; }
         public bool IsDevelopmentBuild { get; }
 
+        private static HcgfPlatforms ResolveActivePlatform()
+        {
+            HcgfPlatforms mask;
+#if UNITY_EDITOR
+            mask = HcgfPlatforms.Editor;
+#elif WECHAT_MINIGAME
+            mask = HcgfPlatforms.WeChatMiniGame;
+#elif DOUYIN_MINIGAME
+            mask = HcgfPlatforms.DouyinMiniGame;
+#elif UNITY_IOS
+            mask = HcgfPlatforms.Ios;
+#else
+            mask = HcgfPlatforms.Android;
+#endif
+#if DEVELOPMENT_BUILD
+            mask |= HcgfPlatforms.DevelopmentBuild;
+#endif
+            return mask;
+        }
+
+        private static bool ResolveIsDevelopmentBuild()
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        public static RuntimeModuleInstallContext ForCurrentPlayer(RuntimeSettingsRegistry settings)
+            => new RuntimeModuleInstallContext(ResolveActivePlatform(), ResolveIsDevelopmentBuild(), settings);
+
         public RuntimeModuleInstallContext(
             HcgfPlatforms activePlatform,
             bool isDevelopmentBuild,

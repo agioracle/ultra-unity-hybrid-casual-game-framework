@@ -125,6 +125,13 @@ namespace HCGF.Contracts.Lifecycle
         void Publish<TEvent>(in TEvent evt) where TEvent : struct;
     }
 
+    /// <summary>Raw visibility signal from the active platform adapter. Gameplay consumes AppPauseEvent.</summary>
+    public readonly struct PlatformVisibilityEvent
+    {
+        public bool Hidden { get; }
+        public PlatformVisibilityEvent(bool hidden) => Hidden = hidden;
+    }
+
     public readonly struct AppPauseEvent
     {
         public bool IsPaused { get; }

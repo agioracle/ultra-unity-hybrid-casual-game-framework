@@ -250,6 +250,25 @@ namespace HCGF.Framework.Tests
                 Assert.IsTrue(pauseStates[0]);
                 Assert.IsFalse(pauseStates[1]);
 
+                bus.Publish(new PlatformVisibilityEvent(true));
+                bus.Publish(new PlatformVisibilityEvent(true));
+                bridge.TriggerPause(true);
+                bridge.TriggerPause(false);
+                Assert.IsTrue(bridge.IsPaused);
+                bus.Publish(new PlatformVisibilityEvent(false));
+                Assert.IsFalse(bridge.IsPaused);
+                bridge.TriggerPause(true);
+                bus.Publish(new PlatformVisibilityEvent(true));
+                bus.Publish(new PlatformVisibilityEvent(false));
+                Assert.IsTrue(bridge.IsPaused);
+                bridge.TriggerPause(false);
+                CollectionAssert.AreEqual(new[] { true, false, true, false, true, false }, pauseStates);
+                var replacement = new StructEventBus();
+                bridge.Bind(replacement);
+                bus.Publish(new PlatformVisibilityEvent(true));
+                Assert.IsFalse(bridge.IsPaused);
+                bridge.Bind(bus, shutdown);
+
                 bridge.TriggerQuit();
                 bridge.TriggerQuit(); // idempotent
                 Assert.AreEqual(1, quitEvents);

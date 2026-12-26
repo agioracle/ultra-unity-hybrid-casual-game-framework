@@ -48,6 +48,12 @@ sequenceDiagram
 - **依赖声明**：实现 `IDependentBootStep`（`StepId` + `DependsOn`），`StagedBootPipeline` 在构造期执行 Kahn 拓扑波次切分；存在未知依赖、重复 `StepId` 或环依赖时立即抛 `InvalidOperationException`。
 - **进度事件**：每完成一个 Step 自动向 `IEventBus` 发布 `BootProgressEvent(stage, completed, total, progress, description)`。
 
+### 切号和释放期间的回调
+
+[PlayerSessionService](../../Packages/com.hcgf.framework/Runtime/Lifecycle/PlayerSessionService.cs) 更新快照后再取消旧作用域。SignIn 和 SignOut 执行期间禁止在取消、释放或 SessionChanged 回调里同步嵌套切号，否则抛出 InvalidOperationException。需要再次切换时在外层调用返回后重新检查当前会话。Dispose 使 Current 失效，结束游戏会话，释放玩家作用域，清除事件订阅。重复 Dispose 安全，已释放实例不能重新登录。注册表仍由创建者管理，交易作用域保留至其释放。
+
+每次异步操作开始时保存完整快照，恢复前调用 IsCurrent，禁止只比较玩家 ID。重新登录同账号也会改变 Epoch。参考 [Sessions 实验](../../Samples/OrbitMergeFlagship/README.md#sessions-切号与延迟写入)。
+
 ## 3. 7 级托管作用域与取消边界（`LifecycleScopes.cs`）
 
 `LifetimeScopeKind` 定义了 7 个显式作用域（`Application` / `Player` / `GameSession` / `Run` / `Scene` / `Window` / `Transaction`），底层均基于 `ManagedLifetimeScope`（支持故障隔离的 LIFO 确定性 `Dispose`）：
@@ -66,7 +72,8 @@ sequenceDiagram
 ## 4. 前后台切换、内存告警与账号切换契约
 
 1. **应用暂停/退出（`ApplicationLifecycleBridge` → `IEventBus`）**：
-   - 发布 `AppPauseEvent(isPaused)` 与 `AppQuitEvent`。
+   - [ApplicationLifecycleBridge](../../Packages/com.hcgf.framework/Runtime/Lifecycle/ApplicationLifecycleBridge.cs) 将 Unity 暂停、平台隐藏（`PlatformVisibilityEvent`）和启用时的失焦合并。任一来源仍处于暂停状态时，其余来源恢复不会提前唤醒应用。WebGL Player 默认将失焦计为暂停。
+   - 业务订阅去重后的 `AppPauseEvent(isPaused)` 和 `AppQuitEvent`。仅平台适配器发送原始可见性事件。桥接组件仍推进共享计时器，需要冻结的玩法自行暂停对应的 TimerHandle。
    - `AnalyticsPipelineService` 自动在暂停/退出时尝试 Flush 离线缓冲并落盘；`ShutdownCoordinator` 按注册顺序执行有序异步清理。
 2. **内存压力（`MemoryPressureService`）**：
    - 订阅低内存信号（特别是微信/抖音小游戏 WASM 内存告警），触发 `IAssetService.UnloadUnusedAsync` 与对象池收缩（`BoundedObjectPool` / `PrefabPoolRegistry`）。
@@ -80,3 +87,47 @@ sequenceDiagram
 - ❌ **在 `MonoBehaviour.Start()` 里手写启动顺序或静态单例初始化** → ✅ 全部通过 `GameLifetimeScope` + `IBootStep` 声明阶段与 `DependsOn`。
 - ❌ **把跨窗口的商业后处理或履约手动绑定到 `WindowScope` 上释放** → ✅ UI 动画/刷新绑定 `WindowScope`，商业交易由 `TransactionScope` + `MonetizationTransactionGuard` 保护完成。
 - ❌ **无 `IConsentService` 时默认放行三方 SDK** → ✅ `StagedBootPipeline.ConsentGranted()` 严格 Fail-Closed：`_consent == null` 等价于未授权。
+
+### 独立样本的启动顺序
+
+宿主与样本通过 `RuntimeModuleInstallContext.ForCurrentPlayer` 创建运行上下文。样本的 OrbitMergeBootEntry 先把生成的注册列表、禁用列表与能力映射写入 CapabilityReadinessService，再等待平台服务初始化，再加载配置、建立本地样本会话和读档。此处只初始化平台运行环境，商业 SDK 仍由隐私门控管理。编辑器使用默认平台实现，小游戏开发包通过编译期提供者选择接入官方存储。
+
+Stage 0 成功后启用非商业模块，CommercialReadyReached 为真后才启用 hcgf.monetization 下的模块。广告能力查询会额外读取实时隐私授权。未授权时模块可以已启用，但 QueryCapability<IRewardedAdService>() 返回 Ready 和 runtime_gate_closed。授权变化无需重新注册。可在[样本的 Modules 入口](../../Samples/OrbitMergeFlagship/README.md#查看模块与广告能力)查看状态。实际播放前仍需检查具体广告服务的就绪情况。
+
+### 样本的跨启动补发检查
+
+[OrbitMergeBootEntry](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在首屏可操作且商业阶段已就绪后调用 [OrderLab.RecoverOnBootAsync](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrderLab.cs)。实验限本地 BFF 开发包。完成检查与完成奖励发放是两个状态，`GrantCheckFinished` 仅说明本次检查结束。没有预存操作时不发起网络请求。完成的操作校验 CommercialLedger 与 HotProgress 中的原操作号和独立账户星星余额。未完成记录重用原操作号请求，失败后保留记录供下次启动或玩家手动重试。退出订单页不取消启动检查，销毁组合根时取消。该示例没有后台轮询，也不重试真实平台支付。
+
+### 诊断编译选择和启动里程碑
+
+[第二阶段生成器](../../Tools/DotNet/HCGF.Codegen/HcgfBootstrapGenerator.cs) 从 InstallAll 使用的 winningProviders 按相同顺序生成 `HcgfGeneratedBootstrap.GetSelectedProviders()`。调用时得到新数组，每项包含契约全名 Contract、提供者 Id 和 ProviderKind 类型的 Kind。未选中的实现不进入该数组。读取元数据不解析服务，也不执行安装器。调用者可缓存一次结果用于翻页。生成器变化后须通过 verify_all.sh 重建仓库内 Unity 分析器。
+
+[样本 Debug Lab](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs) 中 Boot 仅在开发环境下显示上述信息。Production 描述提供者声明，可能包含 null 实现，不能从该标记推断设备支持、联机成功或已授权。开发实验单独构造的客户端也不属于全局装配结果。
+
+[OrbitMergeBootEntry](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 从 BootAsync 入口开始，用作用域内 IClock.MonotonicMilliseconds 记录平台初始化、配置加载、HUD 打开和商业阶段返回的累计毫秒数。-1 表示尚未到达，0 表示同一毫秒内完成。该值不含引擎启动、分包下载和容器构建。商业阶段结束后，隐私门控仍可阻止具体 SDK 执行。
+
+### 独立样本的计时与暂停
+
+[OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在容器组装完成时绑定 ApplicationLifecycleBridge、IEventBus、IShutdownCoordinator 与 ITimerService。一个计时服务只应由一个桥接组件推进，每帧分别传入缩放时间和未缩放时间。回调中新建的定时器从下次 Tick 开始扣时，复用尚未遍历到的槽位也遵循该规则。
+
+[BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/BeaconSession.cs) 每次只持有一个 TimerHandle。暂停保留剩余时间，继续时 Resume，重开或离开时 Cancel。OrbitMergeUseCase 订阅 AppPauseEvent，进入后台时冻结玩法，回前台后由玩家决定何时继续，释放时取消订阅。切换玩法时不要调用共享时钟的 CancelAll。
+
+## 可取消的连招与队列生命周期
+
+参考 [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs)。每局持有独立 CommandQueue，设置 ContinueOnFault 为 false，依次加入 AsyncCompositeCommand 和有条件的反击。CanExecute 返回 false 时跳过命令，抛异常时按队列故障策略处理。取消当前命令后，调用方在 finally 清空尚未执行的反击。
+
+每个 IAsyncUndoableCommand 在执行前保存快照。失败步骤须自行保证失败时无残留修改。组合命令在每一步成功后记录完成数，再检查取消令牌，因此最后一步执行期间收到的取消也会触发逆序撤销。该机制只恢复步骤明确管理的状态，不能撤销已经发出的网络请求或商业发放。
+
+退出或重开先解除当前回合引用，再释放旧队列。异步返回时检查回合身份和外部取消令牌，避免旧回合向新界面提交结果。
+
+## 附加场景的取消与回收
+
+[LocalSceneService](../../Packages/com.hcgf.framework/Runtime/Assets/LocalSceneService.cs) 对加载和卸载串行处理。使用 Build Settings 中的完整路径，卸载传入与加载相同的字符串。加载前取消不启动 Unity 操作。已经开始的附加加载收到取消时，等待 Unity 加载结束，再卸载附加场景，最后返回取消。等待期间仍拒绝并发切换。进度回调抛错同样需要清理附加场景。取消不能阻止场景组件短暂进入 Awake 或 OnEnable，业务发奖等操作应在调用方确认加载成功、会话仍有效后执行。
+
+单场景替换及卸载一旦开始无法撤回，完成后以 Unity 实际状态为准。[Slide 数字滑块](../../Samples/OrbitMergeFlagship/README.md#slide-数字滑块与单场景替换) 展示本地和 YooAsset 两种 Single 加载。旧 HUD 销毁时请求令牌可能已经取消，新场景应独立建立输入系统和界面，避免沿用已销毁的组合根。调用方应在释放场景服务前显式卸载自己持有的附加场景。示例见 [TrailStage](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/TrailStage.cs) 和 [Trail 回归](../../Samples/OrbitMergeFlagship/Validation.md)。
+
+## 玩家队列与事件订阅
+
+[Rail Yard](../../Samples/OrbitMergeFlagship/README.md#rail-yard-装货调度) 使用跨局保留的独立 StructEventBus 和每次登录新建的 SerialAsyncQueue。在主线程先用 PlayerScope.Track 登记队列，再登记订阅。切号触发逆序释放，先取消订阅，再清空待执行步骤并请求取消当前步骤。任务必须响应 CancellationToken，恢复后仍需校验会话快照。未响应取消的任务可能继续执行，释放队列不保证外部副作用已结束。
+
+[SerialAsyncQueue](../../Packages/com.hcgf.framework/Runtime/Lifecycle/SerialAsyncQueue.cs) 的 PendingCount 不含执行中步骤。取消或释放后旧步骤迟到的错误不再通知新观察器。StepFailed 观察器彼此隔离。[StructEventBus](../../Packages/com.hcgf.framework/Runtime/Events/StructEventBus.cs) 按订阅实例移除监听器，同一委托多次注册可独立释放。发布开始后新注册的监听器不接收本次事件，已经释放的监听器也会跳过。ErrorHandler 抛错不会中断后续投递。

@@ -8,6 +8,7 @@ namespace HCGF.Runtime.Lifecycle
     /// Tracks the 5+1 module lifecycle states (Available/Installed/Registered/Ready/Enabled/Deactivated)
     /// and answers capability readiness queries deterministically without runtime reflection.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class CapabilityReadinessService : IModuleReadinessRegistry
     {
         private readonly Dictionary<string, ModuleLifecycleState> _moduleStates =

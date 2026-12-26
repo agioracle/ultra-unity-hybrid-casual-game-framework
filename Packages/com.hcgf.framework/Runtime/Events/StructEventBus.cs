@@ -8,6 +8,7 @@ namespace HCGF.Runtime.Events
     /// Zero-allocation post-commit struct event bus (steady-state publish allocates 0 bytes).
     /// Supports re-entrant unsubscribe safely via deferred compaction and isolates listener exceptions.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class StructEventBus : IEventBus
     {
         private readonly Dictionary<Type, IChannel> _channels = new Dictionary<Type, IChannel>();
@@ -39,7 +40,7 @@ namespace HCGF.Runtime.Events
 
         private sealed class Channel<TEvent> : IChannel where TEvent : struct
         {
-            private readonly List<Action<TEvent>> _handlers = new List<Action<TEvent>>(8);
+            private readonly List<Subscription> _handlers = new List<Subscription>(8);
             private readonly StructEventBus _owner;
             private int _publishDepth;
             private bool _hasTombstones;
@@ -48,8 +49,9 @@ namespace HCGF.Runtime.Events
 
             public IDisposable Add(Action<TEvent> handler)
             {
-                _handlers.Add(handler);
-                return new Subscription(this, handler);
+                var subscription = new Subscription(this, handler);
+                _handlers.Add(subscription);
+                return subscription;
             }
 
             public void Publish(in TEvent evt)
@@ -60,10 +62,14 @@ namespace HCGF.Runtime.Events
                 {
                     for (var i = 0; i < count; i++)
                     {
-                        var h = _handlers[i];
+                        var h = _handlers[i]?.Handler;
                         if (h == null) continue;
                         try { h(evt); }
-                        catch (Exception ex) { _owner.ErrorHandler?.Invoke(ex); }
+                        catch (Exception ex)
+                        {
+                            try { _owner.ErrorHandler?.Invoke(ex); }
+                            catch (Exception) { /* Diagnostics cannot interrupt delivery. */ }
+                        }
                     }
                 }
                 finally
@@ -78,9 +84,9 @@ namespace HCGF.Runtime.Events
                 }
             }
 
-            private void Remove(Action<TEvent> handler)
+            private void Remove(Subscription subscription)
             {
-                var idx = _handlers.IndexOf(handler);
+                var idx = _handlers.IndexOf(subscription);
                 if (idx < 0) return;
                 if (_publishDepth > 0)
                 {
@@ -96,19 +102,19 @@ namespace HCGF.Runtime.Events
             private sealed class Subscription : IDisposable
             {
                 private Channel<TEvent> _channel;
-                private Action<TEvent> _handler;
+                public Action<TEvent> Handler { get; private set; }
 
                 public Subscription(Channel<TEvent> channel, Action<TEvent> handler)
                 {
                     _channel = channel;
-                    _handler = handler;
+                    Handler = handler;
                 }
 
                 public void Dispose()
                 {
-                    _channel?.Remove(_handler);
+                    _channel?.Remove(this);
                     _channel = null;
-                    _handler = null;
+                    Handler = null;
                 }
             }
         }

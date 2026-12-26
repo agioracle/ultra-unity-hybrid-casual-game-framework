@@ -16,6 +16,10 @@ namespace HCGF.Runtime.Lifecycle
         private IEventBus _eventBus;
         private IShutdownCoordinator _shutdownCoordinator;
         private ITimerService _timerService;
+        private System.IDisposable _visibility;
+        private bool _platformHidden;
+        private bool _unityPaused;
+        private bool _focusLost;
         private bool _isPaused;
         private bool _quitDispatched;
 
@@ -25,7 +29,11 @@ namespace HCGF.Runtime.Lifecycle
         public bool TreatFocusLossAsPause
         {
             get => _treatFocusLossAsPause;
-            set => _treatFocusLossAsPause = value;
+            set
+            {
+                _treatFocusLossAsPause = value;
+                RefreshPause();
+            }
         }
 
         public void Bind(
@@ -33,9 +41,25 @@ namespace HCGF.Runtime.Lifecycle
             IShutdownCoordinator shutdownCoordinator = null,
             ITimerService timerService = null)
         {
-            _eventBus = eventBus;
+            if (!ReferenceEquals(_eventBus, eventBus))
+            {
+                _visibility?.Dispose();
+                _eventBus = eventBus;
+                _platformHidden = false;
+                _visibility = eventBus?.Subscribe<PlatformVisibilityEvent>(OnVisibility);
+                _isPaused = false;
+                RefreshPause();
+            }
             _shutdownCoordinator = shutdownCoordinator;
             _timerService = timerService;
+        }
+
+        private void OnDestroy() => _visibility?.Dispose();
+
+        private void OnVisibility(PlatformVisibilityEvent evt)
+        {
+            _platformHidden = evt.Hidden;
+            RefreshPause();
         }
 
         private void Awake()
@@ -57,8 +81,8 @@ namespace HCGF.Runtime.Lifecycle
 
         private void OnApplicationFocus(bool hasFocus)
         {
-            if (_treatFocusLossAsPause)
-                TriggerPause(!hasFocus);
+            _focusLost = !hasFocus;
+            RefreshPause();
         }
 
         private void OnApplicationQuit()
@@ -68,6 +92,13 @@ namespace HCGF.Runtime.Lifecycle
 
         public void TriggerPause(bool isPaused)
         {
+            _unityPaused = isPaused;
+            RefreshPause();
+        }
+
+        private void RefreshPause()
+        {
+            bool isPaused = _unityPaused || _platformHidden || (_treatFocusLossAsPause && _focusLost);
             if (_isPaused == isPaused) return;
             _isPaused = isPaused;
             var evt = new AppPauseEvent(isPaused);
