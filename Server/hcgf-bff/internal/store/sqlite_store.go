@@ -898,6 +898,28 @@ func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool
 	return true, nil
 }
 
+func readReward(q interface{ QueryRow(string, ...any) *sql.Row }, scopeID, operationID, source string, normalized []RewardGrant) (*AuthoritativeRewardRecord, error) {
+	var existing AuthoritativeRewardRecord
+	var existingGrantsJSON string
+	err := q.QueryRow(
+		`SELECT operation_id, scope_id, source, grants_json, created_at_ms FROM authoritative_rewards WHERE operation_id = ?`,
+		operationID,
+	).Scan(&existing.OperationID, &existing.ScopeID, &existing.Source, &existingGrantsJSON, &existing.CreatedAtMs)
+	if err != nil {
+		return nil, err
+	}
+	if existing.ScopeID != scopeID || existing.Source != source {
+		return nil, ErrOperationConflict
+	}
+	if err := json.Unmarshal([]byte(existingGrantsJSON), &existing.Grants); err != nil {
+		return nil, err
+	}
+	if !slices.Equal(existing.Grants, normalized) {
+		return nil, ErrOperationConflict
+	}
+	return &existing, nil
+}
+
 func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, verificationProof string, grants []RewardGrant) (*AuthoritativeRewardRecord, bool, error) {
 	scopeID = strings.TrimSpace(scopeID)
 	operationID = strings.TrimSpace(operationID)
@@ -929,25 +951,8 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 		return nil, false, err
 	}
 
-	var existing AuthoritativeRewardRecord
-	var existingGrantsJSON string
-	err := s.db.QueryRow(
-		`SELECT operation_id, scope_id, source, grants_json, created_at_ms FROM authoritative_rewards WHERE operation_id = ?`,
-		operationID,
-	).Scan(&existing.OperationID, &existing.ScopeID, &existing.Source, &existingGrantsJSON, &existing.CreatedAtMs)
-	if err == nil {
-		if existing.ScopeID != scopeID {
-			return nil, false, ErrOperationConflict
-		}
-		if err := json.Unmarshal([]byte(existingGrantsJSON), &existing.Grants); err != nil {
-			return nil, false, err
-		}
-		if existing.Source != source || !slices.Equal(existing.Grants, normalized) {
-			return nil, false, ErrOperationConflict
-		}
-		return &existing, false, nil // idempotent replay
-	} else if err != sql.ErrNoRows {
-		return nil, false, err
+	if existing, err := readReward(s.db, scopeID, operationID, source, normalized); err != sql.ErrNoRows {
+		return existing, false, err
 	}
 
 	if s.rewardVerifier != nil {
@@ -972,15 +977,27 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Another process may have committed while the verifier was running.
+	// Acquire the write lock before reading the guest state to avoid a stale
+	// WAL snapshot. A retired guest rolls back the provisional insert.
+	result, err := tx.Exec(
+		`INSERT INTO authoritative_rewards(operation_id, scope_id, source, grants_json, created_at_ms) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(operation_id) DO NOTHING`,
+		rec.OperationID, rec.ScopeID, rec.Source, marshalGrants(normalized), rec.CreatedAtMs,
+	)
+	if err != nil {
+		return nil, false, err
+	}
 	if err := requireActiveScope(tx, scopeID); err != nil {
 		return nil, false, err
 	}
-
-	if _, err := tx.Exec(
-		`INSERT INTO authoritative_rewards(operation_id, scope_id, source, grants_json, created_at_ms) VALUES (?, ?, ?, ?, ?)`,
-		rec.OperationID, rec.ScopeID, rec.Source, marshalGrants(normalized), rec.CreatedAtMs,
-	); err != nil {
+	inserted, err := result.RowsAffected()
+	if err != nil {
 		return nil, false, err
+	}
+	if inserted == 0 {
+		existing, err := readReward(tx, scopeID, operationID, source, normalized)
+		return existing, false, err
 	}
 	for _, g := range normalized {
 		if err := adjustWalletTx(tx, scopeID, g.ItemID, g.Amount); err != nil {

@@ -9,18 +9,21 @@ const path = require('node:path');
 const { createInterface } = require('node:readline');
 const test = require('node:test');
 
-test('sample BFF save methods and entitlement views survive process restart', async t => {
+test('sample BFF saves, entitlements and reward replays across processes', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-bff-test-'));
   const bin = path.join(dir, process.platform === 'win32' ? 'bff.exe' : 'bff');
   const secret = randomUUID();
-  let child, origin;
+  let origin;
+  const running = new Set();
 
   async function stop() {
-    if (child && child.exitCode === null && child.signalCode === null) {
+    for (const child of running) {
+      if (child.exitCode !== null || child.signalCode !== null) continue;
       const done = once(child, 'exit');
       child.kill();
       await done;
     }
+    running.clear();
   }
   t.after(async () => {
     await stop();
@@ -31,7 +34,7 @@ test('sample BFF save methods and entitlement views survive process restart', as
   });
 
   async function boot() {
-    child = spawn(bin, [], {
+    const child = spawn(bin, [], {
       cwd: dir, stdio: ['ignore', 'ignore', 'pipe'],
       env: {
         PORT: '0', GIN_MODE: 'release', HCGF_BIND_HOST: '127.0.0.1',
@@ -39,14 +42,14 @@ test('sample BFF save methods and entitlement views survive process restart', as
         HCGF_SQLITE_PATH: path.join(dir, 'state.db')
       }
     });
+    running.add(child);
     const lines = createInterface({ input: child.stderr });
     const timer = setTimeout(() => child.kill(), 15000);
     try {
       for await (const line of lines) {
         const match = line.match(/listening on (127\.0\.0\.1:\d+)$/);
         if (match) {
-          origin = 'http://' + match[1];
-          return;
+          return 'http://' + match[1];
         }
         if (line.includes('bind:')) throw Error(line);
       }
@@ -58,10 +61,10 @@ test('sample BFF save methods and entitlement views survive process restart', as
     }
   }
 
-  async function request(method, route, token, status, data, extra = {}) {
+  async function request(method, route, token, status, data, extra = {}, server = origin) {
     const headers = { 'Content-Type': 'application/json', ...extra };
     if (token) headers.Authorization = 'Bearer ' + token;
-    const res = await fetch(origin + '/v1/' + route, {
+    const res = await fetch(server + '/v1/' + route, {
       method, headers, body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(5000)
     });
     assert.equal(res.status, status, method + ' ' + route + ' returned ' + res.status);
@@ -79,7 +82,7 @@ test('sample BFF save methods and entitlement views survive process restart', as
     return a;
   }
 
-  await boot();
+  origin = await boot();
   const a = await login('com.studio.orbit|app|playerA');
   const b = await login('com.studio.orbit|app|playerB');
   assert.ok(a.token && b.token && a.scopeId !== b.scopeId);
@@ -126,7 +129,7 @@ test('sample BFF save methods and entitlement views survive process restart', as
   const paid = await state(a, ['no_ads'], []);
   await state(b, [], []);
   await stop();
-  await boot();
+  origin = await boot();
   assert.deepEqual(await state(a, ['no_ads'], []), paid);
   assert.equal((await get('wallet/gems', a.token)).balance, 100);
   for (const owner of [a, b]) {
@@ -145,4 +148,37 @@ test('sample BFF save methods and entitlement views survive process restart', as
     await state(b, [], []);
   }
   t.diagnostic('Both views: 401, empty, dev grant, restart, denied refund, refund x2, one revocation, B isolated');
+
+  // Same database, different OS processes and independent SQLite connections.
+  const peer = await boot();
+  assert.notEqual(peer, origin);
+  const reward = 'monetization/rewards/fulfill';
+  const grants = [{ itemId: 'trial_stars', amount: 7 }, { itemId: 'trial_coins', amount: 4 }];
+  const grant = { operationId: randomUUID(), source: 'order_lab', grants };
+  const replies = await Promise.all(Array.from({ length: 16 }, (_, i) =>
+    request('POST', reward, a.token, 200, grant, {}, i % 2 ? peer : origin)));
+  assert.equal(replies.filter(r => r.newlyGranted === true).length, 1);
+  const replay = { ...replies[0], newlyGranted: false };
+  assert.equal(replay.scopeId, a.scopeId);
+  assert.equal(replay.operationId, grant.operationId);
+  assert.equal(replay.source, grant.source);
+  assert.deepEqual(replay.grants.map(({itemId, amount}) => ({itemId, amount})), grants);
+  for (const result of replies) {
+    assert.equal(typeof result.newlyGranted, 'boolean');
+    assert.deepEqual({ ...result, newlyGranted: false }, replay);
+  }
+  await stop();
+  origin = await boot();
+  assert.deepEqual(await request('POST', reward, a.token, 200, grant), replay);
+  for (const [owner, body] of [[b, grant], [a, { ...grant, source: 'different' }],
+    [a, { ...grant, grants: [...grants].reverse() }],
+    [a, { ...grant, grants: [{ ...grants[0], amount: 8 }, grants[1]] }]]) {
+    const rejected = await request('POST', reward, owner.token, 409, body);
+    assert.equal(rejected.error, 'operation_owner_conflict');
+  }
+  for (const {itemId, amount} of grants) {
+    assert.equal((await get('wallet/' + itemId, a.token)).balance, amount);
+    assert.equal((await get('wallet/' + itemId, b.token)).balance, 0);
+  }
+  t.diagnostic('Two processes, 16 HTTP grants, one commit. Restart replay unchanged. Owner/source/order/amount 409. Wallets A 7/4, B 0/0');
 });
