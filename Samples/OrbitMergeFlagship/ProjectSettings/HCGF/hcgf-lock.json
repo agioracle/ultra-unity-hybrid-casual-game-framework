@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "frameworkVersion": "1.0.0",
+  "toolingVersion": "1.0.0",
+  "resolvedModules": ["hcgf.analytics", "hcgf.audio", "hcgf.config", "hcgf.debug", "hcgf.economy", "hcgf.haptics", "hcgf.monetization.ads", "hcgf.monetization.core", "hcgf.monetization.iap", "hcgf.monetization.opportunities", "hcgf.online.cloud", "hcgf.runtime.core", "hcgf.ui"],
+  "selectedProviders": {  },
+  "dependencyEdges": ["hcgf.economy->ISaveService", "hcgf.monetization.ads->IAdMediationProvider", "hcgf.monetization.ads->ILocalClaimLedger", "hcgf.monetization.ads->ISaveService", "hcgf.monetization.ads->MonetizationFulfillmentService", "hcgf.monetization.core->ILocalClaimLedger", "hcgf.monetization.core->ISaveService", "hcgf.monetization.iap->EntitlementService", "hcgf.monetization.iap->IPlayerSession", "hcgf.monetization.iap->IPurchaseChannel", "hcgf.monetization.iap->IPurchaseVerificationGateway", "hcgf.monetization.iap->ISaveService", "hcgf.monetization.iap->MonetizationFulfillmentService", "hcgf.monetization.opportunities->ILocalClaimLedger", "hcgf.monetization.opportunities->ISaveService", "hcgf.online.cloud->ICloudSaveTransport", "hcgf.online.cloud->IPlayerSession", "hcgf.runtime.core->ISaveBucketStore"],
+  "migrationHistory": [],
+  "starterFiles": [],
+  "managedGeneratedFiles": [
+    { "path": "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs", "sha256": "1199c43882161b5f85f8be0a40ab6c8527ce5885b6fd9308691441a94b27d782" },
+    { "path": "Assets/Game/Core/Configs/Generated/ConfigJsonReader.g.cs", "sha256": "5a75540039c8061532cd663a676d76834bee330c94c8cd3be90b674e580a1853" },
+    { "path": "Assets/Game/Core/Configs/Generated/ItemConfig.g.cs", "sha256": "f5acab45504ec88d93911fe9d970b181e8d0715c949bbfa511d076a0ba4a09c1" },
+    { "path": "Assets/Game/Core/Configs/Generated/LevelConfig.g.cs", "sha256": "94d4daf1bd170f4f09c377705a24afd4480195d23f3545e7ef777ae4d66802bf" },
+    { "path": "Assets/Game/Core/Configs/Generated/LocalizationKeys.g.cs", "sha256": "c0d60876bc9713cd0e84983c07d841c822e595853b48cfb195ed5a3775aa114a" },
+    { "path": "Assets/Game/Core/Configs/Generated/ProductConfig.g.cs", "sha256": "ae4db72ac6e8fd3a54925a81c1fe408b3716beebc025231d2ee6832a4fe471a5" },
+    { "path": "Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs", "sha256": "ed88ac1252451e5eedc17ab4cba6f9634e10cb1068bcecb4426887aa218554b0" }
+  ],
+  "saveSchemas": [
+    { "moduleId": "hcgf.audio", "saveKey": "hcgf.audio.prefs", "schemaVersion": 1 },
+    { "moduleId": "hcgf.config", "saveKey": "hcgf.config.experiments", "schemaVersion": 1 },
+    { "moduleId": "hcgf.economy", "saveKey": "hcgf.economy.inventory", "schemaVersion": 1 },
+    { "moduleId": "hcgf.haptics", "saveKey": "hcgf.haptics.prefs", "schemaVersion": 1 },
+    { "moduleId": "hcgf.monetization.ads", "saveKey": "hcgf.monetization.frozen_quotes", "schemaVersion": 1 },
+    { "moduleId": "hcgf.monetization.ads", "saveKey": "hcgf.monetization.ad_policy_state", "schemaVersion": 1 },
+    { "moduleId": "hcgf.monetization.core", "saveKey": "hcgf.monetization.entitlements", "schemaVersion": 1 },
+    { "moduleId": "hcgf.monetization.core", "saveKey": "hcgf.monetization.pending_fulfillments", "schemaVersion": 1 },
+    { "moduleId": "hcgf.monetization.iap", "saveKey": "hcgf.monetization.pending_orders", "schemaVersion": 1 },
+    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.runtime.local_claim_ledger", "schemaVersion": 1 },
+    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.privacy.consent", "schemaVersion": 1 }
+  ]
+}

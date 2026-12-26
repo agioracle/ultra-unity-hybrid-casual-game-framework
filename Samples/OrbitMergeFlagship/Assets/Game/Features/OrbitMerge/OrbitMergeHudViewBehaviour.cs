@@ -1,3 +1,5 @@
+using Game.Features.Shared;
+using Game.Core;
 using System;
 using TMPro;
 using UnityEngine;
@@ -25,6 +27,110 @@ namespace Game.Features.OrbitMerge
         [SerializeField] private Button _cloudSyncButton;
         [SerializeField] private Button _toggleLangButton;
 
+        [SerializeField] private Button _modeButton;
+        [SerializeField] private Button[] _cellButtons;
+        [SerializeField] private Button _memoryButton;
+        [SerializeField] private Button _lightsButton;
+        [SerializeField] private Button _liveButton;
+        public Button LiveButton => _liveButton;
+        private TMP_Text _liveLabel;
+        [SerializeField] private Button _meteorButton;
+        public Button MeteorButton => _meteorButton;
+        private TMP_Text _meteorLabel;
+        [SerializeField] private Button _cargoButton;
+        [SerializeField] private Button _redoButton;
+        [SerializeField] private Button _vibrationButton, _strengthButton, _inboxButton, _newsButton;
+        [SerializeField] private Button _queueButton, _flushButton;
+        public Button QueueButton => _queueButton;
+        public Button FlushButton => _flushButton;
+        public Button VibrationButton => _vibrationButton;
+        public Button StrengthButton => _strengthButton;
+        public Button InboxButton => _inboxButton;
+        public Button NewsButton => _newsButton;
+        public event Action<PreferenceAction> PreferenceClicked;
+        private TMP_Text _vibrationLabel, _strengthLabel, _inboxLabel, _newsLabel, _consentLabel;
+        public Button CargoButton => _cargoButton;
+        public Button RedoButton => _redoButton;
+        public event Action RedoClicked;
+        private TMP_Text _cargoLabel;
+        public Button MemoryButton => _memoryButton;
+        public Button LightsButton => _lightsButton;
+        private TMP_Text _memoryLabel;
+        private TMP_Text _lightsLabel;
+        private TMP_Text _modeLabel;
+        private TMP_Text _primaryLabel, _cloudLabel, _undoLabel;
+        private bool _orderLab, _showDebugEntries, _showEventActions, _configEntries;
+        private static readonly string[] EventActions = {
+            "Allow", "Deny", "Track", "Check", "Bad", "Filter", "Queue", "Burst",
+            "Pause", "Reload", "FailIO", "Quit", "Fault", "Send", "Revoke", "Reset"
+        };
+        private static readonly string[] SummitActions = { "Hint", "Climb", "Rules", "Retry" };
+        private static readonly string[] OrderActions = {
+            "Catalog", "Bundle", "Replay", "Alias", "DropAck", "Recover", "Reload", "Mixed",
+            "Other", "SwapSKU", "Empty", "Cancel", "WX", "TT", "Poll", "Reset"
+        };
+        private static readonly string[] AdActions = {
+            "Allow", "Deny", "Banner", "Hide", "Cancel", "Failed", "NoFill", "Lost",
+            "Watch", "Dup Rev", "Replay", "Quote", "NoAds", "Retry", "Offline", "Reset"
+        };
+        private static readonly string[] DebugActions = {
+            "Bind", "Run", "Swap", "Drop", "+10s", "-120s", "Wall+1", "Anchor",
+            "+Day", "-Day", "Clear", "Claim", "Clocks", "Modules", "BFF", "Reset"
+        };
+        private TMP_Text _languageLabel;
+        private string _languageText;
+        private TMP_Text _queueLabel, _flushLabel;
+        private bool _trailActive, _showPressure;
+        private static readonly string[] TrailTiles = { ".", "YOU", "#", "EXIT", "" };
+        private static readonly string[] VaultActions =
+        {
+            "Reset", "Reload", "Audit", "Sync",
+            "-90s", "+30s", "+60s", "+300s",
+            "Free 1st", "Paid 1st", "Free only", "Paid only",
+            "Gift 4", "Recall", "Key", "Prune"
+        };
+        private static readonly string[] ForgeLabels =
+        {
+            "+2 E", "4 dmg", "+5 def", "10 dmg",
+            "1", "2", "3", "Hit",
+            "Charge", "Cut -1", "Shield", "Fire -3",
+            "Back", "Clear", "Fight", "Stop"
+        };
+        private static readonly string[] Slots = { "-", "Charge", "Cut", "Shield", "Fire" };
+        private bool _saveLab, _sessionLab, _summitLab;
+        private static readonly string[] RailActions = { "Ship", "Switch", "Fault", "Retry" };
+        private static readonly string[] RailTiles = { ".", "A", "B", "C", "D" };
+        private static readonly Color[] RailColors = { Color.gray, Color.cyan, Color.yellow, Color.green, new Color(1f,.55f,.48f) };
+        private static readonly string[] SessionActions =
+        {
+            "A", "B", "Out", "Close",
+            "Hold", "Finish", "Wait", "Deliver",
+            "Run", "Scene", "UI", "End",
+            "Watch", "Check", "Exit", "Reset"
+        };
+        private bool _showLabEntries;
+        private TMP_Text _buyLabel;
+        private string _buyText;
+        private static readonly string[] SaveActions =
+        {
+            "Seed", "Upgrade", "+10", "Reload",
+            "Damage", "Full", "Fail", "Unsure",
+            "Retry", "Device", "Archive", "Ledger",
+            "User A", "User B", "Reset", "Inspect"
+        };
+        private TMP_Text _interLabel;
+        private string _interText;
+        private TMP_Text _rewardLabel;
+        private string _rewardText;
+        public GuideView CreateGuide(RectTransform parent) => new GuideView(parent, _headerLabel.font);
+        public event Action SamplesClicked;
+        public event Action GuideClicked;
+        public event Action ProbeClicked;
+        public Button ModeButton => _modeButton;
+        public Transform CellAnchor(int index) => _cellButtons[index].transform;
+        public Button CellButton(int index) => _cellButtons[index];
+        public event Action<BoardMode> ModeClicked;
+        public event Action<int> CellClicked;
         private CanvasGroup _group;
 
         public event Action MergeClicked;
@@ -69,33 +175,334 @@ namespace Game.Features.OrbitMerge
         private void Awake()
         {
             _group = GetComponent<CanvasGroup>();
+            var heading = _headerLabel.rectTransform;
+            heading.sizeDelta = new Vector2(714, 84);
+            heading.anchoredPosition = new Vector2(126, 760);
+            _headerLabel.enableAutoSizing = true;
+            _headerLabel.fontSizeMin = 26;
+            _headerLabel.fontSizeMax = 42;
+            var menu = SampleWidgets.Box(transform, "OpenSamples", -366, 760, 230, 88,
+                new Color(.025f, .44f, .39f));
+            var menuLabel = SampleWidgets.Label(menu, "SamplesLabel", _headerLabel.font, 0, 224, 84);
+            menuLabel.fontSize = 41;
+            menuLabel.text = "Samples";
+            menu.gameObject.AddComponent<Button>().onClick.AddListener(() => SamplesClicked?.Invoke());
+
+            TMP_Text BindControl(Button button, PreferenceAction action)
+            {
+                button.onClick.AddListener(() => PreferenceClicked?.Invoke(action));
+                return button.GetComponentInChildren<TMP_Text>();
+            }
+            _queueLabel = _queueButton.GetComponentInChildren<TMP_Text>();
+            _queueButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Vault);
+                else if (_showDebugEntries) ModeClicked?.Invoke(BoardMode.Summit);
+                else if (_sessionLab || _saveLab) ModeClicked?.Invoke(BoardMode.Rail);
+                else if (_showEventActions || _configEntries) CellClicked?.Invoke(16);
+                else PreferenceClicked?.Invoke(PreferenceAction.QueueEvent);
+            });
+            _flushLabel = _flushButton.GetComponentInChildren<TMP_Text>();
+            _flushButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Trail);
+                else if (_showDebugEntries) ModeClicked?.Invoke(BoardMode.EventLab);
+                else if (_saveLab) CellClicked?.Invoke(18);
+                else if (_showEventActions || _configEntries) CellClicked?.Invoke(17);
+                else PreferenceClicked?.Invoke(PreferenceAction.FlushEvents);
+            });
+            _vibrationLabel = BindControl(_vibrationButton, PreferenceAction.Vibration);
+            _strengthLabel = BindControl(_strengthButton, PreferenceAction.Strength);
+            _inboxLabel = _inboxButton.GetComponentInChildren<TMP_Text>();
+            _inboxButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Device);
+                else if (_saveLab) ModeClicked?.Invoke(BoardMode.Pulse);
+                else if (_showDebugEntries) CellClicked?.Invoke(16);
+                else PreferenceClicked?.Invoke(PreferenceAction.Inbox);
+            });
+            _newsLabel = _newsButton.GetComponentInChildren<TMP_Text>();
+            _newsButton.onClick.AddListener(() =>
+            {
+                if (_saveLab) ModeClicked?.Invoke(BoardMode.Prism);
+                else if (_showDebugEntries) ProbeClicked?.Invoke();
+                else PreferenceClicked?.Invoke(PreferenceAction.News);
+            });
+            _consentLabel = _consentButton.GetComponentInChildren<TMP_Text>();
+            _liveLabel = _liveButton.GetComponentInChildren<TMP_Text>();
+            _liveButton.onClick.AddListener(() => ModeClicked?.Invoke(BoardMode.Live));
+            _meteorLabel = _meteorButton.GetComponentInChildren<TMP_Text>();
+            _meteorButton.onClick.AddListener(() => ModeClicked?.Invoke(BoardMode.Meteor));
+            _cargoLabel = _cargoButton.GetComponentInChildren<TMP_Text>();
+            _cargoButton.onClick.AddListener(() => ModeClicked?.Invoke(BoardMode.Cargo));
+            _redoButton.onClick.AddListener(() => RedoClicked?.Invoke());
+            _modeLabel = _modeButton.GetComponentInChildren<TMP_Text>();
+            _undoLabel = _undoButton.GetComponentInChildren<TMP_Text>();
+            _cloudLabel = _cloudSyncButton.GetComponentInChildren<TMP_Text>();
+            _primaryLabel = _mergeButton.GetComponentInChildren<TMP_Text>();
+            _memoryLabel = _memoryButton.GetComponentInChildren<TMP_Text>();
+            _lightsLabel = _lightsButton.GetComponentInChildren<TMP_Text>();
+            _modeButton.onClick.AddListener(() => ModeClicked?.Invoke(BoardMode.Duel));
+            _memoryButton.onClick.AddListener(() => ModeClicked?.Invoke(BoardMode.Memory));
+            _lightsButton.onClick.AddListener(() => ModeClicked?.Invoke(BoardMode.Lights));
+            for (var i = 0; i < _cellButtons.Length; i++)
+            {
+                var index = i;
+                _cellButtons[i].onClick.AddListener(() => CellClicked?.Invoke(index));
+            }
             if (_mergeButton != null) _mergeButton.onClick.AddListener(() => MergeClicked?.Invoke());
-            if (_undoButton != null) _undoButton.onClick.AddListener(() => UndoClicked?.Invoke());
-            if (_consentButton != null) _consentButton.onClick.AddListener(() => ConsentClicked?.Invoke());
-            if (_rewardedAdButton != null) _rewardedAdButton.onClick.AddListener(() => RewardedAdClicked?.Invoke());
-            if (_interstitialButton != null) _interstitialButton.onClick.AddListener(() => InterstitialClicked?.Invoke());
-            if (_buyNoAdsButton != null) _buyNoAdsButton.onClick.AddListener(() => BuyNoAdsClicked?.Invoke());
-            if (_cloudSyncButton != null) _cloudSyncButton.onClick.AddListener(() => CloudSyncClicked?.Invoke());
-            if (_toggleLangButton != null) _toggleLangButton.onClick.AddListener(() => ToggleLangClicked?.Invoke());
+            if (_undoButton != null) _undoButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Config);
+                else if (_saveLab || _trailActive) CellClicked?.Invoke(16);
+                else UndoClicked?.Invoke();
+            });
+            if (_consentButton != null) _consentButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Forge);
+                else if (_summitLab) CellClicked?.Invoke(16);
+                else ConsentClicked?.Invoke();
+            });
+            _rewardLabel = _rewardedAdButton.GetComponentInChildren<TMP_Text>();
+            _rewardText = _rewardLabel.text;
+            _rewardedAdButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) GuideClicked?.Invoke();
+                else if (_saveLab) CellClicked?.Invoke(20);
+                else if (_summitLab) CellClicked?.Invoke(18);
+                else RewardedAdClicked?.Invoke();
+            });
+            _interLabel = _interstitialButton.GetComponentInChildren<TMP_Text>();
+            _interText = _interLabel.text;
+            _interstitialButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Beacon);
+                else if (_orderLab) CellClicked?.Invoke(18);
+                else if (_summitLab) CellClicked?.Invoke(17);
+                else InterstitialClicked?.Invoke();
+            });
+            _buyLabel = _buyNoAdsButton.GetComponentInChildren<TMP_Text>();
+            _buyText = _buyLabel.text;
+            _buyNoAdsButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.SaveLab);
+                else if (_saveLab || _orderLab) CellClicked?.Invoke(19);
+                else if (_summitLab) CellClicked?.Invoke(19);
+                else BuyNoAdsClicked?.Invoke();
+            });
+            if (_cloudSyncButton != null) _cloudSyncButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Sound);
+                else if (_showDebugEntries) ModeClicked?.Invoke(BoardMode.OrderLab);
+                else if (_showEventActions) CellClicked?.Invoke(18);
+                else if (_saveLab || _trailActive || _orderLab) CellClicked?.Invoke(17);
+                else CloudSyncClicked?.Invoke();
+            });
+            _languageLabel = _toggleLangButton.GetComponentInChildren<TMP_Text>();
+            _languageText = _languageLabel.text;
+            _toggleLangButton.onClick.AddListener(() =>
+            {
+                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.DebugLab);
+                else if (_showDebugEntries) ModeClicked?.Invoke(BoardMode.AdLab);
+                else if (_showEventActions) CellClicked?.Invoke(19);
+                else if (_saveLab) ModeClicked?.Invoke(BoardMode.SessionLab);
+                else if (_sessionLab || _orderLab) CellClicked?.Invoke(16);
+                else if (_showPressure) CellClicked?.Invoke(18);
+                else ToggleLangClicked?.Invoke();
+            });
+        }
+
+        public void SetDuelHeading(string title, string players)
+        {
+            if (_headerLabel != null) _headerLabel.text = title;
+            if (_statsLabel != null) _statsLabel.text = players;
+        }
+
+        public void SetDuelCell(int index, string mark, bool enabled)
+        {
+            var label = _cellLabels[index];
+            label.fontSize = 50;
+            label.color = Color.white;
+            label.text = mark;
+            _cellButtons[index].interactable = enabled;
         }
 
         public void Render(in OrbitMergeHudState state)
         {
-            if (_headerLabel != null)
-                _headerLabel.text = $"{state.Title} [{state.Language}]";
-            if (_statsLabel != null)
-                _statsLabel.text = $"Score: {state.Score}/{state.TargetScore} | Coins: {state.Coins} | PaidGems: {state.PaidGems} | NoAds: {state.HasNoAds} | Consent: {state.ConsentGranted}";
+            _vibrationLabel.text = state.Vibrate ? "Buzz: On" : "Buzz: Off";
+            _strengthLabel.text = state.Strength.ToString();
+            _inboxLabel.text = $"Inbox {state.Inbox}";
+            _newsLabel.text = $"News {state.News}";
+            _inboxButton.image.color = state.Inbox > 0 ? new Color(.61f,.18f,.26f) : new Color(.16f,.24f,.34f);
+            _newsButton.image.color = state.News > 0 ? new Color(.61f,.18f,.26f) : new Color(.16f,.24f,.34f);
+            var forge = state.Mode == BoardMode.Forge;
+            _consentLabel.text = state.Mode == BoardMode.Live ? "Forge Duel" : state.ConsentGranted ? "Withdraw Consent" : "Grant Consent";
+            var config = state.Mode == BoardMode.Config;
+            var sound = state.Mode == BoardMode.Sound;
+            var live = state.Mode == BoardMode.Live;
+            var saveLab = state.Mode == BoardMode.SaveLab;
+            _saveLab = saveLab;
+            _sessionLab = state.Mode == BoardMode.SessionLab;
+            var prism = state.Mode == BoardMode.Prism;
+            if (saveLab)
+            {
+                _newsLabel.text = "Prism";
+                _newsButton.image.color = _queueButton.image.color;
+            }
+            var pulse = state.Mode == BoardMode.Pulse;
+            var rail = state.Mode == BoardMode.Rail;
+            var debugLab = state.Mode == BoardMode.DebugLab;
+            _showDebugEntries = debugLab;
+            if (debugLab)
+            {
+                _newsLabel.text = "Cancel UI";
+                _newsButton.image.color = _queueButton.image.color;
+            }
+            var eventLab = state.Mode == BoardMode.EventLab;
+            _showEventActions = eventLab;
+            _configEntries = config;
+            var summit = state.Mode == BoardMode.Summit;
+            _summitLab = summit;
+            if (summit) _consentLabel.text = "Sim Mode";
+            var orderLab = _orderLab = state.Mode == BoardMode.OrderLab;
+            var adLab = state.Mode == BoardMode.AdLab;
+            _showPressure = sound || (state.Mode == BoardMode.Trail && state.CanUndo);
+            _languageLabel.text = orderLab ? "Sync Refunds" : _showPressure ? "Low Mem" : _sessionLab ? "Reenter" : saveLab ? "Sessions" : eventLab ? "Inspect" : live ? "Debug Lab" : debugLab ? "Ad Lab" : _languageText;
+            _consentButton.interactable = _interstitialButton.interactable =
+                _buyNoAdsButton.interactable = _rewardedAdButton.interactable = !adLab && !orderLab && !eventLab && !_sessionLab && !rail && !pulse && !prism;
+            var trail = state.Mode == BoardMode.Trail;
+            _trailActive = trail && state.CanUndo;
+            _flushLabel.text = saveLab ? "Race" : config ? "BFF 503" : eventLab ? "Revenue" : debugLab ? "Events" : live ? "Trail" : "Flush";
+            var vault = state.Mode == BoardMode.Vault;
+            _queueLabel.text = config ? "Fetch" : _sessionLab || saveLab ? "Rail Yard" : eventLab ? "Trace" : debugLab ? "Summit" : live ? "Vault" : "Queue";
+            var device = state.Mode == BoardMode.Device;
+            if (live || saveLab || debugLab)
+            {
+                _inboxLabel.text = live ? "Device" : debugLab ? "Boot" : "Pulse";
+                _inboxButton.image.color = _queueButton.image.color;
+            }
+            var panel = rail || _sessionLab || eventLab || summit || orderLab || adLab || device || vault || debugLab || live || sound || config || saveLab;
+            if (orderLab) _buyNoAdsButton.interactable = true;
+            var ownedPack = state.HasNoAds && !orderLab && !summit && !live && !saveLab;
+            if (ownedPack) _buyNoAdsButton.interactable = false;
+            _buyLabel.text = orderLab ? "Reserve Pack" : summit ? "Sim Shop +3" : live ? "Save Lab" : saveLab ? "Restore Board" :
+                ownedPack ? "No-Ads Owned" : _buyText;
+            _showLabEntries = live;
+            var beacon = state.Mode == BoardMode.Beacon;
+            if (orderLab) _interstitialButton.interactable = true;
+            _interLabel.text = summit ? "Free +1" : orderLab ? "Resume Grant" : live ? "Beacon" : _interText;
+            _rewardLabel.text = summit ? "Sim Ad +2" : saveLab ? "Host Slots" : live ? "Popup Tour" : _rewardText;
+            _undoLabel.text = trail ? "Unload" : saveLab ? "Move A to B" : beacon ? (state.BeaconPaused ? "Resume" : "Pause") : live ? "Config Lab" : "Undo (Rewind)";
+            _cloudLabel.text = orderLab ? "Check Wallet" : eventLab ? "Host / RAM" : debugLab ? "Order Lab" : _trailActive ? "Trim Pool" : saveLab ? "Cloud Move" : live ? "Sound Lab" : "Cloud Sync CAS";
+            _liveLabel.text = live ? "Merge" : "Live Ops";
+            var snake = state.Mode == BoardMode.Snake;
+            var meteor = state.Mode == BoardMode.Meteor;
+            _meteorLabel.text = meteor ? "Merge" : "Meteor";
+            var cargo = state.Mode == BoardMode.Cargo;
+            _cargoLabel.text = cargo ? "Merge" : "Cargo";
+            _redoButton.gameObject.SetActive(cargo);
+            _rewardedAdButton.gameObject.SetActive(!cargo);
+            var merge = state.Mode == BoardMode.Merge;
+            bool memory = state.Mode == BoardMode.Memory, lights = state.Mode == BoardMode.Lights;
+            _modeLabel.text = state.Mode == BoardMode.Duel ? "Merge" : "Line Duel";
+            _memoryLabel.text = memory ? "Merge" : "Memory";
+            _lightsLabel.text = lights ? "Merge" : "Lights Out";
+            _primaryLabel.text = prism ? (state.PrismWon ? "Next Stage" : "Retry") : pulse ? (state.Finished && Array.TrueForAll(state.Cells, x => x == 0) ? "Next Stage" : "Retry") : trail ? (_trailActive ? "Restart" : "Back to Merge") : forge ? (state.Finished ? "Continue" : "Restart") : panel ? "Back to Merge" : meteor ? (state.Finished ? "Continue" : "Restart") : merge ? "Merge Pair" : lights || cargo ? (state.Finished ? "Next Level" : "Restart") : "New Round";
+            _undoButton.gameObject.SetActive(_trailActive || merge || cargo || live || beacon || saveLab);
+            _cloudSyncButton.gameObject.SetActive(orderLab || eventLab || debugLab || _trailActive || merge || live || saveLab);
             if (_statusLabel != null)
                 _statusLabel.text = state.Status ?? string.Empty;
+            if (state.Mode == BoardMode.Duel) return;
+            if (_headerLabel != null)
+                _headerLabel.text = prism ? (state.PrismStage == 3 ? "Prism   /   All * and 8 hits to X" : "Prism   /   Collect all * then reach X") : pulse ? "Pulse   /   Clear all fuses" : rail ? "Rail Yard   /   Tap top then track or Ship" : _sessionLab ? "Sessions   /   Local accounts" : eventLab ? "Events   /   Local observers only" : summit ? "Summit   /   Reach 15   /   Practice gear" : orderLab ? "Order Lab   /   Test store only" : adLab ? "Ad Lab   /   Simulation only" : device ? "Device   /   Number Rush" : trail ? "Trail   /   Load or Slide" : vault ? "Vault   /   Simulated fuel   /   Spend 2" : forge ? "Forge Duel   /   Plan three skills" : debugLab ? "Debug Lab   /   Simulated time" : saveLab ? "Save Lab   /   Slots + Cloud Race" : beacon ? "Beacon   /   Chase the signal" : config ? "Config Lab   /   Meteor" : sound ? "Sound Lab   /   Local assets" : live ? "Live Ops   /   Local demo" : snake ? "Snake   /   Step by step" : meteor ? "Meteor Defense" : cargo ? "Cargo   /   Push the box" : memory ? "Memory Pairs" : lights ? "Lights Out" :
+                    $"{state.Title} [{state.Language}]   /   Home {state.Unread}";
+            if (_statsLabel != null)
+                _statsLabel.text = !merge ? state.RoundStats : $"Score: {state.Score}/{state.TargetScore} | Coins: {state.Coins} | PaidGems: {state.PaidGems} | NoAds: {state.HasNoAds} | Consent: {state.ConsentGranted}";
             if (_undoButton != null)
-                _undoButton.interactable = state.CanUndo;
+                _undoButton.interactable = beacon ? !state.Finished : saveLab || live || state.CanUndo;
 
             if (_cellLabels != null && state.Cells != null)
             {
                 var n = Math.Min(_cellLabels.Length, state.Cells.Length);
                 for (var i = 0; i < n; i++)
-                    if (_cellLabels[i] != null)
-                        _cellLabels[i].text = state.Cells[i] > 0 ? "T" + state.Cells[i] : ".";
+                {
+                    var cell = state.Cells[i];
+                    if (prism)
+                    {
+                        var tile = cell % 10;
+                        var label = _cellLabels[i];
+                        label.fontSize = tile == PrismRound.Source ? 33 : 52;
+                        label.text = tile == PrismRound.Source ? "Fire" : tile == PrismRound.Exit ? "X" :
+                            tile == PrismRound.Star ? "*" : tile == PrismRound.Slash ? "/" :
+                            tile == PrismRound.Backslash ? "\\" : tile == PrismRound.Wall ? "#" : cell >= 10 ? "+" : ".";
+                        label.color = cell >= 10 ? Color.yellow : tile == PrismRound.Star ? new Color(1,.65f,.2f) :
+                            tile == PrismRound.Source || tile == PrismRound.Exit ? Color.cyan :
+                            tile == PrismRound.Wall || tile == 0 ? Color.gray : Color.white;
+                        _cellButtons[i].interactable = !state.Finished && (tile == PrismRound.Source ||
+                            tile == PrismRound.Slash || tile == PrismRound.Backslash);
+                        continue;
+                    }
+                    if (pulse)
+                    {
+                        var label = _cellLabels[i];
+                        label.fontSize = 44;
+                        label.text = cell == 0 ? "." : cell.ToString();
+                        label.color = cell == 1 ? Color.yellow : cell == 2 ? Color.cyan : cell == 3 ? Color.white : Color.gray;
+                        _cellButtons[i].interactable = !state.Finished && cell > 0;
+                        continue;
+                    }
+                    if (summit)
+                    {
+                        _cellLabels[i].fontSize = 33;
+                        _cellLabels[i].text = i >= 12 ? SummitActions[i - 12] :
+                            (i < 4 ? "Walk" : i < 8 ? "R" + SummitRoutes.Cost(i) : "F1") + "\n+" + SummitRoutes.Gain(i);
+                        _cellLabels[i].color = cell == 3 ? Color.green : cell == 2 ? Color.yellow :
+                            cell == 0 ? Color.gray : i < 12 ? Color.cyan : Color.white;
+                        _cellButtons[i].interactable = cell == 1 || cell == 2;
+                        continue;
+                    }
+                    if (trail)
+                    {
+                        _cellLabels[i].fontSize = 34;
+                        _cellLabels[i].text = cell < 0 ? (i == 0 ? "Load" : i == 1 ? "Abort" : i == 2 ? "Slide" : "") : TrailTiles[cell];
+                        _cellLabels[i].color = cell == 1 || cell == 3 ? Color.yellow : cell == 2 ? Color.gray :
+                            cell == 4 || cell < 0 ? Color.cyan : Color.white;
+                        _cellButtons[i].interactable = cell < 0 ? i < 3 : !state.Finished && (cell == 0 || cell == 3);
+                        continue;
+                    }
+                    if (rail)
+                    {
+                        _cellButtons[i].interactable = true;
+                        _cellLabels[i].fontSize = i >= 12 ? 31 : 48;
+                        _cellLabels[i].text = i >= 12 ? (i == 15 && cell == 1 ? "Next" : RailActions[i - 12]) :
+                            cell < 0 ? "[" + RailTiles[-cell] + "]" : RailTiles[cell];
+                        _cellLabels[i].color = i >= 12 ? (i == 12 ? Color.cyan : Color.white) : RailColors[Mathf.Abs(cell)];
+                        continue;
+                    }
+                    if (forge)
+                    {
+                        _cellLabels[i].fontSize = 31;
+                        _cellLabels[i].text = i >= 4 && i < 7 ? Slots[cell] :
+                            i == 7 ? "Hit " + cell : ForgeLabels[i];
+                        _cellLabels[i].color = i == 7 || i == 15 ? new Color(1f,.5f,.42f) :
+                            i == 14 || (i >= 4 && i < 7 && cell > 0) ? Color.yellow :
+                            i >= 8 && i < 12 ? Color.cyan : Color.white;
+                        _cellButtons[i].interactable = i >= 8 && !state.Finished;
+                        continue;
+                    }
+                    _cellLabels[i].fontSize = panel || beacon ? 32 : 50;
+                    _cellButtons[i].interactable = device ? cell > 0 : beacon ? !state.Finished && !state.BeaconPaused : panel || !merge && !state.Finished && (meteor ? i >= 12 : snake || cargo || memory || lights);
+                    _cellLabels[i].color = beacon ? (cell == 1 ? Color.yellow : cell == 2 ? Color.cyan : Color.gray) : panel ? (i < 4 ? Color.cyan : i >= 8 && i < 12 ? Color.yellow : Color.white) :
+                        snake ? (cell == 3 ? Color.yellow : cell == 1 ? Color.cyan : cell == 2 ? Color.green : Color.gray) :
+                        meteor ? (cell > 0 ? new Color(1f, .56f, .28f) : cell < 0 ? Color.cyan : Color.gray) :
+                        lights && cell == 1 ? new Color(1f, .85f, .25f) :
+                        memory && cell != 0 ? new Color(.45f, 1f, .83f) : Color.white;
+                    _cellLabels[i].text = _sessionLab ? SessionActions[i] : eventLab ? EventActions[i] : orderLab ? OrderActions[i] : adLab ? AdActions[i] : device ? (i < 8 ? DevicePanel.Actions[i] : cell == 0 ? "" : cell.ToString()) : vault ? VaultActions[i] : debugLab ? DebugActions[i] : saveLab ? SaveActions[i] : beacon ? (cell == 1 ? "GO" : cell == 2 ? "NEXT" : ".") : config ? ConfigPanel.Labels[i] : sound ? SoundPanel.Labels[i] : live ? LiveOpsPanel.Labels[i] : snake ? ".HoF"[cell].ToString() : meteor ? (cell < 0 ? "^" : cell == 0 ? "." : cell.ToString()) :
+                        cargo ? ".PBD#"[cell].ToString() :
+                        lights ? (cell == 1 ? "ON" : "-") :
+                        memory ? (cell == 0 ? "?" : ((char)('A' + cell - 1)).ToString()) :
+                        cell > 0 ? "T" + cell : ".";
+                }
             }
         }
 
