@@ -1828,6 +1828,13 @@ namespace Game.Tests.PlayMode
             Tap(6, 3, 1, 2);
             Stats("360s   Free 2   Paid 2");
             Status("offline_regen   Free 1   Paid 0");
+            // Spending first leaves room for two ticks before the refund, not four.
+            Tap(0, 10, 7, 13, 1, 3);
+            Stats("600s   Free 3   Paid 0");
+            Status("Recovered 0");
+            Tap(0, 10, 7, 3, 13, 1, 3);
+            Stats("600s   Free 3   Paid 0");
+            Status("Recovered 0");
             Tap(0, 7, 13, 1, 3);
             Stats("600s   Free 3   Paid 0");
             Status("Recovered 0");

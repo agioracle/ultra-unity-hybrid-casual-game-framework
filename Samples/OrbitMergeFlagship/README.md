@@ -410,6 +410,7 @@ dbdir=$(mktemp -d)
 | --- | --- |
 | Reset → −90s → Free only → Reload → +60s → +30s → Sync | 时间回到 300 秒，免费 1、付费 2，恢复 0 |
 | 接上行 → +60s → Sync → Reload → Audit | 360 秒，免费 2、付费 2，流水 offline_regen 增加 1 免费燃料 |
+| Reset → Free only → +300s → Recall → Reload → Sync | 600 秒，免费 3、付费 0，恢复 0。扣回前已补满 2 点。重做时在 Recall 前先点 Sync，最终余额应相同 |
 | Reset → +300s → Recall → Reload → Sync | 模拟扣回 2 付费燃料，免费 3，恢复 0。满额期间不积攒恢复次数 |
 | 接上行 → +30s → Sync → +30s → Sync → Gift 4 | 两次分别恢复 0 和 1，礼物只入账 1，溢出 3 |
 | Reset → Free 1st → Free only → Free 1st | 每次消耗 2。第二次免费余额不足，拒绝且 Seq 不变。第三次可混用本地两类燃料，剩免费 0、付费 1 |

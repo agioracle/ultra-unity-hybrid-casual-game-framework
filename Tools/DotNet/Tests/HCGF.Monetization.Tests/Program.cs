@@ -97,6 +97,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation), Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation);
             Run(nameof(Regen_RollbackSpend), Regen_RollbackSpend);
             Run(nameof(Regen_ClawbackFromFull), Regen_ClawbackFromFull);
+            Run(nameof(Regen_ClawbackAfterIdle), Regen_ClawbackAfterIdle);
             Run(nameof(Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen), Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen);
             Run(nameof(LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy), LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy);
             Run(nameof(TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset), TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset);
@@ -915,6 +916,38 @@ namespace HCGF.Monetization.Tests
 
         private static void Regen_RollbackSpend() => CheckFullAnchor(false);
         private static void Regen_ClawbackFromFull() => CheckFullAnchor(true);
+
+        private static void Regen_ClawbackAfterIdle()
+        {
+            foreach (var elapsed in new[] { 90_000, 300_000 })
+            {
+                var inv = new DualLedgerInventoryModel();
+                inv.ConfigureOfflineRegen(new RegenResourceConfig("fuel", 5, 60_000));
+                var save = new ShardedSaveService(new InMemoryBucketStore(), SignIn("idle"),
+                    new ISaveableModel[] { inv });
+                save.LoadForCurrentSession();
+                long now = 300_000 + elapsed;
+                var refund = OperationId.Compose("refund", "idle");
+                using (var b = save.BeginBatch(SaveBucket.HotProgress))
+                {
+                    inv.Grant(b, "fuel", 1, false, "seed", OperationId.Compose("seed", "free"), 300_000);
+                    inv.Grant(b, "fuel", 2, true, "seed", OperationId.Compose("seed", "paid"), 300_000);
+                    inv.SyncOfflineRegen(b, "fuel", 300_000);
+                    Assert(inv.ClawbackPaid(b, "fuel", 0, "refund", refund, now) == 0 && inv.LedgerCount == 2, "zero refund mutated ledger");
+                    Assert(inv.ClawbackPaid(b, "fuel", 3, "refund", refund, now) == 2, "refund exceeded paid balance");
+                    Assert(save.Commit(b).Succeeded, "refund save failed");
+                }
+                save.LoadForCurrentSession();
+                using var check = save.BeginBatch(SaveBucket.HotProgress);
+                Assert(inv.SyncOfflineRegen(check, "fuel", now) == 0, "refund left pending regeneration");
+                Assert(inv.GetBalance("fuel").Free == (elapsed == 90_000 ? 2 : 3) && inv.GetBalance("fuel").Paid == 0,
+                    "regeneration exceeded pre-refund capacity");
+                long next = now + (elapsed == 90_000 ? 30_000 : 60_000);
+                Assert(inv.SyncOfflineRegen(check, "fuel", next - 1) == 0, "early regeneration");
+                Assert(inv.SyncOfflineRegen(check, "fuel", next) == 1, "lost partial interval or incorrect cap reset");
+                Assert(save.Commit(check).Succeeded, "sync failed");
+            }
+        }
 
         private static void CheckFullAnchor(bool refund)
         {

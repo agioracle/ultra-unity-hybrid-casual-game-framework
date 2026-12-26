@@ -72,6 +72,10 @@ namespace HCGF.Economy
         public long ClawbackPaid(ISaveBatch batch, string itemId, long amount, string source, OperationId revocationId, long nowUtcMs)
         {
             ValidateHotBatch(batch);
+            if (amount <= 0 || _wallet.GetBalance(itemId).Paid <= 0) return 0;
+            // Time spent at capacity cannot refill slots opened by this refund.
+            if (_regen.IsConfigured(itemId))
+                SyncOfflineRegen(batch, itemId, nowUtcMs);
             var before = _wallet.GetTotal(itemId);
             var deducted = _wallet.ApplyClawbackPaid(itemId, amount);
             if (deducted <= 0) return 0;

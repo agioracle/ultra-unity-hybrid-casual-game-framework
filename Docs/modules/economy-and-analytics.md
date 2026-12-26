@@ -25,6 +25,8 @@ flowchart LR
 
 单项扣回可用 `IEconomyClawbackPort.ClawbackPaid`。礼包中的多项不能共用同一操作号逐笔调用该方法，第一项提交后其余项将被视为重放。商店退款由 [履约服务](monetization-sdk.md#退款同步) 开启一次 HotProgress 批次，`EconomyFulfillmentPort.PrepareRefund` 只处理本地付费项。每种物品实际扣回量最多为可用付费余额，余额变化写入审计并更新恢复时钟。
 
+可恢复资源发生有效扣回时，模型在同一批次内先按扣回前的余额结算离线恢复，再扣减付费余额。恢复已满时，从扣回时刻重新计时。尚未满时，保留未走完的恢复周期。零扣回或没有可扣余额时不触发恢复。可在 Samples → Vault 中用 Free only → +300s → Recall → Reload → Sync 验证。初始免费 3、付费 2、上限 5，消耗 2 后离线最多恢复 2，扣回后应为免费 3、付费 0。
+
 ## 3. 黄金样板指针与核心契约
 
 - **活代码样板**：
