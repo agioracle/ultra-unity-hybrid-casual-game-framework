@@ -35,6 +35,19 @@
 
 Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机系统内存压力、峰值和音频表现仍待验。
 
+### d827c633 抖音设备回归
+
+复核导出文件匹配后，iPhone 15 Pro 67%，Live Ops → [Device](Assets/Game/Features/OrbitMerge/DevicePanel.cs)。[录屏服务](../../Packages/com.hcgf.adapter.douyin/Runtime/DouyinMiniGameAdapters.cs)负责超时和回调，[SDK 桥](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs)判断入口。
+
+| 操作及预期 | 开发者工具观察 |
+| --- | --- |
+| Area，核对底部坐标和像素倍率。普通启动点 Sidebar，不应确认侧边栏来源 | 宿主窗口 393×852，安全区 top 59、bottom 818、倍率 3。HUD 为 0,102 和 1179×2277。checkScene:ok、isExist=true，显示 Sidebar entry unconfirmed |
+| Record → Status → Stop → Status → Discard → Status，核对静音录屏状态 | Idle → Recording → Ready → Discarded。控制台收到 RecordComplete 和临时 WebM 路径 |
+| 再次 Record 后立即返回 Merge，重进 Device。若停止缺回调，期限后应解除等待 | stopRecord called，重进 Stopping。先点数字 5 显示 Wrong order，依次点 1 到 8 仍能 Win。超过 10 秒点 Status 得到 Recording failed (-4) |
+| 再开 Device，录制一次完整数字挑战，Stop 后返回并重进 | 收到 RECORD_STARTED、Win、RecordComplete 和新路径，Ready。重进为 Discarded、Tap 1 |
+
+未分享。Discard 仅说明服务放弃路径。未验文件内容、平台文件删除、真机录制或侧边栏正向进入。
+
 ## 基线 12b58bb1
 
 2026-12-26，`1d02dd5`。[云同步](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs) 离线推送原先总返回主进度版本。修复前用主进度 v1、未写归档复现，预期归档 0，实际 1。修复后从当前账号和指定桶取版本，登出返回 0。离线成功表示跳过网络，不能标记已上传。
@@ -1624,8 +1637,8 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.platform.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IPlatformService | E 启动，未单验 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 加载场景到 FirstInteractive 和 CommercialReady，未验证真机 | [E历史](#boot-编译选择与启动时间) |
 | [`hcgf.platform.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IPlatformService | T 两轮首点成功，三种玩法四胜 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | T 启动日志 DouyinMiniGame。登录和分享待验 | [T启动](#boot-编译选择与启动时间) |
 | [`hcgf.platform.native`](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) | IPlatformService | 未选用 | 未接入 | 未验。需 Android 或 iOS 工程确认安全区和平台回调 | [真机待验](#渠道与真机复验) |
-| [`hcgf.platform.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPlatformService | W 首点失败，短拖再点恢复，未用 Home | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | W 启动日志 WeChatMiniGame。首触时序问题见验证记录 | [W首触失败](#https-1-本机联调与首触) |
-| [`hcgf.recorder.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IGameRecorderService | T 录屏待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Record、Stop、Discard、Status。见上表，分享未验 | [T部分](#device-与-number-rush) |
+| [`hcgf.platform.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPlatformService | W 首点失败，[短拖恢复不稳定](#d827c633-资源与场景复验)，有一轮需 Home | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | W 启动日志 WeChatMiniGame。首触时序问题见验证记录 | [W首触失败](#https-1-本机联调与首触) |
+| [`hcgf.recorder.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IGameRecorderService | T [停止、丢弃、超时后重录](#d827c633-抖音设备回归)，真机待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Record、Stop、Discard、Status。见上表，分享未验 | [T部分](#device-与-number-rush) |
 | [`hcgf.recorder.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IGameRecorderService | E Device 不支持录屏 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Status，检查 Rec N/A 和录屏按钮禁用 | [默认](#device-与-number-rush) |
 | [`hcgf.runtime.core`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | 模块 | E/W/T 默认注册 13、停用 0，首项 Enabled。W/T 模拟低内存保留活动实例 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 组合根启动、Debug Lab → Modules、Forge Duel 连招、Beacon 暂停与 Save Lab 故障演练见上表。真实平台存储异常待验 | [历史](#boot-编译选择与启动时间) |
 | [`hcgf.save.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISaveBucketStore | T 重编译后 30 分、XP 2900、活动 58，Trail 后跨场景 XP 2950、活动 59 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | T 重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [T 宿主](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
@@ -1633,7 +1646,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.save.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | ISaveBucketStore | W 重载后 105 分、XP 3600、活动 72，Trail 后跨场景 XP 3650、活动 73 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | W 切换机型重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [W 宿主与注入故障](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
 | [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | E/W/T Trail 与 Slide，W/T [取消、卸载与重入](#d827c633-资源与场景复验) | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [历史](#trail-附加场景回归) |
 | [`hcgf.scenes.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | ISceneService | 未验 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。本地和本机 HTTP 分包的附加场景取消、重试、别名去重、卸载见上表，Single 切换见文首 Slide | [E历史](#yooasset-版-trail) |
-| [`hcgf.sidebar.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISidebarService | T 侧边栏待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Sidebar。真实侧边栏回流、跳转和重复奖励保护待验 | [T部分](#device-与-number-rush) |
+| [`hcgf.sidebar.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISidebarService | T [普通启动未误判](#d827c633-抖音设备回归)，正向待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Sidebar。真实侧边栏回流、跳转和重复奖励保护待验 | [T部分](#device-与-number-rush) |
 | [`hcgf.sidebar.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | ISidebarService | 未单验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Sidebar，显示 Sidebar unavailable | [默认](#device-与-number-rush) |
 | [`hcgf.ui`](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs) | 模块 | E HUD，W/T 长屏无重叠，W 首触失败 | [OrbitMergeHudPresenter](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) | [Samples 大厅](#menu-1-示例大厅)、Passive MVP、红点树与 Popup Tour 见上表。设备安全区待验 | [历史](#popup-tour-与队列重入回归) |
 
