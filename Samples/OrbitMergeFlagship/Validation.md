@@ -21,6 +21,28 @@
 
 [Unity 结果](ValidationEvidence/c7fd8ed4/Editor-summary.txt)主工程 12+2、样本 47 项、跨进程三阶段均通过。最终干净副本全量门禁 210 项 .NET、20 项 Go 通过。中间版本曾因 Roslyn 内部 MissingMethodException 中断，不计入最终结果。仅使用开发身份及测试订单。升级前确认旧客户端可识别 409 guest_already_migrated，避免把待恢复订单误取消。
 
+### 小游戏与第二客户端
+
+样本测试提交 13d2c27。三端共同输入与解析依赖一致。开发者工具运行目录在操作前后均与导出逐文件比对，另核对测试 AppID 和配置差异。两个导出日志均报调试端口 54998 已占用，未验证远程调试。下列主目录大小不含分包，不代表真机包体或内存通过。
+
+- [微信运行目录](ValidationEvidence/c7fd8ed4/WeChat-runtime.json) 65 个文件，[主目录](ValidationEvidence/c7fd8ed4/WeChat-summary.txt) 1,247,774 字节。Stable 2.01.2510280，iPhone 12/13 Pro 75%。沿用开发工具现有域名和证书调试设置。
+- [抖音运行目录](ValidationEvidence/c7fd8ed4/Douyin-runtime.json) 12 个文件，[主目录](ValidationEvidence/c7fd8ed4/Douyin-summary.txt) 854,516 字节。iPhone 15 Pro 67%，日志中的 data 9886b922c797321a、wasm 0cd86ec969bd3510 与[产物](ValidationEvidence/c7fd8ed4/Douyin.json)一致。域名校验开启。此前 21100 所需受信 HTTPS 和白名单条件未变，本轮未复测 T + G，不沿用临时豁免结果。
+
+**W + G 交易隔离通过**。Live Ops → Debug Lab → [Order Lab](Assets/Game/Bootstrap/OrderLab.cs)。使用独立 SQLite、本机回环 HTTPS、开发身份和测试商店。[迁移与钱包记录](ValidationEvidence/c7fd8ed4/WeChat-migration.txt)中 target=1 表示目标账号。只模拟渠道回调，未触发真实购买。
+
+| 步骤 | 通过条件 | 实测 |
+| --- | --- | --- |
+| WX → Poll，保持旧端在线。另一客户端向 Go 重放同号迁移 | 一笔待支付订单随迁移转给目标，未发奖 | wechat_midas created → Waiting for push。迁移记录 0 → 1，PENDING 一条，target 0 → 1 |
+| 旧端 Poll → TT → Mixed → Reload → Poll | 不能查询原单、另下新单或落账，也不能误删原单 | 查单、预下单和发奖均 409。Poll 与 Mixed 显示 PendingRecovery owner_changed，TT 显示 douyin_pay Rejected。重载后 Pending 1、Ack 0，金币和宝石均 0。此处 TT 为微信样本内的测试按钮 |
+| 第二客户端重复提交同一迟到回调，再由旧端 Poll → Check Wallet | 仅目标到账一次 | 目标接口与数据库均为 PAID、500 宝石。旧端仍待恢复，Server 0/0 Match。结束后已关闭临时服务并移除本轮测试私钥与回调密钥 |
+
+**输入与进度**。两端分别在 Line Duel 点 1、2、3、3，返回 Live Ops，再编译读回。期望只结算一次。
+
+- W **首触失败**。完整重载及普通编译后点 Live Ops 中心仍停在 Home 3。iPhone 5 的 75% 和 100% 中心点击也未进入，已恢复原机型与缩放。首次导航过程中误触样本模拟 Consent，已撤回并在重新编译后核对 False。该窗口内点 (111,614) 实际触发位于约 (111,549) 的撤回按钮。再次编译后先点 (309,170) 再点可见中心 (282,209) 均失败，模拟 Home → 1001 后 (309,170) 可进入。此为复现坐标，不能据此给真机增加固定偏移。恢复后 Quest/XP/Event 从 69/4300/86 变为 70/4350/87，金币 1255，重新编译并恢复后读回一致。上线前须排除冷启丢触与误触，验证无需切后台直接命中可见控件。
+- T 两次 Compile 均首次点击进入。68/3600/72 → 69/3650/73，金币 805，重新编译后读回一致。vibrateShort:ok 仅表示模拟器回调成功。
+
+**空间**。核对导出日志、实际路径、锁、进程和打开文件后，仅清理本次临时导出 HkoQ2ZDK 和 zMg1aOjs 的样本 Library。可用空间依次为 11,508,388 → 13,948,480 和 13,953,420 → 16,628,844 KiB，合计净增约 4.88 GiB。清理前后运行目录核验一致。另核对并清理旧隔离副本 orbit-ack.o2SujLsq/pass 和 orbit-move.uI0qyjDx/pass 中主工程与样本的四份 PackageCache 克隆，构建同时进行时可用空间 17,037,952 → 16,745,436 KiB，不单计释放量。保留导出、日志及复验数据。
+
 ## 基线 520d52e2
 
 2026-12-26，修复提交 `caf5299`。对照 [Editor 输入](ValidationEvidence/520d52e2/Editor-inputs.json)，与 0e4b1e3f 的差异仅为 MiniJsonReader、HTTP 奖励端口和重建的分析器。以下只计本轮复测。旧证据保留在对应基线。

@@ -1,0 +1,20 @@
+{
+  "platform": "Douyin",
+  "baseline": "c7fd8ed405bb5dfe3b789e7aa0a7ca3edee5ac1f476ae2b738c00759efaf4f2f",
+  "output": "19932d00be56d3f2a6b9066b78c0c0685f7d4e2e1bcdb9d9de3cc2e88a3d3f9e",
+  "matchedFilesExcludingProjectConfig": 12,
+  "testAppIdMatched": true,
+  "configChanges": [
+    "setting"
+  ],
+  "settingChanges": [
+    "urlCheck"
+  ],
+  "privateKeys": [],
+  "privateSettings": [],
+  "urlCheck": {
+    "exported": null,
+    "opened": true,
+    "privateOverride": null
+  }
+}
