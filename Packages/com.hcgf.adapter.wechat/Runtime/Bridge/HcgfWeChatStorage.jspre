@@ -6,12 +6,15 @@ if (typeof GameGlobal !== 'undefined' && typeof wx !== 'undefined') {
             try {
                 var value = wx.getStorageSync(key);
                 if (value === '') return 0;
+                // An empty queue is a committed frame. wx also returns '' for a missing key.
+                if (value === '~') return '';
                 return typeof value === 'string' ? value : -1;
             } catch (error) { return -1; }
         },
         'write': function (key, value) {
             try {
-                wx.setStorageSync(key, value);
+                // '~' cannot collide with any nonempty Base64 frame.
+                wx.setStorageSync(key, value === '' ? '~' : value);
                 return 1;
             } catch (error) { return -1; }
         },

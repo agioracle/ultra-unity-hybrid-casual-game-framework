@@ -224,3 +224,32 @@ test("WeChat slot bridge reads host state and reports failed synchronous operati
   wx.getStorageSync = () => { throw Error("unavailable"); };
   assert.equal(host.read(key), -1);
 });
+
+test("WeChat confirms empty ColdArchive frames without conflating absent or dropped writes", () => {
+  const source = fs.readFileSync(path.resolve(__dirname,
+    "../../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre"), "utf8");
+  const slots = new Map();
+  const wx = {
+    getStorageSync: k => slots.get(k) ?? "",
+    setStorageSync: (k, v) => slots.set(k, v),
+    removeStorageSync: k => slots.delete(k)
+  };
+  const GameGlobal = {};
+  require("node:vm").runInNewContext(source, { GameGlobal, wx });
+  const host = GameGlobal.HcgfWeChatStorage;
+  const key = "events";
+  const read = () => JSON.stringify(host.read(key));
+  const write = value => host.write(key, value) === 1 && read() === JSON.stringify(value);
+  assert.equal(read(), "0");
+  assert.ok(write("AQID"));
+  assert.ok(write(""));
+  assert.equal(read(), '""');
+  assert.ok(write(""));
+  assert.ok(write("BAUG"));
+  wx.setStorageSync = () => {};
+  assert.equal(write(""), false);
+  assert.equal(host.read(key), "BAUG");
+  assert.equal(host.remove(key), 1);
+  assert.equal(write(""), false);
+  assert.equal(read(), "0");
+});
