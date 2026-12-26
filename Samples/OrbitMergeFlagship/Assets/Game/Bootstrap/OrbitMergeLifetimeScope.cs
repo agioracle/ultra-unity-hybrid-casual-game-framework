@@ -381,7 +381,8 @@ namespace Game.Bootstrap
             registrar.RegisterFactory<IMeteorPolicy>(r => new MeteorPolicy(r.Resolve<FiveLayerRemoteConfigService>(),
                 r.Resolve<IPlayerSession>(), r.Resolve<HCGF.Kernel.Time.IClock>(), r.Resolve<ExperimentSaveModel>(), r.Resolve<MeteorSource>()));
             registrar.RegisterFactory<ConfigPanel>(r => new ConfigPanel(r.Resolve<IConfigService>(),
-                r.Resolve<IRemoteConfigService>(), r.Resolve<IExperimentService>(), r.Resolve<IMeteorPolicy>()));
+                r.Resolve<IRemoteConfigService>(), r.Resolve<IExperimentService>(), r.Resolve<IMeteorPolicy>(),
+                new ReferenceTrial().AdvanceAsync));
             LiveOpsBindings.Register(registrar);
             registrar.RegisterFactory<LiveOpsPanel>(r => new LiveOpsPanel(r.Resolve<ILiveOps>(),
                 r.Resolve<HCGF.Kernel.Time.IClock>(), r.Resolve<IEconomyQueryPort>(),

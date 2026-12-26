@@ -777,6 +777,21 @@ Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcg
 
 [SnakeRound](Assets/Game/Core/PuzzleRounds.cs) 只通过 ISnakeBody 访问身体。[组合根中的 SnakeBody](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 持有 BoundedObjectPool 和环形句柄数组。移动先归还尾节，再租用头节。归还时清空格号，离场时归还全部并仅保留两个空闲对象。这是纯数据对象池示例，预制体实例需另用 GameObjectPool。
 
+### Config Lab 跨表引用与取消恢复
+
+点 Live Ops → Config Lab → Test Refs。此按钮在独立的内存配置实例中演示一次更新，状态栏显示当前生效的奖励和下一步。无需登录或连接 BFF。
+
+| 点击次数 | 候选配置 | 应看到的结果 |
+| --- | --- | --- |
+| 1 | 先装入 50 coins，再让 90 的奖励引用不存在的道具 missing | Bad ref blocked，仍为 50 coins |
+| 2 | 修正道具为 coins，在校验完成时取消加载 | Canceled，仍为 50 coins |
+| 3 | 使用新令牌重新加载有效的道具和关卡表 | Retry applied，变为 90 coins |
+| 4 | 从 50 coins 开始下一轮 | 再次阻止错误引用 |
+
+每次都检查两张表的实例，任意一张被部分替换就显示异常。再点左上角 Table 查看游戏正在使用的三行奖励，依次为 50 coins、80 coins、5 gems。试验没有发放金币，也不会修改正式表或远程参数。
+
+[ReferenceTrial](Assets/Game/Bootstrap/ReferenceTrial.cs) 通过 IConfigReferenceValidator 调用生成表的 ValidateReferences，解析器只读取本轮暂存数据。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 将操作委托注入 [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs)。接入游戏时使用组合根注册的 JsonConfigTableLoader 和校验委托，避免把试验中的故障注入接到游戏服务。
+
 ### Config Lab 本机 Go 配置分发
 
 在上文启动本机 BFF 的命令中增加 `HCGF_DEV_METEOR_INTERVAL=6`（可取 2 到 6，默认 4）。Editor 启动前设置 `HCGF_TEST_BFF_PORT=18766`，开发包导出设置 `ORBIT_BFF_PORT=18766`，端口应与服务一致。仅供回环联调，不要在公网启用开发鉴权。未指定端口时 Fetch 显示 BFF off，棋盘内的本地演示仍然可用。

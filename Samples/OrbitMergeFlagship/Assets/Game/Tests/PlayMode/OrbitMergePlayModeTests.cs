@@ -2195,6 +2195,17 @@ namespace Game.Tests.PlayMode
             void Status(string expected) => StringAssert.Contains(expected, view.RenderedStatusText);
 
             yield return LoadPanel();
+            var tables = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container.Resolve<IConfigService>();
+            var levels = tables.Get<Game.Core.Configs.Generated.LevelConfigTable>();
+            var items = tables.Get<Game.Core.Configs.Generated.ItemConfigTable>();
+            for (var cycle = 0; cycle < 2; cycle++)
+            {
+                Click(view.UndoButton); Status("Bad ref blocked: 50 coins");
+                Click(view.UndoButton); Status("Canceled: 50 coins");
+                Click(view.UndoButton); Status("Retry applied: 90 coins");
+                Assert.AreSame(levels, tables.Get<Game.Core.Configs.Generated.LevelConfigTable>());
+                Assert.AreSame(items, tables.Get<Game.Core.Configs.Generated.ItemConfigTable>());
+            }
             Tap(0); Status("Reward 50 coins");
             Tap(0); Status("Reward 80 coins");
             Tap(0); Status("Reward 5 gems");

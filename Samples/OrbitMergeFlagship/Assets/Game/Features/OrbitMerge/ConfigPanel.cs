@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Game.Core.Configs.Generated;
@@ -37,15 +38,18 @@ namespace Game.Features.OrbitMerge
         private readonly IRemoteConfigService _remote;
         private readonly IExperimentService _experiments;
         private readonly IMeteorPolicy _policy;
+        private readonly Func<CancellationToken, UniTask<string>> _testReferences;
         private int _row;
 
         public ConfigPanel(IConfigService tables, IRemoteConfigService remote,
-            IExperimentService experiments, IMeteorPolicy policy)
+            IExperimentService experiments, IMeteorPolicy policy,
+            Func<CancellationToken, UniTask<string>> testReferences)
         {
             _tables = tables;
             _remote = remote;
             _experiments = experiments;
             _policy = policy;
+            _testReferences = testReferences;
         }
 
         public bool Stopped => _remote.IsEmergencyStopped(StopKey);
@@ -57,6 +61,7 @@ namespace Game.Features.OrbitMerge
         }
 
         public UniTask<string> FetchAsync(bool fail, CancellationToken ct) => _policy.FetchAsync(fail, ct);
+        public UniTask<string> TestReferencesAsync(CancellationToken ct) => _testReferences(ct);
         public void CancelFetch() => _policy.CancelFetch();
 
         public string Tap(int cell)

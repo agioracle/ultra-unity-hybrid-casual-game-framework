@@ -759,10 +759,10 @@ namespace Game.Features.OrbitMerge
             if (_mode == BoardMode.Config)
             {
                 _tuning.CancelFetch();
-                if (index == 16 || index == 17)
+                if (index == 16 || index == 17 || index == 18)
                 {
-                    PublishState("Fetching Meteor config...");
-                    var result = await _tuning.FetchAsync(index == 17, ct);
+                    if (index != 18) PublishState("Fetching Meteor config...");
+                    var result = index == 18 ? await _tuning.TestReferencesAsync(ct) : await _tuning.FetchAsync(index == 17, ct);
                     if (result != null && _mode == BoardMode.Config && !ct.IsCancellationRequested) PublishState(result);
                 }
                 else if (index == 15) SelectMode(BoardMode.Meteor);

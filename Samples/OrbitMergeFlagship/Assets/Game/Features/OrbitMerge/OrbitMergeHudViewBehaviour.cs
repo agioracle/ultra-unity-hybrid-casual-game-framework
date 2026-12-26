@@ -275,7 +275,8 @@ namespace Game.Features.OrbitMerge
             if (_mergeButton != null) _mergeButton.onClick.AddListener(() => MergeClicked?.Invoke());
             if (_undoButton != null) _undoButton.onClick.AddListener(() =>
             {
-                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Config);
+                if (_configEntries) CellClicked?.Invoke(18);
+                else if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Config);
                 else if (_saveLab || _trailActive) CellClicked?.Invoke(16);
                 else UndoClicked?.Invoke();
             });
@@ -432,7 +433,7 @@ namespace Game.Features.OrbitMerge
             if (orderLab) _interstitialButton.interactable = true;
             _interLabel.text = debugLab ? "Profile" : summit ? "Free +1" : orderLab ? "Resume Grant" : live ? "Beacon" : _interText;
             _rewardLabel.text = debugLab ? "Buffer" : summit ? "Sim Ad +2" : saveLab ? "Host Slots" : live ? "Popup Tour" : _rewardText;
-            _undoLabel.text = trail ? "Unload" : saveLab ? "Move A to B" : beacon ? (state.BeaconPaused ? "Resume" : "Pause") : live ? "Config Lab" : "Undo (Rewind)";
+            _undoLabel.text = trail ? "Unload" : saveLab ? "Move A to B" : beacon ? (state.BeaconPaused ? "Resume" : "Pause") : live ? "Config Lab" : config ? "Test Refs" : "Undo (Rewind)";
             _cloudLabel.text = orderLab ? "Check Wallet" : eventLab ? "Host / RAM" : debugLab ? "Order Lab" : _trailActive ? "Trim Pool" : saveLab ? "Cloud Move" : live ? "Sound Lab" : "Cloud Sync CAS";
             _liveLabel.text = live ? "Merge" : "Live Ops";
             var snake = state.Mode == BoardMode.Snake;
@@ -448,7 +449,7 @@ namespace Game.Features.OrbitMerge
             _memoryLabel.text = memory ? "Merge" : "Memory";
             _lightsLabel.text = lights ? "Merge" : "Lights Out";
             if (state.StageNumber == 0) _primaryLabel.text = trail ? (_trailActive ? "Restart" : "Back to Merge") : forge ? (state.Finished ? "Continue" : "Restart") : panel ? "Back to Merge" : meteor ? (state.Finished ? "Continue" : "Restart") : merge ? "Merge Pair" : cargo ? (state.Finished ? "Next Level" : "Restart") : "New Round";
-            _undoButton.gameObject.SetActive(_trailActive || merge || cargo || live || beacon || saveLab);
+            _undoButton.gameObject.SetActive(_trailActive || merge || cargo || live || beacon || saveLab || config);
             _cloudSyncButton.gameObject.SetActive(orderLab || eventLab || debugLab || _trailActive || merge || live || saveLab);
             if (_statusLabel != null)
                 _statusLabel.text = state.Status ?? string.Empty;
@@ -459,7 +460,7 @@ namespace Game.Features.OrbitMerge
             if (_statsLabel != null)
                 _statsLabel.text = !merge ? state.RoundStats : $"Score: {state.Score}/{state.TargetScore} | Coins: {state.Coins} | PaidGems: {state.PaidGems} | NoAds: {state.HasNoAds} | Consent: {state.ConsentGranted}";
             if (_undoButton != null)
-                _undoButton.interactable = beacon ? !state.Finished : saveLab || live || state.CanUndo;
+                _undoButton.interactable = beacon ? !state.Finished : saveLab || live || config || state.CanUndo;
 
             if (_cellLabels != null && state.Cells != null)
             {
