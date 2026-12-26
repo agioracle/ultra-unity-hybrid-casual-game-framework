@@ -1,0 +1,36 @@
+ATTACH DATABASE '../cfg2/mini.db' AS orig;
+SELECT count(*) AS initial_sessions FROM orig.sessions;
+initial_sessions
+1
+SELECT count(*) AS initial_migrations FROM orig.guest_migrations;
+initial_migrations
+0
+SELECT o.version AS initial_version, p.version AS final_version,
+       p.payload_base64=o.payload_base64 AS same_board, length(p.payload_base64) AS encoded_length
+FROM main.cloud_saves_v2 p JOIN orig.cloud_saves_v2 o USING(scope_id,bucket)
+WHERE p.bucket='HotProgress';
+initial_version|final_version|same_board|encoded_length
+1|3|1|104
+SELECT count(*) AS migrations FROM main.guest_migrations;
+migrations
+1
+SELECT count(*) AS tombstones FROM main.migrated_guests;
+tombstones
+1
+SELECT count(*) AS matching_pairs, count(g.scope_id) AS guest_rows,
+       count(m.scope_id) AS member_rows, max(m.version) AS member_version,
+       max(m.payload_base64='b3JiaXQ=') AS expected_fixture
+FROM main.guest_migrations JOIN main.migrated_guests USING(from_scope,to_scope)
+LEFT JOIN main.cloud_saves_v2 g ON g.scope_id=from_scope
+LEFT JOIN main.cloud_saves_v2 m ON m.scope_id=to_scope;
+matching_pairs|guest_rows|member_rows|member_version|expected_fixture
+1|0|1|1|1
+SELECT count(*) AS player_sessions,
+       sum(s.created_at_ms > p.updated_at_ms-86400000) AS recent_at_last_write
+FROM main.sessions s JOIN main.cloud_saves_v2 p USING(scope_id)
+JOIN orig.cloud_saves_v2 o USING(scope_id,bucket);
+player_sessions|recent_at_last_write
+2|1
+PRAGMA main.integrity_check;
+integrity_check
+ok
