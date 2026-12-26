@@ -107,7 +107,11 @@ namespace HCGF.Online.CloudSave
             CancellationToken ct = default)
         {
             if (Mode == DataAuthorityMode.ModeA_PureOffline)
-                return OperationResult<long>.Completed(LastKnownServerVersion, "offline_noop");
+            {
+                var current = _session.Current;
+                var version = current.IsReady ? GetKnownVersion(current.Scope.StorageId, bucket) : 0L;
+                return OperationResult<long>.Completed(version, "offline_noop");
+            }
 
             if (Mode == DataAuthorityMode.ModeC_HybridAuthoritative && bucket == SaveBucket.CommercialLedger)
                 return OperationResult<long>.Rejected(ErrorCode.PolicySuppressed, "commercial_ledger_server_authoritative");

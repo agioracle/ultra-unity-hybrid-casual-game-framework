@@ -93,7 +93,20 @@ namespace Game.Bootstrap
             var hot = await _a.PullAsync(ct);
             if (!hot.Succeeded || hot.Value.Version != 0 || !string.IsNullOrEmpty(hot.Value.PayloadBase64))
                 return "Hot verification failed";
-            return "Verified v2. 3 badges. Hot v0.";
+            // A belongs only to this lab. Offline pushes report cached versions,
+            // never a new commit. The next online verification checks for drift.
+            var mode = _a.Mode;
+            try
+            {
+                _a.Mode = DataAuthorityMode.ModeA_PureOffline;
+                var coldVersion = await _a.PushBucketWithCasAsync(Archive, final.Value.PayloadBase64, ct: ct);
+                var hotVersion = await _a.PushWithCasAsync(Pack(0), ct: ct);
+                if (!coldVersion.Succeeded || !hotVersion.Succeeded ||
+                    coldVersion.Value != final.Value.Version || hotVersion.Value != hot.Value.Version)
+                    return "Offline version mismatch";
+                return $"Verified v2. 3 badges. Hot v0. Offline {coldVersion.Value}/{hotVersion.Value}";
+            }
+            finally { _a.Mode = mode; }
         }
 
         public void Dispose() => _owner.Dispose();

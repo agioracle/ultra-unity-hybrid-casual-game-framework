@@ -83,6 +83,7 @@ namespace HCGF.Monetization.Tests
             Run("CloudFence_Repeat", () => CloudFence("Repeat"));
             Run("CloudFence_Owner", () => CloudFence("Owner"));
             Run("CloudFence_PullSwitch", () => CloudFence("PullSwitch"));
+            Run(nameof(CloudOffline_ReportsOnlyTheRequestedBucketVersion), CloudOffline_ReportsOnlyTheRequestedBucketVersion);
             Run("CloudFence_LegacyBucket", () => CloudFence("LegacyBucket"));
             Run("CloudFence_Retry409", () => CloudFence("Retry409"));
             Run(nameof(Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration), Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration);
@@ -686,6 +687,22 @@ namespace HCGF.Monetization.Tests
             Assert(cloud.PullAsync().GetAwaiter().GetResult().Value.PayloadBase64 == "A", "A lost");
             Assert(cloud.PushWithCasAsync("AB").GetAwaiter().GetResult().Value == 4, "Resolved write failed");
             Assert(cloud.LastConflictRemoteDocument.Version == 0, "Resolved conflict retained");
+        }
+
+        private static void CloudOffline_ReportsOnlyTheRequestedBucketVersion()
+        {
+            var session = SignIn("cloud_offline");
+            var transport = new FakeCloudTransport();
+            var cloud = new CloudSaveSyncService(transport, session)
+                { Mode = DataAuthorityMode.ModeB_LocalFirstCloudProgress };
+            Assert(cloud.PushWithCasAsync("AQID").GetAwaiter().GetResult().Value == 1, "Hot setup failed");
+            cloud.Mode = DataAuthorityMode.ModeA_PureOffline;
+            var cold = cloud.PushBucketWithCasAsync(SaveBucket.ColdArchive, "BAUG").GetAwaiter().GetResult();
+            Assert(cold.Succeeded && cold.Value == 0, "Offline archive returned the hot version: " + cold.Value);
+            Assert(cloud.PushWithCasAsync("Ag==").GetAwaiter().GetResult().Value == 1, "Lost cached hot version");
+            session.SignOut();
+            Assert(cloud.PushWithCasAsync("Ag==").GetAwaiter().GetResult().Value == 0, "Leaked version after logout");
+            Assert(transport.PutCount == 1, "Offline push contacted the server");
         }
 
         private static void Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration()

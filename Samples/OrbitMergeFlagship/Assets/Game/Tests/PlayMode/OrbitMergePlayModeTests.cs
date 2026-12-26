@@ -966,8 +966,8 @@ namespace Game.Tests.PlayMode
             yield return Race("A v1 Red+Gold");
             yield return Race("B conflict. Retry blocked");
             yield return Race("v2 Red+Gold+Blue");
-            yield return Race("Verified v2. 3 badges. Hot v0.");
-            yield return Race("Verified v2. 3 badges. Hot v0.");
+            yield return Race("Verified v2. 3 badges. Hot v0. Offline 2/0");
+            yield return Race("Verified v2. 3 badges. Hot v0. Offline 2/0");
             Assert.AreEqual(before, save.GetSequence(SaveBucket.HotProgress));
             Assert.IsTrue(services.Resolve<IPlayerSession>().IsCurrent(owner));
         }

@@ -52,7 +52,7 @@ sequenceDiagram
 
 - **活代码样板**：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs` 中的 `OrbitMergeSaveModel`（`SaveBinaryIO` 零分配读写 + `ILocalClaimLedger.TryReserveOnce` 同桶原子防重）。
 - **4 种云存档权威模式（`DataAuthorityMode`）**：
-  - `ModeA_PureOffline`：纯本地，不访问云端。
+  - `ModeA_PureOffline`：纯本地，不访问云端。Push 的 `offline_noop` 只返回当前账号、所请求桶的已知版本，未读过该桶或尚未登录时返回 0。该结果不代表已上传，也不会推进版本。`LastKnownServerVersion` 仅对应 HotProgress。
   - `ModeB_LocalFirstCloudProgress`：本地优先，异步上传/拉取进度快照。
   - `ModeC_HybridAuthoritative`：按桶隔离 CAS（`IBucketedCloudSaveTransport`），进度本地可写，商业/付费由服务端权威。
   - `ModeD_ServerAuthoritative`：需携带 `serverAuthorityToken` 的服务端权威写入。
