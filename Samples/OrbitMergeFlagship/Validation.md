@@ -32,6 +32,19 @@ W 在下述恢复输入后执行，T 编译后首次点击 Samples 成功。格�
 
 净增 20 + 40 + 60 − 20 = 100，未重复领取 50 或额外获得 200。本轮不覆盖首次领取、真实广告回调或远征跨设备恢复。
 
+### 本地资源和场景往返
+
+W 使用恢复后的输入，T 直接操作。两端均从 Samples → Systems → Trail 进入。接入见 [TrailStage](Assets/Game/Bootstrap/TrailStage.cs)、[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) 和 [SlideView](Assets/Game/Features/OrbitMerge/SlideView.cs)。路线见 [Trail](README.md#trail-一笔走遍附加场景) 和 [Slide](README.md#slide-数字滑块与单场景替换)。
+
+| 步骤 | 预期 | W、T 本次观察 |
+| --- | --- | --- |
+| Abort 后重新 Load，按 2,1,2,3,7,11 | 取消后可重试，不能提前退出 | Cancelled，Scenes 0、Refs 0。重试后 Save EXIT for last，Scenes 1、Tiles 5/14、Pool 4/0、Refs 1 |
+| Restart，点 1 再点 Low Mem，继续走完路线 | 保留活动标记，能再扩容 | 提示模拟低内存，Tiles 2/14、Pool 1/0、Refs 1。通关 14/14、Pool 13/0、Refs 1，Quest +1、XP +50、Event +1 |
+| Unload，再点 Slide，按 4、8、11 步逐关解出 | 附加场景释放后可替换主场景 | Unloaded，Scenes 0、Pool 0/0、Refs 0。第三关均 All three solved，T 控制台先后见 Additive 和 Single |
+| 点 Merge 重建主场景 | 远征结算保留，原局不变 | 两端 Platform ready、Loaded、NoAds True、Consent False。W 首行 1/1/3/2，105 分、980 币、200 模拟钻石。T 首行 1/2/1/2，30 分、480 币、100 模拟钻石 |
+
+计数来自样本 HUD。未触发系统内存警告，未测真机峰值、跨多次切场景的泄漏或 YooAsset 导出。
+
 ### 输入、存档与联网
 
 - W 普通编译曾读到旧数据大小 7990599，Reload This Project 后核实 7994508。Platform ready 后直接点 Samples 未响应。分离和重新嵌入模拟器也无效。75% 及 100% 编译复验仍失败，已还原 75%。控制台另有 worker 不支持、GL_INVALID_ENUM 与 ReportGameStart 提示。Actions → Home → 1001 后可用偏移坐标操作，按钮中心 (85,202) 仍失败，(63,149) 生效。一次拟同步操作误中模拟授权，立即撤回，确认 Consent False。禁止将这个窗口的坐标写入产品。修复验收要求冷启动后直接点可见按钮中心，首击命中且无相邻操作。
@@ -1193,7 +1206,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.ads.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IAdMediationProvider | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [开发包接入](README.md#平台广告开发包) | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) | 未验真实广告位 |
 | [`hcgf.ads.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IAdMediationProvider | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [开发包接入](README.md#平台广告开发包) | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) | 未验真实广告位 |
 | [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | [模拟](#events-埋点、归因与追踪) | 待复验脱敏上报 |
-| [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | [历史](#trail-预制体与资源回归) | E 本地 Slide 与附加场景 |
+| [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | [历史](#trail-预制体与资源回归) | E 本地 Slide，W/T 低内存模拟与卸载 |
 | [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [E历史](#yooasset-版-trail) | 未选用 |
 | [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | [历史](#sound-lab-解码回归) | 待验解码、释放 |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) | E+G 失败重试与冻结 |
@@ -1228,7 +1241,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.save.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISaveBucketStore | T 重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | [T 宿主](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) | T 双槽 8 → 9 |
 | [`hcgf.save.file`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISaveBucketStore | E 临时目录重载，验证钱包、授权和权益 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | [E历史](#save-lab-存档故障回归) | E 跨进程补发 |
 | [`hcgf.save.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | ISaveBucketStore | W 切换机型重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | [W 宿主与注入故障](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) | W 双槽 9 → 10 |
-| [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [历史](#trail-附加场景回归) | E Single 往返与附加重试 |
+| [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [历史](#trail-附加场景回归) | E/W/T Single 往返与附加重试 |
 | [`hcgf.scenes.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | ISceneService | E 可选 YooAsset 版 Trail。本地和本机 HTTP 分包的附加场景取消、重试、别名去重、卸载见上表，Single 切换见文首 Slide | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [E历史](#yooasset-版-trail) | 未选用 |
 | [`hcgf.sidebar.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISidebarService | Device → Sidebar。真实侧边栏回流、跳转和重复奖励保护待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | [T部分](#device-与-number-rush) | 待验真实回流 |
 | [`hcgf.sidebar.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | ISidebarService | Device → Sidebar，显示 Sidebar unavailable | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | [默认](#device-与-number-rush) | 待验降级提示 |
