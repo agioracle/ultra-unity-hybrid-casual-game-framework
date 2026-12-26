@@ -144,7 +144,7 @@ go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Li
 
 ```bash
 set -e
-node --test Tools/Verification/orbit-baseline.test.cjs
+node --test Tools/Verification/orbit-baseline.test.cjs Tools/Verification/orbit-runtime.test.cjs
 export ORBIT_EVIDENCE_DIR="$(mktemp -d /tmp/orbit-baseline.XXXXXXXX)"
 echo "$ORBIT_EVIDENCE_DIR"
 ./Tools/Scripts/run_unity_tests.sh all
@@ -157,6 +157,17 @@ node Tools/Verification/orbit-baseline.cjs compare
 [比对脚本](../../Tools/Verification/orbit-baseline.cjs) 在 Unity 启动前检查隔离副本。每端写入独立的 `*-inputs.json`，包括八个包、样本 Assets、Packages、ProjectSettings、Sources、Go 源码与迁移、验证脚本的文件哈希，另列对应 SDK 指纹。完成后写入 `Editor.json`、`WeChat.json` 或 `Douyin.json`，记录文件差异、实际依赖锁和测试结果或导出文件的哈希。小游戏另列场景端口、HTTPS、广告模式和生成的提供者。每次使用空目录，失败记录不会被覆盖。
 
 比较通过后仍需审查 changes。微信输入覆盖、开发场景参数、适配器引用、编译宏和平台 SDK 属于预期差异。必须另核对实际 SDK 版本、运行时身份、用户操作、服务端结果和包体。清单不保存凭证、原始日志或测试 XML，只凭哈希无法证明功能通过。验收时把运行步骤及结果记入 [Validation.md](Validation.md)。
+
+### 核对开发者工具运行副本
+
+保留原始导出目录，把小游戏目录完整复制到独立测试目录，再用开发者工具打开副本。先执行上面的 compare。将预期的测试 AppID 放在当前进程的 `WECHAT_APP_ID` 和 `DOUYIN_APP_ID` 环境变量中。下面四个路径变量分别指向原始导出和开发者工具实际打开的目录，根目录都应直接包含 `game.js`。在重载前和实测后各运行一次。
+
+```bash
+node Tools/Verification/orbit-runtime.cjs "$ORBIT_EVIDENCE_DIR" WeChat "$WX_EXPORT" "$WX_IDE"
+node Tools/Verification/orbit-runtime.cjs "$ORBIT_EVIDENCE_DIR" Douyin "$TT_EXPORT" "$TT_IDE"
+```
+
+[只读检查](../../Tools/Verification/orbit-runtime.cjs) 会先对照导出清单，再比对副本。缺文件、额外脚本、分包被替换、AppID 错误或私有配置覆盖成其他 AppID 都会中止。忽略 .DS_Store 和微信新增的 .plugincache/codesplit/log/latest.log。开发者工具会改写项目配置，因此单列变化字段、私有设置键和 urlCheck。null 表示未显式设置。需人工复核打包规则、基础库和网络校验状态。检查通过只能确认磁盘副本，仍应在工具内重新编译并检查运行日志，避免命中旧缓存。报告不写入 AppID 值。
 
 ### 导出开发包
 
