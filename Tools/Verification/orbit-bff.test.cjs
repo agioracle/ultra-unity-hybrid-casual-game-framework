@@ -67,6 +67,10 @@ test('sample BFF saves, entitlements and reward replays across processes', async
     const res = await fetch(server + '/v1/' + route, {
       method, headers, body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(5000)
     });
+    if (Array.isArray(status)) {
+      assert.ok(status.includes(res.status), method + ' ' + route + ' returned ' + res.status);
+      return { status: res.status, body: await res.json() };
+    }
     assert.equal(res.status, status, method + ' ' + route + ' returned ' + res.status);
     return res.json();
   }
@@ -152,6 +156,32 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   // Same database, different OS processes and independent SQLite connections.
   const peer = await boot();
   assert.notEqual(peer, origin);
+  // Two live clients race on the same account and bucket with the same base version.
+  const current = await get('save', a.token);
+  assert.equal(current.version, 0);
+  const absent = await request('POST', 'save', a.token, 409, { ...first, expectedVersion: 3 });
+  assert.equal(absent.error, 'version_conflict');
+  assert.equal(absent.remote.version, 0);
+  assert.equal(absent.remote.scopeId, a.scopeId);
+  assert.equal(absent.remote.bucket, 'HotProgress');
+  let winner = current;
+  for (let version = 0; version < 64; version++) {
+    const bodies = [0, 1].map(i => ({expectedVersion: version,
+      payloadBase64: Buffer.from([version, i]).toString('base64')}));
+    const results = await Promise.all([origin, peer].map((server, i) =>
+      request(i ? 'POST' : 'PUT', 'save', a.token, [200, 409], bodies[i], {}, server)));
+    const index = results.findIndex(r => r.status === 200);
+    assert.notEqual(index, -1);
+    winner = results[index].body;
+    assert.equal(winner.version, version + 1);
+    const conflict = results[1 - index];
+    assert.equal(conflict.status, 409);
+    assert.equal(winner.payloadBase64, bodies[index].payloadBase64);
+    assert.equal(conflict.body.error, 'version_conflict');
+    assert.deepEqual(conflict.body.remote, winner);
+  }
+  assert.deepEqual(await get(route, a.token), saved.get(a));
+  assert.equal((await get('save', b.token)).version, 0);
   const reward = 'monetization/rewards/fulfill';
   const grants = [{ itemId: 'trial_stars', amount: 7 }, { itemId: 'trial_coins', amount: 4 }];
   const grant = { operationId: randomUUID(), source: 'order_lab', grants };
@@ -169,6 +199,8 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   }
   await stop();
   origin = await boot();
+  assert.deepEqual(await get('save', a.token), winner);
+  t.diagnostic('64 PUT/POST races, one commit and one matching remote conflict each. Restart v64, other bucket and owner unchanged');
   assert.deepEqual(await request('POST', reward, a.token, 200, grant), replay);
   for (const [owner, body] of [[b, grant], [a, { ...grant, source: 'different' }],
     [a, { ...grant, grants: [...grants].reverse() }],

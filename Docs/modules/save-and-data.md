@@ -57,7 +57,7 @@ sequenceDiagram
   - `ModeC_HybridAuthoritative`：按桶隔离 CAS（`IBucketedCloudSaveTransport`），进度本地可写，商业/付费由服务端权威。
   - `ModeD_ServerAuthoritative`：需携带 `serverAuthorityToken` 的服务端权威写入。部署时在 [Go 路由](../../Server/hcgf-bff/internal/httpapi/router.go) 的 `RouterConfig.SaveAuthorityVerifier` 注入业务校验器，绑定已认证账号、规范化桶名、预期版本、完整载荷和凭证。启用后所有 POST/PUT 存档请求都必须提供有效凭证，校验通过仍要执行 CAS。客户端不能写 CommercialLedger。
   - 默认 Go 启动程序未配置签发和校验服务，支持普通进度 CAS，带权威请求头一律返回 403。它**不能部署为 Mode D 服务**。只改客户端 Mode 无法限制其他客户端普通写入。正向校验示例见 [TestSaveAuthorityBoundWrite](../../Server/hcgf-bff/internal/httpapi/router_test.go)，其中固定字符串仅用于测试。生产须从受信服务获取与本次写入绑定的凭证，不可将签发密钥放在客户端。
-- **CAS 冲突处理**。同一个 [CloudSaveSyncService](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs) 对同账号、同桶只允许一个在途读写，其余返回 busy。调用方应等待当前操作完成。并发设备各有自己的版本缓存。
+- **CAS 冲突处理**。同一个 [CloudSaveSyncService](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs) 对同账号、同桶只允许一个在途读写，其余返回 busy。调用方应等待当前操作完成。并发设备各有自己的版本缓存。两个本地 Go 进程共用同一 SQLite 文件时，[存储层](../../Server/hcgf-bff/internal/store/sqlite_store.go)用条件插入或更新作为事务首句，版本不匹配时在同一事务读回当前记录并返回 409。迁移失效的游客仍回滚写入。参见[双进程 PUT/POST 回归](../../Tools/Verification/orbit-bff.test.cjs)。数据库不可用或锁等待超时仍属于服务错误，客户端不能当成版本冲突处理。
   - 默认 KeepRemote 收到 409 后只更新观察到的版本。重复 Push 仍拒绝，直到成功 Pull 对应桶。调用方须校验并合并拉取的内容再提交，成功拉取本身不会合并业务数据。LastConflictRemoteDocument 只对发生冲突的会话可见。切号时丢弃旧的拉取结果，写入响应遇到切号按 PendingRecovery 处理。
   - 仅在业务明确允许本地覆盖时传 PreferLocalOverwrite。冲突后最多额外写一次，若再次冲突，保留最新远端文档。Mode D 不自动重试。跨桶请求或 Mode D 写入要求 IBucketedCloudSaveTransport，防止旧传输把其他桶写入 HotProgress 或丢弃权威令牌。实际令牌校验需服务端实现。
   - [Save Lab 的 Race](../../Samples/OrbitMergeFlagship/README.md#race-双客户端存档冲突) 演示永久解锁项的集合合并。不要把这种规则用于金币、体力、付费道具或商业履约。

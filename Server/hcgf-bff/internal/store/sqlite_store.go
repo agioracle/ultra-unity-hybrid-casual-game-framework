@@ -292,37 +292,39 @@ func (s *SQLiteStore) PutSaveBucketCAS(scopeID, bucket string, expectedVersion i
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Start with a conditional write. Reading first lets another process
+	// commit before we acquire the WAL writer lock (SQLITE_BUSY_SNAPSHOT).
+	next := CloudSaveRecord{ScopeID: scopeID, Bucket: b, Version: expectedVersion + 1,
+		PayloadBase64: payloadBase64, UpdatedAtMs: time.Now().UnixMilli()}
+	var result sql.Result
+	if expectedVersion == 0 {
+		result, err = tx.Exec(
+			"INSERT INTO cloud_saves_v2(scope_id,bucket,version,payload_base64,updated_at_ms) VALUES (?,?,1,?,?) ON CONFLICT(scope_id,bucket) DO NOTHING",
+			scopeID, b, payloadBase64, next.UpdatedAtMs)
+	} else {
+		result, err = tx.Exec(
+			"UPDATE cloud_saves_v2 SET version=?, payload_base64=?, updated_at_ms=? WHERE scope_id=? AND bucket=? AND version=?",
+			next.Version, payloadBase64, next.UpdatedAtMs, scopeID, b, expectedVersion)
+	}
+	if err != nil {
+		return CloudSaveRecord{}, err
+	}
+	// A retired guest must roll back even a successful provisional insert.
 	if err := requireActiveScope(tx, scopeID); err != nil {
 		return CloudSaveRecord{}, err
 	}
-	var cur CloudSaveRecord
-	err = tx.QueryRow(
-		`SELECT scope_id, bucket, version, payload_base64, updated_at_ms FROM cloud_saves_v2 WHERE scope_id = ? AND bucket = ?`,
-		scopeID, b,
-	).Scan(&cur.ScopeID, &cur.Bucket, &cur.Version, &cur.PayloadBase64, &cur.UpdatedAtMs)
-	if err != nil && err != sql.ErrNoRows {
-		return CloudSaveRecord{}, err
-	}
-	if cur.Version != expectedVersion {
-		cur.ScopeID = scopeID
-		cur.Bucket = b
-		return cur, ErrVersionConflict
-	}
-
-	next := CloudSaveRecord{
-		ScopeID:       scopeID,
-		Bucket:        b,
-		Version:       cur.Version + 1,
-		PayloadBase64: payloadBase64,
-		UpdatedAtMs:   time.Now().UnixMilli(),
-	}
-	_, err = tx.Exec(
-		`INSERT INTO cloud_saves_v2(scope_id, bucket, version, payload_base64, updated_at_ms) VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT(scope_id, bucket) DO UPDATE SET version = excluded.version, payload_base64 = excluded.payload_base64, updated_at_ms = excluded.updated_at_ms`,
-		next.ScopeID, next.Bucket, next.Version, next.PayloadBase64, next.UpdatedAtMs,
-	)
+	changed, err := result.RowsAffected()
 	if err != nil {
 		return CloudSaveRecord{}, err
+	}
+	if changed == 0 {
+		cur := CloudSaveRecord{ScopeID: scopeID, Bucket: b}
+		err = tx.QueryRow("SELECT version, payload_base64, updated_at_ms FROM cloud_saves_v2 WHERE scope_id=? AND bucket=?", scopeID, b).
+			Scan(&cur.Version, &cur.PayloadBase64, &cur.UpdatedAtMs)
+		if err != nil && err != sql.ErrNoRows {
+			return CloudSaveRecord{}, err
+		}
+		return cur, ErrVersionConflict
 	}
 	if err := tx.Commit(); err != nil {
 		return CloudSaveRecord{}, err
