@@ -19,6 +19,7 @@ namespace Game.Features.LimitedEvent
         Ended = 3
     }
 
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class LimitedEventSaveModel : ISaveableModel
     {
         public const string Key = "game.feature.limited_event.state";

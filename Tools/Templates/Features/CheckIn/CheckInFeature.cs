@@ -9,6 +9,7 @@ using HCGF.Kernel.Time;
 
 namespace Game.Features.CheckIn
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class CheckInSaveModel : ISaveableModel
     {
         public const string Key = "game.feature.checkin.state";

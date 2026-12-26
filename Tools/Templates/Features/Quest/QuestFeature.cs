@@ -25,6 +25,7 @@ namespace Game.Features.Quest
         public long PeriodBucket;
     }
 
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class QuestSaveModel : ISaveableModel
     {
         public const string Key = "game.feature.quest.state";

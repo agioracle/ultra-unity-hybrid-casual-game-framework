@@ -406,12 +406,47 @@ namespace HCGF.Tooling.Core
             }
         }
 
+        // UPM resolves local file: dependencies relative to the project's Packages folder.
+        // Scan only explicitly referenced HCGF packages with matching package metadata.
+        internal static IEnumerable<string> ProjectSourceRoots(string projectRoot)
+        {
+            var packages = Path.GetFullPath(Path.Combine(projectRoot, "Packages"));
+            var assets = Path.GetFullPath(Path.Combine(projectRoot, "Assets"));
+            if (Directory.Exists(packages)) yield return packages;
+            if (Directory.Exists(assets)) yield return assets;
+            foreach (var package in LocalHcgfPackages(projectRoot)) yield return package.Dir;
+        }
+
+        internal static IEnumerable<(string Name, string Dir)> LocalHcgfPackages(string projectRoot)
+        {
+            var packages = Path.GetFullPath(Path.Combine(projectRoot, "Packages"));
+            var assets = Path.GetFullPath(Path.Combine(projectRoot, "Assets"));
+            var manifest = Path.Combine(packages, "manifest.json");
+            if (!File.Exists(manifest)) yield break;
+            var json = ToolingJson.ParseObject(File.ReadAllText(manifest));
+            if (!json.TryGetValue("dependencies", out var value) ||
+                !(value is Dictionary<string, object> dependencies)) yield break;
+            foreach (var pair in dependencies.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) ||
+                    !(pair.Value is string reference) || !reference.StartsWith("file:", StringComparison.Ordinal)) continue;
+                var local = reference.Substring(5);
+                if (local.Length == 0 || local.StartsWith("//", StringComparison.Ordinal) ||
+                    local.StartsWith(@"\\", StringComparison.Ordinal)) continue;
+                var dir = Path.GetFullPath(Path.Combine(packages, local));
+                if (dir.StartsWith(packages + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                    dir.StartsWith(assets + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+                var descriptor = Path.Combine(dir, "package.json");
+                if (!File.Exists(descriptor)) continue;
+                if (ToolingJson.GetString(ToolingJson.ParseObject(File.ReadAllText(descriptor)), "name") == pair.Key)
+                    yield return (pair.Key, dir);
+            }
+        }
+
         private static IEnumerable<string> EnumerateCandidateFiles(string projectRoot)
         {
-            foreach (var sub in new[] { "Packages", "Assets" })
+            foreach (var dir in ProjectSourceRoots(projectRoot))
             {
-                var dir = Path.Combine(projectRoot, sub);
-                if (!Directory.Exists(dir)) continue;
                 foreach (var cs in Directory.GetFiles(dir, "*.cs", SearchOption.AllDirectories))
                 {
                     var norm = cs.Replace('\\', '/');

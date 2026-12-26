@@ -292,6 +292,11 @@ namespace HCGF.Tooling.Core.Doctor
         private static void Check6_AssetAddress(string root, ProjectDoctorReport r)
         {
             var yooAsm = Path.Combine(root, "Packages/com.hcgf.adapter.yooasset/Runtime/HCGF.Adapter.YooAsset.asmdef");
+            if (!File.Exists(yooAsm))
+                yooAsm = SourceMetadataScanner.LocalHcgfPackages(root)
+                    .Where(p => p.Name == "com.hcgf.adapter.yooasset")
+                    .Select(p => Path.Combine(p.Dir, "Runtime/HCGF.Adapter.YooAsset.asmdef"))
+                    .FirstOrDefault(File.Exists);
             var invalidWindowAddrs = 0;
             var totalWindowAddrs = 0;
             var featDir = Path.Combine(root, "Assets/Game/Features");
@@ -326,7 +331,7 @@ namespace HCGF.Tooling.Core.Doctor
             else if (invalidWindowAddrs == 0)
             {
                 Pass(r, "AssetAddress", "Packages/com.hcgf.adapter.yooasset",
-                    $"Dual asset backend ready; {totalWindowAddrs} [HcgfWindow] address(es) & {exportedTables} runtime table JSON(s) verified.");
+                    $"YooAsset adapter assembly definition found; {totalWindowAddrs} [HcgfWindow] address(es) & {exportedTables} runtime table JSON(s) verified.");
             }
         }
 

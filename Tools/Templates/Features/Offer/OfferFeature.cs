@@ -10,6 +10,7 @@ using HCGF.Kernel.Time;
 
 namespace Game.Features.Offer
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class OfferSaveModel : ISaveableModel
     {
         public const string Key = "game.feature.offer.state";

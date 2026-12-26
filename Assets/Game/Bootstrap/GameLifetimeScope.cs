@@ -33,6 +33,7 @@ namespace Game.Bootstrap
         public bool RequiresPrivacyConsent => false;
         public bool AllowDegradedFailure => false;
 
+        [HCGF.Contracts.Modules.Preserve]
         public LocalGuestSessionBootStep(PlayerSessionService session, AppRuntimeSettings appSettings)
         {
             _session = session;
@@ -69,6 +70,7 @@ namespace Game.Bootstrap
         public bool RequiresPrivacyConsent => false;
         public bool AllowDegradedFailure => false;
 
+        [HCGF.Contracts.Modules.Preserve]
         public LocalSaveBootStep(ISaveService save) => _save = save;
 
         public UniTask ExecuteAsync(CancellationToken ct)
@@ -94,6 +96,7 @@ namespace Game.Bootstrap
         public bool FirstInteractiveReached => _pipeline.FirstInteractiveReached;
         public bool CommercialReadyReached => _pipeline.CommercialReadyReached;
 
+        [HCGF.Contracts.Modules.Preserve]
         public GameEntry(
             StagedBootPipeline pipeline,
             CapabilityReadinessService readiness,
@@ -181,7 +184,7 @@ namespace Game.Bootstrap
             var registry = _runtimeProfile != null
                 ? _runtimeProfile.BuildRegistry()
                 : new RuntimeSettingsRegistry();
-            var context = new RuntimeModuleInstallContext(ResolveActivePlatform(), ResolveIsDevelopmentBuild(), registry);
+            var context = RuntimeModuleInstallContext.ForCurrentPlayer(registry);
 
             var appSettings = context.GetSettingsOrDefault<AppRuntimeSettings>();
             registrar.RegisterInstance(appSettings);
@@ -189,47 +192,21 @@ namespace Game.Bootstrap
             HcgfGeneratedBootstrap.InstallAll(registrar, context);
             registrar.RegisterInstance<IReadOnlyList<RegisteredWindowDescriptor>>(HcgfGeneratedBootstrap.GetRegisteredWindows());
             ConfigureGame(registrar);
+            // The memory service subscribes to Unity on construction, before any warning arrives.
+            builder.RegisterBuildCallback(r => r.Resolve<IMemoryPressureService>());
 
             builder.RegisterEntryPoint<GameEntry>(Lifetime.Singleton).AsSelf();
         }
 
         private static void ConfigureGame(IServiceRegistrar registrar)
         {
-            registrar.RegisterSingleton<StarterSessionRules>();
+            registrar.RegisterFactory<StarterSessionRules>(_ => new StarterSessionRules());
             registrar.RegisterSingletonAsSelfAnd<StarterProgressModel, ISaveableModel>();
             registrar.RegisterSingleton<StarterSessionUseCase>();
             registrar.RegisterSingleton<LocalGuestSessionBootStep, IBootStep>();
             registrar.RegisterSingleton<LocalSaveBootStep, IBootStep>();
         }
 
-        private static HcgfPlatforms ResolveActivePlatform()
-        {
-            HcgfPlatforms mask;
-#if UNITY_EDITOR
-            mask = HcgfPlatforms.Editor;
-#elif WECHAT_MINIGAME
-            mask = HcgfPlatforms.WeChatMiniGame;
-#elif DOUYIN_MINIGAME
-            mask = HcgfPlatforms.DouyinMiniGame;
-#elif UNITY_IOS
-            mask = HcgfPlatforms.Ios;
-#else
-            mask = HcgfPlatforms.Android;
-#endif
-#if DEVELOPMENT_BUILD
-            mask |= HcgfPlatforms.DevelopmentBuild;
-#endif
-            return mask;
-        }
-
-        private static bool ResolveIsDevelopmentBuild()
-        {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            return true;
-#else
-            return false;
-#endif
-        }
     }
 }
 #endif

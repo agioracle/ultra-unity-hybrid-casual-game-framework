@@ -137,7 +137,9 @@ namespace HCGF.Tooling.Core
                 ResolvedModules = activeModules.Select(m => m.Id).ToList(),
                 SelectedProviders = new Dictionary<string, string>(catalog.SelectedProvidersByContract, StringComparer.Ordinal),
                 MigrationHistory = prevHistory,
-                StarterFiles = new List<string> { "Assets/Game/Tests/PlayMode/StarterPlayTests.cs" }
+                StarterFiles = File.Exists(Path.Combine(playTestsDir, "StarterPlayTests.cs"))
+                    ? new List<string> { "Assets/Game/Tests/PlayMode/StarterPlayTests.cs" }
+                    : new List<string>()
             };
 
             foreach (var m in activeModules)

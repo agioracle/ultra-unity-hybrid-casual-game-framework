@@ -8,6 +8,7 @@ using HCGF.Kernel.Results;
 
 namespace Game.Features.BattlePass
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class OfficialBattlePassModel : ISaveableModel
     {
         public const string Key = "game.feature.battlepass.state";

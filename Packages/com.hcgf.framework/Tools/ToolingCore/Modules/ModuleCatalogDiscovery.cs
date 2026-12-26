@@ -65,10 +65,8 @@ namespace HCGF.Tooling.Core.Modules
             ReadLockedSaveSchemas(projectRoot, snap);
 
             var searchDirs = new List<(string Dir, bool IsExternal)>();
-            var packagesDir = Path.Combine(projectRoot, "Packages");
-            var assetsDir = Path.Combine(projectRoot, "Assets");
-            if (Directory.Exists(packagesDir)) searchDirs.Add((packagesDir, false));
-            if (Directory.Exists(assetsDir)) searchDirs.Add((assetsDir, false));
+            foreach (var dir in SourceMetadataScanner.ProjectSourceRoots(projectRoot))
+                searchDirs.Add((dir, false));
 
             if (extraSearchRoots != null)
             {
