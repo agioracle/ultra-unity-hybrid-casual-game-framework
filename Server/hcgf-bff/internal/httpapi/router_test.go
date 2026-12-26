@@ -136,6 +136,96 @@ func TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected(t *testing.T) 
 	}
 }
 
+func TestGuestMigrationDuringVerificationPreventsLateWrites(t *testing.T) {
+	for _, reward := range []bool{false, true} {
+		path := t.TempDir() + "/move.db"
+		st, err := store.NewSQLiteStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := store.NewSQLiteStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const guest = "game__wx__old"
+		const member = "game__wx__new"
+		migrate := func() error { return other.MigrateGuest(guest, member, "mid-flight") }
+		if reward {
+			st.SetRewardVerifier(func(_, _, _, _ string, _ []store.RewardGrant) error { return migrate() })
+			_, _, err = st.FulfillAuthoritativeReward(guest, "reward", "source", "", []store.RewardGrant{{ItemID: "gems", Amount: 7}})
+		} else {
+			st.SetReceiptVerifier(func(_, _, _ string) (store.ReceiptVerificationResult, error) {
+				return store.ReceiptVerificationResult{}, migrate()
+			})
+			_, err = st.VerifyReceiptFamilyA(guest, "apple", "new", "gems_500", "receipt")
+		}
+		if err != store.ErrGuestMigrated || balanceOf(t, st, guest, "gems") != 0 || balanceOf(t, st, member, "gems") != 0 {
+			t.Errorf("reward=%v: late verification got %v", reward, err)
+		}
+		other.Close()
+		st.Close()
+	}
+}
+
+func TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush(t *testing.T) {
+	st := store.NewMemoryStore()
+	defer st.Close()
+	r := NewRouter(st, "sec")
+	const guest = "game__wx__guest"
+	const member = "game__wx__member"
+	old := issueToken(t, r, guest)
+	current := issueToken(t, r, member)
+	pre := map[string]any{"storeId": "wechat_midas", "productId": "gems_500", "idempotencyKey": "before"}
+	res := doJSON(t, r, "POST", "/v1/iap/precreate", old, pre)
+	var order store.OrderRecord
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &order) != nil || order.Status != "PENDING" {
+		t.Fatal("missing pending order")
+	}
+	move := map[string]any{"fromGuestScopeId": guest, "fromGuestToken": old, "migrationId": "move"}
+	migrate := func() {
+		t.Helper()
+		if got := doJSON(t, r, "POST", "/v1/account/migrate-guest", current, move); got.Code != 200 {
+			t.Fatalf("move failed: %d", got.Code)
+		}
+	}
+	migrate()
+	if poll := doJSON(t, r, "GET", "/v1/iap/orders/"+order.OrderID, old, nil); poll.Code != 409 || !bytes.Contains(poll.Body.Bytes(), []byte("guest_already_migrated")) {
+		t.Errorf("retired guest poll got %d", poll.Code)
+	}
+	checks := 0
+	st.SetReceiptVerifier(func(_, _, _ string) (store.ReceiptVerificationResult, error) {
+		checks++
+		return store.ReceiptVerificationResult{}, nil
+	})
+	st.SetRewardVerifier(func(_, _, _, _ string, _ []store.RewardGrant) error { checks++; return nil })
+	for _, tc := range []struct {
+		path string
+		body map[string]any
+	}{
+		{"/v1/iap/verify-receipt", map[string]any{"storeId": "apple", "productId": "gems_500", "receiptToken": "after", "clientOrderId": "new"}},
+		{"/v1/iap/precreate", map[string]any{"storeId": "wechat_midas", "productId": "gems_500", "idempotencyKey": "after"}},
+		{"/v1/monetization/rewards/fulfill", map[string]any{"operationId": "after", "source": "test", "grants": []store.RewardGrant{{ItemID: "gems", Amount: 7}}}},
+	} {
+		got := doJSON(t, r, "POST", tc.path, old, tc.body)
+		if got.Code != 409 || !bytes.Contains(got.Body.Bytes(), []byte("guest_already_migrated")) {
+			t.Errorf("%s: retired guest got %d, expected guest_already_migrated", tc.path, got.Code)
+		}
+	}
+	if checks != 0 || balanceOf(t, st, guest, "gems") != 0 {
+		t.Errorf("retired guest reached %d verifiers or received funds", checks)
+	}
+	for i := 0; i < 2; i++ {
+		paid, err := st.ConfirmOrderPushFamilyB(order.OrderID)
+		if err != nil || paid.ScopeID != member || paid.Status != "PAID" {
+			t.Fatalf("late push failed: %v", err)
+		}
+		migrate()
+	}
+	if balanceOf(t, st, member, "gems") != 500 || balanceOf(t, st, guest, "gems") != 0 {
+		t.Error("late push did not settle exactly once to member")
+	}
+}
+
 func TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat(t *testing.T) {
 	dbPath := t.TempDir() + "/migrate_dunder.sqlite"
 	st, err := store.NewSQLiteStore(dbPath)
@@ -813,7 +903,12 @@ func TestStorageErrorsNeverReportEmptyWalletOrState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, tc := range []struct{ table, path string }{{"cloud_saves_v2", "/v1/save?bucket=ColdArchive"}, {"wallets", "/v1/wallet/gems"}, {"revocations", "/v1/monetization/state"}, {"entitlements", "/v1/account/entitlements"}} {
+	created := doJSON(t, r, "POST", "/v1/iap/precreate", tok, map[string]any{"storeId": "wechat_midas", "productId": "gems_500"})
+	var pending store.OrderRecord
+	if created.Code != 200 || json.Unmarshal(created.Body.Bytes(), &pending) != nil || pending.OrderID == "" {
+		t.Fatal("order fixture failed")
+	}
+	for _, tc := range []struct{ table, path string }{{"iap_orders", "/v1/iap/orders/" + pending.OrderID}, {"cloud_saves_v2", "/v1/save?bucket=ColdArchive"}, {"wallets", "/v1/wallet/gems"}, {"revocations", "/v1/monetization/state"}, {"entitlements", "/v1/account/entitlements"}} {
 		if _, err := db.Exec("ALTER TABLE " + tc.table + " RENAME TO offline"); err != nil {
 			t.Fatal(err)
 		}

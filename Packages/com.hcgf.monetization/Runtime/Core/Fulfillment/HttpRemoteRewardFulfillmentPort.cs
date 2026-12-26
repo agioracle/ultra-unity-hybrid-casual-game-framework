@@ -72,6 +72,8 @@ namespace HCGF.Monetization.Core.Fulfillment
                 allowRetry: true,
                 ct: ct);
 
+            if (resp.StatusCode == 409 && MiniJsonReader.ParseObject(resp.Body).GetString("error") == "guest_already_migrated")
+                return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, operationId.Value);
             if (resp.StatusCode == 400 || resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode == 409 || resp.StatusCode == 422)
                 return OperationResult.Rejected(ErrorCode.VerificationFailed, operationId.Value);
             if (!resp.IsSuccess)

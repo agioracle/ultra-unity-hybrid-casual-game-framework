@@ -2244,6 +2244,24 @@ namespace HCGF.Monetization.Tests
                 Assert(mig.Succeeded, "Real BFF authenticated guest migration failed: " + mig.Reason);
                 var stalePut = cloudTransport.PutCasAsync(guestScope, 0, "AQ==", default).GetAwaiter().GetResult();
                 Assert(!stalePut.Succeeded && stalePut.Reason == ErrorCode.OwnerChanged, "Retired guest must not enter CAS conflict resolution");
+
+                // A stale device still has the guest session locally. Keep a pending order recoverable
+                // and surface the owner change instead of reporting a successful recovery pass.
+                var oldOwner = scopeObj.StorageId;
+                var reservation = iapGateway.PrecreateOrderAsync(oldOwner, "gems_500", "wechat_midas", "before_move", default).GetAwaiter().GetResult();
+                Assert(reservation.Succeeded && loopProc.PersistOrder(new PendingPurchaseOrder
+                {
+                    OwnerStorageId = oldOwner, OrderId = reservation.Value, StoreId = "wechat_midas", ProductId = "gems_500",
+                    ProtocolFamily = PurchaseProtocolFamily.OrderPrecreatePushPoll, State = PurchaseOrderState.StorePending
+                }).Succeeded, "Pending order fixture");
+                Assert(cloudTransport.MigrateGuestAsync(oldOwner, "com.studio.ultra__wx__loop_new", "move_order", default)
+                    .GetAwaiter().GetResult().Succeeded, "Move pending order");
+                var staleRecovery = loopIap.RecoverPendingAsync().GetAwaiter().GetResult();
+                loopSave.LoadForCurrentSession();
+                var retained = loopOrders.Find(reservation.Value);
+                Assert(staleRecovery.IsPendingRecovery && staleRecovery.Reason == ErrorCode.OwnerChanged &&
+                    retained != null && !retained.Acknowledged && retained.State == PurchaseOrderState.StorePending,
+                    "Retired guest recovery must report owner change and keep the unacknowledged order");
             }
             finally
             {

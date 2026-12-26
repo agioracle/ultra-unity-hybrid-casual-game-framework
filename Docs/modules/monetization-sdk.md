@@ -50,6 +50,12 @@ Go BFF 在同一个 SQLite 读事务中加载权益和撤销记录。查询、�
 
 单笔发奖、验单、推送确认或游客合并使任一货币超过 Int64 上限时，服务端返回 409 `wallet_overflow` 并回滚整笔事务。处理时先检查余额上限和交易明细，不要把 409 当成成功重放。
 
+#### 游客迁移后的交易恢复
+
+[Go 参考实现](../../Server/hcgf-bff/internal/store/sqlite_store.go)在调用验单或验奖回调之前检查游客是否已迁移，并在写事务内复核，避免验证期间迁移后把奖励发回旧账号。仅旧账号返回 409 guest_already_migrated。新预下单返回 Rejected(OwnerChanged)，已有收据、轮询和权威奖励返回 PendingRecovery(OwnerChanged)。RecoverPendingAsync 收到该信号时停止本轮恢复，不取消订单，不继续处理旧账号的本地奖励。存储故障时轮询返回 503，其他活跃账号查询不属于自己的订单仍返回 404。
+
+上线前应先部署能识别迁移错误的客户端，再启用新的迁移流程。旧客户端可能把 409 当成订单终止。目标账号应按原订单号查单并核对本地领取记录，禁止自动转绑来源不明的凭据。服务端转移不会自动修复设备已有的商业账本冲突。真实商店的晚到回执、退款和跨设备对账仍需渠道复验。
+
 #### 退款同步
 
 [Order Lab 的 Sync Refunds](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单) 使用 `BffRevocationSyncService`。服务端从鉴权范围返回 `scopeId` 和 `revocations`。客户端校验响应范围，收据订单优先用 `clientOrderId` 对齐本地订单，推送订单使用 `orderId`。订单和权益随 CommercialLedger 一起提交，之后调用 `IEntitlementRevocationHandler`。处理失败时保留故障状态，切号时停止后续通知和剩余记录。回调执行前若进程退出，已提交的事件不会自动重发，必要状态应从持久化账本复原。

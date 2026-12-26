@@ -253,8 +253,9 @@ func (s *SQLiteStore) PutSaveCAS(scopeID string, expectedVersion int64, payloadB
 	return s.PutSaveBucketCAS(scopeID, "HotProgress", expectedVersion, payloadBase64)
 }
 
-// A migrated guest must never acquire a fresh save, including via another migration.
-func requireActiveSaveScope(tx *sql.Tx, scope string) error {
+// Check before invoking external verifiers and again inside each write transaction.
+// A second connection can migrate the guest while verification is in flight.
+func requireActiveScope(tx interface{ QueryRow(string, ...any) *sql.Row }, scope string) error {
 	var retired bool
 	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM migrated_guests WHERE from_scope = ?)", scope).Scan(&retired); err != nil {
 		return err
@@ -276,7 +277,7 @@ func (s *SQLiteStore) PutSaveBucketCAS(scopeID, bucket string, expectedVersion i
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := requireActiveSaveScope(tx, scopeID); err != nil {
+	if err := requireActiveScope(tx, scopeID); err != nil {
 		return CloudSaveRecord{}, err
 	}
 	var cur CloudSaveRecord
@@ -348,7 +349,7 @@ func (s *SQLiteStore) MigrateGuest(fromScope, toScope, migrationID string) error
 		return err
 	}
 
-	if err := requireActiveSaveScope(tx, toScope); err != nil {
+	if err := requireActiveScope(tx, toScope); err != nil {
 		return err
 	}
 	var prevDst string
@@ -483,6 +484,9 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := requireActiveScope(s.db, scopeID); err != nil {
+		return nil, err
+	}
 
 	existing, err := scanOrderRow(s.db.QueryRow(
 		`SELECT `+orderSelectColumns+` FROM iap_orders WHERE store_id = ? AND receipt_token = ?`,
@@ -570,6 +574,9 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := requireActiveScope(tx, scopeID); err != nil {
+		return nil, err
+	}
 
 	// Locally issued purchases and their reversals share one key per owner across stores.
 	if clientOrderID != "" {
@@ -625,6 +632,9 @@ func (s *SQLiteStore) PrecreateOrderFamilyB(scopeID, storeID, productID, idempot
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := requireActiveScope(tx, scopeID); err != nil {
+		return nil, err
+	}
 
 	// Idempotent precreate retry protection via optional Idempotency-Key header
 	if idempotencyKey != "" {
@@ -752,14 +762,22 @@ func (s *SQLiteStore) ConfirmOrderPushFamilyB(orderID string) (*OrderRecord, err
 	return rec, nil
 }
 
-func (s *SQLiteStore) GetOrder(orderID string) (*OrderRecord, bool) {
+func (s *SQLiteStore) GetOrder(scopeID, orderID string) (*OrderRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := scanOrderRow(s.db.QueryRow(`SELECT `+orderSelectColumns+` FROM iap_orders WHERE order_id = ?`, orderID))
+	tx, err := s.db.Begin()
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
-	return rec, true
+	defer tx.Rollback()
+	if err := requireActiveScope(tx, scopeID); err != nil {
+		return nil, err
+	}
+	rec, err := scanOrderRow(tx.QueryRow("SELECT "+orderSelectColumns+" FROM iap_orders WHERE order_id = ? AND scope_id = ?", orderID, scopeID))
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	return rec, err
 }
 
 func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool, error) {
@@ -892,6 +910,9 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := requireActiveScope(s.db, scopeID); err != nil {
+		return nil, false, err
+	}
 
 	var existing AuthoritativeRewardRecord
 	var existingGrantsJSON string
@@ -936,6 +957,9 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := requireActiveScope(tx, scopeID); err != nil {
+		return nil, false, err
+	}
 
 	if _, err := tx.Exec(
 		`INSERT INTO authoritative_rewards(operation_id, scope_id, source, grants_json, created_at_ms) VALUES (?, ?, ?, ?, ?)`,

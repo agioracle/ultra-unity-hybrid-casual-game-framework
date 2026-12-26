@@ -66,6 +66,8 @@ namespace HCGF.Monetization.Purchases.Gateways
             if (resp.StatusCode == 409)
             {
                 var reason = MiniJsonReader.ParseObject(resp.Body).GetString("error");
+                if (reason == "guest_already_migrated")
+                    return OperationResult<string>.Rejected(ErrorCode.OwnerChanged);
                 if (reason == "already_owned" || reason == "order_pending")
                     return OperationResult<string>.Rejected(new ErrorCode(reason));
             }
@@ -94,6 +96,8 @@ namespace HCGF.Monetization.Purchases.Gateways
             var effStore = string.IsNullOrWhiteSpace(storeId) ? _defaultStoreId : storeId;
             var body = $"{{\"storeId\":\"{MiniJsonReader.EscapeString(effStore)}\",\"clientOrderId\":\"{MiniJsonReader.EscapeString(orderId)}\",\"productId\":\"{MiniJsonReader.EscapeString(productId)}\",\"receiptToken\":\"{MiniJsonReader.EscapeString(storeToken)}\"}}";
             var resp = await _bff.PostAuthenticatedAsync(ownerStorageId, "/v1/iap/verify-receipt", body, allowRetry: true, ct: ct);
+            if (resp.StatusCode == 409 && MiniJsonReader.ParseObject(resp.Body).GetString("error") == "guest_already_migrated")
+                return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.OwnerChanged, receipt: orderId);
             if (IsTerminalClientRejection(resp.StatusCode))
                 return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess)
@@ -108,6 +112,8 @@ namespace HCGF.Monetization.Purchases.Gateways
             string ownerStorageId, string orderId, string productId, string storeId, CancellationToken ct)
         {
             var resp = await _bff.GetAuthenticatedAsync(ownerStorageId, "/v1/iap/orders/" + Uri.EscapeDataString(orderId), allowRetry: true, ct: ct);
+            if (resp.StatusCode == 409 && MiniJsonReader.ParseObject(resp.Body).GetString("error") == "guest_already_migrated")
+                return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.OwnerChanged, receipt: orderId);
             if (IsTerminalClientRejection(resp.StatusCode))
                 return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess)

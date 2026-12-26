@@ -369,9 +369,16 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		if !ok {
 			return
 		}
-		ord, found := st.GetOrder(c.Param("orderId"))
-		if !found || ord.ScopeID != scope {
-			c.JSON(http.StatusNotFound, gin.H{"error": "order_not_found"})
+		ord, err := st.GetOrder(scope, c.Param("orderId"))
+		if err != nil {
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				c.JSON(http.StatusNotFound, gin.H{"error": "order_not_found"})
+			case errors.Is(err, store.ErrGuestMigrated):
+				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			default:
+				storageFailure(c)
+			}
 			return
 		}
 		c.JSON(http.StatusOK, ord)

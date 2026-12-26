@@ -371,7 +371,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Operation conflicts with an earlier claim or would overflow the wallet
+          description: Retired guest (guest_already_migrated), conflicting claim or wallet overflow
           content:
             application/json:
               schema:
@@ -520,7 +520,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Receipt or client order conflict, or wallet would overflow
+          description: Retired guest (guest_already_migrated), receipt or client order conflict, or wallet overflow
           content:
             application/json:
               schema:
@@ -584,7 +584,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: NonConsumable entitlement already owned (already_owned) or reserved by another pending order (order_pending), across stores for the same account
+          description: Retired guest (guest_already_migrated), NonConsumable entitlement already owned (already_owned) or reserved by another pending order (order_pending), across stores for the same account
           content:
             application/json:
               schema:
@@ -655,6 +655,18 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: Order not found for caller scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Retired guest (guest_already_migrated). Keep the pending order for reconciliation with the new owner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Storage unavailable. Retry without cancelling the order.
           content:
             application/json:
               schema:

@@ -250,6 +250,8 @@ namespace HCGF.Monetization.Purchases.Services
                     var r = await _processor.ProcessAsync(order, ownerSnapshot, txCt);
                     if (r.Succeeded)
                         _stashedOwnerTokens.Remove(stashKey);
+                    else if (r.IsPendingRecovery && r.Reason == ErrorCode.OwnerChanged)
+                        return r; // Stop processing the retired account, including local reconciliation.
                     else if (!r.IsPendingRecovery && !firstFailure.HasValue)
                         firstFailure = r; // Isolate poison-pill orders
                 }

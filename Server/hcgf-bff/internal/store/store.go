@@ -163,7 +163,7 @@ type Repository interface {
 	VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, productID, receiptToken string) (*OrderRecord, error)
 	PrecreateOrderFamilyB(scopeID, storeID, productID, idempotencyKey string) (*OrderRecord, error)
 	ConfirmOrderPushFamilyB(orderID string) (*OrderRecord, error)
-	GetOrder(orderID string) (*OrderRecord, bool)
+	GetOrder(scopeID, orderID string) (*OrderRecord, error)
 	ProcessRefund(scopeID, orderID, revocationID string) (bool, error)
 	HasEntitlement(scopeID, entitlementID string) bool
 	MonetizationState(scopeID string) ([]string, []RevocationRecord, error)
