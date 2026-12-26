@@ -75,6 +75,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Mixed_IsolateCallbacks), Mixed_IsolateCallbacks);
             Run(nameof(Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate), Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate);
             Run(nameof(Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange), Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange);
+            Run(nameof(AdDispatch_ConsentAndOwnerAtAudioBoundary), AdDispatch_ConsentAndOwnerAtAudioBoundary);
             Run(nameof(Banner_Unsupported_Withdrawal_And_Disposal), Banner_Unsupported_Withdrawal_And_Disposal);
             Run(nameof(Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt), Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt);
             Run(nameof(Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed), Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed);
@@ -442,6 +443,51 @@ namespace HCGF.Monetization.Tests
             Assert(!provider.BannerShowing && banner.TryShow(), "Regrant requires explicit show");
             banner.Dispose();
             Assert(!provider.BannerShowing && !banner.TryShow(), "Disposed banner cannot reopen");
+        }
+
+        private static void AdDispatch_ConsentAndOwnerAtAudioBoundary()
+        {
+            foreach (bool rewarded in new[] { true, false })
+            {
+                var provider = new FakeAdProvider();
+                var consent = new FakeConsent();
+                var bus = new StructEventBus();
+                using var session = SignIn("ad_a");
+                using var presentation = new AdPresentationCoordinator(provider, consent, eventBus: bus,
+                    guard: new MonetizationTransactionGuard(session: session));
+                var op = OperationId.Compose("ad", "boundary");
+                OperationResult Show() => (rewarded ? presentation.DispatchRewardedAsync("slot", op) :
+                    presentation.DispatchInterstitialAsync("slot")).GetAwaiter().GetResult();
+
+                var audio = new List<bool>();
+                Action<bool> onChange = null;
+                using var subscription = bus.Subscribe<AudioInterruptEvent>(e =>
+                {
+                    audio.Add(e.IsInterrupted);
+                    onChange?.Invoke(e.IsInterrupted);
+                });
+                Assert(Show().Reason == ErrorCode.ConsentRequired && provider.Shows == 0 && audio.Count == 0,
+                    "Direct dispatch must not reach SDK or audio without consent");
+
+                consent.Allows = true;
+                onChange = entering => { if (entering) consent.Allows = false; };
+                Assert(Show().Reason == ErrorCode.ConsentRequired && provider.Shows == 0,
+                    "Revocation during audio interruption must block SDK dispatch");
+                Assert(!presentation.IsShowing && audio.Count == 2 && audio[0] && !audio[1], "Unbalanced audio after withdrawal");
+
+                consent.Allows = true;
+                void Switch(string id) => session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse(id)), true);
+                onChange = entering => { if (entering) Switch("ad_b"); };
+                var before = Show();
+                Assert(before.IsPendingRecovery && before.Reason == ErrorCode.OwnerChanged && provider.Shows == 0,
+                    "Owner switched before dispatch");
+                onChange = entering => { if (!entering) Switch("ad_c"); };
+                var after = Show();
+                Assert(after.IsPendingRecovery && after.Reason == ErrorCode.OwnerChanged && provider.Shows == 1,
+                    "Owner switched while resuming audio must fence settlement");
+                onChange = null;
+                Assert(Show().Succeeded && provider.Shows == 2 && !presentation.IsShowing, "New owner can show");
+            }
         }
 
         private static void Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt()
@@ -2317,10 +2363,19 @@ namespace HCGF.Monetization.Tests
         private sealed class FakeAdProvider : IAdMediationProvider
         {
             public event Action<AdRevenueInfo> RevenueObserved { add { } remove { } }
+            public int Shows { get; private set; }
             public OperationResult NextRewardedResult { get; set; } = OperationResult.Completed("ad_ok");
             public CapabilityReadiness CheckReadiness(string operation = null) => CapabilityReadiness.Ready();
-            public UniTask<OperationResult> ShowInterstitialAsync(string placement, CancellationToken ct = default) => UniTask.FromResult(OperationResult.Completed());
-            public UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, CancellationToken ct = default) => UniTask.FromResult(NextRewardedResult);
+            public UniTask<OperationResult> ShowInterstitialAsync(string placement, CancellationToken ct = default)
+            {
+                Shows++;
+                return UniTask.FromResult(OperationResult.Completed());
+            }
+            public UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, CancellationToken ct = default)
+            {
+                Shows++;
+                return UniTask.FromResult(NextRewardedResult);
+            }
         }
 
         private sealed class FakePurchaseChannel : IPurchaseChannel, IStoreCheckoutPreflight

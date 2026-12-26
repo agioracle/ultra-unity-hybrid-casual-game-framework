@@ -73,6 +73,7 @@ sequenceDiagram
 
 - **活代码调用样板**：见 `Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`（`GrantPrivacyConsent`、`WatchRewardedDoubleCoinsAsync`、`TryInterstitialAsync`、`BuyNoAdsPackAsync`）与 `OrbitMergeLifetimeScope.cs`（`IAdContextProvider` + `IProductCatalogSource` 注册）。
 - **隐私门控（Fail-Closed）**：`ConsentPrefsModel`（`SaveBucket.Prefs`，Key `hcgf.privacy.consent`）默认 `ConsentState.Unknown`；仅当 `GrantedPersonalized` 或 `GrantedNonPersonalized` 时 `AllowsThirdPartySdks == true`。
+- **展示时复查**：激励广告和插屏通过常规策略检查后，`AdPresentationCoordinator` 在中断音频前和调用渠道前都检查授权。同步监听器撤回授权时，恢复音频并返回 `ConsentRequired`，不调用展示接口。中断音频时切号则不展示，恢复音频时切号则拦截旧结果。两种切号都返回 `PendingRecovery(OwnerChanged)`，不向新玩家写入旧奖励或展示频次。业务仍通过 `IAdService` 走完整策略。
 - **默认 12 条插屏决策规则（按 `Order` 固定顺序输出 `AdDecisionTrace`）**：
   10 `EmergencySwitch(kill_ads)` → 20 `NetworkOnline` → 30 `PrivacyConsent` → 40 `NoAdsEntitlement` → 50 `TutorialCompleted` → 60 `MinLevel` → 70 `Reentrancy` → 80 `Cooldown` → 90 `PostRewardedCooldown` → 100 `SessionCap` → 110 `DailyCap` → 120 `ProviderReadiness`。
 - **多道具冻结报价（`FrozenQuoteLedgerModel`）**：播放激励视频前锁定奖励规格与 `OperationId` 落盘，防止播放期间配置热更或重启导致发奖漂移。

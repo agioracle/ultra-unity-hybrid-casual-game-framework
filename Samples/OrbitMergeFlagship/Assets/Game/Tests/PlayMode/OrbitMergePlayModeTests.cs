@@ -2556,6 +2556,24 @@ namespace Game.Tests.PlayMode
             Assert.AreEqual(revokedBalance, inv.GetTotal("coins"));
             Click(view.ConsentButton);
             Assert.IsTrue(consent.AllowsThirdPartySdks);
+
+            // Simulate a synchronous withdrawal after readiness, just before the provider call.
+            var interruptions = new System.Collections.Generic.List<bool>();
+            using (scope.Container.Resolve<IEventBus>().Subscribe<AudioInterruptEvent>(evt =>
+            {
+                interruptions.Add(evt.IsInterrupted);
+                if (evt.IsInterrupted) consent.ApplyDecision(ConsentState.Denied);
+            }))
+            {
+                Click(view.RewardedAdButton);
+                yield return null;
+                CollectionAssert.AreEqual(new[] { true, false }, interruptions);
+                StringAssert.Contains("consent_required", view.RenderedStatusText);
+                Assert.AreEqual(revokedBalance, inv.GetTotal("coins"));
+                Assert.AreEqual("runtime_gate_closed", registry.QueryCapability<IRewardedAdService>().Reason);
+            }
+            Click(view.ConsentButton);
+            Assert.IsTrue(consent.AllowsThirdPartySdks);
             Click(view.QueueButton);
             Click(view.QueueButton);
             StringAssert.Contains("Queued offline", view.RenderedStatusText);

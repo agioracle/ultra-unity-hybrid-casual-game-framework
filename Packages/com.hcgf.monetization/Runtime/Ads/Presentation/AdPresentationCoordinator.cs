@@ -68,46 +68,44 @@ namespace HCGF.Monetization.Ads.Presentation
             return _provider.CheckReadiness(operation);
         }
 
-        public async UniTask<OperationResult> DispatchInterstitialAsync(string placement)
+        public UniTask<OperationResult> DispatchInterstitialAsync(string placement)
+            => DispatchAsync(placement, null);
+
+        public UniTask<OperationResult> DispatchRewardedAsync(string placement, OperationId operationId)
+            => DispatchAsync(placement, operationId);
+
+        private async UniTask<OperationResult> DispatchAsync(string placement, OperationId? reward)
         {
             if (IsShowing) return OperationResult.Unavailable(ErrorCode.Busy);
+            if (_consent == null || !_consent.AllowsThirdPartySdks)
+                return OperationResult.Unavailable(ErrorCode.ConsentRequired);
 
             var owner = _guard.CaptureOwner();
+            OperationResult result;
             IsShowing = true;
-            _eventBus?.Publish(new AudioInterruptEvent(true));
             try
             {
-                var res = await _provider.ShowInterstitialAsync(placement, _guard.TransactionToken);
-                if (res.Succeeded && !_guard.IsOwnerStillCurrent(in owner))
-                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
-                return res;
-            }
-            finally
-            {
-                IsShowing = false;
-                _eventBus?.Publish(new AudioInterruptEvent(false));
-            }
-        }
-
-        public async UniTask<OperationResult> DispatchRewardedAsync(string placement, OperationId operationId)
-        {
-            if (IsShowing) return OperationResult.Unavailable(ErrorCode.Busy);
-
-            var owner = _guard.CaptureOwner();
-            IsShowing = true;
-            _eventBus?.Publish(new AudioInterruptEvent(true));
-            try
-            {
-                var res = await _provider.ShowRewardedAsync(placement, operationId, _guard.TransactionToken);
+                // Synchronous listeners can revoke consent or replace the player.
+                _eventBus?.Publish(new AudioInterruptEvent(true));
                 if (!_guard.IsOwnerStillCurrent(in owner))
-                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, operationId.Value);
-                return res;
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, reward?.Value);
+                if (!_consent.AllowsThirdPartySdks)
+                    result = OperationResult.Unavailable(ErrorCode.ConsentRequired);
+                else if (reward.HasValue)
+                    result = await _provider.ShowRewardedAsync(placement, reward.Value, _guard.TransactionToken);
+                else
+                    result = await _provider.ShowInterstitialAsync(placement, _guard.TransactionToken);
             }
             finally
             {
                 IsShowing = false;
                 _eventBus?.Publish(new AudioInterruptEvent(false));
             }
+
+            // Resume callbacks run before the caller can update its quote or frequency ledger.
+            if (!_guard.IsOwnerStillCurrent(in owner))
+                return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, reward?.Value);
+            return result;
         }
 
         private void OnRevenueObserved(AdRevenueInfo info)
