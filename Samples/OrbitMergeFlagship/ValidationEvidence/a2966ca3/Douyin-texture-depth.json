@@ -1,0 +1,29 @@
+{
+  "delta": {
+    "sourceOutput": "87d9684f0e71991c5709c99d29fb49519dc21d373b3b03b6310dc2f028ceac86",
+    "key": "BuildTT/tt-minigame/webgl.framework.js",
+    "before": "ecd3537b525f52ce4f6e743bbde5e9516cd0f3bba690e1fef59ee4982d1f093c",
+    "after": "e4fd3c029406d9734e2ac327a6c34ad0d4525200a69661ccf26bb5a61c51dd3b",
+    "transform": "759c1807f129d65ee2bb90af72e2a999c6e2b186dc6e7f70bc43ba2461b13955"
+  },
+  "proof": {
+    "platform": "Douyin",
+    "baseline": "a2966ca392221a446c50bada03c839b9e94829adbdcedbf7336e0ac885b419ae",
+    "output": "48c33a824c2ad87acdbbf6848a9b40d065162b212d718ef4e8a9da8acdc3c44f",
+    "matchedFilesExcludingProjectConfig": 12,
+    "testAppIdMatched": true,
+    "configChanges": [
+      "setting"
+    ],
+    "settingChanges": [
+      "urlCheck"
+    ],
+    "privateKeys": [],
+    "privateSettings": [],
+    "urlCheck": {
+      "exported": null,
+      "opened": true,
+      "privateOverride": null
+    }
+  }
+}
