@@ -310,6 +310,13 @@ dbdir=$(mktemp -d)
 - [超时和取消](../../Docs/modules/platform-matrix.md) 可运行 run_unity_tests.sh sample 中的 Network_StalledLoopback_Timeout_And_Cancel_While_Paused。它用本机无响应监听器检查暂停游戏时的一秒时限与主动取消。小游戏开发配置的单次请求时限是 5 秒，自动重试次数为 0。鉴权和后续业务请求分别计时。首连慢时先检查服务日志，终态失败后可以手动重试 Fetch。涉及发货或扣款时先查原订单，不能因客户端超时推断操作未执行。
 - 从 Live Ops → Debug Lab 先检查 BFF 时间，再进 Order Lab 点 Reserve Pack，观察数据库。若控制台拒绝域名或证书且库中无新记录，只能确认失败处理。核对宿主的域名许可、证书信任及 IP 匹配。不要把本机开发鉴权服务暴露到外网。
 
+### 开发会话过期与设备共存
+
+1. 使用专用临时 SQLite 库和开发身份，按[本机 HTTPS 联调](#本机-https-联调)启动服务。微信和抖音分别从 Live Ops → Config Lab → Fetch 获取 go-4。一次请求超时后可能仍会在服务端留下会话。不要共享令牌或把数据库提交到仓库。
+2. 仅在可丢弃的测试库中，按登录前后的行号差异定位第二个客户端新建的会话。将这些行的 created_at_ms 置为 0 模拟超过 24 小时。保留第一个客户端的登录记录和两边界面，不调整系统时间。将开发间隔改为 5，同库重启。
+3. 第二个客户端按一次 Fetch。预期取得 go-5，旧会话失效，不需重开游戏。第一个客户端再按 Fetch 也应得到 go-5，原有效会话保持不变。用会话行数和云档版本对照，勿记录凭据。见[签发与清理规则](../../Docs/modules/save-and-data.md)和[实测](Validation.md#基线-6e7fa710)。
+4. 服务端在 Server/hcgf-bff 下用 `go test -race -count=1 -run TestIssueSession ./internal/store` 复验批量上限、插入失败回滚及同账号多端有效会话保留。恢复开发工具原有设置并复核。
+
 ### 记忆配对和关灯解谜
 
 从 Samples 大厅或棋盘上方进入。接入时先看 [纯核规则](Assets/Game/Core/PuzzleRounds.cs)，再看 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 如何给每个 OrbitMergeUseCase 分配独立的 [MemoryUseCase](Assets/Game/Features/Stages/MemoryUseCase.cs) 和 [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs)。两者都实现 [IStageGame](Assets/Game/Features/Stages/Contracts/StageContracts.cs)。宿主用 StartRound 开局，只对 Tap 返回 true 的操作刷新状态并检查胜利。由宿主记录每局首次胜利，[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 把格值转成标签、颜色和按钮状态。

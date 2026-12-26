@@ -1,0 +1,5 @@
+--- FAIL: TestIssueSessionPrunesAbandonedSessionsAcrossRestart (0.05s)
+    session_test.go:42: unclaimed expired session count = 1, err = <nil>
+FAIL
+FAIL	github.com/hcgf/hcgf-bff/internal/store	0.702s
+FAIL
