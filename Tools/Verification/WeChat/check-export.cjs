@@ -9,7 +9,7 @@ const player = path.join(root, "webgl", "Build");
 const config = JSON.parse(fs.readFileSync(path.join(game, "game.json"), "utf8"));
 const script = fs.readFileSync(path.join(game, "game.js"), "utf8");
 assert.ok(!script.includes("ORBIT_LOCAL_INPUT_TRACE_") && !script.includes("[OrbitInput]") &&
-  !script.includes("[OrbitWorker]"),
+  !script.includes("[OrbitWorker]") && !script.includes("Orbit calibration"),
   "Local input trace is present in the exported game.js");
 const runtime = fs.readFileSync(path.join(game, "webgl.wasm.framework.unityweb.js"), "utf8");
 for (const name of ["HcgfWeChatStorage", "wx.getStorageSync", "wx.setStorageSync", "wx.removeStorageSync"])

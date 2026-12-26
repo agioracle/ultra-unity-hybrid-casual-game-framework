@@ -253,3 +253,34 @@ test("WeChat confirms empty ColdArchive frames without conflating absent or drop
   assert.equal(write(""), false);
   assert.equal(read(), "0");
 });
+
+test("calibration control maps logical touches to canvas pixels without scaling twice", t => {
+  const { root, check } = fixture(t);
+  const result = spawnSync(process.execPath, [path.join(__dirname, "input-copy.cjs"), root, "--calibrate"], {
+    encoding: "utf8", env: { ...process.env, WECHAT_APP_ID: "test", ORBIT_WX_SUGGEST_MODAL: "0", TMPDIR: root }
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const dir = result.stdout.trim();
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["game.js", "game.json", "project.config.json"]);
+  const script = fs.readFileSync(path.join(dir, "game.js"), "utf8");
+  assert.match(script, /ORBIT_LOCAL_INPUT_TRACE_V1/);
+  fs.appendFileSync(path.join(root, "minigame", "game.js"), script.slice(script.indexOf("const canvas")));
+  check(/input trace/);
+  const labels = [], handlers = {};
+  const ctx = { fillRect() {}, fillText(text, x, y) { labels.push([text, x, y]); } };
+  const wx = {
+    createCanvas: () => ({ width: 1170, height: 2532, getContext: () => ctx }),
+    getWindowInfo: () => ({windowWidth: 390, windowHeight: 844, pixelRatio: 3})
+  };
+  for (const name of ["Show", "Hide", "TouchStart", "TouchEnd", "TouchCancel"])
+    wx["on" + name] = fn => { handlers[name] = fn; };
+  require("node:vm").runInNewContext(script, { wx });
+  handlers.Show();
+  handlers.TouchStart({touches: [{clientX: 312, clientY: 169}]});
+  handlers.TouchEnd({touches: [], changedTouches: [{clientX: 312, clientY: 169}]});
+  assert.deepEqual(labels.at(-1), ["+", 936, 507]);
+  handlers.TouchCancel({});
+  handlers.Hide();
+  handlers.Show();
+  assert.ok(labels.some(([s]) => s === "D1 U1 C1 H1 S2"));
+});

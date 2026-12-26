@@ -225,6 +225,19 @@ node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --native
 
 导入输出的 OrbitNativeInput 临时目录，核对同一 AppID、基础库、机型和缩放。此工程只包含 project.config.json、竖屏 game.json 和[原生画布脚本](../../Tools/Verification/WeChat/native-input.js)。不要上传。必须看到 Native canvas、Down 0、Up 0、Hide 0、Show 1，若仍显示 Unity 则重载项目后重新确认。首次点击画布，预期背景变绿，Down 和 Up 均为 1，Hide 保持 0。单独记录 Home 返回后的结果，不计入首触。若原生对照也失败，保留人工鼠标及真机复验项，不在游戏中补发触摸。
 
+#### 微信原生触点校准
+
+若计数增加却点错按钮，单独执行下列命令。在微信开发者工具导入输出的 OrbitCalibration 目录，只做本地测试。不要上传或复制到游戏包中。
+
+```sh
+node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --calibrate
+```
+
+[校准页](../../Tools/Verification/WeChat/calibration.js)显示窗口与画布尺寸、按下 D、抬起 U、取消 C、隐藏 H、显示 S。仅在本页内存中保留最近触点，隐藏或取消时清除。先点右上青色方块，再点左下。橙色加号应始终落在方块内。以 390×844 窗口为例，两点逻辑中心分别为 (312,169)、(78,675)，与工具显示缩放无关。
+
+- 初始 H0 S1，首点应为 D1 U1 C0。若一直 D0 U0，先检查宿主是否投递事件。分别记录鼠标、自动化和真机结果。
+- 若加号偏离，在两种缩放下分别记录可见位置与 client 值，再单独验证切后台恢复。不要根据单个窗口硬编码输入补偿。未确认命中前避免操作同意、支付和领取按钮。参见[原生对照数据](Validation.md#微信原生坐标对照)。
+
 #### 微信与抖音开发者工具同时打开时的触摸排查
 
 在本机自动化测试中，抖音工具执行 Compile 后，已经打开的微信窗口可能不再投递触摸。只切换窗口未稳定复现。建议先完成抖音编译，再在微信选择 Project → Reload This Project，等 Loaded 后首点可逆入口。两端之间切换时先保持两份构建不变。普通编译与完整重载的结果需分别记录。
