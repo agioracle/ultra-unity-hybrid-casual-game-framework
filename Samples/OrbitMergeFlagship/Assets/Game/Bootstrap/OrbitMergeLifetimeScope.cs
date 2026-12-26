@@ -253,7 +253,7 @@ namespace Game.Bootstrap
             var guard = new MonetizationTransactionGuard(null, owner);
             var processor = new PurchaseOrderProcessor(channel, gateway, save, orders, entitlements, fulfillment, guard, catalog: catalog);
             var purchases = new PurchaseService(channel, gateway, owner, save, orders, processor, entitlements, fulfillment, guard, catalog);
-            return new OrderLab.Run(owner, gateway, catalog, channel, items, orders, save, purchases, entitlements, fulfillment, client,
+            return new OrderLab.Run(owner, gateway, catalog, channel, items, orders, save, purchases, processor, entitlements, fulfillment, client,
                 new BffRevocationSyncService(client, owner, purchases), refunds, claims, pending);
         }
 

@@ -683,19 +683,36 @@ namespace Game.Tests.PlayMode
                 yield return Step(channel, "same order");
                 yield return Step(14, "Waiting for push. No grant.");
             }
-            Stats("Coins 2000   Gems 550   Pending 0   Ack 3");
+            Stats("Coins 2000   Gems 550   Pending 2   Ack 3");
             yield return Step(19, "WX retry same. TT blocked: order_pending");
             yield return Step(19, "WX retry same. TT blocked: order_pending");
             yield return Step(14, "Waiting for push. No grant.");
-            Stats("Coins 2000   Gems 550   Pending 0   Ack 3");
+            Stats("Coins 2000   Gems 550   Pending 3   Ack 3");
             yield return Step(7, "Interrupted   Remote 7   Stars 0");
             yield return Step(6, "Bundle True");
             yield return Step(7, "Applied   Remote 7   Stars 4");
             yield return Step(7, "Applied   Remote 7   Stars 4");
-            Stats("Coins 2000   Gems 550   Pending 0   Ack 3");
+            Stats("Coins 2000   Gems 550   Pending 3   Ack 3");
+            var fixture = System.Environment.GetEnvironmentVariable("HCGF_TEST_REFUND_MARKER");
+            if (!string.IsNullOrEmpty(fixture))
+            {
+                System.IO.File.WriteAllText(fixture + ".push", "ready");
+                var pushDeadline = Time.realtimeSinceStartup + 30;
+                while (!System.IO.File.Exists(fixture + ".push.done") && Time.realtimeSinceStartup < pushDeadline)
+                    yield return null;
+                Assert.IsTrue(System.IO.File.Exists(fixture + ".push.done"), "No isolated push response");
+                yield return Step(6, "StorePending");
+                yield return Step(14, "Poll Completed");
+                Stats("Coins 2000   Gems 1650   Pending 0   Ack 3");
+                yield return Step(6, "Completed");
+                yield return Step(14, "Poll Completed");
+                yield return Step(5, "Recover Completed");
+                Stats("Coins 2000   Gems 1650   Pending 0   Ack 3");
+                yield return Step(17, "Server 2000/1650   Match");
+                Debug.Log("[OrbitMerge] Push replay settled three orders once");
+            }
             yield return Step(15, "Test store");
             Stats("Coins 0   Gems 0");
-            var fixture = System.Environment.GetEnvironmentVariable("HCGF_TEST_REFUND_MARKER");
             if (!string.IsNullOrEmpty(fixture))
             {
                 yield return Step(0, "Catalog");

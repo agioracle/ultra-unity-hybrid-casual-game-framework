@@ -33,6 +33,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Confirm each isolated Order Lab push twice. The game never receives the webhook secret.
+confirm_test_push_orders() {
+  local orders order attempt count=0
+  orders=$(sqlite3 -readonly "$ISO_DIR/test.db" "SELECT order_id FROM iap_orders
+    WHERE scope_id GLOB 'com.studio.orders__memory__lab_*' AND status='PENDING'
+      AND store_id IN ('wechat_midas','douyin_pay') AND product_id IN ('gems_500','no_ads_pack')") || return 1
+  while IFS= read -r order; do
+    [[ "$order" =~ ^ordB_[a-f0-9]+$ ]] || return 1
+    for attempt in 1 2; do
+      printf 'header = "X-Webhook-Secret: %s"\n' "$refund_secret" |
+        curl -q -fsS --noproxy '*' --max-time 3 -K - -H 'Content-Type: application/json' \
+          --data "{\"orderId\":\"$order\"}" -o /dev/null \
+          "http://127.0.0.1:$HCGF_TEST_BFF_PORT/v1/iap/webhook/push" || return 1
+    done
+    count=$((count + 1))
+  done <<< "$orders"
+  [[ "$count" == 3 ]] || return 1
+  touch "$HCGF_TEST_REFUND_MARKER.push.done"
+}
+
 # The game only signals readiness. Resolve the synthetic order in the private test DB.
 refund_test_bundle() {
   local order event reply
@@ -190,6 +210,9 @@ run_platform() {
       kill -KILL "$unity_pid" 2>/dev/null || true
       break
     fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.push" && ! -f "$HCGF_TEST_REFUND_MARKER.push.done" && ! -f "$ISO_DIR/push.failed" ]]; then
+      confirm_test_push_orders || { echo "[ERROR] Isolated push fixture failed"; touch "$ISO_DIR/push.failed"; }
+    fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER" && ! -f "$HCGF_TEST_REFUND_MARKER.done" && ! -f "$ISO_DIR/refund.failed" ]]; then
       refund_test_bundle || { echo "[ERROR] Isolated refund fixture failed"; touch "$ISO_DIR/refund.failed"; }
     fi
@@ -280,6 +303,10 @@ run_platform() {
     rc=1
   fi
   if [[ "$label" == SampleFlagship ]]; then
+    if ! grep -F '[OrbitMerge] Push replay settled three orders once' "$logfile"; then
+      echo "[ERROR] Missing push settlement assertions."
+      rc=1
+    fi
     if ! grep -F '[OrbitMerge] Storage outage preserved paid balance and rights' "$logfile"; then
       echo "[ERROR] Missing storage outage assertions."
       rc=1

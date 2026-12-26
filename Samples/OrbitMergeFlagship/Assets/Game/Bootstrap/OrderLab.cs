@@ -17,6 +17,7 @@ using HCGF.Monetization.Purchases.Catalog;
 using HCGF.Monetization.Purchases.Gateways;
 using HCGF.Monetization.Purchases.Ledger;
 using HCGF.Monetization.Purchases.Services;
+using HCGF.Monetization.Purchases.Pipeline;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
@@ -206,13 +207,14 @@ namespace Game.Bootstrap
             private bool _interrupt = true;
             private sealed class InterruptedWrite : Exception { }
             private string _wx, _tt;
-            private (string Id, string Product, string Store) _last;
+            private readonly PurchaseOrderProcessor _processor;
+            private string _lastPushId;
             public bool Busy;
             public string Stats => $"Coins {_items.GetBalance("coins").Paid}   Gems {_items.GetBalance("gems").Paid}   Pending {_orders.GetPendingOrders().Count}   Ack {_store.Acks}";
 
             public Run(PlayerSessionService owner, HttpPurchaseVerificationGateway gateway, ProductCatalog catalog,
                 TestStore store, DualLedgerInventoryModel items, PendingOrderLedgerModel orders, ShardedSaveService save,
-                PurchaseService purchases, EntitlementService rights, MonetizationFulfillmentService fulfillment,
+                PurchaseService purchases, PurchaseOrderProcessor processor, EntitlementService rights, MonetizationFulfillmentService fulfillment,
                 IBffHttpClient client, BffRevocationSyncService sync, RefundObserver refunds,
                 LocalClaimLedgerModel claims, PendingFulfillmentLedgerModel pending)
             {
@@ -224,6 +226,7 @@ namespace Game.Bootstrap
                 _orders = orders;
                 _save = save;
                 _purchases = purchases;
+                _processor = processor;
                 _rights = rights;
                 _fulfillment = fulfillment;
                 _client = client;
@@ -310,9 +313,32 @@ namespace Game.Bootstrap
                 return $"{status}   Remote {remote}   Stars {_items.GetBalance("stars").Free}";
             }
 
+            // This diagnostic bypasses checkout to test idempotency keys. Keep its
+            // server orders in the same ledger as regular checkout for recovery.
+            private bool RememberPush(PlayerSessionSnapshot owner, string id, string sku, string store)
+            {
+                if (!_owner.IsCurrent(owner) || string.IsNullOrWhiteSpace(id)) return false;
+                var scope = owner.Scope.StorageId;
+                var prior = _orders.Find(id);
+                if (prior != null)
+                {
+                    if (prior.OwnerStorageId != scope || prior.ProductId != sku || prior.StoreId != store ||
+                        prior.ProtocolFamily != PurchaseProtocolFamily.OrderPrecreatePushPoll) return false;
+                }
+                else if (!_processor.PersistOrder(new PendingPurchaseOrder
+                {
+                    OwnerStorageId = scope, OrderId = id, ProductId = sku, StoreId = store,
+                    ProtocolFamily = PurchaseProtocolFamily.OrderPrecreatePushPoll,
+                    State = PurchaseOrderState.StorePending
+                }).Succeeded) return false;
+                _lastPushId = id;
+                return true;
+            }
+
             public async UniTask<string> ExecuteAsync(int i, CancellationToken ct)
             {
-                var scope = _owner.Current.Scope.StorageId;
+                var owner = _owner.Current;
+                var scope = owner.Scope.StorageId;
                 if (i == 19)
                 {
                     // Same owner, two independent checkout intents. Never invoke a store or send a webhook.
@@ -320,12 +346,12 @@ namespace Game.Bootstrap
                     var key = scope + "-reserve-wx";
                     var first = await _gateway.PrecreateOrderAsync(scope, sku, storeId, key, ct);
                     if (!first.Succeeded) return "Reserve: " + first.Reason;
+                    if (!RememberPush(owner, first.Value, sku, storeId)) return "Reserve not saved. Retry";
                     var retry = await _gateway.PrecreateOrderAsync(scope, sku, storeId, key, ct);
                     if (!retry.Succeeded || first.Value != retry.Value) return "Retry mismatch. Check BFF";
                     var other = await _gateway.PrecreateOrderAsync(scope, sku, "douyin_pay", scope + "-reserve-tt", ct);
                     if (other.Succeeded) return "Duplicate accepted. Check BFF";
                     if (other.Reason.ToString() != "order_pending") return "Second: " + other.Reason;
-                    _last = (first.Value, sku, storeId);
                     return "WX retry same. TT blocked: order_pending";
                 }
                 if (i == 17)
@@ -362,17 +388,20 @@ namespace Game.Bootstrap
                     var previous = i == 12 ? _wx : _tt;
                     var created = await _gateway.PrecreateOrderAsync(scope, "gems_500", store, scope + "-" + store, ct);
                     if (!created.Succeeded) return store + " " + created.Status;
-                    _last = (created.Value, "gems_500", store);
-                    if (i == 12) _wx = _last.Id;
-                    else _tt = _last.Id;
-                    return store + (previous == null ? " created" : previous == _last.Id ? " same order" : " ID changed");
+                    if (!RememberPush(owner, created.Value, "gems_500", store)) return "Order not saved. Retry";
+                    if (i == 12) _wx = created.Value;
+                    else _tt = created.Value;
+                    return store + (previous == null ? " created" : previous == created.Value ? " same order" : " ID changed");
                 }
                 if (i == 14)
                 {
-                    if (_last.Id == null) return "Tap WX or TT first";
-                    var poll = await _gateway.PollOrderStatusAsync(scope, _last.Id, _last.Product, _last.Store, ct);
-                    return poll.Succeeded && poll.Value.IsPendingServerPush && poll.Value.Rewards == null
-                        ? "Waiting for push. No grant." : "Poll " + poll.Status;
+                    if (_lastPushId == null) return "Tap WX or TT first";
+                    var recovery = await _purchases.RecoverPendingAsync(ct);
+                    if (!recovery.Succeeded) return "Poll " + recovery.Status + " " + recovery.Reason;
+                    var order = _orders.Find(_lastPushId);
+                    if (order == null || !_owner.IsCurrent(owner)) return "Order unavailable";
+                    return order.State == PurchaseOrderState.StorePending
+                        ? "Waiting for push. No grant." : "Poll " + order.State;
                 }
                 if (_catalog.AllProducts.Count == 0) return "Tap Catalog first";
                 if ((i == 2 || i == 3 || i >= 8 && i <= 10) && _store.Token == null) return "Tap Bundle first";

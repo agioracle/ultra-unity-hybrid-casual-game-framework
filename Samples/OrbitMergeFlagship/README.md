@@ -491,11 +491,11 @@ dbdir=$(mktemp -d)
 
 #### Order Lab 验单与补单
 
-[Order Lab](Assets/Game/Bootstrap/OrderLab.cs) 在 Reserve Pack、WX 和 TT 成功时一起保留服务端订单号、商品和渠道。Poll 将三者与当前账号传给 HTTP 网关。错商品或错渠道时必须保留待恢复状态，不能发奖或把当前订单标记为已退款。对应的 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 在本机 Go BFF 创建订单后先用错误商品和渠道查同一订单，再按正确绑定查单。接入小游戏直付前请按[商品配方](../../Docs/recipes/add-iap-product.md)显式配置数量映射。
+[Order Lab](Assets/Game/Bootstrap/OrderLab.cs) 在 Reserve Pack、WX 和 TT 成功时一起保留服务端订单号、商品和渠道。RememberPush 在独立实验账本登记 StorePending。Poll 调用 [RecoverPendingAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs) 恢复当前账号的所有待处理订单，再显示最近登记订单的状态。每笔推送订单由 [PurchaseOrderProcessor](../../Packages/com.hcgf.monetization/Runtime/Purchases/Pipeline/PurchaseOrderProcessor.cs) 将三者与当前账号传给 HTTP 网关。错商品或错渠道时必须保留待恢复状态，不能发奖或把当前订单标记为已退款。对应的 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 在本机 Go BFF 创建订单后先用错误商品和渠道查同一订单，再按正确绑定查单。接入小游戏直付前请按[商品配方](../../Docs/recipes/add-iap-product.md)显式配置数量映射。
 
 从 **Live Ops → Debug Lab → Order Lab** 进入。按上文启动开发用 Go BFF，使用默认商品表。启动 Unity Editor 前在同一终端设置 `HCGF_TEST_BFF_PORT=18766`，小游戏导出使用 `ORBIT_BFF_PORT=18766`。也可从仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh sample`，脚本分配临时端口并运行场景点击用例。未设端口时入口显示 Local BFF required。
 
-[CreateOrderRun](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 创建私有账户、内存分桶和双账本。[OrderLab.Run](Assets/Game/Bootstrap/OrderLab.cs) 使用 HTTP 拉取目录并鉴权验单。TestStore 模拟 Apple 收据和商店确认，开发服务接受合成收据。WX 和 TT 只演示预订单与轮询。整个实验不发起平台支付，不能用作生产验签实现。
+[CreateOrderRun](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 创建私有账户、内存分桶和双账本。[OrderLab.Run](Assets/Game/Bootstrap/OrderLab.cs) 使用 HTTP 拉取目录并鉴权验单。TestStore 模拟 Apple 收据和商店确认，开发服务接受合成收据。WX 和 TT 使用固定请求键演示预订单、轮询与履约。只有隔离测试运行器会模拟渠道推送。整个实验不发起平台支付，不能用作生产验签实现。
 
 | 操作顺序 | 代码路径 | 预期观察 |
 | --- | --- | --- |
@@ -510,6 +510,10 @@ dbdir=$(mktemp -d)
 | Resume Grant → 重启游戏 → 查看 Order Lab → 再次重启查看 | [GrantIntent 和 ResumeAsync](Assets/Game/Bootstrap/OrderLab.cs) → [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) → 宿主存储与本机 Go | 首次 Restart now Remote 7 Stars 0，重启后 Auto: Recovered Remote 7 Stars 4，再次重启 Auto: Already applied Stars 4 |
 | Mixed → Reload → Mixed → Mixed | [OrderLab.Run.MixedAsync](Assets/Game/Bootstrap/OrderLab.cs) → [履约服务](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs) → 本机 Go 钱包 | 每次读服务端余额与重新加载后的本地余额。依次应见 Interrupted Remote 7 Stars 0、订单状态、Applied Remote 7 Stars 4、再次 7/4 |
 | Reset → Merge | OrderLab.Open、Dispose | 换新实验账户，主游戏钱包不变。重置不删除服务端记录 |
+
+**验证推送发奖**　运行 `./Tools/Scripts/run_unity_tests.sh sample`。场景测试先完成礼包和丢确认补单，余额为 2000 金币、550 钻石。WX、TT 各重复申请一笔 500 钻石订单，再重复点 Reserve Pack，待处理订单应为 3。脚本只向自己的临时 Go 服务给每笔订单发送两次测试通知。Reload → Poll 后两笔钻石订单和免广告礼包的 100 钻石各发一次，共 1650 钻石，Pending 回到 0。再 Reload → Poll → Recover → Check Wallet，仍为 Server 2000/1650 Match。手动运行时没有推送就会继续等待。Ack 只统计模拟收据渠道的商店确认，推送订单没有收据令牌。
+
+本页为了测试幂等键与跨渠道冲突，显式预下单后登记订单。账本仅支持本次实验内 Reload，Reset 或离开页面会结束该账号的实验。正式接入请通过组合根绑定持久化商业账本与实际渠道，使用 [PurchaseAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs) 购买并在恢复时调用 RecoverPendingAsync。禁止把测试推送密钥或服务端确认逻辑放进客户端。
 
 **如何复现存储中断**　运行下方隔离脚本。测试运行器在临时库中模拟钱包和退款表不可读，依次点击 Check Wallet、Sync Refunds、Reload。应显示 Wallet unavailable、Refunds Unavailable network_unavailable 和 Last Completed Bundle True，余额仍为 2000/50。表恢复后再同步，才能应用服务器已登记的退款。请勿在真实业务库上执行故障注入。
 
