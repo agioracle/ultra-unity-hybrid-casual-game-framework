@@ -74,6 +74,7 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue), Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue);
             Run(nameof(Commands_LastStepCancellationRollsBack), Commands_LastStepCancellationRollsBack);
             Run(nameof(Commands_ThrowingGuardIsIsolated), Commands_ThrowingGuardIsIsolated);
+            Run(nameof(Commands_FailingListenersCannotChangeOutcome), Commands_FailingListenersCannotChangeOutcome);
             Run(nameof(Commands_Composite_HistoryTransactions_Queue_And_Buffer), Commands_Composite_HistoryTransactions_Queue_And_Buffer);
             Run(nameof(Commands_MixedExpiry), Commands_MixedExpiry);
 
@@ -178,6 +179,56 @@ namespace HCGF.Runtime.Tests
             queue.Enqueue(new AddValueCmd(value, 2));
             queue.DrainAsync().GetAwaiter().GetResult();
             Assert(value[0] == 2 && failed == 1, "Guard fault must respect ContinueOnFault");
+        }
+
+        private static void Commands_FailingListenersCannotChangeOutcome()
+        {
+            var value = new int[1];
+            var events = new List<CommandExecutionEvent>();
+            void Broken(CommandExecutionEvent _) => throw new Exception("listener");
+            using var queue = new CommandQueue { ContinueOnFault = false };
+            queue.Observed += Broken;
+            queue.Observed += events.Add;
+            queue.Enqueue(new AddValueCmd(value, 1));
+            queue.Enqueue(new AddValueCmd(value, 9, throwOnExec: true));
+            queue.Enqueue(new AddValueCmd(value, 2));
+            try
+            {
+                queue.DrainAsync().GetAwaiter().GetResult();
+                throw new Exception("Command error was swallowed");
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "cmd_boom")
+            {
+                Assert(events.Count == 2 && events[0].Kind == CommandExecutionKind.Executed &&
+                    events[1].Error == ex && value[0] == 1, "Command outcome was replaced by listener failure");
+            }
+            Assert(queue.PendingCount == 1 && !queue.IsRunning, "Expected stop on command error");
+            queue.DrainAsync().GetAwaiter().GetResult();
+            Assert(value[0] == 3 && events.Count == 3, "Resume repeated or lost a command");
+
+            var history = new CommandHistory(4);
+            int changes = 0;
+            history.Changed += () => throw new Exception("change listener");
+            history.Changed += () => changes++;
+            history.Observed += Broken;
+            history.Observed += events.Add;
+            history.Execute(new AddValueCmd(value, 4));
+            Assert(history.Undo() && history.Redo() && value[0] == 7 && changes == 3 && events.Count == 6,
+                "History was interrupted by a listener");
+
+            var clock = new ManualClock();
+            var buffer = new CommandBuffer(clock);
+            buffer.Observed += Broken;
+            buffer.Observed += events.Add;
+            int notifications = 0;
+            void Once(CommandExecutionEvent _) { notifications++; buffer.Observed -= Once; }
+            buffer.Observed += Once;
+            buffer.Buffer(new AddValueCmd(value, 8), 1);
+            buffer.Buffer(new AddValueCmd(value, 16));
+            clock.AdvanceMilliseconds(2);
+            Assert(buffer.TryConsumeAndExecute() && notifications == 1 && value[0] == 23 && events.Count == 8 &&
+                events[6].Kind == CommandExecutionKind.Skipped && events[7].Kind == CommandExecutionKind.Executed,
+                "Expiry or consumption interrupted by a listener");
         }
 
         private static void Commands_MixedExpiry()

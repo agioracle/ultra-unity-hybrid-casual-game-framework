@@ -66,4 +66,35 @@ namespace HCGF.Runtime.Commands
             Error = error;
         }
     }
+
+    // Snapshot only on subscription changes. Dispatch must not allocate or alter the command outcome.
+    internal struct CommandObservers
+    {
+        private Action<CommandExecutionEvent> _handlers;
+        private Delegate[] _snapshot;
+
+        public bool HasListeners => _snapshot != null;
+
+        public void Add(Action<CommandExecutionEvent> handler)
+        {
+            _handlers += handler;
+            _snapshot = _handlers?.GetInvocationList();
+        }
+
+        public void Remove(Action<CommandExecutionEvent> handler)
+        {
+            _handlers -= handler;
+            _snapshot = _handlers?.GetInvocationList();
+        }
+
+        public void Publish(CommandExecutionEvent outcome)
+        {
+            if (_snapshot == null) return;
+            foreach (Action<CommandExecutionEvent> listener in _snapshot)
+            {
+                try { listener(outcome); }
+                catch (Exception) { /* Diagnostics must not interrupt the remaining listeners. */ }
+            }
+        }
+    }
 }

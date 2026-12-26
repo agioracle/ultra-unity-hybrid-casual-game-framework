@@ -25,8 +25,30 @@ namespace HCGF.Runtime.Commands
         public bool IsInTransaction => _activeTransaction != null;
         public int Branch => _branch;
 
-        public event Action Changed;
-        public event Action<CommandExecutionEvent> Observed;
+        private Action _changed;
+        private Delegate[] _changeListeners;
+        public event Action Changed
+        {
+            add { _changed += value; _changeListeners = _changed?.GetInvocationList(); }
+            remove { _changed -= value; _changeListeners = _changed?.GetInvocationList(); }
+        }
+
+        private void NotifyChanged()
+        {
+            if (_changeListeners == null) return;
+            foreach (Action handler in _changeListeners)
+            {
+                try { handler(); }
+                catch (Exception) { /* The history mutation has already committed. */ }
+            }
+        }
+
+        private CommandObservers _observers;
+        public event Action<CommandExecutionEvent> Observed
+        {
+            add => _observers.Add(value);
+            remove => _observers.Remove(value);
+        }
 
         public CommandHistory(int capacity = 64)
         {
@@ -42,7 +64,7 @@ namespace HCGF.Runtime.Commands
 
             if (command is IConditionalCommand cond && !cond.CanExecute())
             {
-                Observed?.Invoke(new CommandExecutionEvent(command, CommandExecutionKind.Skipped));
+                _observers.Publish(new CommandExecutionEvent(command, CommandExecutionKind.Skipped));
                 return false;
             }
 
@@ -52,19 +74,19 @@ namespace HCGF.Runtime.Commands
             }
             catch (Exception ex)
             {
-                Observed?.Invoke(new CommandExecutionEvent(command, CommandExecutionKind.Faulted, ex));
+                _observers.Publish(new CommandExecutionEvent(command, CommandExecutionKind.Faulted, ex));
                 throw;
             }
 
             if (_activeTransaction != null)
             {
                 _activeTransaction.Add(command);
-                Observed?.Invoke(new CommandExecutionEvent(command, CommandExecutionKind.Executed));
+                _observers.Publish(new CommandExecutionEvent(command, CommandExecutionKind.Executed));
                 return true;
             }
 
             CommitEntry(command);
-            Observed?.Invoke(new CommandExecutionEvent(command, CommandExecutionKind.Executed));
+            _observers.Publish(new CommandExecutionEvent(command, CommandExecutionKind.Executed));
             return true;
         }
 
@@ -107,11 +129,11 @@ namespace HCGF.Runtime.Commands
                 try
                 {
                     steps[i].Undo();
-                    Observed?.Invoke(new CommandExecutionEvent(steps[i], CommandExecutionKind.Undone));
+                    _observers.Publish(new CommandExecutionEvent(steps[i], CommandExecutionKind.Undone));
                 }
                 catch (Exception ex)
                 {
-                    Observed?.Invoke(new CommandExecutionEvent(steps[i], CommandExecutionKind.Faulted, ex));
+                    _observers.Publish(new CommandExecutionEvent(steps[i], CommandExecutionKind.Faulted, ex));
                 }
             }
         }
@@ -128,15 +150,15 @@ namespace HCGF.Runtime.Commands
             }
             catch (Exception ex)
             {
-                Observed?.Invoke(new CommandExecutionEvent(cmd, CommandExecutionKind.Faulted, ex));
+                _observers.Publish(new CommandExecutionEvent(cmd, CommandExecutionKind.Faulted, ex));
                 throw;
             }
 
             _undoRing[topIdx] = null;
             _undoCount--;
             _redoStack[_redoCount++] = cmd;
-            Observed?.Invoke(new CommandExecutionEvent(cmd, CommandExecutionKind.Undone));
-            Changed?.Invoke();
+            _observers.Publish(new CommandExecutionEvent(cmd, CommandExecutionKind.Undone));
+            NotifyChanged();
             return true;
         }
 
@@ -151,14 +173,14 @@ namespace HCGF.Runtime.Commands
             }
             catch (Exception ex)
             {
-                Observed?.Invoke(new CommandExecutionEvent(cmd, CommandExecutionKind.Faulted, ex));
+                _observers.Publish(new CommandExecutionEvent(cmd, CommandExecutionKind.Faulted, ex));
                 throw;
             }
 
             _redoStack[--_redoCount] = null;
             PushUndo(cmd);
-            Observed?.Invoke(new CommandExecutionEvent(cmd, CommandExecutionKind.Redone));
-            Changed?.Invoke();
+            _observers.Publish(new CommandExecutionEvent(cmd, CommandExecutionKind.Redone));
+            NotifyChanged();
             return true;
         }
 
@@ -175,7 +197,7 @@ namespace HCGF.Runtime.Commands
             if (hadAny)
             {
                 _branch++;
-                Changed?.Invoke();
+                NotifyChanged();
             }
         }
 
@@ -188,7 +210,7 @@ namespace HCGF.Runtime.Commands
             }
 
             PushUndo(entry);
-            Changed?.Invoke();
+            NotifyChanged();
         }
 
         private void PushUndo(IUndoableCommand command)

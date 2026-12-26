@@ -116,6 +116,8 @@ Stage 0 成功后启用非商业模块，CommercialReadyReached 为真后才启�
 
 参考 [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs)。每局持有独立 CommandQueue，设置 ContinueOnFault 为 false，依次加入 AsyncCompositeCommand 和有条件的反击。CanExecute 返回 false 时跳过命令，抛异常时按队列故障策略处理。取消当前命令后，调用方在 finally 清空尚未执行的反击。
 
+CommandQueue、CommandHistory 和 CommandBuffer 的 `Observed` 只通知结果。监听器抛错不会改变命令结果、覆盖原始异常或阻止其他监听器。历史记录的 `Changed` 同样隔离。订阅变化时更新回调列表，派发中的退订在下次通知生效。批量清理过期输入时整批共享清理前的监听列表。业务失败应从命令本身返回或抛出，监听器自行记录诊断错误。
+
 每个 IAsyncUndoableCommand 在执行前保存快照。失败步骤须自行保证失败时无残留修改。组合命令在每一步成功后记录完成数，再检查取消令牌，因此最后一步执行期间收到的取消也会触发逆序撤销。该机制只恢复步骤明确管理的状态，不能撤销已经发出的网络请求或商业发放。
 
 退出或重开先解除当前回合引用，再释放旧队列。异步返回时检查回合身份和外部取消令牌，避免旧回合向新界面提交结果。
