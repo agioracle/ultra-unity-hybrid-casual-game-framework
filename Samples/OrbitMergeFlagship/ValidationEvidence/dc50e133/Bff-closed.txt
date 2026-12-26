@@ -1,0 +1,7 @@
+Local Go BFF, HTTPS with explicit test CA, development authentication disabled
+/healthz 200
+/v1/time 200
+/v1/dev/meteor 404
+/v1/auth/session 501
+identity_verifier_required
+sessions=0

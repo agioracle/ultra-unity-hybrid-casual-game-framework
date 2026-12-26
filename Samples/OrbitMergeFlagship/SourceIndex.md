@@ -2,7 +2,7 @@
 
 [验收矩阵](Validation.md#源码能力追踪) · [注册项](Validation.md#模块与提供者源码索引) · [下方实现文件](#实现文件)
 
-源码 2e48612，验收基线 a2f66de6。用 Roslyn 读取八包、五个运营模板、CLI、BaselineGate 和 Codegen 的手写 C# 语法树，合并条件编译分支，排除 Tests、Generated、bin、obj、*.g.cs。按声明统计 107 个公开接口，含 Contracts 下 90 个。链接行号指向该提交。成员仅列本接口声明名，重载以源码为准。
+源码 3bb570a，验收基线 dc50e133。用 Roslyn 读取八包、五个运营模板、CLI、BaselineGate 和 Codegen 的手写 C# 语法树，合并条件编译分支，排除 Tests、Generated、bin、obj、*.g.cs。按声明统计 107 个公开接口，含 Contracts 下 90 个。链接行号指向该提交。成员仅列本接口声明名，重载以源码为准。
 
 直接派生列按基类列表中的标识符匹配，含派生接口和有条件编译的类型。样本列按非测试代码标识符查找，不含注释和字符串，最多列三个位置。命中仅供定位，不能证明已解析到该类型或实际执行。未直接命名的 35 个接口须结合下游调用查看。生产资格以验收矩阵中的实测和限制为准。
 
@@ -44,7 +44,7 @@
 
 | 接口 | 声明成员 | 直接派生线索 | 样本引用线索 |
 | --- | --- | --- | --- |
-| [ICommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L10) | Execute | [IUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs)、[Counter](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) | [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) |
+| [ICommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L10) | Execute | [IUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs)、[Move](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs)、[Counter](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) | [DebugLab](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs)、[ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) |
 | [IUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L18) | Undo | [CompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Move](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | [OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) |
 | [IAsyncCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L26) | ExecuteAsync | [IAsyncUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs) | 未直接命名 |
 | [IAsyncUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L34) | UndoAsync | [AsyncCompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Step](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) | [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) |

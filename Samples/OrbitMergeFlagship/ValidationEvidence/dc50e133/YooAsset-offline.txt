@@ -1,0 +1,10 @@
+YooAsset 2.3.18 / offline / isolated optional configuration
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="45" result="Passed" total="45" passed="45" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:20:01Z" end-time="2026-12-26 10:20:28Z" duration="27.0188032">
+[OrbitMerge] Missing Trail bundle rejected before opening scene
+[OrbitMerge] Offline Trail scene and marker bundles loaded
+  YooAsset Trail manifest confirmed (scene and prefab, trail tag).
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: YooAsset
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:20:36Z" end-time="2026-12-26 10:20:37Z" duration="0.3207445">
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:20:44Z" end-time="2026-12-26 10:20:45Z" duration="0.3016984">
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:20:53Z" end-time="2026-12-26 10:20:53Z" duration="0.2819297">
+=== ALL ISOLATED UNITY TESTS PASSED ===

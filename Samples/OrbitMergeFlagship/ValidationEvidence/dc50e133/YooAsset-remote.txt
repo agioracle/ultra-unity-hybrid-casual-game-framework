@@ -1,0 +1,33 @@
+YooAsset 2.3.18 / remote / isolated optional configuration
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="45" result="Passed" total="45" passed="45" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:17:36Z" end-time="2026-12-26 10:18:05Z" duration="28.5226544">
+2026/12/26 18:18:03 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 18:18:03 primary serve OrbitTrailDemo_38a5e04a78a24d589f59df569b36ea42.hash bytes=8
+2026/12/26 18:18:03 primary serve OrbitTrailDemo_38a5e04a78a24d589f59df569b36ea42.bytes bytes=465
+2026/12/26 18:18:03 primary 503 assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle
+2026/12/26 18:18:03 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 18:18:04 backup serve assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle bytes=5652
+2026/12/26 18:18:04 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+  YooAsset Trail manifest confirmed (scene and prefab, trail tag).
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: YooAsset
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:18:13Z" end-time="2026-12-26 10:18:13Z" duration="0.3102194">
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:18:21Z" end-time="2026-12-26 10:18:22Z" duration="0.2953941">
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:18:29Z" end-time="2026-12-26 10:18:30Z" duration="0.2953461">
+  Result (TrailWarm/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:18:38Z" end-time="2026-12-26 10:18:38Z" duration="0.3558421">
+  Restart loaded both Trail bundles without new bundle requests.
+  Result (TrailRepair/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 10:18:48Z" end-time="2026-12-26 10:18:52Z" duration="3.5513554">
+2026/12/26 18:18:03 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 18:18:03 primary serve OrbitTrailDemo_38a5e04a78a24d589f59df569b36ea42.hash bytes=8
+2026/12/26 18:18:03 primary serve OrbitTrailDemo_38a5e04a78a24d589f59df569b36ea42.bytes bytes=465
+2026/12/26 18:18:03 primary 503 assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle
+2026/12/26 18:18:03 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 18:18:04 backup serve assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle bytes=5652
+2026/12/26 18:18:04 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+2026/12/26 18:18:38 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 18:18:49 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 18:18:49 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 18:18:50 backup 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 18:18:51 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 18:18:51 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 18:18:52 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+  Only the missing marker bundle downloaded again.
+=== ALL ISOLATED UNITY TESTS PASSED ===
