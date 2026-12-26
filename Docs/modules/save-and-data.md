@@ -36,6 +36,16 @@ sequenceDiagram
     end
 ```
 
+### 小游戏同步存储
+
+微信快适配的部分 SDK 版本会让 StorageSetStringSync 先更新缓存，随后排队调用 wx.setStorage。直接读取缓存可能掩盖宿主拒写。微信适配器通过官方 WX.CallJSFunctionWithReturn 调用 [WebGL 同步存储入口](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre)，执行 wx.getStorageSync、wx.setStorageSync、wx.removeStorageSync。它只处理框架的 Base64 槽数据，保持原键名。旧版本已落到宿主的槽无须迁移。不要同时通过 SDK 的缓存接口读写同一槽。同步读回只能确认此时宿主可读，仍需真机强退重启验证。
+
+读取只有 NotFound 视为无槽。宿主失败或缺少读取接口时抛出 IOException，阻止把已有存档当作新号。非法 Base64 作为损坏帧交给双槽解码。删除后须确认键不存在，游客迁移遇到本地 I/O 异常返回 SaveRecoveryRequired，保留迁移编号用于核对并重试。
+
+[MiniGameSyncBucketStore](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 在写入前按 ASCII 键长加 4 × ceil(原始字节数 / 3) 计算 Base64 槽位用量。超出已知剩余容量或单槽超过 10 MiB 时返回 BucketWriteOutcome.CapacityExceeded，首次提交按 StorageCapacityExceeded 回滚。预检不假定覆盖前可以释放旧槽，剩余空间紧张时可能保守拒绝覆盖。容量未知时仍需验证写入。宿主报成功但读回缺失、出错或与写入不符时，结果为 Indeterminate。重试成功前保留原帧和写保护。
+
+[Host Slots 操作步骤](../../Samples/OrbitMergeFlagship/README.md#host-slots-平台双槽读写) 展示新建模型和跨启动的读回。微信同步键值剩余空间与 SDK 文件缓存分别核对。抖音 PlayerPrefs 桥未提供剩余空间。单槽检查无法证明多账户所有槽、SDK 缓存及平台开销合计低于 10 MiB，仍需实测。
+
 ## 3. 黄金样板指针与在线权威模式
 
 - **活代码样板**：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs` 中的 `OrbitMergeSaveModel`（`SaveBinaryIO` 零分配读写 + `ILocalClaimLedger.TryReserveOnce` 同桶原子防重）。
@@ -44,9 +54,17 @@ sequenceDiagram
   - `ModeB_LocalFirstCloudProgress`：本地优先，异步上传/拉取进度快照。
   - `ModeC_HybridAuthoritative`：按桶隔离 CAS（`IBucketedCloudSaveTransport`），进度本地可写，商业/付费由服务端权威。
   - `ModeD_ServerAuthoritative`：需携带 `serverAuthorityToken` 的服务端权威写入。
-- **CAS 冲突策略（`CloudConflictStrategy`）**：`KeepRemote`（保留远端并记录 `LastConflictRemoteDocument`）与 `PreferLocalOverwrite`（基于远端最新 `version` 二次 CAS 覆盖）。
+- **CAS 冲突处理**。同一个 [CloudSaveSyncService](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs) 对同账号、同桶只允许一个在途读写，其余返回 busy。调用方应等待当前操作完成。并发设备各有自己的版本缓存。
+  - 默认 KeepRemote 收到 409 后只更新观察到的版本。重复 Push 仍拒绝，直到成功 Pull 对应桶。调用方须校验并合并拉取的内容再提交，成功拉取本身不会合并业务数据。LastConflictRemoteDocument 只对发生冲突的会话可见。切号时丢弃旧的拉取结果，写入响应遇到切号按 PendingRecovery 处理。
+  - 仅在业务明确允许本地覆盖时传 PreferLocalOverwrite。冲突后最多额外写一次，若再次冲突，保留最新远端文档。Mode D 不自动重试。跨桶请求或 Mode D 写入要求 IBucketedCloudSaveTransport，防止旧传输把其他桶写入 HotProgress 或丢弃权威令牌。实际令牌校验需服务端实现。
+  - [Save Lab 的 Race](../../Samples/OrbitMergeFlagship/README.md#race-双客户端存档冲突) 演示永久解锁项的集合合并。不要把这种规则用于金币、体力、付费道具或商业履约。
+- **拉取后保护本地和远端**。Pull 成功会更新本地已知版本。若在校验快照、提交本地存档或等待 UI 时中断，不应直接继续上传。参见 [Restore Board](../../Samples/OrbitMergeFlagship/README.md#跨设备恢复合成棋盘)，先锁住上传，校验确定性布局和 HotProgress 序号，只允许空棋盘恢复或同一棋盘确认版本。用 ISaveBatch 只写棋盘模型，提交成功后替换内存棋盘。旧统计摘要不能还原棋盘，保留原档等待迁移。
+
 - **Go BFF 核心端点与客户端传输约定（见 `Server/hcgf-bff/api/openapi.yaml` 与 `HttpCloudSaveTransport.cs`）**：
   - `GET /healthz`、`POST /v1/auth/session`、`GET|PUT|POST /v1/save`、`GET /v1/wallet/{itemId}`、`POST /v1/account/migrate-guest`（严禁跨平台迁移，403）、`POST /v1/iap/{verify-receipt,precreate,webhook/push,refund}`、`GET /v1/iap/orders/{orderId}`。
+  - [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) 在首次认证及 401 刷新时要求响应提供非空字符串 `token`，且字符串 `scopeId` 与请求按序数相等。身份映射改变时应先走显式切号流程。取消后迟到的认证响应不会填充缓存。自定义 BFF 和测试桩必须提供这两个字段。
+  - [HttpCloudSaveTransport](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) 校验读取、409 冲突文档和成功回执中的作用域、桶、非负整数版本及字符串载荷。旧协议省略桶仅适用于 HotProgress。写入成功必须回显同一载荷，版本为期望值加一。回执校验失败时远端可能已提交，应重新读取并比对，禁止直接覆盖。此处不校验业务快照内容。
+  - Go 的 `Repository.GetSave` 和 `GetSaveBucket` 返回记录、是否存在、错误三个值。自定义仓库需同步调整。仅缺记录返回版本 0，数据库读取失败返回 HTTP 503，禁止按新玩家处理。空桶写入冲突的 remote 仍携带账号和桶。
   - `HttpCloudSaveTransport` 拉取非 `HotProgress` 桶使用 `GET /v1/save?bucket=<Bucket>`，写入统一走 `POST /v1/save`（兼容小游戏 HTTP 限制，请求体含 `bucket`/`expectedVersion`/`payloadBase64`，`ModeD` 附加请求头 `X-Server-Authority-Token`）；游客迁移时同步携带 `fromGuestToken`。
 
 ## 4. 生命周期、并发与升级契约
@@ -69,3 +87,32 @@ sequenceDiagram
 | `Missing ISaveMigrator for '...' from vN towards vM` | 提高了 `SchemaVersion` 但未注册对应 `ISaveMigrator` | 实现并注册 `ISaveMigrator`（详见 [migrate-save-schema.md](../recipes/migrate-save-schema.md)） |
 | `Commit` 返回 `ErrorCode.StorageCapacityExceeded` | 小游戏 10MB 配额不足或故障模拟开启了 `StorageCapacity.Full` | 清理 `ColdArchive`/缓存或关闭 Simulation Center 容量故障 |
 | BFF `PUT /v1/save` 返回 `409 version_conflict` | 本地持有的 `expectedVersion` 落后于远端 | 读取 `LastConflictRemoteDocument` 按策略合并后以新版本号重试 |
+
+### 并发会话刷新
+
+BffSessionClient 对同一 scope 的缓存检查、失效判断和鉴权任务登记使用同一把短锁。网络调用、凭据回调和唤醒等待者均在锁外。迟到的 401 只能移除本次请求所用的旧 token。独立测试分别用三个过期请求和 48 个并发冷启动读取验证请求合并与作用域隔离。日志不得打印 token 或原始凭据。
+
+### 读取失败和回退的处理
+
+参见 [Save Lab](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/SaveLab.cs)。[样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 通过 ISaveLab 工厂提供独立的测试会话、存储和存档服务工厂。正式游戏从容器注入 ISaveService。
+
+- 任意非空槽的帧校验失败都会置位 ShardedSaveService.LastLoadHadCorruption。用 GetSequence 区分退回另一个有效帧和没有可用帧。回退后不会立即覆写损坏的槽，下一次成功提交才替换它。
+- 迁移的 ToVersion 必须高于当前版本且不能越过运行时版本。缺少迁移器、越界或反序列化异常时加载抛错，IsLoaded 保持 false，清除未完成加载的内存模型。禁止在此时用默认值覆盖已有存档。纠正迁移链并成功重新加载后再写入。
+- 实际返回 Indeterminate 的存储可能已经写入。先 RetryPendingRecovery，避免对同一业务操作重复加分。Save Lab 的 Unsure 用内存存储模拟已写入但结果不确定的分支。
+
+### BFF 校时与乱序响应
+
+组合根装配 `hcgf.online.bff.http` 时，将同一容器的 `ITrustedClock` 作为校时接收端。业务调用 `IBffHttpClient.FetchServerTimeUtcMsAsync(ct)`。成功时由客户端向时钟应用服务器锚点，业务不要再应用一次。核心时钟默认没有主动拉取委托，单独调用 `RefreshServerAnchorAsync` 不会发起 BFF 请求。
+
+Go 的 `GET /v1/time` 返回 `Cache-Control: no-store`。在同一个带时钟接收端的 BffSessionClient 内，较新请求已成功应用后，先发后到的旧请求返回 null。失败、非正时间和已取消的请求均不更新锚点，调用方需处理取消。此机制防止本地响应乱序，不能证明服务器本身的时间正确。示例见 [Debug Lab](../../Samples/OrbitMergeFlagship/README.md)。
+
+### 游客迁移的顺序与恢复
+
+- 调用方先冻结游客写入、提交未落盘内容，记住原作用域，再切换到已认证目标会话。开始前处理 pending recovery。传入稳定的 migrationId，断线后沿用同一编号和同一对账号。GameId 和 PlatformKey 必须一致。
+- 无论是否复制本地桶，都要在已认证目标会话中调用迁移。除 ModeA 外先确认远端成功，再检查会话代次并复制本地桶。服务端拒绝时不写目标本地档。若远端已经完成且发生切号、取消或本地写失败，重新进入正确账号后按原编号重试。远端和本地没有跨存储事务。
+- 已存在的目标进度优先，迁移不会合并两份进度。Prefs 仍由设备共享。缺少有效副本的损坏桶和不一致的非空游客商业账本进入待恢复状态，保留游客数据，需恢复存档或对账。核实目标可加载后再清理游客本地桶。商业记录需要独立的权威校验，不能仅依据客户端复制结果发放权益。
+- 先升级 Go 服务或自建后端，再更新客户端。成功回执必须包含字符串 `status=migrated`、`migrationId`、`fromGuestScopeId` 和 `toAuthScopeId`，后三项须逐一匹配请求和目标身份。空响应、旧协议或错配返回 PendingRecovery，保留本地游客档，修复后按原编号重放。游客证明过期时仅对明确的 `401 guest_session_proof_required` 刷新游客凭证一次。真实身份源必须能为原游客重新提供有效凭证。
+- 完成迁移的游客作用域不可再写入云档，也不可用作新迁移的目标。旧客户端即使使用版本 0 也会收到 `409 guest_already_migrated`，客户端应切回正确账号（OwnerChanged），禁止用覆盖策略重试。
+- Go 记录迁移编号及原始来源和目标。异账号复用编号返回 409。同编号且同来源、同目标的请求返回成功，不重复转移。开发模拟只验证云档和重放，不涉及真实身份、订单、钱包和服务端会话证明。
+
+可操作示例见 [Save Lab](../../Samples/OrbitMergeFlagship/README.md)。

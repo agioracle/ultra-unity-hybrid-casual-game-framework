@@ -1,5 +1,4 @@
-// Compile-only stubs for CI netstandard2.1 verification of SDK-gated Bridge & Optional Adapters.
-// Never packaged in UPM Packages/ — used solely by Tools/Scripts/verify_all.sh so #if HCGF_HAS_* code is always compiled!
+// Offline CI doubles for bridge compilation and scripted callback tests. Never packaged in UPM.
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -118,6 +117,7 @@ namespace UnityEngine
     public class TextAsset : Object { public string text { get; set; } = string.Empty; }
     public class Sprite : Object { }
     public class AudioClip : Object { }
+    public static class AudioListener { public static bool pause { get; set; } }
     public class AudioSource : Behaviour
     {
         public AudioClip clip { get; set; }
@@ -188,7 +188,7 @@ namespace UnityEngine
         public class CanvasScaler : Behaviour
         {
             public enum ScaleMode { ConstantPixelSize, ScaleWithScreenSize }
-            public enum ScreenMatchMode { MatchWidthOrHeight }
+            public enum ScreenMatchMode { MatchWidthOrHeight, Expand }
             public ScaleMode uiScaleMode { get; set; }
             public Vector2 referenceResolution { get; set; }
             public ScreenMatchMode screenMatchMode { get; set; }
@@ -222,21 +222,35 @@ namespace WeChatWASM
     public class WXADErrorResponse { public int errCode; public string errMsg; }
     public class WXBaseAd
     {
-        public void Show(Action<GeneralCallbackResult> success = null, Action<GeneralCallbackResult> failed = null) { }
-        public void Load(Action<GeneralCallbackResult> success = null, Action<GeneralCallbackResult> failed = null) { }
-        public void OnError(Action<WXADErrorResponse> cb) { }
-        public void OffError(Action<WXADErrorResponse> cb) { }
-        public void Destroy() { }
+        public int Shows, Loads;
+        public bool Destroyed;
+        public Action<GeneralCallbackResult> ShowFailed, Loaded;
+        public Action<WXADErrorResponse> Error;
+        public void Show(Action<GeneralCallbackResult> success = null, Action<GeneralCallbackResult> failed = null)
+        {
+            Shows++;
+            ShowFailed = failed;
+        }
+        public void Load(Action<GeneralCallbackResult> success = null, Action<GeneralCallbackResult> failed = null)
+        {
+            Loads++;
+            Loaded = success;
+        }
+        public void OnError(Action<WXADErrorResponse> cb) => Error += cb;
+        public void OffError(Action<WXADErrorResponse> cb) => Error -= cb;
+        public void Destroy() => Destroyed = true;
     }
     public class WXRewardedVideoAd : WXBaseAd
     {
-        public void OnClose(Action<WXRewardedVideoAdOnCloseResponse> cb) { }
-        public void OffClose(Action<WXRewardedVideoAdOnCloseResponse> cb) { }
+        public Action<WXRewardedVideoAdOnCloseResponse> Close;
+        public void OnClose(Action<WXRewardedVideoAdOnCloseResponse> cb) => Close += cb;
+        public void OffClose(Action<WXRewardedVideoAdOnCloseResponse> cb) => Close -= cb;
     }
     public class WXInterstitialAd : WXBaseAd
     {
-        public void OnClose(Action cb) { }
-        public void OffClose(Action cb) { }
+        public Action Close;
+        public void OnClose(Action cb) => Close += cb;
+        public void OffClose(Action cb) => Close -= cb;
     }
     public class WXBannerAd
     {
@@ -255,8 +269,11 @@ namespace WeChatWASM
         public string zoneId; public string outTradeNo;
         public Action<GeneralCallbackResult> success; public Action<GeneralCallbackResult> fail;
     }
+    public class OnMemoryWarningListenerResult { }
     public static class WX
     {
+        public static void OnMemoryWarning(Action<OnMemoryWarningListenerResult> cb) { }
+        public static void OffMemoryWarning(Action<OnMemoryWarningListenerResult> cb) { }
         public static void InitSDK(Action<int> cb) { }
         public static void Login(LoginOption opt) { }
         public static void ShareAppMessage(ShareAppMessageOption opt) { }
@@ -266,16 +283,27 @@ namespace WeChatWASM
         public static void SetPreferredFramesPerSecond(int fps) { }
         public static void VibrateShort(VibrateShortOption opt) { }
         public static void VibrateLong(VibrateLongOption opt) { }
+        public static Func<string, string, object[], string> InvokeHost;
+        public static string CallJSFunctionWithReturn(string sdk, string method, params object[] args)
+            => InvokeHost(sdk, method, args);
         public static bool StorageHasKeySync(string k) => false;
         public static string StorageGetStringSync(string k, string def) => def;
         public static void StorageSetStringSync(string k, string v) { }
         public static void StorageDeleteKeySync(string k) { }
         public static StorageInfo GetStorageInfoSync() => new StorageInfo();
-        public static WXRewardedVideoAd CreateRewardedVideoAd(WXCreateRewardedVideoAdParam p) => new WXRewardedVideoAd();
-        public static WXInterstitialAd CreateInterstitialAd(WXCreateInterstitialAdParam p) => new WXInterstitialAd();
+        public static WXRewardedVideoAd Rewarded;
+        public static WXInterstitialAd Interstitial;
+        public static string LastUnit;
+        public static WXRewardedVideoAd CreateRewardedVideoAd(WXCreateRewardedVideoAdParam p)
+        {
+            LastUnit = p.adUnitId;
+            return Rewarded = new WXRewardedVideoAd();
+        }
+        public static WXInterstitialAd CreateInterstitialAd(WXCreateInterstitialAdParam p) => Interstitial = new WXInterstitialAd();
         public static WXBannerAd CreateBannerAd(WXCreateBannerAdParam p) => new WXBannerAd();
         public static void OpenCustomerServiceConversation(OpenCustomerServiceConversationOption opt) { }
-        public static void RequestMidasPayment(RequestMidasPaymentOption opt) { }
+        public static Action<RequestMidasPaymentOption> Payment;
+        public static void RequestMidasPayment(RequestMidasPaymentOption opt) => Payment(opt);
     }
 }
 
@@ -289,20 +317,54 @@ namespace TTSDK
             public object this[string key] { get => _d.TryGetValue(key, out var v) ? v : null; set => _d[key] = value; }
         }
     }
-    public class TTSafeArea { public float left, top, width, height; }
-    public class TTSystemInfo { public TTSafeArea safeArea; public float pixelRatio = 1f; public float windowHeight = 1920f; public string platform = "android"; }
-    public class LaunchOption { public string Scene; public string LaunchFrom; public string Location; }
+    public struct TTSafeArea { public float left, top, width, height; }
+    public class TTSystemInfo { public TTSafeArea safeArea; public double pixelRatio = 1; public int screenHeight = 1920; public string platform = "android"; }
+    public class LaunchOption { public string Scene; public Dictionary<string, string> Query; }
     public class CreateRewardedVideoAdParam { public string AdUnitId; }
     public class CreateInterstitialAdParam { public string InterstitialAdId; }
     public class TTBannerStyle { public int top, left, width; }
     public class CreateBannerAdParam { public string BannerAdId; public int AdIntervals; public TTBannerStyle Style; }
-    public class TTRewardedVideoAd { public event Action<bool, int> OnClose; public event Action<int, string> OnError; public void Show() { OnClose?.Invoke(true, 1); OnError?.Invoke(0, ""); } }
-    public class TTInterstitialAd { public event Action OnLoad; public event Action OnClose; public event Action<int, string> OnError; public void Load() { OnLoad?.Invoke(); } public void Show() { OnClose?.Invoke(); OnError?.Invoke(0, ""); } public void Destroy() { } }
+    public delegate void RewardedAdClosedDelegate(bool ended, int count);
+    public delegate void AdErrorDelegate(int code, string message);
+    public delegate void AdLoadDelegate();
+    public delegate void AdCloseDelegate();
+    public static class TTSideBar { public enum SceneEnum { SideBar } }
+    public class TTRewardedVideoAd
+    {
+        public event RewardedAdClosedDelegate OnClose;
+        public event AdErrorDelegate OnError;
+        public bool Subscribed => OnClose != null || OnError != null;
+        public int Shows;
+        public void Show() => Shows++;
+        public void Close(bool ended) => OnClose?.Invoke(ended, 1);
+        public void Fail() => OnError?.Invoke(1, "test");
+    }
+    public class TTInterstitialAd
+    {
+        public event AdLoadDelegate OnLoad;
+        public event AdCloseDelegate OnClose;
+        public event AdErrorDelegate OnError;
+        public bool Subscribed => OnLoad != null || OnClose != null || OnError != null;
+        public bool Destroyed;
+        public int Shows, Loads;
+        public void Load() => Loads++;
+        public void Loaded() => OnLoad?.Invoke();
+        public void Show() => Shows++;
+        public void Close() => OnClose?.Invoke();
+        public void Fail() => OnError?.Invoke(1, "test");
+        public void Destroy() => Destroyed = true;
+    }
     public class TTBannerAd { public void Show() { } public void Hide() { } public void Destroy() { } }
-    public class TTGameRecorder { public void Start() { } public void Stop(Action<string> cb) { } }
-    public class TTAppLifeCycle { public event Action<Dictionary<string, object>> OnShow { add { } remove { } } }
+    public class TTGameRecorder
+    {
+        public bool Start(bool audio, int seconds, Action started, Action<int, string> error, Action<string> complete) => false;
+        public bool Stop(Action<string> complete, Action<int, string> error) => false;
+    }
+    public class TTAppLifeCycle { public event Action OnHide { add { } remove { } } public event Action<Dictionary<string, object>> OnShow { add { } remove { } } }
+    public class OnMemoryWarningListenerResult { }
     public static class TT
     {
+        public static void OnMemoryWarning(Action<OnMemoryWarningListenerResult> cb) { }
         public static class PlayerPrefs
         {
             public static bool HasKey(string k) => false;
@@ -318,13 +380,17 @@ namespace TTSDK
         public static LaunchOption GetLaunchOptionsSync() => new LaunchOption();
         public static TTAppLifeCycle GetAppLifeCycle() => new TTAppLifeCycle();
         public static void Vibrate(long[] pattern) { }
-        public static TTRewardedVideoAd CreateRewardedVideoAd(CreateRewardedVideoAdParam p) => new TTRewardedVideoAd();
-        public static TTInterstitialAd CreateInterstitialAd(CreateInterstitialAdParam p) => new TTInterstitialAd();
+        public static TTRewardedVideoAd Rewarded;
+        public static TTInterstitialAd Interstitial;
+        public static TTRewardedVideoAd CreateRewardedVideoAd(CreateRewardedVideoAdParam p) => Rewarded = new TTRewardedVideoAd();
+        public static TTInterstitialAd CreateInterstitialAd(CreateInterstitialAdParam p) => Interstitial = new TTInterstitialAd();
         public static TTBannerAd CreateBannerAd(CreateBannerAdParam p) => new TTBannerAd();
-        public static void RequestGamePayment(Dictionary<string, object> orderInfo, Action ok, Action<int, string> fail) { }
+        public static Action<Dictionary<string, object>, Action, Action<int, string>> Payment;
+        public static void RequestGamePayment(Dictionary<string, object> orderInfo, Action ok, Action<int, string> fail)
+            => Payment(orderInfo, ok, fail);
         public static TTGameRecorder GetGameRecorder() => new TTGameRecorder();
-        public static void CheckScene(UNBridgeLib.LitJson.JsonData data, Action<bool> success, Action complete, Action<int, string> fail) { }
-        public static void NavigateToScene(UNBridgeLib.LitJson.JsonData data, Action success, Action complete, Action<int, string> fail) { }
+        public static void CheckScene(TTSideBar.SceneEnum scene, Action<bool> success, Action complete, Action<int, string> error) { }
+        public static void NavigateToScene(UNBridgeLib.LitJson.JsonData data, Action success, Action complete, Action<int, string> error) { }
     }
 }
 
@@ -338,12 +404,27 @@ namespace YooAsset
     public class ResourceDownloaderOperation : OperationBase { public int TotalDownloadCount => 0; public void BeginDownload() { } public void CancelDownload() { } }
     public class RequestPackageVersionOperation : OperationBase { public string PackageVersion => "1.0.0"; }
     public class InitializeParameters { }
-    public class EditorSimulateModeParameters : InitializeParameters { }
-    public class OfflinePlayModeParameters : InitializeParameters { }
-    public class HostPlayModeParameters : InitializeParameters { }
-    public class WebPlayModeParameters : InitializeParameters { }
+    public interface IRemoteServices { string GetRemoteMainURL(string fileName); string GetRemoteFallbackURL(string fileName); }
+    public class PackageInvokeBuildResult { public string PackageRootDirectory; }
+    public static class EditorSimulateModeHelper { public static PackageInvokeBuildResult SimulateBuild(string name) => new PackageInvokeBuildResult(); }
+    public class FileSystemParameters
+    {
+        public static FileSystemParameters CreateDefaultEditorFileSystemParameters(string root) => null;
+        public static FileSystemParameters CreateDefaultBuildinFileSystemParameters(object decryptionServices = null, string packageRoot = null) => null;
+        public static FileSystemParameters CreateDefaultCacheFileSystemParameters(IRemoteServices services, object decryptionServices = null, string packageRoot = null) => null;
+        public static FileSystemParameters CreateDefaultWebServerFileSystemParameters() => null;
+        public static FileSystemParameters CreateDefaultWebRemoteFileSystemParameters(IRemoteServices services) => null;
+    }
+    public class EditorSimulateModeParameters : InitializeParameters { public FileSystemParameters EditorFileSystemParameters; }
+    public class OfflinePlayModeParameters : InitializeParameters { public FileSystemParameters BuildinFileSystemParameters; }
+    public class HostPlayModeParameters : InitializeParameters { public FileSystemParameters BuildinFileSystemParameters, CacheFileSystemParameters; }
+    public class WebPlayModeParameters : InitializeParameters { public FileSystemParameters WebServerFileSystemParameters, WebRemoteFileSystemParameters; }
+    public class AssetInfo { public string AssetPath; public bool IsInvalid; }
     public class ResourcePackage
     {
+        public AssetInfo GetAssetInfo(string location) => new AssetInfo();
+        public bool PackageValid => false;
+        public EOperationStatus InitializeStatus => EOperationStatus.None;
         public bool CheckLocationValid(string addr) => true;
         public OperationBase InitializeAsync(InitializeParameters p) => new OperationBase();
         public RequestPackageVersionOperation RequestPackageVersionAsync(bool appendTimeTicks = true, int timeout = 60) => new RequestPackageVersionOperation();

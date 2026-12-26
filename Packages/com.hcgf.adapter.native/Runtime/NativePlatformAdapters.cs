@@ -32,6 +32,7 @@ namespace HCGF.Adapter.Native
 
         public bool IsMiniGame => false;
 
+        [HCGF.Contracts.Modules.Preserve]
         public NativePlatformService(
             Func<CancellationToken, UniTask<OperationResult<string>>> loginBridge = null,
             Func<string, string, CancellationToken, UniTask<OperationResult>> shareBridge = null)

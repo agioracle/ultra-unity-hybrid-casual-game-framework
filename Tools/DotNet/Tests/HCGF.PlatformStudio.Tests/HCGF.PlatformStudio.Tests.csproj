@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);HCGF_HAS_WECHAT_SDK;HCGF_HAS_DOUYIN_SDK</DefineConstants>
     <LangVersion>9.0</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -18,5 +19,8 @@
     <Compile Include="../../../../Packages/com.hcgf.adapter.native/Runtime/*.cs" Link="Adapters/Native/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.adapter.wechat/Runtime/*.cs" Link="Adapters/WeChat/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.adapter.douyin/Runtime/*.cs" Link="Adapters/Douyin/%(Filename)%(Extension)" />
+    <Compile Include="../../HCGF.BridgeCompileStubs/BridgeCompileStubs.cs" />
+    <Compile Include="../../../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs" />
+    <Compile Include="../../../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs" />
   </ItemGroup>
 </Project>

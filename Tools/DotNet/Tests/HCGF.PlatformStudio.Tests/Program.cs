@@ -6,10 +6,12 @@ using HCGF.Adapter.Douyin;
 using HCGF.Adapter.Native;
 using HCGF.Adapter.WeChat;
 using HCGF.Contracts.Debug;
+using HCGF.Contracts.Modules;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Platform;
 using HCGF.Debug;
 using HCGF.Platform;
+using HCGF.Kernel.Results;
 using HCGF.Tooling.Core;
 using HCGF.Tooling.Core.Doctor;
 using HCGF.Tooling.Core.Modules;
@@ -18,7 +20,7 @@ using HCGF.Tooling.Core.Upgrade;
 
 namespace HCGF.PlatformStudio.Tests
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static readonly string RepoRoot = FindRepoRoot();
         private static int _passed;
@@ -26,6 +28,18 @@ namespace HCGF.PlatformStudio.Tests
 
         private static int Main()
         {
+            Run(nameof(WeChatHostStorage), WeChatHostStorage);
+            Run(nameof(WeChatPaymentBinding), WeChatPaymentBinding);
+            Run(nameof(DouyinPaymentBinding), DouyinPaymentBinding);
+            Run(nameof(PlatformAdReadiness), PlatformAdReadiness);
+            Run(nameof(WeChatRewarded), WeChatRewarded);
+            Run(nameof(WeChatInterstitial), WeChatInterstitial);
+            Run(nameof(DouyinRewarded), DouyinRewarded);
+            Run(nameof(DouyinInterstitial), DouyinInterstitial);
+            Run(nameof(AdCallbacks_FirstSignalAndTimeout), AdCallbacks_FirstSignalAndTimeout);
+            Run(nameof(Recorder_SessionCallbacks), Recorder_SessionCallbacks);
+            Run(nameof(Recorder_DuplicateStartAndMissingBridge), Recorder_DuplicateStartAndMissingBridge);
+            Run(nameof(Debug_ReleaseInstallerRejectsLiveBindings), Debug_ReleaseInstallerRejectsLiveBindings);
             Run(nameof(Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook), Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook);
             Run(nameof(Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities), Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities);
             Run(nameof(Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles), Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles);
@@ -34,6 +48,211 @@ namespace HCGF.PlatformStudio.Tests
 
             Console.WriteLine($"HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void WeChatHostStorage()
+        {
+            const HCGF.Contracts.Save.SaveBucket bucket = HCGF.Contracts.Save.SaveBucket.HotProgress;
+            var store = new MiniGameSyncBucketStore(new WeChatSdkBridge(null).CreateStorageBridge());
+            string host = "AQID";
+            string key = null;
+            bool drop = false;
+            WeChatWASM.WX.InvokeHost = (sdk, method, args) =>
+            {
+                if (sdk != "HcgfWeChatStorage" || !(args[0] is string slot) || !slot.EndsWith("_1_s0"))
+                    throw new InvalidOperationException("Unexpected storage call");
+                key ??= slot;
+                if (key != slot) throw new InvalidOperationException("Unexpected slot");
+                if (method == "read") return host == null ? "0" : "\"" + host + "\"";
+                if (method == "write" && !drop) host = (string)args[1];
+                if (method == "remove") host = null;
+                return "1";
+            };
+            try
+            {
+                var payload = new byte[] { 4, 5, 6 };
+                Assert(store.ReadSlotBytes("a", bucket, 0)?.Length == 3, "Existing host slot must survive SDK migration");
+                drop = true;
+                Assert(store.WriteSlotBytes("a", bucket, 0, payload) == HCGF.Contracts.Save.BucketWriteOutcome.Indeterminate,
+                    "Dropped host write must not commit");
+                drop = false;
+                Assert(store.WriteSlotBytes("a", bucket, 0, payload) == HCGF.Contracts.Save.BucketWriteOutcome.Succeeded &&
+                    host == "BAUG", "Host write/readback mismatch");
+                host = "not-base64!";
+                Assert(store.ReadSlotBytes("a", bucket, 0) is { Length: 0 }, "Corruption hidden as absence");
+                host = null;
+                Assert(store.ReadSlotBytes("a", bucket, 0) == null, "Missing slot should be absent");
+                var droppedDelete = new MiniGameSyncBucketStore(new DelegateSyncStorageBridge(
+                    getString: _ => "AQID", deleteKey: _ => { }));
+                bool deleteFailed = false;
+                try { droppedDelete.DeleteScope("guest"); }
+                catch (IOException) { deleteFailed = true; }
+                Assert(deleteFailed, "Dropped host deletion must not report success");
+                WeChatWASM.WX.InvokeHost = (_, _, _) => "-1";
+                Assert(store.WriteSlotBytes("a", bucket, 0, payload) == HCGF.Contracts.Save.BucketWriteOutcome.Indeterminate,
+                    "Host refusal must be indeterminate");
+                foreach (var failing in new[] { store, new MiniGameSyncBucketStore(new DelegateSyncStorageBridge()) })
+                {
+                    bool failed = false;
+                    try { failing.ReadSlotBytes("a", bucket, 0); }
+                    catch (IOException) { failed = true; }
+                    Assert(failed, "Storage outage mistaken for empty save");
+                }
+            }
+            finally { WeChatWASM.WX.InvokeHost = null; }
+        }
+
+        private sealed class ReleaseBindings : IServiceRegistrar, IModuleInstallContext
+        {
+            public bool IsDevelopmentBuild => false;
+            public HcgfPlatforms ActivePlatform => HcgfPlatforms.WeChatMiniGame;
+            public T GetSettingsOrDefault<T>() where T : class, new() => new T();
+            public int Commands, Faults;
+            public void RegisterSingleton<T, C>() where T : class, C
+            {
+                Assert(typeof(C) == typeof(IDebugCommandRegistry) && typeof(T) == typeof(NullDebugCommandRegistry),
+                    "Unexpected release command implementation");
+                Commands++;
+            }
+            public void RegisterInstance<T>(T instance) where T : class
+            {
+                Assert(typeof(T) == typeof(ISimulationFaultSource) && ReferenceEquals(instance, NullSimulationFaultSource.Instance),
+                    "Live fault source exposed in release");
+                Faults++;
+            }
+            public void RegisterSingleton<T>() where T : class => throw new InvalidOperationException();
+            public void RegisterSingleton<T, C, D>() where T : class, C, D => throw new InvalidOperationException();
+            public void RegisterSingletonAsSelfAnd<T, C>() where T : class, C => throw new InvalidOperationException();
+            public void RegisterSingletonAsSelfAnd<T, C, D>() where T : class, C, D => throw new InvalidOperationException();
+            public void RegisterTransient<T, C>() where T : class, C => throw new InvalidOperationException();
+            public void RegisterFactory<T>(Func<IServiceResolver, T> factory, bool singleton = true) => throw new InvalidOperationException();
+        }
+
+        private sealed class RecorderProbe : IDouyinRecorderBridge
+        {
+            public bool RecorderAvailable => true;
+            public Action Started;
+            public Action<string> Complete;
+            public Action<int> Error;
+            public string Shared;
+            public bool Accept = true;
+            public int Stops;
+            public bool StartRecording(bool audio, int seconds, Action started, Action<int> error, Action<string> complete)
+            {
+                Assert(!audio && seconds == 30, "Wrong capture settings");
+                Started = started;
+                Complete = complete;
+                Error = error;
+                return Accept;
+            }
+            public bool StopRecording(Action<string> complete, Action<int> error)
+            {
+                Stops++;
+                Complete = complete;
+                Error = error;
+                return Accept;
+            }
+            public Cysharp.Threading.Tasks.UniTask<HCGF.Kernel.Results.OperationResult> ShareRecordingAsync(
+                string path, System.Threading.CancellationToken ct)
+            {
+                Shared = path;
+                return Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed());
+            }
+        }
+
+        private static void AdCallbacks_FirstSignalAndTimeout()
+        {
+            var expired = OperationResult.PendingRecovery(new ErrorCode("ad_timeout"));
+            using var close = new AdCallback(expired);
+            Assert(close.TrySetResult(OperationResult.Cancelled()) &&
+                !close.TrySetResult(OperationResult.Completed()) && close.Task.GetAwaiter().GetResult().IsCancelled,
+                "A cancelled ad must not be upgraded to completed");
+            using var lost = new AdCallback(expired, 25);
+            Assert(lost.Task.GetAwaiter().GetResult().IsPendingRecovery && !lost.IsPending &&
+                !lost.TrySetResult(OperationResult.Completed()), "No award on late completion");
+            using var disposed = new AdCallback(expired);
+            disposed.Dispose();
+            Assert(disposed.Task.GetAwaiter().GetResult().IsCancelled, "Disposal must end the wait");
+        }
+
+        private static void Recorder_SessionCallbacks()
+        {
+            var probe = new RecorderProbe();
+            var clock = new HCGF.Kernel.Time.ManualClock();
+            var rec = DouyinGameRecorderService.FromBridge(probe, clock);
+            rec.StartSilentRecording(30);
+            Assert(!rec.IsRecording && rec.State == RecordingState.Starting, "Unconfirmed recording");
+            rec.DiscardRecording();
+            probe.Started();
+            rec.StopRecording();
+            Assert(probe.Stops == 1 && rec.State == RecordingState.Stopping, "Deferred stop");
+            var stale = probe.Complete;
+            stale("discard");
+            Assert(rec.State == RecordingState.Discarded, "Discard ignored");
+            rec.StartSilentRecording(30);
+            probe.Started();
+            stale("old");
+            rec.ShareRecordingAsync().GetAwaiter().GetResult();
+            Assert(rec.IsRecording && probe.Shared == null, "Stale callback");
+            probe.Complete("new");
+            probe.Error(42);
+            rec.ShareRecordingAsync(new System.Threading.CancellationToken(true)).GetAwaiter().GetResult();
+            Assert(probe.Shared == null, "Cancelled share");
+            rec.ShareRecordingAsync().GetAwaiter().GetResult();
+            Assert(probe.Shared == "new", "Auto completion lost");
+            probe.Shared = null;
+            probe.Accept = false;
+            rec.StartSilentRecording(30);
+            rec.ShareRecordingAsync().GetAwaiter().GetResult();
+            Assert(probe.Shared == null && rec.State == RecordingState.Failed, "Refused start reused clip");
+            probe.Accept = true;
+            rec.StartSilentRecording(30);
+            probe.Started();
+            probe.Accept = false;
+            rec.StopRecording();
+            probe.Complete("late");
+            Assert(rec.State == RecordingState.Failed, "Stop failure lost");
+            probe.Accept = true;
+            rec.StartSilentRecording(30);
+            probe.Started();
+            rec.DiscardRecording();
+            var late = probe.Complete;
+            clock.AdvanceMilliseconds(10001);
+            Assert(rec.State == RecordingState.Failed && rec.LastError == -4, "Missing stop never expired");
+            rec.StartSilentRecording(30);
+            probe.Started();
+            late("timeout");
+            Assert(rec.IsRecording, "Late stop hijacked new session");
+            clock.AdvanceMilliseconds(40001);
+            probe.Complete("too late");
+            Assert(rec.State == RecordingState.Failed, "Late auto-completion accepted");
+            rec.StartSilentRecording(30);
+            int previousStops = probe.Stops;
+            clock.AdvanceMilliseconds(10001);
+            probe.Started();
+            Assert(rec.State == RecordingState.Failed && probe.Stops == previousStops + 1, "Missing start not stopped");
+        }
+
+        private static void Recorder_DuplicateStartAndMissingBridge()
+        {
+            int starts = 0;
+            var rec = new DouyinGameRecorderService(
+                _ => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed()),
+                () => starts++, () => { });
+            rec.StartRecording();
+            rec.StartRecording();
+            Assert(starts == 1, "Duplicate recording command");
+            var partial = new DouyinGameRecorderService(
+                _ => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed()));
+            partial.StartRecording();
+            Assert(!partial.IsSupported && !partial.IsRecording, "Missing recorder accepted");
+        }
+
+        private static void Debug_ReleaseInstallerRejectsLiveBindings()
+        {
+            var bindings = new ReleaseBindings();
+            new DebugModuleInstaller().Install(bindings, bindings);
+            Assert(bindings.Commands == 1 && bindings.Faults == 1, "Missing release null bindings");
         }
 
         private static void Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook()
@@ -45,6 +264,26 @@ namespace HCGF.PlatformStudio.Tests
                 Assert(reg.TryInvoke("AddCoins") && invoked == 1, "DebugCommandRegistry invoke failed");
             }
             Assert(!reg.TryInvoke("AddCoins"), "Disposing command registration must unregister");
+
+            var hits = 0;
+            Action tick = () => hits++;
+            var old = reg.Register(" Panel ", " Tick ", tick);
+            using (reg.Register("Panel", "Tick", tick))
+            {
+                old.Dispose();
+                old.Dispose();
+                Assert(reg.TryInvoke("Tick") && hits == 1, "Stale registration removed its replacement");
+            }
+            Assert(!reg.TryInvoke("Tick"), "Current owner must still unregister");
+
+            using (reg.Register("Other", "Tick", () => hits += 10))
+            using (reg.Register("Panel", "Tick", tick))
+            {
+                Assert(reg.TryInvoke(" Panel ", " Tick ") && hits == 2, "Wrong command group");
+                Assert(!reg.TryInvoke("Missing", "Tick"), "Unexpected group fallback");
+                reg.Unregister("Tick");
+                Assert(reg.Commands.Count == 0, "Unregister must release both groups");
+            }
 
             // Release NullDebugCommandRegistry is a zero-overhead no-op
             var nullReg = new NullDebugCommandRegistry();

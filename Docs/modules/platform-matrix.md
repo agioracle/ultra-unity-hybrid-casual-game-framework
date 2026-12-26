@@ -53,3 +53,62 @@ flowchart LR
 | `hcgf platform sync` 覆盖了渠道配置 | 渠道文件未登记在对应 Profile 的 `protectedPlatformFiles` 中 | 将渠道专属文件/目录加入 Profile 的 `protectedPlatformFiles` 列表 |
 | 小游戏端 `PUT /v1/save` 失败 | 小游戏容器对 `PUT` 支持受限 | 使用 `HttpCloudSaveTransport` 默认兼容路径或 BFF 的 `POST /v1/save` 别名 |
 | 业务编译出 `HCGF008` 警告 | 业务层写了 `#if UNITY_ANDROID` / `#if UNITY_IOS` / `#if WECHAT_MINIGAME` / `#if DOUYIN_MINIGAME` | 抽出能力接口进 `HCGF.Contracts`，实现移入对应 `com.hcgf.adapter.*` |
+
+### OrbitMergeFlagship 隔离构建注意事项
+
+本机验证的微信包为 `minigame.202603160259.unitypackage`。其 `Runtime/WxWasmSDKRuntime.asmdef` 声明程序集名为 `Wx`。以 unitypackage 方式安装时应在隔离工程 WebGL 目标显式设置 `HCGF_HAS_WECHAT_SDK`，并检查 `HCGF.Adapter.WeChat.Bridge.dll` 是否实际编译。样本使用 Linear 色彩空间，微信导出设置需要启用 WebGL 2。只有通过 SDK 编译无法证明运行时已选中渠道提供者。
+
+### 抖音开发包
+
+隔离验证用 TTSDK 6.9.4。目录名是 com.bytedance.starksdk，脚本程序集是 com.bytedance.ttsdk.ref 和 TTLitJson，主 API 由 ttsdk.dll 提供。在 WebGL 目标设置 HCGF_HAS_DOUYIN_SDK。导出使用新版包体、WebGL 2 和开发构建。旧包体标记会使此版本的 DouyinBuilder.BuildWebGL 断言失败。
+
+TTSDK 的 SafeArea 是值类型，缺失或尺寸无效时回退到 Screen.safeArea。广告回调要用 SDK 自定义委托，保证取消订阅时仍是同一个实例。检查侧边栏场景用 TTSideBar.SceneEnum.SideBar，跳转参数用 JsonData。离线编译桩和 BaselineGate 同步检查了这些接口与程序集约束。真实广告、支付、侧边栏事件和安全区尺寸仍需渠道验证。
+
+### 开发包的装配与裁剪检查
+
+微信导出须保留适配包内 HcgfWeChatStorage.jspre 的 WebGL 导入设置。该文件随 Unity WebGL 构建进入框架脚本，只有存在微信宿主对象时才注册。通过 WX.CallJSFunctionWithReturn 调用，避免读回异步写队列的缓存。缺失时应阻断导出，参考 [check-export.cjs](../../Tools/Verification/WeChat/check-export.cjs) 和[同步存储约定](save-and-data.md#小游戏同步存储)。不修改 SDK 和平台签名配置。
+
+独立样本导出脚本在隔离工程中运行 `OrbitMergeSceneBuilder.ConfigureDevelopmentPlayer`，由 ToolingCore 写入条件选择并引用对应 Bridge。SDK 存在标志只控制桥接程序集能否编译，平台标志 WECHAT_MINIGAME 或 DOUYIN_MINIGAME 才决定 Roslyn 的目标平台。开发包同时匹配 DevelopmentBuild，必须显式选择平台存储，避免与文件存储冲突。开发包默认模拟广告与购买，按[平台广告开发包](../../Samples/OrbitMergeFlagship/README.md#平台广告开发包)可单独切换广告。不要把开发选择文件复制到正式工程。
+
+VContainer 的接口泛型调用和反射构造都要验证。没有直接调用的默认构造函数，在类上加 `[HCGF.Contracts.Modules.Preserve]`。带参数的构造函数在构造函数本身加该标记，或改用显式工厂。新增 IServiceRegistrar 泛型重载时，在 VContainerRegistrar 的 PreserveRegistrarMethods 中补齐对应的引用类型实例。BaselineGate 覆盖仓库现用的注册写法，仍需实际启动 IL2CPP 包并检查首个交互。
+
+导出后核对 project.config.json 和开发者工具实际运行的 AppID。已导入的同名目录可能沿用上次的测试账号。切换账号时用新的独立目录导入，避免带入 .plugincache、.dy-game-cache 和 project.private.config.json。
+
+## 独立工程的本机云档测试
+
+参见 [OrbitMergeFlagship 开发包说明](../../Samples/OrbitMergeFlagship/README.md)。导出脚本在临时副本调用 ConfigureMiniGameDevelopmentPlayer。选择平台桥、KV 与触觉驱动，购买保持开发模拟。仅 ORBIT_AD_MODE=probe 或 platform 时选择平台广告。提供 ORBIT_BFF_PORT 后只把云存档切到 HTTP，服务地址固定为本机回环，临时工程允许开发构建使用 HTTP。未设置时云档也走模拟。不得向正式包提供开发鉴权。
+
+独立工程通过 Packages/manifest.json 的 file: 路径引用八包。ToolingCore 仅将显式声明、包名匹配的本地 com.hcgf.* 目录加入源码扫描，基于程序集引用计算激活状态。Doctor 能发现适配器程序集文件不代表已装对应 SDK 或运行过资源加载。对样本执行 scan、lock --verify、config check 和 doctor 时均指定 --project Samples/OrbitMergeFlagship。
+
+### 抖音录屏与片段生命周期
+
+在组合根解析一次 `IGameRecorderService` 并持有到本次操作结束。先检查 IsSupported，再由玩家主动发起。TTSDK 6.9.4 桥仅检查初始化和录屏对象。抖音开发者工具 4.5.6 缺少 getGameRecorderEnabled，因此不调用 GetEnabled。录屏是否成功须等回调确认。普通 StartRecording 使用 SDK 默认的声音与 600 秒上限。需要无声短片时，在同一实例上查询可选契约 `IRecordingControl`，调用 StartSilentRecording(30)。旧式同步委托构造器只支持普通录制。
+
+- Starting 等待平台确认。Recording 期间重复开始无效。Starting 期间请求停止会等开始回调后再停。
+- Stopping 等待完成回调。只有 Ready 允许分享。新一轮开始清除旧路径，过期回调无效。Failed 保留平台错误码，内部 -1 为未受理，-2 为桥异常，-3 为空路径。-4 表示超时。开始和停止各等 10 秒，自动完成允许录制上限外再等 10 秒。读取 State 或处理完成回调时检查单调时钟，超时使本轮路径失效。超时只说明客户端没有收到确认，不能据此判断平台已停止采集或删除了文件。
+- DiscardRecording 会请求停止并放弃路径。临时文件由平台管理。退出页面时只丢弃该页面发起的片段。
+- [Device 示例](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/DevicePanel.cs)只在点 Record 后请求静音录制，无自动分享。侧边栏查询返回 false 仅代表未确认来源，不应据此发奖。
+
+### 小游戏广告回调
+
+两个平台均按广告类型检查是否已配置，空配置不进入展示。若有按点位覆盖的 ID，仍需在展示时按实际点位解析，未命中且无默认 ID 时返回 NotReady。微信激励和插屏首次 Show 失败时，每次请求最多补一次 Load 和一次 Show。抖音插屏每次请求只响应第一次 OnLoad。重复回调可能发生在广告关闭之前，因此发奖去重之外还要保护展示调用。[桥接回归](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/AdBridgeTests.cs) 使用脚本模拟 SDK，覆盖展示次数、取消、错误、关闭和事件解绑。真实 SDK 的时序及广告填充仍需分端验证。
+
+微信和抖音的激励视频与插屏桥接都为每次展示创建独立的 [AdCallback](../../Packages/com.hcgf.framework/Modules/Platform/AdCallback.cs)。关闭、报错、取消及超时只接受首个结果，离开时解订阅。默认等待 180 秒，使用忽略 timeScale 的 UniTask.Delay，需要 Unity 继续驱动 PlayerLoop。超时后禁止迟到的加载回调重新拉起展示。激励广告超时进入 PendingRecovery，报价记录为 Unconfirmed，不发奖励。插屏超时返回 Unavailable。超时时间为开发默认值，需依据真实广告时长和后台恢复行为校准。
+
+[Ad Lab](../../Samples/OrbitMergeFlagship/README.md#ad-lab-广告与奖励) 以 350 毫秒等待模拟无回调场景，随后注入迟到的成功信号。此用例只覆盖共享回调处理、模拟播放与实际本地履约逻辑。
+
+## 小游戏低内存通知
+
+[微信桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) 与[抖音桥](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) 在官方 SDK 初始化后绑定 OnMemoryWarning。与 Unity Application.lowMemory 一样，统一派发一级回收。微信在组合根释放时调用 OffMemoryWarning。当前 TTSDK 6.9.4 的 TT 仅公开 OnMemoryWarning，使用进程级静态回调转发到当前组合根。释放后清除目标。此方案预期一个活跃的游戏组合根。
+
+在[独立样本](../../Samples/OrbitMergeFlagship/README.md#low-mem-跨模块内存回收)中可运行模拟告警。平台验收仍需采集真机告警、执行前后内存和帧时间，核实场景及音频正常。开发者工具启动成功仅证明 SDK 绑定路径可执行。
+
+## 计时玩法切后台
+
+[抖音适配器](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) 初始化后通过 TT.GetAppLifeCycle 订阅 OnHide、OnShow。回前台同时更新侧边栏入口判定，即使没有 query 也通知可见性变化。容器释放时注销两项订阅。微信沿用 Unity 暂停和焦点回调。两端均由[生命周期桥](../architecture/lifecycle.md)汇总，再由业务决定是否需要玩家手动继续。
+
+[Beacon](../../Samples/OrbitMergeFlagship/README.md#beacon-限时追踪与暂停) 可在开发者工具里复查暂停、恢复和重新计时。真机还需交叉检查锁屏、广告中断、从侧边栏回流和系统杀进程重启。
+
+### 触感节流与样本观察
+
+[HapticsService](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) 在注入 IClock 时按单调时钟节流。距上次接受不足 50 ms 的调用被丢弃，刚好 50 ms 可再次接受。关闭反馈或请求 None 不计数。业务可将 IHapticsService 以 `as IHapticsDiagnostics` 读取可选的 PlayedCount，比较一组同步调用前后的差值。此值在调用驱动前递增，不代表平台 SDK 回调成功或真机马达响应。不要按该计数发奖或改变游戏判定。参见 [Prism 镜面光路](../../Samples/OrbitMergeFlagship/README.md#prism-镜面光路)。
