@@ -1,0 +1,147 @@
+--- T-read-failed ---
+sessions|owners
+0|0
+--- T-retry ---
+sessions|owners
+0|0
+--- T-late ---
+sessions|owners
+2|1
+--- T-v1 ---
+sessions|owners
+3|1
+bucket|version|bytes|records
+ColdArchive|1|4|1
+T expire at v1|3
+--- T-v2 ---
+sessions|owners
+1|1
+bucket|version|bytes|records
+ColdArchive|2|4|1
+T expire at v2|1
+--- T-proof-retry ---
+sessions|owners
+1|1
+bucket|version|bytes|records
+ColdArchive|2|4|1
+renewed|1
+badge-check|2|1
+other-buckets|0
+--- T-url-check ---
+sessions|owners
+1|1
+bucket|version|bytes|records
+ColdArchive|2|4|1
+--- W-v1 ---
+sessions|owners
+2|2
+bucket|version|bytes|records
+ColdArchive|1|4|1
+ColdArchive|2|4|1
+W expire at v1|1
+--- W-v2 ---
+sessions|owners
+2|2
+bucket|version|bytes|records
+ColdArchive|2|4|2
+W expire at v2|1
+--- W-move-interrupted ---
+sessions_with_positive_timestamp
+5
+bucket|version|all_badges|records
+ColdArchive|2|1|2
+HotProgress|1|0|1
+moves
+1
+retired
+1
+stale_saves
+0
+source|rewards|owners
+rewarded_ad:bonus|1|1
+balance|wallets
+7|1
+--- W-offline ---
+sessions_with_positive_timestamp
+5
+bucket|version|all_badges|records
+ColdArchive|2|1|2
+HotProgress|1|0|1
+moves
+1
+retired
+1
+stale_saves
+0
+source|rewards|owners
+rewarded_ad:bonus|1|1
+balance|wallets
+7|1
+--- W-replayed ---
+sessions_with_positive_timestamp
+6
+bucket|version|all_badges|records
+ColdArchive|2|1|2
+HotProgress|1|0|2
+moves
+1
+retired
+1
+stale_saves
+0
+source|rewards|owners
+rewarded_ad:bonus|1|1
+balance|wallets
+7|1
+--- W-board-v3 ---
+sessions_with_positive_timestamp
+7
+bucket|version|all_badges|records
+ColdArchive|2|1|2
+HotProgress|1|0|1
+HotProgress|3|0|1
+moves
+1
+retired
+1
+stale_saves
+0
+source|rewards|owners
+rewarded_ad:bonus|1|1
+balance|wallets
+7|1
+--- W-board-blocked ---
+sessions_with_positive_timestamp
+8
+bucket|version|all_badges|records
+ColdArchive|2|1|2
+HotProgress|1|0|1
+HotProgress|4|0|1
+moves
+1
+retired
+1
+stale_saves
+0
+source|rewards|owners
+rewarded_ad:bonus|1|1
+balance|wallets
+7|1
+--- W-board-recovered ---
+sessions_with_positive_timestamp
+9
+bucket|version|all_badges|records
+ColdArchive|2|1|2
+HotProgress|1|0|1
+HotProgress|6|0|1
+moves
+1
+retired
+1
+stale_saves
+0
+source|rewards|owners
+rewarded_ad:bonus|1|1
+balance|wallets
+7|1
+W board v6 matches original v3

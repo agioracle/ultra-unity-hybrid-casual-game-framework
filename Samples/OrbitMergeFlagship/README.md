@@ -730,6 +730,8 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 ### Race 双客户端存档冲突
 
+[双端续期复验记录](Validation.md#基线-9fd81c31)。接入自定义服务时，把当前账号标识传给 [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)，由它管理登录凭据。参考 [HttpCloudSaveTransport](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) 只附带本次存档的权威证明。若返回 reserved_authorization_header，移除 extraHeaders 中的 Authorization 并核对会话归属。
+
 从 Live Ops → Save Lab 进入。每次点顶部 **Race** 推进一步，等底部状态更新再继续。该演练使用临时账号，主界面统计值和 Save Lab 本地档不会改变。开发包未指定端口时显示 Sim，在进程内模拟。要访问本机 Go BFF，按上文设置 Editor 的 HCGF_TEST_BFF_PORT 或导出时的 ORBIT_BFF_PORT，确认每一步前缀是 BFF。遇到网络错误可在恢复服务后再点同一按钮。
 
 | 次数 | 操作与结果 |

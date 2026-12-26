@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-26，以 [82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
+2026-12-26，以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
 | 主状态 | 数量 | 认定范围 |
 | --- | ---: | --- |
@@ -24,7 +24,7 @@
 | 输入一致性与门禁 | 通过 | [三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
 | 三端共同交互 | 通过 | [前版 Cargo、Slide 与远征](#基线-6d64a876) 通过。以下为历史专项。 Device → 数字挑战 → 结算。E/W 验不支持降级，T 录屏中通关。W 首触另列为平台兼容性待确认，[W/T 已补测远征、Cargo 和 Slide](#微信重载与三端玩法对照)，T 使用导出后处理 |
 | 微信冷启动 | P1 待确认，未通过 | 不阻塞开发集成和其余验证。[历史成功](#基线-6d64a876)与[失败对照](#微信重载与三端玩法对照)均保留。原生 Canvas 也能复现，根因与真机影响未知。见[原生画布与校准](#w-原生画布对照) |
-| Go 存档 | 本机通过 | [双写冲突及 T 棋盘保护](#基线-82789233)。 [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
+| Go 存档 | 本机通过 | [同版 W/T 续期与徽章合并](#基线-9fd81c31)。 [双写冲突及 T 棋盘保护](#基线-82789233)。 [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组为 3 通过（含本机）、1 部分、1 项 P1 待确认。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
@@ -43,6 +43,27 @@
 | 重载，按 1、2、3、7、6、10，发 CRITICAL，再按 9、8、12、13、14、15、11 | Tiles 7/14 → 14/14，Pool 6/0 → 13/0，任务 +1、XP +50、活动分 +1。Restart 后 0/6，再发 CRITICAL 并走到格 1 为 1/0。卸载、重载为 0/4，再卸载 Scenes、Pool、Refs 全零 |
 
 T 胶囊仍连续触发 onHide 与 onShow，未取得足够长的隐藏窗口，持续后台静音未验。W 的 Actions → event simulate 可选 memory warning，打开时显示等级 5，未发送。本轮未能进入 W 资源面板，沿用其样本按钮历史证据，平台告警链路未验。微信 P1 输入兼容性状态不变。
+
+## 基线 9fd81c31
+
+2026-12-26，1176383。以 8d82c1b 干净副本叠加本次四个文件并重建分析器，排除主工作区已有的包锁和项目设置差异。对比 82789233，输入变化为 [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)、[PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)和重建的分析器。开发身份、模拟广告与本地 HTTPS，未验证真实身份或平台验奖。
+
+- [改前失败](ValidationEvidence/9fd81c31/Before.txt)与[改后门禁](ValidationEvidence/9fd81c31/Gates-summary.txt)。[合成传输测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)在首次登录与 401 续期等待期间各修改一次调用方字典。两次发送均应使用最初的附加凭证，只有登录头更新。直接传入混合大小写 Authorization 时不登录、不上传。修复后 .NET 216、Go race 26、[Node 31](ValidationEvidence/9fd81c31/Node-summary.txt) 通过。
+- [Editor](ValidationEvidence/9fd81c31/Editor-summary.txt) Host 13+2、Samples 50、Grant 三次各 1 通过。LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation 用本机 Go 签发两个开发会话。附带另一账户登录头的 POST 在客户端返回 reserved_authorization_header。原账户正常写入 v1，另一账户仍为空。
+- [抖音](ValidationEvidence/9fd81c31/Douyin-summary.txt) → [Race](README.md#race-双客户端存档冲突) → [数据库](ValidationEvidence/9fd81c31/Saves.txt)。前两次 A read failed，随后两次鉴权到达，尚无存档。重试 A v1 Red+Gold。在临时库仅将此实验账号三条会话的 created_at_ms 设为 0。B 续期后提示冲突，重复写被阻止。合并并复读 v2 三徽章，Hot 0、离线 2/0。再次将新会话设为过期，C/D 策略拦截、无效证明拒绝、读回 Hot 0 Cold 2，重复一次仍一致。控制台可见 401、409、403，库中一条新会话，ColdArchive v2 解码为 7，其他桶无行。此处注入过期，未等待自然到期。临时忽略域名已关闭，重新编译后 Cloud Sync CAS 再现 21100 和 url not in domain list。
+- [微信](ValidationEvidence/9fd81c31/WeChat-summary.txt)重载后进入 Live Ops → Save Lab → Race。按上述同一顺序在 v1、v2 各使微信实验账号的一条会话过期，另一账号不变。两次续期后分别验证冲突和无效凭证，控制台见 401、409、403，重复第 4、5 步读回一致。两端各一个 ColdArchive v2，均为三徽章。Cloud Move 显示 guest v0、member v1、replay OK、stale blocked，库中一次迁移，无旧游客存档。启动时仍见 worker not support，未阻断本轮流程，微信首触 P1 不关闭。
+- W Samples → Store → Fulfillment → Mixed 在远端 7、本地 0 中断，停服后 Reload → Mixed 返回 PendingRecovery network_unavailable。同库重启后补发至 7/4，Reload 后再点两次仍 7/4，库中一笔。仅开发验奖，未验证广告平台证明。W 返回 Merge 同步 v1，按[棋盘恢复步骤](README.md#跨设备恢复合成棋盘)用第二个本地 HTTPS 客户端提交相同 v2、不同 v4、原样恢复 v5。两次旧版上传均提示冲突。确认 v2 后可保存 v3，分歧时保留两份，上传返回 restore_required，库中仍 v4。匹配 v5 后保存 v6，库中载荷与备份 v3 逐字节相同。
+- [Editor](ValidationEvidence/9fd81c31/Editor-inputs.json)、[W](ValidationEvidence/9fd81c31/WeChat-inputs.json)、[T](ValidationEvidence/9fd81c31/Douyin-inputs.json) 经 orbit-baseline.cjs compare 核对 924 项输入和解析依赖一致。[W 65 文件](ValidationEvidence/9fd81c31/WeChat-runtime.json)、[T 12 文件](ValidationEvidence/9fd81c31/Douyin-runtime.json)及测试 ID 匹配，主目录分别 1,247,790 和 854,532 字节。运行副本核验覆盖磁盘文件，未独立验证工具内存缓存。W 项目和私有配置保持原有 urlCheck=false，T 恢复 true，三份文件与原件一致。服务已停，临时私钥已删除。未在本版 T 重跑 Mixed、Cloud Move 和棋盘 v1–v6，前版证据见 [809a35a5](#基线-809a35a5)、[82789233](#基线-82789233)。未复测玩法及渠道仍按各行历史版本判定。
+
+磁盘清理仅限已核对成功日志、路径和文件占用的副本。保留工程、导出包、运行副本和日志。以下为各阶段可用 KiB，构建并行期间也有其他写入。
+
+| 清理内容 | 清理前 → 后 |
+| --- | --- |
+| 旧微信副本 LY8YOfh2、9WdPxMZ1、GEQRLB8A，旧抖音 jS6PtLWT、f9wKTPl3 的 Library | 4,161,456 → 5,435,968 |
+| 旧微信 jw4OUyWI、FiB5leMf、FmEirq74 的 Library | 3,450,952 → 4,161,284 |
+| FQJJjkyy 两份隔离 PackageCache | 3,453,676 → 3,463,888 |
+| 抖音 10ep1KtV 的 PackageCache、Bee、Artifacts | 3,463,812 → 5,909,304 |
+| 微信 egkXTtKh 同上 | 3,144,812 → 5,413,184 |
 
 ## 基线 82789233
 
@@ -2519,15 +2540,15 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.iap.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPurchaseChannel | 阻 W 支付沙箱 | W 缺支付沙箱 | W 缺沙箱 | [SKU 配置](../../Docs/recipes/add-iap-product.md) | 待平台沙箱。验证支付可用性、取消和补单，未发起真实订单 | [桥接模拟](#orderbinding-1-下单与结算校验) · [外部待验](#渠道与真机复验) |
 | [`hcgf.monetization.ads`](../../Packages/com.hcgf.monetization/Runtime/Ads/AdsModule.cs) | 模块 | 模 E AdLab 授权、横幅和重试 | E AdLab，模拟横幅、重试与重放 | E 展示前撤权、模拟横幅、重试与重放 | [AdLab](Assets/Game/Bootstrap/AdLab.cs) | Ad Lab 见上表。Watch Rewarded Ad 授权前拒绝，授权后模拟加 200。E、T 已验，W 已验到账 | [模拟](#ad-lab-广告故障与冻结报价) |
 | [`hcgf.monetization.ads.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IAdMediationProvider | 模 E 旗舰激励 | E 旗舰场景模拟激励 | E 模拟撤权拒绝，重新允许后 +200 | [AdLab](Assets/Game/Bootstrap/AdLab.cs) | 模拟激励和插屏。E、W、T 激励到账，T 紧接插屏被频控 | [模拟](#ad-lab-广告故障与冻结报价) |
-| [`hcgf.monetization.core`](../../Packages/com.hcgf.monetization/Runtime/Core/MonetizationCoreModule.cs) | 模块 | 实 E/G Grant 重启只发一次，开发订单 | E+G Grant 三进程一次发放 | E+G 跨进程补发，[T+G 停服恢复与双进程防重](#基线-809a35a5) | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | Buy No-Ads Pack 后重载，权益保留。E、W、T 模拟，跨桶中断待验 | [T+G模拟收据](#https-1-本机联调与首触) |
+| [`hcgf.monetization.core`](../../Packages/com.hcgf.monetization/Runtime/Core/MonetizationCoreModule.cs) | 模块 | 实 E/G Grant 重启只发一次，[W/G Mixed 停服恢复](#基线-9fd81c31) | E+G Grant 三进程一次发放 | E+G 跨进程补发，[T+G 停服恢复与双进程防重](#基线-809a35a5) | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | Buy No-Ads Pack 后重载，权益保留。E、W、T 模拟，跨桶中断待验 | [T+G模拟收据](#https-1-本机联调与首触) |
 | [`hcgf.monetization.iap`](../../Packages/com.hcgf.monetization/Runtime/Purchases/PurchasesModule.cs) | 模块 | 模 E/G OrderLab 开发回执，缺商店验签 | E+G OrderLab 开发回执与丢确认 | E+G 回执、推送、退款和丢确认 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | 商品表和模拟购买。E、W、T 获得免广告与 100 钻石 | [模拟](#免广告包重复购买与取消) |
 | [`hcgf.monetization.iap.channel.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IPurchaseChannel | 模 E 旗舰免广告 | E 旗舰场景模拟免广告 | E 模拟免广告与 100 付费币 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | 模拟商店。E 商品价格 $2.99，未知 SKU 被拒绝 | [模拟](#order-lab-验单与恢复) |
 | [`hcgf.monetization.iap.gateway.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IPurchaseVerificationGateway | 模 E 旗舰交易 | E 旗舰场景模拟交易 | E 主流程模拟验单 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | 模拟校验。E、W、T 已验到账，重复回调与退款待验 | [模拟](#免广告包重复购买与取消) |
 | [`hcgf.monetization.iap.http`](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) | IPurchaseVerificationGateway | 模 E/G OrderLab 开发验单，[G 开发退款](#go-存档必填字段与权益对照)，未接商店 | E+G OrderLab 开发验单 | E+G 开发验单，未接商店 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | [回执绑定](#orderbinding-1-下单与结算校验)、[Reserve Pack](#reserve-pack-跨渠道预下单)、Order Lab 的 E+G、W+G 和 T 失败分支见下方历史记录，T+G 成功条件见 [HTTPS-1](#https-1-本机联调与首触)。Tests/PlayMode/OrbitMergePlayModeTests.cs 的 LocalGoBff 用例。执行 run_unity_tests.sh sample，E+G 已验 wechat_midas、douyin_pay 同键预创建返回同一单、同键换商品被拒，待支付不发奖，异账号查询和空收据被拒。未接真实商店或平台验签 | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.monetization.opportunities`](../../Packages/com.hcgf.monetization/Runtime/Opportunities/OpportunitiesModule.cs) | 模块 | 实 E Summit 互斥与预算，商店模拟 | E Summit 互斥与预算 | E Summit 排斥与预算 | [SummitPanel](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | Live Ops 的 Free 和 Swap 分别展示免费与金币策略。Summit 三选一及排序已在 E、W、T 实测，见文首 | [历史](#summit-单局补给与多选一) |
 | [`hcgf.network.unity`](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs) | IHttpService | 实 [E 暂停超时、W/T 迟到响应](#基线-eeb14372)，[W/G、T/G 历史 HTTPS](#同版双端本地服务) | E 请求头保护，E+G HTTP，W+G 调试 HTTPS，T 受阻 | E+G HTTP，W+G 回环 HTTPS 调试豁免 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 用 UnityHttpService 访问回环地址，鉴权与云档通过。W+G 已写入，T+G 临时调试联通，恢复校验后域名受限，见 [HTTPS-1](#https-1-本机联调与首触) | [W/T+G](#https-1-本机联调与首触) |
-| [`hcgf.online.bff.http`](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) | IBffHttpClient | 实 E/G 会话隔离、[W/T 开发会话续期与共存](#基线-6e7fa710) | E+G 会话隔离，W+G 开发会话，T 受阻 | E+G 账号隔离，W+G 两个开发身份 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G、W+G 校时及开发凭据联调。T+G 开发会话见 [HTTPS-1](#https-1-本机联调与首触)。失效并发重试仅有 .NET 测试证据 | [W/T+G](#https-1-本机联调与首触) |
-| [`hcgf.online.cloud`](../../Packages/com.hcgf.online/Runtime/OnlineModules.cs) | 模块 | 实 [T/G 棋盘冲突保护](#基线-82789233)，E/G、W/G Race 合并及拒绝，[T/G 调试通过](#同版双端本地服务) | E/W+G Race 冲突与权限拒绝，T 受阻 | E/W+G 归档冲突与合并 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | Cloud Sync CAS 后读取同一账号。E+G 已验冲突、隔离与新目录恢复合成棋盘，其他玩法仍待验 | [E+G历史](#合成棋盘云端恢复) |
+| [`hcgf.online.bff.http`](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) | IBffHttpClient | 实 [E/G 请求头隔离及 W/T 续期](#基线-9fd81c31)、[W/T 开发会话续期与共存](#基线-6e7fa710) | E+G 会话隔离，W+G 开发会话，T 受阻 | E+G 账号隔离，W+G 两个开发身份 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G、W+G 校时及开发凭据联调。T+G 开发会话见 [HTTPS-1](#https-1-本机联调与首触)。失效并发重试仅有 .NET 测试证据 | [W/T+G](#https-1-本机联调与首触) |
+| [`hcgf.online.cloud`](../../Packages/com.hcgf.online/Runtime/OnlineModules.cs) | 模块 | 实 [W/T Race 与 W 棋盘保护](#基线-9fd81c31)、[T/G 棋盘冲突保护](#基线-82789233)，E/G、W/G Race 合并及拒绝，[T/G 调试通过](#同版双端本地服务) | E/W+G Race 冲突与权限拒绝，T 受阻 | E/W+G 归档冲突与合并 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | Cloud Sync CAS 后读取同一账号。E+G 已验冲突、隔离与新目录恢复合成棋盘，其他玩法仍待验 | [E+G历史](#合成棋盘云端恢复) |
 | [`hcgf.online.cloud.http`](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) | ICloudSaveTransport | 实 E/G、W/G [冲突、拒绝与复读](#基线-6d64a876)，[T/G 调试通过](#同版双端本地服务) | E/W+G 409、403 与复读，T 受阻 | E+G 恢复，W+G 同档 v1、冲突合并 v2 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 测试注入 HttpCloudSaveTransport，读回 score=30 和 merges=1。W+G 使用生成选择，SQLite 读回 v1、v2。T+G 重启核对 v1 见 [HTTPS-1](#https-1-本机联调与首触) | [T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.cloud.sim`](../../Packages/com.hcgf.online/Runtime/Simulation/OnlineSimulationProviders.cs) | ICloudSaveTransport | 模 E EditorDefaults CAS | E EditorDefaults 模拟 CAS | E 模拟 v1，旧写冲突后原值保留 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | Cloud Sync CAS。W 显示 v1，T 显示 v2。仅内存模拟 | [模拟](#七玩法构建回归记录) |
 | [`hcgf.platform.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IPlatformService | 实 E EditorDefaults 降级 | E EditorDefaults 设备降级 | E Editor、安全区、本地游客 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 加载场景到 FirstInteractive 和 CommercialReady，未验证真机 | [E历史](#boot-编译选择与启动时间) |
