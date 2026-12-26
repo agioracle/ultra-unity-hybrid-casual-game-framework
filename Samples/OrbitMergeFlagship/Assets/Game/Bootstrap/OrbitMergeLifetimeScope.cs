@@ -627,7 +627,12 @@ namespace Game.Bootstrap
             EnableStage(commercial: false);
 
             if (_uiRoot != null) _ui.BindUnityHost(_uiRoot);
-            if (_hudView != null) _hudPresenter.AttachView(_hudView);
+            if (_hudView != null)
+            {
+                var safeArea = _hudView.GetComponentInParent<SafeAreaFitter>();
+                if (safeArea != null) safeArea.Bind(_platform);
+                _hudPresenter.AttachView(_hudView);
+            }
             _ui.RegisterFactory(() => _hudPresenter);
             _ui.RegisterFactory(() =>
             {

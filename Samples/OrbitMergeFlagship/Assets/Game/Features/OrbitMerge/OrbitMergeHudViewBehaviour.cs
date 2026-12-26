@@ -182,10 +182,12 @@ namespace Game.Features.OrbitMerge
             var size = hud.rect.size;
             if (size.x <= 0 || size.y <= 0) return;
             const float halfRows = 862 + 44; // outer row centre + half a button
-            const float top = 168, bottom = 48;
+            // Reserve the upper eighth of usable height even when the host
+            // reports the whole canvas as safe. Don't shrink this margin with the HUD.
+            var menu = size.y / 8f;
             var scale = Mathf.Min(1f, size.x / 1080f);
-            scale = Mathf.Min(scale, size.y / (2 * halfRows + top + bottom));
-            var shift = Mathf.Min(0, size.y * .5f - (halfRows + top) * scale);
+            scale = Mathf.Min(scale, (size.y - menu) / (2 * halfRows + 48));
+            var shift = Mathf.Min(0, size.y * .5f - menu - halfRows * scale);
             hud.localScale = new Vector3(scale, scale, 1);
             hud.anchoredPosition = new Vector2(0, shift);
         }

@@ -163,8 +163,10 @@ namespace Game.Tests.PlayMode
             var corners = new Vector3[4];
             try
             {
-                // Nexus 5 at 3x, a shorter usable viewport, then a tall phone.
-                foreach (var height in new[] { 1920, 1800, 2220 })
+                // Host overlays measured on Nexus 5, SE 2 and 15 Pro, normalized to 1080 wide.
+                // Test both full-canvas fallback and a reduced safe area.
+                foreach (var (height, clearance) in new[] { (1920, 200), (1800, 180), (2340, 284),
+                             (2080, 180), (2520, 300) })
                 {
                     safe.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 1080);
                     safe.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
@@ -175,7 +177,7 @@ namespace Game.Tests.PlayMode
                         foreach (var corner in corners)
                         {
                             var point = safe.InverseTransformPoint(corner);
-                            Assert.LessOrEqual(point.y, safe.rect.yMax - 144, button.name);
+                            Assert.LessOrEqual(point.y, safe.rect.yMax - clearance, button.name);
                             Assert.GreaterOrEqual(point.y, safe.rect.yMin + 36, button.name);
                             Assert.LessOrEqual(Mathf.Abs(point.x), 540, button.name);
                         }
