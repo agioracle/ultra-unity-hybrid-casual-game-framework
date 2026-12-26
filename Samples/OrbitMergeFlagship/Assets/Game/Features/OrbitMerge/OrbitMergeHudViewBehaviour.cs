@@ -172,8 +172,27 @@ namespace Game.Features.OrbitMerge
             _toggleLangButton = langBtn;
         }
 
+        private void OnRectTransformDimensionsChange() => FitControls();
+
+        private void FitControls()
+        {
+            // The host menu can overlap the safe area. Keep all rows together and
+            // use existing headroom on tall screens before reducing button sizes.
+            var hud = (RectTransform)transform;
+            var size = hud.rect.size;
+            if (size.x <= 0 || size.y <= 0) return;
+            const float halfRows = 862 + 44; // outer row centre + half a button
+            const float top = 168, bottom = 48;
+            var scale = Mathf.Min(1f, size.x / 1080f);
+            scale = Mathf.Min(scale, size.y / (2 * halfRows + top + bottom));
+            var shift = Mathf.Min(0, size.y * .5f - (halfRows + top) * scale);
+            hud.localScale = new Vector3(scale, scale, 1);
+            hud.anchoredPosition = new Vector2(0, shift);
+        }
+
         private void Awake()
         {
+            FitControls();
             _group = GetComponent<CanvasGroup>();
             var heading = _headerLabel.rectTransform;
             heading.sizeDelta = new Vector2(714, 84);

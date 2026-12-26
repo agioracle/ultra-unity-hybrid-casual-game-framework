@@ -194,6 +194,12 @@ node Tools/Verification/orbit-runtime.cjs "$ORBIT_EVIDENCE_DIR" Douyin "$TT_EXPO
 
 例如 `ORBIT_AD_MODE=probe ./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk`。两种平台模式均应走主界面广告按钮。Boot 中的 Prod 只说明选择了平台实现。测试前记录已有金币、隐私授权及免广告权益，避免把权益拦截或频控误判成广告位异常。
 
+### 短屏与宿主菜单
+
+打开微信模拟器 Nexus 5（360 × 640），等待 Loaded。检查右上角菜单及「更多游戏」展开时，Flush 和 Live Ops 均完整可见。点 Live Ops → Merge，检查页面能往返。再切回 iPhone 12/13 (Pro)，检查底栏 Buzz、Inbox、News 和顶部按钮。首触失败时先记录当时的机型和入口，再做下方诊断。
+
+[HUD 的 FitControls](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 使用 SafeAreaFitter 子节点的当前尺寸。按 1080 参考宽度计算，最外排中心距中线 862，按钮半高 44。在按钮矩形以外为宿主菜单和底边分别预留 168、48 个设计单位。可用高度充足时保持居中，空间不足时下移或等比缩小。更改行距或按钮高度时同步复核 [Hud_ReservesMenuClearance_WhenSafeAreaChanges](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。这些数值属于样本排版，其他项目应按自身布局和目标设备实测。
+
 ### 微信首触与弹窗诊断
 
 [微信隔离导出](../../Tools/Verification/WeChat/OrbitWX.cs) 默认通过 SDK 关闭「优化建议」弹窗，保留性能监测和控制台报告。缓存上限设为 8 MiB，清理时额外释放 1 MiB。要对照弹窗行为，在启动导出脚本及后续校验或复制命令时均指定 `ORBIT_WX_SUGGEST_MODAL=1`。默认校验器会拒绝仍启用弹窗、停用监测或缓存超限的旧导出物。正式工程和 SDK 源文件不变。

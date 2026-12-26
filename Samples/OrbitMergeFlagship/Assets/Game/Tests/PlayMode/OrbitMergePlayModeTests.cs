@@ -149,6 +149,51 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Hud_ReservesMenuClearance_WhenSafeAreaChanges()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var boot = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            yield return null;
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var hud = (RectTransform)view.transform;
+            var safe = (RectTransform)hud.parent;
+            var original = safe.sizeDelta;
+            var corners = new Vector3[4];
+            try
+            {
+                // Nexus 5 at 3x, a shorter usable viewport, then a tall phone.
+                foreach (var height in new[] { 1920, 1800, 2220 })
+                {
+                    safe.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 1080);
+                    safe.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+                    foreach (var button in new[] { view.LiveButton, view.FlushButton, view.MeteorButton,
+                                 view.QueueButton, view.NewsButton, view.VibrationButton })
+                    {
+                        ((RectTransform)button.transform).GetWorldCorners(corners);
+                        foreach (var corner in corners)
+                        {
+                            var point = safe.InverseTransformPoint(corner);
+                            Assert.LessOrEqual(point.y, safe.rect.yMax - 144, button.name);
+                            Assert.GreaterOrEqual(point.y, safe.rect.yMin + 36, button.name);
+                            Assert.LessOrEqual(Mathf.Abs(point.x), 540, button.name);
+                        }
+                    }
+                }
+                Assert.AreEqual(Vector3.one, hud.localScale);
+                Assert.AreEqual(Vector2.zero, hud.anchoredPosition);
+            }
+            finally
+            {
+                safe.sizeDelta = original;
+            }
+            yield return null;
+            Click(view.LiveButton);
+            StringAssert.Contains("Merge", view.LiveButton.GetComponentInChildren<TMPro.TMP_Text>().text);
+        }
+
+        [UnityTest]
         public IEnumerator Expedition_Suspend_Settle_Upgrade_AndDailyChest()
         {
             yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
