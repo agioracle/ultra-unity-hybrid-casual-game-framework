@@ -1,0 +1,17 @@
+Orbit baseline Editor c7fd8ed405bb5dfe3b789e7aa0a7ca3edee5ac1f476ae2b738c00759efaf4f2f
+  Result (Host/EditMode): <test-run id="2" testcasecount="12" result="Passed" total="12" passed="12" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:31:40Z" end-time="2026-12-26 11:31:41Z" duration="0.7345123">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:31:50Z" end-time="2026-12-26 11:31:51Z" duration="0.1600902">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="47" result="Passed" total="47" passed="47" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:32:25Z" end-time="2026-12-26 11:32:52Z" duration="27.0539594">
+  Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:33:00Z" end-time="2026-12-26 11:33:00Z" duration="0.2967675">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:33:07Z" end-time="2026-12-26 11:33:07Z" duration="0.2883192">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 11:33:15Z" end-time="2026-12-26 11:33:16Z" duration="0.2560942">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===

@@ -2282,6 +2282,46 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator LocalGoBff_RetiredGuest_CannotResumeCommerce()
+        {
+            var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");
+            if (string.IsNullOrEmpty(port)) Assert.Ignore("Run Tools/Scripts/run_unity_tests.sh sample");
+            Assert.IsTrue(ushort.TryParse(port, out var number) && number > 0);
+            return UniTask.ToCoroutine(async () =>
+            {
+                var client = new BffSessionClient(new UnityHttpService(DevelopmentBff.EditorOrigin(number)));
+                var cloud = new HttpCloudSaveTransport(client);
+                var gateway = new HCGF.Monetization.Purchases.Gateways.HttpPurchaseVerificationGateway(client);
+                var run = System.Guid.NewGuid().ToString("N");
+                var guest = new PlatformScope("com.studio.savelab", "memory", PlayerId.Parse("guest_" + run));
+                var member = new PlatformScope("com.studio.savelab", "memory", PlayerId.Parse("member_" + run));
+                using var staleDevice = new HCGF.Runtime.Lifecycle.PlayerSessionService();
+                staleDevice.SignIn(guest, true);
+                var rewards = new HCGF.Monetization.Core.Fulfillment.HttpRemoteRewardFulfillmentPort(client, staleDevice);
+                const string store = "wechat_midas";
+                const string sku = "gems_500";
+                var order = await gateway.PrecreateOrderAsync(guest.StorageId, sku, store, "before", default);
+                Assert.IsTrue(order.Succeeded);
+                Assert.IsTrue((await cloud.MigrateGuestAsync(guest.StorageId, member.StorageId, run, default)).Succeeded);
+
+                // Old device still holds its original session. Never acknowledge or cancel a paid receipt here.
+                var reserve = await gateway.PrecreateOrderAsync(guest.StorageId, sku, store, "after", default);
+                Assert.AreEqual(HCGF.Kernel.Results.OperationStatus.Rejected, reserve.Status);
+                Assert.AreEqual(HCGF.Kernel.Results.ErrorCode.OwnerChanged, reserve.Reason);
+                var poll = await gateway.PollOrderStatusAsync(guest.StorageId, order.Value, sku, store, default);
+                Assert.IsTrue(poll.IsPendingRecovery && poll.Reason == HCGF.Kernel.Results.ErrorCode.OwnerChanged);
+                var receipt = await gateway.VerifyReceiptAsync(guest.StorageId, run, sku, "apple", "mock_" + run, default);
+                Assert.IsTrue(receipt.IsPendingRecovery && receipt.Reason == HCGF.Kernel.Results.ErrorCode.OwnerChanged);
+                var reward = await rewards.FulfillAuthoritativeAsync(
+                    new RewardSpec(new ItemAmount("bonus", 7, AssetAuthority.Authoritative)), "lab", OperationId.Compose("bonus", run));
+                Assert.IsTrue(reward.IsPendingRecovery && reward.Reason == HCGF.Kernel.Results.ErrorCode.OwnerChanged);
+                var moved = await gateway.PollOrderStatusAsync(member.StorageId, order.Value, sku, store, default);
+                Assert.IsTrue(moved.Succeeded && moved.Value.IsPendingServerPush);
+                Assert.IsTrue((await cloud.MigrateGuestAsync(guest.StorageId, member.StorageId, run, default)).Succeeded);
+            });
+        }
+
+        [UnityTest]
         public IEnumerator LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation()
         {
             var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");

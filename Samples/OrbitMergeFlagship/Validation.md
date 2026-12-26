@@ -4,6 +4,23 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 c7fd8ed4
+
+2026-12-26。交易与存档修复 `8e4342a`。[共同输入](ValidationEvidence/c7fd8ed4/Editor-inputs.json) · [迁移规则](../../Docs/modules/save-and-data.md#游客迁移的顺序与恢复) · [交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复) · [Go 契约](../../Server/hcgf-bff/api/openapi.yaml)
+
+### 迁移中及迁移后的交易
+
+[修复前](ValidationEvidence/c7fd8ed4/Before.txt)，旧游客预下单、验单、权威发奖均返回 200，迁移中的验单和验奖也能回写。迁移旧订单与数据库不可用都可能返回 404，导致客户端终止订单。只改网关后，购买服务仍可能把账号变更当作普通等待，返回恢复成功。
+
+| 入口与适用环境 | 验证步骤与通过条件 | 实测与边界 |
+| --- | --- | --- |
+| [Go HTTP 和 SQLite](../../Server/hcgf-bff/internal/httpapi/router_test.go)，TestGuestMigrationDuringVerification、TestGuestMigrationRetires | 两条连接在验证回调内完成迁移，再返回验单或验奖成功。另一组先预下单，再迁移，旧账号重试写入；原订单重复推送两次 | [Go race](ValidationEvidence/c7fd8ed4/Gates-summary.txt) 两次迟到写入均拒绝，钱包未写入。旧端三种写入及查单返回 409，未调用验证器，目标只到账 500 |
+| G，TestStorageErrorsNeverReportEmptyWalletOrState | 暂时让测试库订单表不可用，轮询原订单，恢复表后再查 | 先 503 storage_unavailable，后 200。活跃的无关账号仍不可读他人订单 |
+| [.NET + G](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)，RealGoBff_SubprocessHttpLoopback | 保留原玩家会话和待处理推送单，另一账号迁移后调用 RecoverPendingAsync，重新加载原玩家商业账本 | 返回 PendingRecovery、OwnerChanged，订单仍 StorePending，未确认。使用本机 HTTP 与内存桶 |
+| [独立样本 E + G](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，LocalGoBff_RetiredGuest_CannotResumeCommerce | 运行 run_unity_tests.sh sample。旧端尝试下新单、询单、验单、发奖，目标账号查询原单并重放迁移 | [PlayMode](ValidationEvidence/c7fd8ed4/PlayMode-cases.txt) 新预下单拒绝，后三项待恢复，错误均为 owner_changed。目标持有待支付订单。Save Lab → Cloud Move 的面板仅演示存档迁移 |
+
+[Unity 结果](ValidationEvidence/c7fd8ed4/Editor-summary.txt)主工程 12+2、样本 47 项、跨进程三阶段均通过。最终干净副本全量门禁 210 项 .NET、20 项 Go 通过。中间版本曾因 Roslyn 内部 MissingMethodException 中断，不计入最终结果。仅使用开发身份及测试订单。升级前确认旧客户端可识别 409 guest_already_migrated，避免把待恢复订单误取消。
+
 ## 基线 520d52e2
 
 2026-12-26，修复提交 `caf5299`。对照 [Editor 输入](ValidationEvidence/520d52e2/Editor-inputs.json)，与 0e4b1e3f 的差异仅为 MiniJsonReader、HTTP 奖励端口和重建的分析器。以下只计本轮复测。旧证据保留在对应基线。
@@ -1833,7 +1850,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 源码能力追踪
 
-[520d52e2 回执修复](#基线-520d52e2)补测权威奖励与本地提交顺序。[0e4b1e3f 补测](#基线-0e4b1e3f)覆盖 Studio、资源预检、默认门禁、双端首触、三连棋、Trail 和微信本地服务故障恢复。下表保留 10e32b5 / fd11fbb1 的逐项记录，未列入补测的路径不算本轮通过。
+[c7fd8ed4 迁移保护](#基线-c7fd8ed4)补测旧账号商业写入、待处理订单和迟到回调。[520d52e2 回执修复](#基线-520d52e2)补测权威奖励与本地提交顺序。[0e4b1e3f 补测](#基线-0e4b1e3f)覆盖 Studio、资源预检、默认门禁、双端首触、三连棋、Trail 和微信本地服务故障恢复。下表保留 10e32b5 / fd11fbb1 的逐项记录，未列入补测的路径不算本轮通过。
 
 [接口、派生类型和实现文件](SourceIndex.md)按源码反查，[注册项](#模块与提供者源码索引)按装配反查，[操作手册](README.md)按玩家路径反查。以下按机制分组。分组内只认已描述的断言，不把单条路径扩展成同组所有方法通过。可在证据中搜索列出的用例前缀。
 

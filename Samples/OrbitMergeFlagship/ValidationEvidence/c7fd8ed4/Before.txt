@@ -1,0 +1,12 @@
+    router_test.go:163: reward=false: late verification got <nil>
+    router_test.go:163: reward=true: late verification got <nil>
+--- FAIL: TestGuestMigrationDuringVerificationPreventsLateWrites (0.07s)
+    router_test.go:193: retired guest poll got 404
+    router_test.go:211: /v1/iap/verify-receipt: retired guest got 200, expected guest_already_migrated
+    router_test.go:211: /v1/iap/precreate: retired guest got 200, expected guest_already_migrated
+    router_test.go:211: /v1/monetization/rewards/fulfill: retired guest got 200, expected guest_already_migrated
+    router_test.go:215: retired guest reached 2 verifiers or received funds
+--- FAIL: TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush (0.03s)
+    router_test.go:917: iap_orders HTTP 404 {"error":"order_not_found"}
+--- FAIL: TestStorageErrorsNeverReportEmptyWalletOrState (0.13s)
+  [FAIL] RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration: Retired guest recovery must report owner change and keep the unacknowledged order

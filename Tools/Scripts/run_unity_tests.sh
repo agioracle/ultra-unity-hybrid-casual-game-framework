@@ -340,7 +340,7 @@ run_platform() {
         echo "  Confirmed $required_case"
       fi
     done
-    for required_case in LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation LocalGoBff_OrderLab_ReceiptBinding_AndLostAck LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play LocalGoBff_ArchiveRace_Conflict_Union_And_Replay; do
+    for required_case in LocalGoBff_RetiredGuest_CannotResumeCommerce LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation LocalGoBff_OrderLab_ReceiptBinding_AndLostAck LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play LocalGoBff_ArchiveRace_Conflict_Union_And_Replay; do
       if ! grep -Eq "<test-case .* name=\"$required_case\".*result=\"Passed\"" "$results"; then
         echo "[ERROR] Missing or unsuccessful Go BFF integration test $required_case" >&2
         tail -20 "$ISO_DIR/bff.log" >&2
