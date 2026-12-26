@@ -36,7 +36,9 @@ flowchart LR
 
 ### 配置覆盖与实验退出
 
-在 [Config Lab](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/ConfigPanel.cs) 中，组合根通过 [MeteorPolicy](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/MeteorPolicy.cs) 操作已有的 FiveLayerRemoteConfigService。棋盘里的 V1、V2、99、NaN 和 Empty 应用本地载荷。顶部 Fetch 和 BFF 503 走 [MeteorSource](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/MeteorPolicy.cs) 的回环 HTTP 请求。ApplyRemotePayload 会替换远程值集合，缺失的键退回低层。设有数值范围的键若收到空值、非数、无穷大、解析失败或越界值，则保留上一有效远程值。版本回退只保留上一次载荷。
+在 [Config Lab](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/ConfigPanel.cs) 中，组合根通过 [MeteorPolicy](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/MeteorPolicy.cs) 操作已有的 FiveLayerRemoteConfigService。棋盘里的 V1、V2、99、NaN 和 Empty 应用本地载荷。顶部 Fetch 和 BFF 503 走 [MeteorSource](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/MeteorPolicy.cs) 的回环 HTTP 请求。ApplyRemotePayload 会替换远程值集合，缺失的键退回低层。设有数值范围的键若收到空值、非数、无穷大、解析失败或越界值，则保留上一有效远程值。回滚只保留上一份不同的远程配置。
+
+成功拉取同一份配置时，FetchAsync 仍返回 true。服务先对键名、版本和数值做上述处理，再比较版本、完整远程键值与紧急开关。三者都相同时保留回滚点，不受字典迭代顺序影响。任一项发生变化都建立新的回滚点，包括同版本改值、仅更新开关和仅更换版本号。比如 v1 → v2 → v2 后调用 RollbackToPreviousVersion，第一次恢复 v1，第二次返回 false。冻结期间读取仍使用会话快照，解冻后再检查恢复值。
 
 接入外部数据时，在组合根为 `IRemoteConfigSource` 注册一个游戏侧实现。由配置模块解析数据源并传入 `FiveLayerRemoteConfigService`。业务通过 `IRemoteConfigService.FetchAsync(ct)` 拉取，数据源负责鉴权、账号校验、解析和校验业务字段。返回非空版本和完整参数字典。空字典主动清空远程层，null 字典或空版本视为失败。开关集合传 null 保留原值。
 

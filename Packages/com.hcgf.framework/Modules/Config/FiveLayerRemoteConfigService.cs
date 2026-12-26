@@ -177,14 +177,9 @@ namespace HCGF.Config
 
         public void ApplyRemotePayload(string version, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, bool> emergencySwitches = null)
         {
+            // Even a replay supersedes older in-flight fetches.
             ++_revision;
-            if (IsFetched)
-            {
-                _previousRemoteLayer = new Dictionary<string, string>(_remoteLayer, StringComparer.Ordinal);
-                _previousEmergencySwitches = new Dictionary<string, bool>(_emergencySwitches, StringComparer.Ordinal);
-                _previousVersion = ActiveVersion;
-            }
-            if (!string.IsNullOrWhiteSpace(version)) ActiveVersion = version.Trim();
+            var nextVersion = string.IsNullOrWhiteSpace(version) ? ActiveVersion : version.Trim();
 
             var nextRemote = new Dictionary<string, string>(StringComparer.Ordinal);
             if (values != null)
@@ -207,17 +202,38 @@ namespace HCGF.Config
                     if (IsValidKeyAndValue(k, kv.Value)) nextRemote[k] = kv.Value;
                 }
             }
-            _remoteLayer = nextRemote;
-
+            var nextSwitches = _emergencySwitches;
             if (emergencySwitches != null)
             {
-                var nextSwitches = new Dictionary<string, bool>(StringComparer.Ordinal);
+                nextSwitches = new Dictionary<string, bool>(StringComparer.Ordinal);
                 foreach (var kv in emergencySwitches)
                     if (!string.IsNullOrWhiteSpace(kv.Key))
                         nextSwitches[kv.Key.Trim()] = kv.Value;
-                _emergencySwitches = nextSwitches;
             }
+            if (IsFetched)
+            {
+                // Compare normalized payloads before consuming the single rollback slot.
+                if (nextVersion == ActiveVersion && SameEntries(_remoteLayer, nextRemote) &&
+                    SameEntries(_emergencySwitches, nextSwitches)) return;
+                _previousRemoteLayer = _remoteLayer;
+                // SetEmergencySwitch can mutate the active dictionary after a fetch.
+                _previousEmergencySwitches = new Dictionary<string, bool>(_emergencySwitches, StringComparer.Ordinal);
+                _previousVersion = ActiveVersion;
+            }
+            _remoteLayer = nextRemote;
+            _emergencySwitches = nextSwitches;
+            ActiveVersion = nextVersion;
             IsFetched = true;
+        }
+
+        private static bool SameEntries<T>(Dictionary<string, T> current, Dictionary<string, T> next)
+        {
+            if (ReferenceEquals(current, next)) return true;
+            if (current.Count != next.Count) return false;
+            foreach (var entry in current)
+                if (!next.TryGetValue(entry.Key, out var value) ||
+                    !EqualityComparer<T>.Default.Equals(entry.Value, value)) return false;
+            return true;
         }
 
         public bool RollbackToPreviousVersion()

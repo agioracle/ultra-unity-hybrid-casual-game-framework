@@ -40,6 +40,7 @@ namespace HCGF.Engine.Tests
             Run(nameof(Config_AtomicLoadAndCrossTableRefValidation), Config_AtomicLoadAndCrossTableRefValidation);
             Run(nameof(Localization_FallbackChainAndChangeEvent), Localization_FallbackChainAndChangeEvent);
             Run(nameof(RemoteConfig_InvalidValuesAndEligibilityChanges), RemoteConfig_InvalidValuesAndEligibilityChanges);
+            Run(nameof(RemoteConfig_ReplayKeepsLastDistinctSnapshot), RemoteConfig_ReplayKeepsLastDistinctSnapshot);
             Run("ConfigFetch_MissingSource", () => CheckConfigFetch("MissingSource"));
             Run("ConfigFetch_Cancel", () => CheckConfigFetch("Cancel"));
             Run("ConfigFetch_NewerWins", () => CheckConfigFetch("NewerWins"));
@@ -195,6 +196,33 @@ namespace HCGF.Engine.Tests
             Assert(loc.Format("hello", "Hero") == "你好 Hero", "Expected zh-CN format");
             Assert(loc.Get("only_en") == "Fallback", "Expected fallback to en");
             Assert(loc.Get("missing_key") == "missing_key", "Expected raw key fallback");
+        }
+
+        private static void RemoteConfig_ReplayKeepsLastDistinctSnapshot()
+        {
+            var service = new FiveLayerRemoteConfigService();
+            service.SetNumericRange("drop", 2, 6);
+            var first = new Dictionary<string, string> { ["drop"] = "3" };
+            var next = new Dictionary<string, string> { ["drop"] = "5", ["label"] = "fast" };
+            var stopped = new Dictionary<string, bool> { ["stop"] = true };
+            service.ApplyRemotePayload("v1", first);
+            service.ApplyRemotePayload("v1", first);
+            Assert(!service.CanRollback, "Replaying the first version created a phantom rollback");
+            service.ApplyRemotePayload("v2", next, stopped);
+            service.ApplyRemotePayload(" v2 ", new Dictionary<string, string> { ["label"] = "fast", [" drop "] = "5" });
+            service.ApplyRemotePayload("v2", new Dictionary<string, string> { ["drop"] = "99", ["label"] = "fast" }, stopped);
+            Assert(service.RollbackToPreviousVersion() && service.ActiveVersion == "v1" &&
+                service.GetInt("drop") == 3 && !service.IsEmergencyStopped("stop") && !service.CanRollback,
+                "A repeated effective payload displaced the last distinct version");
+            service.ApplyRemotePayload("v1", next);
+            Assert(service.GetInt("drop") == 5 && service.RollbackToPreviousVersion() && service.GetInt("drop") == 3,
+                "Changed values under the same version must remain reversible");
+            service.ApplyRemotePayload("v1", first, stopped);
+            Assert(service.IsEmergencyStopped("stop") && service.RollbackToPreviousVersion() && !service.IsEmergencyStopped("stop"),
+                "Switch-only updates must remain reversible");
+            service.ApplyRemotePayload("v2", first);
+            Assert(service.ActiveVersion == "v2" && service.RollbackToPreviousVersion() && service.ActiveVersion == "v1",
+                "A version-only change is a new release");
         }
 
         private static void RemoteConfig_InvalidValuesAndEligibilityChanges()
