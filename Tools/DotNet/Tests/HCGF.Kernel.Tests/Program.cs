@@ -193,7 +193,9 @@ namespace HCGF.Kernel.Tests
             Assert(escaped == "a\\\"b\\\\c\\n\\t", "EscapeString failed: " + escaped);
 
             // Malformed inputs fail gracefully without throwing or hanging
-            foreach (var bad in new[] { "", "not json", "{bad", "{\"a\": [1, 2", new string('{', 60) })
+            foreach (var bad in new[] { "", "not json", "{bad", "{\"a\": [1, 2", new string('{', 60),
+                "{\"a\":\"ok\"}{}", "{\"a\":1,\"a\":2}", "{\"a\":{\"id\":1,\"\\u0069d\":2}}",
+                "{\"a\":\"\\q\"}", "{\"a\":\"raw\ntext\"}", "{\"a\":01}", "{\"a\":1.}", "{\"a\":1e+}" })
             {
                 var obj = MiniJsonReader.ParseObject(bad);
                 Assert(obj != null && obj.GetString("a") == null, "Malformed input should return empty MiniJsonObject");
