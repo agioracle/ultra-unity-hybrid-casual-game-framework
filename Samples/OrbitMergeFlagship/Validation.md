@@ -10,7 +10,7 @@
 - [Unity 2022.3.62f3](ValidationEvidence/3edecd5e/Editor-summary.txt) 隔离主工程 11/11、2/2，独立样本 43/43。[XML 用例名与结果](ValidationEvidence/3edecd5e/PlayMode-cases.txt) 包含事件、远征、账号切换、云端冲突、回执绑定及场景释放。G 跨进程三轮各 1/1，单笔发放 7 宝石，操作数保持 1。使用开发凭据和本地 SQLite。
 - [微信导出](ValidationEvidence/3edecd5e/WeChat-summary.txt) 18/18。新增用例在旧脚本上 17/18，首次空帧读回失败。修复只在[微信存储桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre)区分空帧与缺键，保留原有逐字节读回要求，静默丢写仍失败。见[存储约定](../../Docs/modules/save-and-data.md#小游戏同步存储)。
 
-已在隔离源码根执行 orbit-baseline.cjs compare。[Editor](ValidationEvidence/3edecd5e/Editor.json)、[W](ValidationEvidence/3edecd5e/WeChat.json)、[T](ValidationEvidence/3edecd5e/Douyin.json) 的源码指纹和 UPM 锁一致，两端均用开发 HTTPS 回环配置、模拟商业化，分别核对测试 AppID。沿用同版本的隔离 Unity 编辑器，只挂载 WebGL 模块。主目录扣除分包后 W 1247930 字节、T 854672 字节。均已核对分包与各自播放器输出。未测真机包体和进程峰值。本轮 G 仅覆盖 Editor 联调，小游戏未连接 G，T 域名限制未解除。
+已在隔离源码根执行 orbit-baseline.cjs compare。[Editor](ValidationEvidence/3edecd5e/Editor.json)、[W](ValidationEvidence/3edecd5e/WeChat.json)、[T](ValidationEvidence/3edecd5e/Douyin.json) 的源码指纹和 UPM 锁一致，两端均用开发 HTTPS 回环配置、模拟商业化，分别核对测试 AppID。沿用同版本的隔离 Unity 编辑器，只挂载 WebGL 模块。主目录扣除分包后 W 1247930 字节、T 854672 字节。均已核对分包与各自播放器输出。未测真机包体和进程峰值。本轮 G 已覆盖 Editor 和微信，T 域名限制未解除。
 
 ### 微信宿主队列修复回归
 
@@ -23,6 +23,22 @@
 ### 抖音宿主队列对照
 
 在抖音开发者工具重新 Compile。日志中的代码包 a6602d35bdf1240b、数据包 aaa21a2dbdaf1460 与导出目录一致，分别 64349223 和 7917382 字节。首次点击 Samples 生效。重复上述三步，480 B 脱敏队列在 Slide 往返后仍在，授权关闭时 A/B 均为 0。授权后连续发送两次，A/B 各 8，1 批，Stored 0 B、Write errors 0，撤权后仍为 0。再写 60 B，重建管线后先撤权，再授权重建发送，A/B、批次、字节和写入错误均为 0。退出后主游戏 Consent False。两端均未更改开发工具的域名和证书校验选项。
+
+### 微信与本地 Go BFF 的棋盘冲突及恢复
+
+2026-12-26，沿用上述 W 运行包，开发者工具已有本地调试设置，未校验合法域名和 HTTPS 证书。G 使用同一隔离源码、全新 SQLite、开发鉴权和回环 HTTPS。独立客户端为本机 Node，显式信任本次临时证书。未验证平台账号、正式域名或真机。入口为 Samples → Online → Cloud。参见[棋盘编解码与恢复](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs)、[版本冲突保护](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs)及[服务端路由](../../Server/hcgf-bff/internal/httpapi/router.go)。
+
+| 操作 | 预期 | W 界面与 G 记录 |
+| --- | --- | --- |
+| 空库 Restore Board，返回 Merge 点 Cloud Sync CAS | 无存档时不覆盖本地，首次上传生成 v1 | No cloud board → Cloud synced v1。HotProgress v1，Base64 长 104，解码 76 字节，105 分、3 次合并 |
+| 仅将临时库主账号的唯一会话调早 25 小时。另一开发会话 GET /v1/save 保存原档，再按 v1 PUT 初始棋盘。W 连点同步两次 | 续期后仍应拒绝过期版本 | 第二客户端读写均 200。W 显示 409 和 cloud_version_conflict，库中主账号有两条会话，仍为 v2、0 分。未单独捕获首次请求的 401 |
+| Restore Board → 返回 Merge → 同步 | 不覆盖已有进度，也不因读过远端而放开上传 | Local board differs. Kept both. → restore_required。本地 105 分，远端仍为 v2 |
+| 第二客户端按 v2 PUT 最初保存的原档，W 再次恢复和同步 | 相同棋盘解除冲突，版本只增加一次 | PUT 200，Board matches v3 → Cloud synced v4。SQLite v4，长 104。此次由独立客户端协调两份进度，未验证游戏内手动选档 |
+| [Cloud Move](Assets/Game/Bootstrap/SaveLab.cs) | 重放只迁移一次，旧游客不能写回 | BFF guest v0, member v1, replay OK, stale blocked。guest_migrations 和 migrated_guests 各一行，会员 v1 长 8，游客无档，主棋盘仍为 v4 |
+| [Sessions](Assets/Game/Bootstrap/SessionLab.cs) 中 A 点 Hold、Wait，切 B 后 Finish、Deliver，B 再做 Hold、Finish、Wait、Deliver | 旧回调失效，新操作入账 | 本地模拟账号。B Epoch 2，Stale callback blocked，Saved 0 Points 0 → Saved 2 Points 11 |
+| 模拟空设备，Reload This Project → Restore Board → Back to Merge → 再次重载 | 仅恢复棋盘并持久化，不继承本地资产或授权 | 初始 0 分，Restored board v4. Score 105.。重载后首行 T1、T1、T3、T2，105 分，金币及付费宝石均 0，NoAds 与 Consent 均 False。库内仍为 v4 |
+
+空设备仅在 IDE 临时副本给 HcgfWeChatStorage 键加独立前缀，未动 WASM、分包或原始导出。切换后首次点击 Samples 中心和偏移位置均无响应，Home → 1001 后执行恢复。测试结束已逐字节还原运行脚本、重载、停止 G 并删除临时私钥。原空间重载后仍有 980 金币、200 付费宝石、NoAds True、Consent False。上述过程不计入首次触摸通过。
 
 ## 基线 fa0df684
 
