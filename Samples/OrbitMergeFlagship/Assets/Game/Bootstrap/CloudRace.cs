@@ -3,6 +3,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.CloudSave;
 using HCGF.Contracts.Save;
+using HCGF.Kernel.Results;
 using HCGF.Runtime.Lifecycle;
 
 namespace Game.Bootstrap
@@ -15,16 +16,16 @@ namespace Game.Bootstrap
         private const byte RedGold = 3, GoldBlue = 6;
         private readonly PlayerSessionService _owner;
         private readonly ICloudSaveService _a, _b;
-        private readonly string _source;
+        private readonly bool _usesBff;
         private int _step;
         private bool _busy;
 
-        public CloudRace(PlayerSessionService owner, ICloudSaveService a, ICloudSaveService b, string source)
+        public CloudRace(PlayerSessionService owner, ICloudSaveService a, ICloudSaveService b, bool usesBff)
         {
             _owner = owner;
             _a = a;
             _b = b;
-            _source = source;
+            _usesBff = usesBff;
         }
 
         private static string Pack(byte badges) => Convert.ToBase64String(new[] { badges });
@@ -35,7 +36,7 @@ namespace Game.Bootstrap
             _busy = true;
             try
             {
-                return _source + " " + await RunAsync(ct);
+                return (_usesBff ? "BFF " : "Sim ") + await RunAsync(ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return "Race cancelled"; }
             finally { _busy = false; }
@@ -87,6 +88,7 @@ namespace Game.Bootstrap
                 _step++;
                 return "v2 Red+Gold+Blue. Race: verify.";
             }
+            if (_step == 4) return await CheckAuthorityAsync(ct);
             var final = await _a.PullBucketAsync(Archive, ct);
             if (!final.Succeeded || final.Value.Version != 2 || final.Value.PayloadBase64 != Pack(RedGold | GoldBlue))
                 return "Archive verification failed";
@@ -104,9 +106,44 @@ namespace Game.Bootstrap
                 if (!coldVersion.Succeeded || !hotVersion.Succeeded ||
                     coldVersion.Value != final.Value.Version || hotVersion.Value != hot.Value.Version)
                     return "Offline version mismatch";
+                _step++;
                 return $"Verified v2. 3 badges. Hot v0. Offline {coldVersion.Value}/{hotVersion.Value}";
             }
             finally { _a.Mode = mode; }
+        }
+
+        private async UniTask<string> CheckAuthorityAsync(CancellationToken ct)
+        {
+            static bool Blocked(OperationResult<long> result) =>
+                result.Status == OperationStatus.Rejected && result.Reason == ErrorCode.PolicySuppressed;
+
+            var mode = _a.Mode;
+            try
+            {
+                _a.Mode = DataAuthorityMode.ModeC_HybridAuthoritative;
+                var ledger = await _a.PushBucketWithCasAsync(SaveBucket.CommercialLedger, Pack(0), ct: ct);
+                if (!Blocked(ledger)) return "Check ledger policy";
+                _a.Mode = DataAuthorityMode.ModeD_ServerAuthoritative;
+                var missing = await _a.PushWithCasAsync(Pack(0), ct: ct);
+                if (!Blocked(missing)) return "Check missing proof policy";
+                if (_usesBff)
+                {
+                    // Only the isolated scratch scope talks to the local development server.
+                    var invalid = await _a.PushBucketWithCasAsync(SaveBucket.HotProgress, Pack(0),
+                        serverAuthorityToken: "invalid-lab-proof", ct: ct);
+                    if (!Blocked(invalid)) return invalid.Succeeded ? "Unsafe: proof accepted" : "Proof check: " + invalid.Reason;
+                }
+            }
+            finally { _a.Mode = mode; }
+
+            var hot = await _b.PullAsync(ct);
+            var cold = await _b.PullBucketAsync(Archive, ct);
+            if (!hot.Succeeded || !cold.Succeeded) return "Proof read failed. Retry.";
+            if (hot.Value.Version != 0 || !string.IsNullOrEmpty(hot.Value.PayloadBase64) ||
+                cold.Value.Version != 2 || cold.Value.PayloadBase64 != Pack(RedGold | GoldBlue))
+                return "Unexpected save after policy check";
+            _step = 3;
+            return _usesBff ? "C/D blocked. Proof rejected. Hot 0 Cold 2" : "C/D blocked locally. Hot 0 Cold 2";
         }
 
         public void Dispose() => _owner.Dispose();

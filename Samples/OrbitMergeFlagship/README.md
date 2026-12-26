@@ -698,7 +698,9 @@ Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcg
 | 1 | A、B 从同一空的 ColdArchive 开始。A 写入红色和金色徽章，显示 A v1 Red+Gold |
 | 2 | B 尝试用旧版本写入金色和蓝色徽章，发生冲突。立即用 KeepRemote 重试仍被拦截，显示 Retry blocked |
 | 3 | B 拉取 v1，校验并合并为三枚徽章，按 v1 提交得到 v2。金色只计一次 |
-| 4 及以后 | A 重新读取两桶，显示 Verified v2. 3 badges. Hot v0. Offline 2/0。A 暂时切到纯离线，分别尝试写入 ColdArchive 和 HotProgress，读到缓存版本 2 和 0。恢复联网模式后再点一次，服务器仍应只有归档 v2，主进度为空 |
+| 4 | A 重新读取两桶，显示 Verified v2. 3 badges. Hot v0. Offline 2/0。A 暂时切到纯离线，分别尝试写入 ColdArchive 和 HotProgress，读到缓存版本 2 和 0 |
+| 5 | A 切到 Mode C，客户端拒绝写商业账本。再切到 Mode D，客户端拒绝缺少凭证的写入。接本地 BFF 时额外发送无效测试凭证，须返回 403。恢复原模式，B 复读仍为 Hot 0 Cold 2。Sim 只测本地拒绝，显示 blocked locally |
+| 6 及以后 | 重复第 4、5 步，检验两次切换后原模式仍能读取。若显示 Unsafe: proof accepted，停止使用该测试账号，检查 Go 版本及代理是否转发 X-Server-Authority-Token，修复后重启场景再测 |
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 创建两份独立的同步服务和一个临时账号。[CloudRace](Assets/Game/Bootstrap/CloudRace.cs) 用一个字节的三个位表示永久徽章。红金为 3，金蓝为 6，按位或得到 7。只适用于不会被撤回的解锁项。新场景会创建新的演示身份。该示例不发放真实货币或付费权益。详见[存档契约](../../Docs/modules/save-and-data.md)。
 

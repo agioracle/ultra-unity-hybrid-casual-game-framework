@@ -425,7 +425,7 @@ namespace Game.Bootstrap
                         new HCGF.Online.CloudSave.HttpCloudSaveTransport(client);
                     race = new CloudRace(owner, new HCGF.Online.CloudSave.CloudSaveSyncService(channel, owner),
                         new HCGF.Online.CloudSave.CloudSaveSyncService(channel, owner),
-                        channel is HCGF.Online.CloudSave.HttpCloudSaveTransport ? "BFF" : "Sim");
+                        channel is HCGF.Online.CloudSave.HttpCloudSaveTransport);
                 }
                 Func<string> checkHost = null;
                 if (ctx.IsDevelopmentBuild)
