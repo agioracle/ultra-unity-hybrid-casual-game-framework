@@ -39,6 +39,19 @@
 
 微信控制台出现 GL_INVALID_ENUM、worker reportRealtimeAction 不支持等提示。可完成上述交互，未证明控制台无错或历史首触问题已消除。
 
+### 双端音频与场景回归
+
+运行包在操作前后均与 64e36d5f 的运行报告相符。W 100%，T 67%，结束将 W 恢复至 75%。低内存由样本按钮触发，未模拟系统杀进程。
+
+| 操作和通过条件 | 微信开发者工具 | 抖音开发者工具 |
+| --- | --- | --- |
+| Live Ops → [Sound Lab](Assets/Game/Features/OrbitMerge/SoundPanel.cs)，Warm、Hold 两次、Low Mem。重复持有不增加租约 | Cache 1、Refs 1 | Cache 1、Refs 1。首次播放前出现两条音频未加载即查询长度的提示 |
+| Loop、Pop、Status、Pop。系统录音确认能听到循环音和短音。Stop、Free、Low Mem 应全部释放 | 游戏内两个音量均为 50%，能听到两类声音。Cache/Refs 2/3 → 0/0 | 第一次播放后测试工具未能执行完整停止操作。再次播放并录音，音量均为 100%，两类声音可辨，2/2 → 0/0。仍需在目标设备复查预热和首次解码 |
+| Live Ops → [Trail](Assets/Game/Bootstrap/TrailStage.cs)，Abort、Load，格子从 0 编号。1、2、3、7、11 不得提前出关 | Save EXIT for last，5/14、Pool 4/0、Refs 1 | 相同结果，控制台显示 Additive |
+| 6、10、9、8、12、13、14、15、11、11。终局只结算一次，再 Unload | 14/14、Pool 13/0、Refs 1，卸载后场景、池、引用均为 0 | 同样归零，振动回调成功，未验真机振感 |
+| [Slide](Assets/Game/Features/OrbitMerge/SlideView.cs) 按九格位置从 1 编号。4747、Undo、4589 后应耗尽。Retry，按 4589、63214589、78963214589 通关，关间点 Next | Out of moves 后重试，最终 All three solved | 相同结果，控制台显示 Single |
+| Merge → Live Ops，核对 Trail 结算及单场景返回 | 任务 57→58，XP 3700→3750，活动 74→75，金币仍为 1100 | 任务 56→57，XP 3000→3050，活动 60→61，金币仍为 580 |
+
 ### 生产验收待办
 
 - **首触与生命周期**。微信旧版本出现丢触。保留两端原始包，分别在单工具和双工具运行下完整重载，Loaded 后首点 Live Ops。记录触摸事件、面板变化及前后台。要求每次首点即进入，短拖和 Home 恢复均计失败。再以独立鼠标和真机复验。
@@ -1659,9 +1672,9 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.ads.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IAdMediationProvider | T 缺真实广告位 | [开发包接入](README.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
 | [`hcgf.ads.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IAdMediationProvider | W 缺真实广告位 | [开发包接入](README.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
 | [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | E EventLab 隐私、重试与回放，仅本地观察 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [模拟](#events-埋点、归因与追踪) |
-| [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | E 预制体并发、取消、保留和释放 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [历史](#trail-预制体与资源回归) |
+| [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | E 预制体并发、取消和释放。W/T 重复持有、低内存和卸载 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [历史](#trail-预制体与资源回归) |
 | [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | 默认未选用 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [E历史](#yooasset-版-trail) |
-| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | E 音频中断配对、循环播放和静音，未验设备输出 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [历史](#sound-lab-解码回归) |
+| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | E 中断配对、循环播放和静音。W/T [系统录音与回收](#双端音频与场景回归)，T 仍有长度提示 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [历史](#sound-lab-解码回归) |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | E ConfigLab 冻结、回滚，E+G 故障重试 | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) |
 | [`hcgf.debug`](../../Packages/com.hcgf.framework/Modules/Debug/DebugCommandRegistry.cs) | 模块 | E 模块与命令，E+G 校时 | [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab。非开发装配见 PlatformStudio.Tests，实际发布包待验 | [历史](#debug-lab-模块就绪与授权) |
 | [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | E Vault 双账本、Expedition 成长和恢复 | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [历史](#vault-双账本与离线恢复) |
@@ -1690,11 +1703,11 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.platform.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPlatformService | W WeChatMiniGame，完整重载、普通编译首点成功，历史间歇失败待排 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | W 启动日志 WeChatMiniGame。首触时序问题见验证记录 | [W首触失败](#https-1-本机联调与首触) |
 | [`hcgf.recorder.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IGameRecorderService | T 待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Record、Stop、Discard、Status。见上表，分享未验 | [T部分](#device-与-number-rush) |
 | [`hcgf.recorder.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IGameRecorderService | E Device 录屏不可用 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Status，检查 Rec N/A 和录屏按钮禁用 | [默认](#device-与-number-rush) |
-| [`hcgf.runtime.core`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | 模块 | E 13 注册、0 停用，场景重入、会话切换 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 组合根启动、Debug Lab → Modules、Forge Duel 连招、Beacon 暂停与 Save Lab 故障演练见上表。真实平台存储异常待验 | [历史](#boot-编译选择与启动时间) |
+| [`hcgf.runtime.core`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | 模块 | E 13 注册、0 停用，会话切换。E/W/T 场景重入 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 组合根启动、Debug Lab → Modules、Forge Duel 连招、Beacon 暂停与 Save Lab 故障演练见上表。真实平台存储异常待验 | [历史](#boot-编译选择与启动时间) |
 | [`hcgf.save.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISaveBucketStore | T 三连棋重载后任务 56、经验 3000、活动 60 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | T 重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [T 宿主](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
 | [`hcgf.save.file`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISaveBucketStore | E 旗舰场景重载、磁盘持久化 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | E 临时目录重载，验证钱包、授权和权益 | [E历史](#save-lab-存档故障回归) |
 | [`hcgf.save.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | ISaveBucketStore | W 普通编译后任务 57、经验 3700、活动 74 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | W 切换机型重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [W 宿主与注入故障](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
-| [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | E Trail 附加加载与 Slide 往返 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [历史](#trail-附加场景回归) |
+| [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | E/W/T Trail 附加加载、卸载与 Slide 单场景往返 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [历史](#trail-附加场景回归) |
 | [`hcgf.scenes.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | ISceneService | 默认未选用 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。本地和本机 HTTP 分包的附加场景取消、重试、别名去重、卸载见上表，Single 切换见文首 Slide | [E历史](#yooasset-版-trail) |
 | [`hcgf.sidebar.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISidebarService | T 待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Sidebar。真实侧边栏回流、跳转和重复奖励保护待验 | [T部分](#device-与-number-rush) |
 | [`hcgf.sidebar.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | ISidebarService | E 降级提示与拒绝导航 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Sidebar，显示 Sidebar unavailable | [默认](#device-与-number-rush) |
