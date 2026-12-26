@@ -377,6 +377,16 @@ dbdir=$(mktemp -d)
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在容器建立时解析内存服务，确保首个告警前已订阅。Trail 的 Trim Pool 只裁剪本关空闲标记，Sound Lab 的 Trim 只调用资源卸载。Low Mem 还会通知音频和场景对象池。上述数值描述托管缓存、实例和租约数量，无法据此推算进程内存峰值。
 
+#### 从宿主触发内存告警
+
+抖音开发者工具中，打开模拟器上方的四格菜单 → Memory Warning。保持游戏在前台，分别点击 LOW 和 CRITICAL。此处不要同时按样本内的 Low Mem，以便判断平台回调是否到达。
+
+1. Samples → Systems → Audio，点 Drop、Warm、Hold，再发 LOW。关闭菜单，按 Status 刷新，预期 Cache 1、Refs 1。再 Warm，发 CRITICAL，检查持有的 Pop 仍保留。Free 后再次发 CRITICAL，按 Status 应为 0/0。
+2. 点 Loop、Pop，等短音结束后发 CRITICAL。按 Status 应为 1/1，循环音仍在播放。Drop 后应为 0/0。
+3. Samples → Systems → Trail，Load 后走到格 1，发 CRITICAL。告警本身可能不刷新 HUD，继续走到格 2 应显示 Pool 2/0、Refs 1。按[验收记录](Validation.md#抖音宿主内存告警)走完整局并检查卸载。
+
+[抖音桥](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) 将两档通知都交给 [MemoryPressureService](../../Packages/com.hcgf.framework/Runtime/Lifecycle/MemoryPressureService.cs) 按级别 1 处理，当前没有分档裁剪策略。工具派发验证的是回调链路，真机系统压力与内存峰值另测。
+
 ### Sound Lab 资源租约与音频
 
 从 **Samples → Systems → Audio** 进入，或选择 Live Ops，点击原 Cloud Sync CAS 位置的 Sound Lab。首次测试前按 Drop 清空音频，使用较低的设备音量。只有点 Loop 或 Pop 才请求播放。Back to Merge 保留音乐，可回到面板按 Stop 或 Drop 停止。

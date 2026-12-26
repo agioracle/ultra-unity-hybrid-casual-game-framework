@@ -1,0 +1,44 @@
+2026-12-26  Douyin developer tools 4.27.0.1  iPhone 15 Pro 67%
+Client eeb14372. Post-run orbit-runtime report matched Douyin-runtime.json.
+Observed excerpts, not a full trace. Repeated console lines omitted.
+INFO/TTAppManagerImpl: OnMemoryWarning Registered
+[AppLifeCycle] onMemoryWarning
+INFO/TTAppManagerImpl: OnMemoryWarningEvent: {"level":10}
+[AppLifeCycle] onMemoryWarning
+INFO/TTAppManagerImpl: OnMemoryWarningEvent: {"level":15}
+
+Sound Lab / Cache,Refs (status refreshed manually)
+Warm Hold Status             2,1
+LOW Status                   1,1   Holding a manual Pop lease
+Warm Status                  2,1
+CRITICAL Status              1,1   Holding a manual Pop lease
+Free Status                  1,0
+CRITICAL Status              0,0   No manual lease
+Warm Status                  2,0
+Drop                         0,0
+Loop Pop Status              2,2
+CRITICAL Status              1,1
+Drop Status                  0,0
+
+Computer output only. PCM signed 16-bit stereo at 24000 Hz.
+Peak absolute amplitude across both channels in each complete 500 ms window.
+Silent control             0 0
+Loop / Pop / CRITICAL / Drop
+4839 10085 7627 7579 8289 8888 7380 8368 9339 8014
+8878 8350 8571 8124 8212 9675 10684 8720 6870 7622
+4954 0 0 0 0
+No change to system volume. No sustained onHide interval, no background mute verdict.
+
+Trail / Tiles,Pool(active/idle),Refs
+Load                         1/14  0/4   1
+Move 1                       2/14  1/3   1
+CRITICAL, then move 2        3/14  2/0   1
+Unload                       Scenes 0, Pool 0/0, Refs 0
+Load, move 1 2 3 7 6 10      7/14  6/0   1
+CRITICAL, 9 8 12 13 14 15 11
+                            14/14 13/0   1   Win, Quest +1, XP +50, Event +1
+Restart                      1/14  0/6   1
+CRITICAL, then move 1        2/14  1/0   1
+Unload                       Scenes 0, Pool 0/0, Refs 0
+Load                         1/14  0/4   1
+Unload                       Scenes 0, Pool 0/0, Refs 0
