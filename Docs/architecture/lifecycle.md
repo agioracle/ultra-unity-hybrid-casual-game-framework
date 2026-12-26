@@ -120,6 +120,10 @@ Stage 0 成功后启用非商业模块，CommercialReadyReached 为真后才启�
 
 退出或重开先解除当前回合引用，再释放旧队列。异步返回时检查回合身份和外部取消令牌，避免旧回合向新界面提交结果。
 
+### 有效期不同的输入
+
+[CommandBuffer](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs) 用单调时间判断过期。有效期可以不同，入队和取出前按原顺序压紧全部有效输入，避免过期项占满队列而挤掉仍有效的队首。到达截止时间即失效。显式清空不触发命令，观察者收到过期通知时队列已整理。切场景、换角色或更改操作配置时由持有者清空旧输入。参见[样本三步操作](../../Samples/OrbitMergeFlagship/README.md#debug-lab-平台覆盖与输入缓冲)。
+
 ## 附加场景的取消与回收
 
 [LocalSceneService](../../Packages/com.hcgf.framework/Runtime/Assets/LocalSceneService.cs) 对加载和卸载串行处理。使用 Build Settings 中的完整路径，卸载传入与加载相同的字符串。加载前取消不启动 Unity 操作。已经开始的附加加载收到取消时，等待 Unity 加载结束，再卸载附加场景，最后返回取消。等待期间仍拒绝并发切换。进度回调抛错同样需要清理附加场景。取消不能阻止场景组件短暂进入 Awake 或 OnEnable，业务发奖等操作应在调用方确认加载成功、会话仍有效后执行。

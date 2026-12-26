@@ -7,6 +7,8 @@ using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Time;
 using HCGF.Debug;
+using HCGF.Runtime.Commands;
+using HCGF.Runtime.Settings;
 using HCGF.Kernel.Time;
 using Game.Features.OrbitMerge;
 
@@ -28,6 +30,101 @@ namespace Game.Bootstrap
         internal void Config() => ConfigMs = Elapsed;
         internal void Hud() => HudMs = Elapsed;
         internal void Commercial() => CommercialMs = Elapsed;
+    }
+
+    // A private simulation: changing the preview mask never changes the installed providers.
+    internal sealed class InputWindowLab
+    {
+        internal sealed class Window
+        {
+            public int Milliseconds { get; }
+            public Window(int milliseconds) => Milliseconds = milliseconds;
+        }
+
+        private sealed class Move : ICommand
+        {
+            private readonly InputWindowLab _lab;
+            private readonly string _name;
+            public Move(InputWindowLab lab, string name) { _lab = lab; _name = name; }
+            public void Execute() => _lab._last = _name;
+        }
+
+        private readonly RuntimeSettingsRegistry _registry;
+        private readonly HcgfPlatforms _active;
+        private readonly ManualClock _clock = new ManualClock();
+        private readonly CommandBuffer _buffer;
+        private int _profile, _step;
+        private string _last;
+        private int _ttl;
+
+        public InputWindowLab(RuntimeSettingsRegistry registry, HcgfPlatforms active)
+        {
+            _registry = registry;
+            _active = active;
+            _buffer = new CommandBuffer(_clock, 2);
+            Reset();
+        }
+
+        public void Reset()
+        {
+            _profile = 0;
+            Select(_active);
+        }
+
+        private void Select(HcgfPlatforms mask)
+        {
+            _buffer.Clear();
+            _step = 0;
+            _last = "-";
+            _ttl = _registry.TryGet<Window>(mask, out var window) ? window.Milliseconds :
+                throw new InvalidOperationException("Missing input window profile");
+        }
+
+        public string NextProfile()
+        {
+            _profile = (_profile + 1) % 5;
+            var mask = _profile switch
+            {
+                1 => HcgfPlatforms.Android,
+                2 => HcgfPlatforms.WeChatMiniGame,
+                3 => HcgfPlatforms.DouyinMiniGame,
+                4 => HcgfPlatforms.DouyinMiniGame | HcgfPlatforms.DevelopmentBuild,
+                _ => _active
+            };
+            Select(mask);
+            string label = _profile switch
+            {
+                1 => "Android base", 2 => "WeChat", 3 => "Douyin", 4 => "Douyin Dev", _ => "Installed"
+            };
+            return $"{label}   {_ttl} ms   Buffer cleared";
+        }
+
+        public string Stats => $"Window {_ttl} ms   Pending {_buffer.Count}   Last {_last}";
+
+        public string Step()
+        {
+            switch (_step)
+            {
+                case 0:
+                    _last = "-";
+                    _buffer.Buffer(new Move(this, "A"), _ttl);
+                    _buffer.Buffer(new Move(this, "B"), 50);
+                    _step = 1;
+                    return "A then B queued. B lasts 50 ms.";
+                case 1:
+                    _clock.AdvanceMilliseconds(50);
+                    _buffer.Buffer(new Move(this, "C"), _ttl);
+                    _buffer.TryConsumeAndExecute();
+                    _step = 2;
+                    return "+50 ms. B expired. Check Last A.";
+                default:
+                    _clock.AdvanceMilliseconds(_ttl);
+                    _buffer.Buffer(new Move(this, "D"), _ttl);
+                    _buffer.TryConsumeAndExecute();
+                    _step = 0;
+                    return $"+{_ttl} ms. C expired. Check Last D.";
+            }
+        }
     }
 
     // The clock and fault source belong only to this panel. Never attach them to the live bridge.
@@ -52,10 +149,12 @@ namespace Game.Bootstrap
         private int _providerPage;
         private string _diagnosticStats;
         private long _lastDay;
+        private readonly InputWindowLab _input;
 
         public DebugLab(DebugCommandRegistry commands, RuntimeSimulationFaultSource faults,
             Func<ManualClock, ISimulationFaultSource, ITrustedClock> factory,
-            IBffHttpClient bff = null, ITrustedClock gameClock = null, IModuleReadinessRegistry modules = null, BootTimings boot = null)
+            IBffHttpClient bff = null, ITrustedClock gameClock = null, IModuleReadinessRegistry modules = null, BootTimings boot = null,
+            InputWindowLab input = null)
         {
             _commands = commands;
             _faults = faults;
@@ -64,6 +163,7 @@ namespace Game.Bootstrap
             _gameClock = gameClock;
             _modules = modules;
             _boot = boot;
+            _input = input;
         }
 
         private long Seconds => (_clock.UtcNowMilliseconds - Epoch) / 1000;
@@ -75,6 +175,7 @@ namespace Game.Bootstrap
         {
             Dispose();
             _points = _claims = 0;
+            _input?.Reset();
             _page = _providerPage = 0;
             _diagnosticStats = null;
             if (_commands == null) return Unavailable;
@@ -120,6 +221,12 @@ namespace Game.Bootstrap
                     _lastDay = day;
                     _claims++;
                     return "Lab claim accepted";
+                case 17:
+                case 18:
+                    if (_input == null) return Unavailable;
+                    var message = index == 17 ? _input.NextProfile() : _input.Step();
+                    _diagnosticStats = _input.Stats;
+                    return message;
                 case 12: return $"Wall {(_wall.UtcNowMilliseconds - Epoch) / 1000}s   Elapsed {_wall.MonotonicMilliseconds / 1000}s   Fault {_faults.Current.ClockOffsetMs / 1000}s";
                 default: return "Unknown command";
             }

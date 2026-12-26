@@ -288,7 +288,8 @@ namespace Game.Features.OrbitMerge
             _rewardText = _rewardLabel.text;
             _rewardedAdButton.onClick.AddListener(() =>
             {
-                if (_showLabEntries) GuideClicked?.Invoke();
+                if (_showDebugEntries) CellClicked?.Invoke(18);
+                else if (_showLabEntries) GuideClicked?.Invoke();
                 else if (_saveLab) CellClicked?.Invoke(20);
                 else if (_summitLab) CellClicked?.Invoke(18);
                 else RewardedAdClicked?.Invoke();
@@ -297,7 +298,8 @@ namespace Game.Features.OrbitMerge
             _interText = _interLabel.text;
             _interstitialButton.onClick.AddListener(() =>
             {
-                if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Beacon);
+                if (_showDebugEntries) CellClicked?.Invoke(17);
+                else if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Beacon);
                 else if (_orderLab) CellClicked?.Invoke(18);
                 else if (_summitLab) CellClicked?.Invoke(17);
                 else InterstitialClicked?.Invoke();
@@ -427,8 +429,8 @@ namespace Game.Features.OrbitMerge
             _showLabEntries = live;
             var beacon = state.Mode == BoardMode.Beacon;
             if (orderLab) _interstitialButton.interactable = true;
-            _interLabel.text = summit ? "Free +1" : orderLab ? "Resume Grant" : live ? "Beacon" : _interText;
-            _rewardLabel.text = summit ? "Sim Ad +2" : saveLab ? "Host Slots" : live ? "Popup Tour" : _rewardText;
+            _interLabel.text = debugLab ? "Profile" : summit ? "Free +1" : orderLab ? "Resume Grant" : live ? "Beacon" : _interText;
+            _rewardLabel.text = debugLab ? "Buffer" : summit ? "Sim Ad +2" : saveLab ? "Host Slots" : live ? "Popup Tour" : _rewardText;
             _undoLabel.text = trail ? "Unload" : saveLab ? "Move A to B" : beacon ? (state.BeaconPaused ? "Resume" : "Pause") : live ? "Config Lab" : "Undo (Rewind)";
             _cloudLabel.text = orderLab ? "Check Wallet" : eventLab ? "Host / RAM" : debugLab ? "Order Lab" : _trailActive ? "Trim Pool" : saveLab ? "Cloud Move" : live ? "Sound Lab" : "Cloud Sync CAS";
             _liveLabel.text = live ? "Merge" : "Live Ops";

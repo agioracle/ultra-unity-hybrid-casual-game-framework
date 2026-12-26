@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using HCGF.Kernel.Math;
 using HCGF.Kernel.Time;
 
 namespace HCGF.Runtime.Commands
@@ -40,7 +42,7 @@ namespace HCGF.Runtime.Commands
             if (ttlMs <= 0) return;
 
             PruneExpired();
-            var expiresAt = _clock.MonotonicMilliseconds + ttlMs;
+            var expiresAt = SafeMath.SaturatingAdd(_clock.MonotonicMilliseconds, ttlMs);
             var entry = new Entry { Command = command, ExpiresAtMs = expiresAt };
 
             if (_count < _ring.Length)
@@ -104,14 +106,39 @@ namespace HCGF.Runtime.Commands
         public void PruneExpired()
         {
             var now = _clock.MonotonicMilliseconds;
-            while (_count > 0 && _ring[_head].ExpiresAtMs <= now)
+            // TTL varies per input. A live head does not imply a live tail.
+            int kept = 0;
+            ICommand[] expired = null;
+            var observer = Observed;
+            for (int i = 0; i < _count; i++)
             {
-                var expired = _ring[_head].Command;
-                _ring[_head] = default;
-                _head = (_head + 1) % _ring.Length;
-                _count--;
-                if (expired != null)
-                    Observed?.Invoke(new CommandExecutionEvent(expired, CommandExecutionKind.Skipped));
+                var entry = _ring[(_head + i) % Capacity];
+                if (entry.ExpiresAtMs <= now)
+                {
+                    if (observer != null)
+                    {
+                        expired ??= ArrayPool<ICommand>.Shared.Rent(_count);
+                        expired[i - kept] = entry.Command;
+                    }
+                    continue;
+                }
+                if (i != kept) _ring[(_head + kept) % Capacity] = entry;
+                kept++;
+            }
+
+            // Publish only after the ring is coherent, including for reentrant observers.
+            int removed = _count - kept;
+            for (int i = kept; i < _count; i++) _ring[(_head + i) % Capacity] = default;
+            _count = kept;
+            if (expired == null) return;
+            try
+            {
+                for (int i = 0; i < removed; i++)
+                    observer(new CommandExecutionEvent(expired[i], CommandExecutionKind.Skipped));
+            }
+            finally
+            {
+                ArrayPool<ICommand>.Shared.Return(expired, clearArray: true);
             }
         }
 

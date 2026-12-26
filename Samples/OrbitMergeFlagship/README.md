@@ -420,6 +420,12 @@ dbdir=$(mktemp -d)
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 装配隔离存储，[VaultLab](Assets/Game/Bootstrap/VaultLab.cs) 展示 DualLedgerInventoryModel 的批次操作和提交结果，[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 通过 UI 射线点击复测。这里的 Paid 和 Recall 都是本地演示。涉及真实付费资产时，按[商业履约说明](../../Docs/modules/monetization-sdk.md) 接入服务端确认与幂等补偿。
 
+### Debug Lab 平台覆盖与输入缓冲
+
+Live Ops → Debug Lab。先点 Buffer 看当前编译目标的输入有效期，再点 Profile 循环预览 Android 基础值 150 ms、微信 240 ms、抖音 300 ms、抖音开发掩码 400 ms 和当前目标 Installed。切换会清空模拟队列，不会切换 SDK、修改真实帧率或发起广告。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)只在开发模式注册这些设置。同优先级下抖音比 MiniGame 掩码更具体，开发覆盖另设较高优先级。Installed 取实际编译掩码，预览只验证规则。
+
+在一个配置下连续点三次 Buffer。第一次按顺序排入 A、B，容量 2。第二次模拟经过 50 ms，B 到期，新输入 C 应占用释放的槽位，A 执行，显示 Pending 1、Last A。第三次再走完整有效期，C 过期，D 执行，显示 Pending 0、Last D。若第二次丢失 A，请检查是否仅清理了队首。[实验代码](Assets/Game/Bootstrap/DebugLab.cs)只推进独立单调时钟，Reset 或重新进入后从当前构建的配置开始。
+
 ### Debug Lab 命令与可信时间
 
 在开发包中点击 Live Ops → Debug Lab。组合根在开发环境解析调试注册表，给 [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) 单独注入 ManualClock、TrustedClockService 和故障源。离开页面释放命令，重新进入或按 Reset 归零。实验积分和领取计数只保存在内存中。

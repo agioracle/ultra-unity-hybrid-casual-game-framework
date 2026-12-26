@@ -939,6 +939,24 @@ namespace Game.Tests.PlayMode
                 Assert.AreEqual(baseline, view.RenderedStatsText);
                 yield break;
             }
+            void Profile(string expected)
+            {
+                Click(view.InterstitialButton);
+                Message(expected);
+                Stats("Pending 0   Last -");
+            }
+            void Buffer() => Click(view.RewardedAdButton);
+            Buffer(); Stats("Window 150 ms   Pending 2   Last -");
+            Profile("Android base   150 ms");
+            Profile("WeChat   240 ms");
+            Profile("Douyin   300 ms");
+            Profile("Douyin Dev   400 ms");
+            Buffer(); Stats("Window 400 ms   Pending 2   Last -");
+            Buffer(); Stats("Pending 1   Last A");
+            Buffer(); Stats("Pending 0   Last D"); Message("+400 ms");
+            Profile("Installed   150 ms");
+            Buffer(); Tap(15); Buffer(); Stats("Pending 2   Last -");
+            Tap(15);
             Tap(1); Message("not bound");
             Tap(0); Tap(1); Stats("Points 1 ");
             Tap(2); Tap(1); Stats("Points 6 ");

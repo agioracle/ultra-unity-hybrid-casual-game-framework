@@ -292,6 +292,14 @@ namespace Game.Bootstrap
                 .RegisterBase(new PurchaseGatewaySettings { OfflineDevelopmentCatalog = true })
                 .RegisterBase(new ProductCatalogSettings { RequireRegisteredProducts = true });
             var ctx = RuntimeModuleInstallContext.ForCurrentPlayer(settings);
+            if (ctx.IsDevelopmentBuild)
+            {
+                settings.RegisterBase(new InputWindowLab.Window(150))
+                    .RegisterOverride(HcgfPlatforms.MiniGame, new InputWindowLab.Window(240))
+                    .RegisterOverride(HcgfPlatforms.DouyinMiniGame, new InputWindowLab.Window(300))
+                    .RegisterOverride(HcgfPlatforms.DouyinMiniGame | HcgfPlatforms.DevelopmentBuild,
+                        new InputWindowLab.Window(400), priority: 1);
+            }
 
             if (ctx.IsDevelopmentBuild && _developmentAds != null)
                 settings.RegisterBase(_developmentAds.SettingsType, _developmentAds.BuildSettings());
@@ -476,7 +484,8 @@ namespace Game.Bootstrap
                 var bff = DevelopmentClient(r);
                 return new DebugLab(commands, new HCGF.Debug.RuntimeSimulationFaultSource(),
                     (wall, faults) => new HCGF.Runtime.Time.TrustedClockService(wall, faultSource: faults),
-                    bff, gameClock, r.Resolve<IModuleReadinessRegistry>(), r.Resolve<BootTimings>());
+                    bff, gameClock, r.Resolve<IModuleReadinessRegistry>(), r.Resolve<BootTimings>(),
+                    new InputWindowLab(settings, ctx.ActivePlatform));
             });
             registrar.RegisterFactory<OrbitMergeUseCase>(r =>
             {

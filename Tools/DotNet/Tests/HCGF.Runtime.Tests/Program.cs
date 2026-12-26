@@ -74,6 +74,7 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Commands_LastStepCancellationRollsBack), Commands_LastStepCancellationRollsBack);
             Run(nameof(Commands_ThrowingGuardIsIsolated), Commands_ThrowingGuardIsIsolated);
             Run(nameof(Commands_Composite_HistoryTransactions_Queue_And_Buffer), Commands_Composite_HistoryTransactions_Queue_And_Buffer);
+            Run(nameof(Commands_MixedExpiry), Commands_MixedExpiry);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -176,6 +177,30 @@ namespace HCGF.Runtime.Tests
             queue.Enqueue(new AddValueCmd(value, 2));
             queue.DrainAsync().GetAwaiter().GetResult();
             Assert(value[0] == 2 && failed == 1, "Guard fault must respect ContinueOnFault");
+        }
+
+        private static void Commands_MixedExpiry()
+        {
+            var clock = new ManualClock(0, 1000);
+            var state = new int[1];
+            var buffer = new CommandBuffer(clock, 3);
+            int skipped = 0;
+            buffer.Observed += e => { if (e.Kind == CommandExecutionKind.Skipped) skipped++; };
+            buffer.Buffer(new AddValueCmd(state, 1), 500);
+            buffer.Buffer(new AddValueCmd(state, 10), 50);
+            buffer.Buffer(new AddValueCmd(state, 100), 200);
+            clock.AdvanceMilliseconds(50);
+            buffer.Buffer(new AddValueCmd(state, 1000), 300);
+            Assert(skipped == 1 && buffer.Count == 3, "expired middle entry not reclaimed");
+            Assert(buffer.TryConsumeAndExecute() && state[0] == 1, "live head evicted");
+            Assert(buffer.TryConsumeAndExecute() && state[0] == 101, "FIFO order lost");
+            buffer.Buffer(new AddValueCmd(state, 2, canRun: false), 500);
+            buffer.Buffer(new AddValueCmd(state, 20), 10);
+            clock.AdvanceMilliseconds(10);
+            Assert(buffer.TryConsumeAndExecute() && state[0] == 1101, "wrapped head lost");
+            Assert(!buffer.TryConsumeAndExecute() && state[0] == 1101 && skipped == 3, "stale input executed");
+            buffer.Buffer(new AddValueCmd(state, 1), long.MaxValue);
+            Assert(buffer.TryConsumeAndExecute() && state[0] == 1102, "TTL overflow");
         }
 
         private static void Commands_Composite_HistoryTransactions_Queue_And_Buffer()
