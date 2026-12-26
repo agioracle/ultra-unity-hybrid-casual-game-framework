@@ -111,6 +111,8 @@ go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Li
 
 ### 本机 Go 联调
 
+先执行 `node --test Tools/Verification/orbit-bff.test.cjs`（Node 22、Go）。[联调脚本](../../Tools/Verification/orbit-bff.test.cjs) 编译本地 BFF，使用随机回环端口和临时 SQLite。两个测试账号分别按 PUT → POST 和 POST → PUT 写入，故意漏传字段，确认返回 400 且旧档不变，再处理 409 并更新为 v2。服务进程重启后对比两个账号的冷档，并核对开发收据、退款重放及两个权益入口。只使用本机开发身份，不会触发真实交易。
+
 从仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`，需要 Go 与 Unity。脚本启动临时 SQLite 实例和只监听 127.0.0.1 的开发服务。PlayMode 用 UnityWebRequest 验证鉴权、校时、版本冲突、账号隔离，并在合成、撤回和重放后通过 Cloud Sync 按钮提交棋盘、分数与合成次数，随后读取服务端数据并核对。重放相同进度只发一次金币。重载场景会检查本地隐私、钱包和去广告权益。
 
 脚本还会执行 [LocalGoBff 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，用 HttpPurchaseVerificationGateway 在临时库中对 wechat_midas 和 douyin_pay 预创建 gems_500 订单，重复相同请求须返回同一订单。轮询 PENDING 不得给出可发放奖励，切换账号查询他人订单和提交空收据都应被拒。此测试不拉起支付，不向外部渠道发请求。
