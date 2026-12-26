@@ -28,6 +28,24 @@ test ! -e "$sample/Temp/UnityLockfile" &&
 
 两份已停用 Studio 实验的 Library 经路径、日志、进程和打开文件核对后移除。可用 KiB 分别从 16,684,456 到 16,580,920、16,584,412 到 16,906,044。同期仍在构建，不能据此推算独占字节。第三份因 dotnet 仍持有 Bee 文件跳过。
 
+### 双端与 Go 故障恢复
+
+**开发集成可继续，生产发布受阻。** 同基线输入和依赖比对通过。[微信运行目录](ValidationEvidence/0e4b1e3f/WeChat-runtime.json) 65 个文件、[抖音运行目录](ValidationEvidence/0e4b1e3f/Douyin-runtime.json) 12 个文件与对应导出一致，项目配置另核，测试 AppID 均匹配。开发包不含分包的目录分别为[微信 1,247,774 字节](ValidationEvidence/0e4b1e3f/WeChat-summary.txt)、[抖音 854,516 字节](ValidationEvidence/0e4b1e3f/Douyin-summary.txt)。两份导出日志均有 websockify 54998 端口占用，未验证调试器附加。未测平台审核包和真机峰值。
+
+| 操作与通过标准 | W · Stable 2.01.2510280，iPhone 12/13 Pro 75% | T · iPhone 15 Pro 67% |
+| --- | --- | --- |
+| Loaded 后不切后台，首次点击 Live Ops 即进入 | Project → Reload This Project 成功。随后普通编译首击仍在 Home 3，**失败**。控制台可见平台就绪、ReportGameStart 提示，未见本轮分包哈希，不能认定原因 | 两次 Compile 后首击均成功。首次日志 data 03e2f80465d4304a、Wasm d66b6e2977a9b562 与导出匹配 |
+| Line Duel 按格号 1、2、3、3，返回 Live Ops。任务、XP、活动仅增加 1、50、1 | 67/4200/84 → 68/4250/85，金币 1255 不变。普通编译后未读回运营页 | 66/3500/70 → 67/3550/71，金币 805 不变，重编后读回一致，收到 vibrateShort:ok |
+| Trail → Abort → Load → 走一步 → Low Mem → Unload，活动引用应保留，卸载清零 | 模拟低内存后 Scenes 1、Tiles 2/14、Pool 1/0、Refs 1，卸载后 Scenes 0、Pool 0/0、Refs 0 | 相同，控制台见 OrbitTrail Additive。未触发系统内存压力 |
+
+W+G 在完整重载后进入 Live Ops → Debug Lab → Order Lab。使用空 SQLite、回环 HTTPS、开发登录和模拟收据，微信沿用调试配置。T 保持域名校验开启，缺已登记的受信 HTTPS 服务，本轮未复测 T+G。以下仅验证本地服务真实通信与幂等恢复。
+
+1. Catalog 显示 3 个 SKU，含 starter.ios。Bundle → Reload → Replay → Alias，别名冲突返回 409，Check Wallet 为 2000/50、Match、Ack 1。
+2. DropAck → Reload，Fulfilled、Bundle True、2000/550、Pending 1、Ack 2。Recover 两次后 Check Wallet 为 Match、Pending 0、Ack 3，余额不变。
+3. Mixed 在 Remote 7、Stars 0 中断。停本次 Go 服务，Reload → Mixed 得 PendingRecovery、network_unavailable。用原库重启 Go 再点 Mixed，Applied、Remote 7、Stars 4。Reload 后再点两次保持 7/4。[数据库前后快照](ValidationEvidence/0e4b1e3f/WeChat-recovery.txt)一致，两个商品各一笔 PAID，远端奖励一笔。此处客户端只重载数据，未杀进程，也未验证渠道扣款。
+
+仅移除本次导出副本 orbit-wechat.FBfYirWB、orbit-douyin.FIu0Xtqc 的样本 Library。已查构建日志、真实路径、锁、进程及打开文件，清理前后复核导出和运行目录。可用空间分别从 13,732,176 到 16,175,744 KiB、16,172,940 到 18,895,532 KiB，整体净增约 4.92 GiB。
+
 ## 原生收据确认回归
 
 2026-12-26，修复提交 `a04e36d`。默认 Editor 输入为 `aa53ee33`，相对 [fd11fbb1 的 914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)仅变更 NativePlatformAdapters.cs 和门禁重建的分析器 DLL。可选实验 `0c409301` 在默认输入上仅改组合根和程序集引用。[差异哈希](ValidationEvidence/aa53ee33/inputs.json)按顺序覆盖原 files 同名键后重新计算 SHA-256，两次均与记录相符。小游戏默认装配另见[运营与奖励对照](#aa53ee33-运营与奖励对照)。本次未接入真实商店、签名或原生平台登录。
@@ -1781,7 +1799,9 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 源码能力追踪
 
-适用版本为 10e32b5 / fd11fbb1。[接口、派生类型和实现文件](SourceIndex.md)按源码反查，[注册项](#模块与提供者源码索引)按装配反查，[操作手册](README.md)按玩家路径反查。以下按机制分组。分组内只认已描述的断言，不把单条路径扩展成同组所有方法通过。可在证据中搜索列出的用例前缀。
+[0e4b1e3f 补测](#基线-0e4b1e3f)覆盖 Studio、资源预检、默认门禁、双端首触、三连棋、Trail 和微信本地服务故障恢复。下表保留 10e32b5 / fd11fbb1 的逐项记录，未列入补测的路径不算本轮通过。
+
+[接口、派生类型和实现文件](SourceIndex.md)按源码反查，[注册项](#模块与提供者源码索引)按装配反查，[操作手册](README.md)按玩家路径反查。以下按机制分组。分组内只认已描述的断言，不把单条路径扩展成同组所有方法通过。可在证据中搜索列出的用例前缀。
 
 - E 指 [Editor 样本用例](ValidationEvidence/fd11fbb1/PlayMode-cases.txt)，跨进程及服务端观测见 [Unity 日志](ValidationEvidence/fd11fbb1/Editor-summary.txt)。W、T 指[本轮开发者工具](#基线-fd11fbb1)，G 指本机 Go。N 指[离线用例](ValidationEvidence/fd11fbb1/Offline-cases.txt)，只证明指定测试通过。开发登录、模拟支付和实验时钟不等于生产环境。
 - 运行期未列出的 E、W、T 均未在本轮对该项作断言。G 只适用于网络、服务端和远端数据交互，本地机制无服务调用。平台专属行只验对应宿主，原生平台须另构建。编辑器、CLI、构建门禁和服务端单测无小游戏内入口。旧记录用于复现，版本未对齐时不算本轮实测。
