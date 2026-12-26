@@ -14,6 +14,7 @@ using HCGF.Kernel.Time;
 
 namespace HCGF.Platform
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class DefaultPlatformService : IPlatformService
     {
         public PlatformKind Kind
@@ -68,6 +69,7 @@ namespace HCGF.Platform
         }
     }
 
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class DefaultHapticsDriver : IHapticsDriver
     {
         public void Trigger(HapticIntensity intensity)
@@ -83,6 +85,7 @@ namespace HCGF.Platform
     /// <summary>
     /// Haptics preferences persisted in SaveBucket.Prefs (zero PlayerPrefs coupling).
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class HapticsPrefsModel : ISaveableModel
     {
         public const string Key = "hcgf.haptics.prefs";
@@ -137,7 +140,7 @@ namespace HCGF.Platform
     /// Unified haptics service providing persisted Enabled/Strength preferences, 50ms throttling,
     /// strength intensity mapping, and delegation to the active platform IHapticsDriver.
     /// </summary>
-    public sealed class HapticsService : IHapticsService
+    public sealed class HapticsService : IHapticsService, IHapticsDiagnostics
     {
         private const long MinCooldownMs = 50;
         private readonly HapticsPrefsModel _prefs;
@@ -241,6 +244,7 @@ namespace HCGF.Platform
         }
     }
 
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class NullGameRecorderService : IGameRecorderService
     {
         public bool IsSupported => false;
@@ -251,6 +255,7 @@ namespace HCGF.Platform
             => UniTask.FromResult(OperationResult.Unavailable(ErrorCode.PlatformUnsupported));
     }
 
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class NullSidebarService : ISidebarService
     {
         public bool IsSupported => false;

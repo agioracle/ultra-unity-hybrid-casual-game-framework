@@ -7,9 +7,19 @@ using HCGF.Contracts.Modules;
 
 namespace HCGF.Debug
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class DebugCommandRegistry : IDebugCommandRegistry
     {
         private readonly List<DebugCommandEntry> _commands = new List<DebugCommandEntry>();
+        private readonly List<Registration> _owners = new List<Registration>();
+
+        private void RemoveAt(int index)
+        {
+            _owners[index].Detach();
+            _owners.RemoveAt(index);
+            _commands.RemoveAt(index);
+        }
+
         public IReadOnlyList<DebugCommandEntry> Commands => _commands;
 
         public IDisposable Register(string group, string label, Action callback)
@@ -18,7 +28,9 @@ namespace HCGF.Debug
             var entry = new DebugCommandEntry(group, label.Trim(), callback);
             Unregister(entry.Group, entry.Label);
             _commands.Add(entry);
-            return new Registration(this, entry.Group, entry.Label);
+            var owner = new Registration(this);
+            _owners.Add(owner);
+            return owner;
         }
 
         public void Unregister(string label)
@@ -26,7 +38,7 @@ namespace HCGF.Debug
             if (string.IsNullOrWhiteSpace(label)) return;
             for (var i = _commands.Count - 1; i >= 0; i--)
                 if (string.Equals(_commands[i].Label, label.Trim(), StringComparison.Ordinal))
-                    _commands.RemoveAt(i);
+                    RemoveAt(i);
         }
 
         public void Unregister(string group, string label)
@@ -36,14 +48,19 @@ namespace HCGF.Debug
             for (var i = _commands.Count - 1; i >= 0; i--)
                 if (string.Equals(_commands[i].Group, normGroup, StringComparison.Ordinal) &&
                     string.Equals(_commands[i].Label, label.Trim(), StringComparison.Ordinal))
-                    _commands.RemoveAt(i);
+                    RemoveAt(i);
         }
 
-        public bool TryInvoke(string label)
+        public bool TryInvoke(string label) => Invoke(null, label);
+
+        public bool TryInvoke(string group, string label)
+            => Invoke(string.IsNullOrWhiteSpace(group) ? "General" : group.Trim(), label?.Trim());
+
+        private bool Invoke(string group, string label)
         {
             for (var i = 0; i < _commands.Count; i++)
             {
-                if (string.Equals(_commands[i].Label, label, StringComparison.Ordinal))
+                if ((group == null || _commands[i].Group == group) && string.Equals(_commands[i].Label, label, StringComparison.Ordinal))
                 {
                     _commands[i].Callback();
                     return true;
@@ -55,10 +72,12 @@ namespace HCGF.Debug
         private sealed class Registration : IDisposable
         {
             private DebugCommandRegistry _owner;
-            private readonly string _group;
-            private readonly string _label;
-            public Registration(DebugCommandRegistry owner, string group, string label) { _owner = owner; _group = group; _label = label; }
-            public void Dispose() { _owner?.Unregister(_group, _label); _owner = null; }
+            public Registration(DebugCommandRegistry owner) => _owner = owner;
+            public void Detach() => _owner = null;
+            public void Dispose()
+            {
+                if (_owner != null) _owner.RemoveAt(_owner._owners.IndexOf(this));
+            }
         }
 
         private sealed class EmptyDisposable : IDisposable
@@ -69,6 +88,7 @@ namespace HCGF.Debug
     }
 
     /// <summary>Zero-overhead Release no-op registry so business code needs zero #if guards.</summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class NullDebugCommandRegistry : IDebugCommandRegistry
     {
         private sealed class NoOpDisposable : IDisposable

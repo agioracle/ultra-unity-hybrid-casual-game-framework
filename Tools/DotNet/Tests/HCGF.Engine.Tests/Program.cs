@@ -39,10 +39,16 @@ namespace HCGF.Engine.Tests
         {
             Run(nameof(Config_AtomicLoadAndCrossTableRefValidation), Config_AtomicLoadAndCrossTableRefValidation);
             Run(nameof(Localization_FallbackChainAndChangeEvent), Localization_FallbackChainAndChangeEvent);
+            Run(nameof(RemoteConfig_InvalidValuesAndEligibilityChanges), RemoteConfig_InvalidValuesAndEligibilityChanges);
+            Run("ConfigFetch_MissingSource", () => CheckConfigFetch("MissingSource"));
+            Run("ConfigFetch_Cancel", () => CheckConfigFetch("Cancel"));
+            Run("ConfigFetch_NewerWins", () => CheckConfigFetch("NewerWins"));
+            Run("ConfigFetch_PlayerReset", () => CheckConfigFetch("PlayerReset"));
             Run(nameof(RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments), RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments);
             Run(nameof(RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure), RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure);
             Run(nameof(Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry), Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry);
             Run(nameof(Network_UnityHttpService_HonorsLiveSimulationFaultSource), Network_UnityHttpService_HonorsLiveSimulationFaultSource);
+            Run(nameof(Platform_MiniGame_EncodedQuotaAndSilentLoss), Platform_MiniGame_EncodedQuotaAndSilentLoss);
             Run(nameof(Platform_MiniGameSyncBucketStore_RoundTripAndHostError), Platform_MiniGameSyncBucketStore_RoundTripAndHostError);
             Run(nameof(Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation), Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation);
             Run(nameof(UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue), UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue);
@@ -54,6 +60,10 @@ namespace HCGF.Engine.Tests
             Run(nameof(ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck), ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck);
             Run(nameof(ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation), ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation);
             Run(nameof(Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice), Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice);
+            Run(nameof(RejectDuplicatePopupWhileOpening), RejectDuplicatePopupWhileOpening);
+            Run(nameof(BackCancelsPendingPopupAndReleasesFirstView), BackCancelsPendingPopupAndReleasesFirstView);
+            Run(nameof(RefreshPopupResetsScopeAndCanBeCanceled), RefreshPopupResetsScopeAndCanBeCanceled);
+            Run(nameof(DisposeDuringPopupOpenRejectsLateCallback), DisposeDuringPopupOpenRejectsLateCallback);
             Run(nameof(Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute), Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute);
 
             Console.WriteLine($"HCGF Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
@@ -187,6 +197,77 @@ namespace HCGF.Engine.Tests
             Assert(loc.Get("missing_key") == "missing_key", "Expected raw key fallback");
         }
 
+        private static void RemoteConfig_InvalidValuesAndEligibilityChanges()
+        {
+            var rc = new FiveLayerRemoteConfigService();
+            rc.SetNumericRange("drop", 2, 6);
+            rc.SetStaticDefault("drop", "2");
+            rc.ApplyRemotePayload("good", new Dictionary<string, string> { ["drop"] = "3" });
+            foreach (var bad in new[] { "99", "NaN", "-Infinity", "broken", null })
+            {
+                rc.ApplyRemotePayload("bad", new Dictionary<string, string> { ["drop"] = bad });
+                Assert(rc.GetInt("drop") == 3, "Lost last good value on " + bad);
+            }
+            var player = PlayerId.Parse("p1");
+            var first = new ExperimentDefinition("first", new[] { "A" });
+            first.VariantParameters["A"] = new Dictionary<string, string> { ["drop"] = "4" };
+            var second = new ExperimentDefinition("second", new[] { "B" });
+            second.VariantParameters["B"] = new Dictionary<string, string> { ["drop"] = "6" };
+            rc.RegisterExperiment(first, player);
+            rc.RegisterExperiment(second, player);
+            Assert(rc.GetInt("drop") == 6, "Latest eligible experiment must take priority");
+            rc.FreezeSessionSnapshot();
+            second.EligibilityPredicate = _ => false;
+            rc.RegisterExperiment(second, player);
+            Assert(rc.GetInt("drop") == 6, "Eligibility change leaked into frozen snapshot");
+            rc.UnfreezeSessionSnapshot();
+            Assert(rc.GetInt("drop") == 4, "Ineligible experiment retained its parameters");
+            first.VariantParameters["A"].Clear();
+            rc.RegisterExperiment(first, player);
+            Assert(rc.GetInt("drop") == 3, "Removed experiment parameter still active");
+            rc.ApplyRemotePayload("empty", new Dictionary<string, string>());
+            Assert(rc.GetInt("drop") == 2, "Missing key must fall back to the static layer");
+        }
+
+        private static void CheckConfigFetch(string scenario)
+        {
+            if (scenario == "MissingSource")
+            {
+                var offline = new FiveLayerRemoteConfigService();
+                Assert(!offline.FetchAsync().GetAwaiter().GetResult() && !offline.IsFetched, "No source must not report success");
+                return;
+            }
+            var gate = new UniTaskCompletionSource();
+            int calls = 0;
+            var service = new FiveLayerRemoteConfigService(remoteFetcher: async _ =>
+            {
+                int n = ++calls;
+                if (n == 1) await gate.Task;
+                return ("v" + n, new Dictionary<string, string> { ["drop"] = n.ToString() }, null);
+            });
+            service.SetStaticDefault("drop", "3");
+            service.ApplyRemotePayload("initial", new Dictionary<string, string> { ["drop"] = "4" });
+            using var cancel = new CancellationTokenSource();
+            var pending = service.FetchAsync(cancel.Token);
+            if (scenario == "Cancel") cancel.Cancel();
+            if (scenario == "NewerWins") Assert(service.FetchAsync().GetAwaiter().GetResult(), "New request failed");
+            if (scenario == "PlayerReset") service.ResetForPlayerSwitch();
+            gate.TrySetResult();
+            if (scenario == "Cancel")
+            {
+                bool cancelled = false;
+                try { pending.GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { cancelled = true; }
+                Assert(cancelled && service.ActiveVersion == "initial", "Cancelled request committed");
+                return;
+            }
+            Assert(!pending.GetAwaiter().GetResult(), "Stale request committed after " + scenario);
+            if (scenario == "NewerWins")
+                Assert(service.GetInt("drop") == 2 && service.RollbackToPreviousVersion() && service.ActiveVersion == "initial", "Invalid rollback");
+            else
+                Assert(!service.IsFetched && !service.CanRollback && service.GetInt("drop") == 3, "Previous player leaked");
+        }
+
         private static void RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments()
         {
             var exposures = new List<string>();
@@ -306,6 +387,58 @@ namespace HCGF.Engine.Tests
             transport.QueueResponse(new HttpResponse(503, "", "busy"));
             var postRes = http.PostJsonAsync("/v1/order", "{}").GetAwaiter().GetResult();
             Assert(!postRes.IsSuccess && transport.Requests.Count == 1, "Non-idempotent POST must not auto-retry");
+        }
+
+        private static void Platform_MiniGame_EncodedQuotaAndSilentLoss()
+        {
+            string lastKey = null, lastValue = null;
+            int writes = 0;
+            bool drop = false;
+            long? remaining = null;
+            var data = new Dictionary<string, string>();
+            var bridge = new DelegateSyncStorageBridge(
+                hasKey: data.ContainsKey, getString: key => data[key],
+                setString: (key, value) =>
+                {
+                    writes++;
+                    if (drop) return;
+                    lastKey = key;
+                    data[key] = lastValue = value;
+                }, getRemainingBytes: () => remaining);
+            var store = new MiniGameSyncBucketStore(bridge);
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "wx", PlayerId.Parse("quota")), true);
+            var model = new AudioPrefsModel();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { model });
+            save.LoadForCurrentSession();
+            SaveCommitResult Write(bool music)
+            {
+                using var batch = save.BeginBatch(SaveBucket.Prefs);
+                model.SetPreferences(batch, music, true);
+                return save.Commit(batch);
+            }
+            Assert(store.WriteSlotBytes("probe", SaveBucket.Prefs, 0, new byte[8 * 1024 * 1024]) ==
+                BucketWriteOutcome.CapacityExceeded && writes == 0, "Reject a single encoded slot larger than the mini game budget");
+            Assert(Write(false).Succeeded && writes == 1, "Unknown quota must still permit verified storage");
+            long slotBytes = lastKey.Length + lastValue.Length;
+            remaining = slotBytes - 1;
+            var full = Write(true);
+            Assert(full.Status == SaveCommitStatus.NotCommitted && full.Reason.Equals(HCGF.Kernel.Results.ErrorCode.StorageCapacityExceeded)
+                && writes == 1 && !model.MusicEnabled, "Preflight must include ASCII key and Base64 expansion");
+            remaining = slotBytes;
+            Assert(Write(true).Succeeded && writes == 2, "Exact encoded fit must commit");
+            drop = true;
+            remaining = null;
+            Assert(Write(false).Status == SaveCommitStatus.Indeterminate, "Stale slot after silent loss cannot be committed");
+            Assert(!save.RetryPendingRecovery().Succeeded, "Lost recovery cannot unlock the bucket");
+            drop = false;
+            Assert(save.RetryPendingRecovery().Succeeded, "Verified retry must converge");
+            var copy = new AudioPrefsModel();
+            new ShardedSaveService(store, session, new ISaveableModel[] { copy }).LoadForCurrentSession();
+            Assert(!copy.MusicEnabled && copy.SfxEnabled, "Verified frame must survive reload");
+            drop = true;
+            Assert(store.WriteSlotBytes("probe", SaveBucket.Prefs, 0, new byte[] { 1 }) ==
+                BucketWriteOutcome.Indeterminate, "Missing readback after a silent loss cannot be committed");
         }
 
         private static void Platform_MiniGameSyncBucketStore_RoundTripAndHostError()
@@ -452,6 +585,17 @@ namespace HCGF.Engine.Tests
             pq.Resume();
             pq.DrainNowAsync().GetAwaiter().GetResult();
             Assert(order.Count == 2 && order[0] == "high" && order[1] == "low", "PopupQueue priority/canShow failed");
+
+            var gate = new UniTaskCompletionSource();
+            pq.Enqueue(10, null, async ct => { await gate.Task; ct.ThrowIfCancellationRequested(); });
+            pq.Enqueue(5, null, _ => { order.Add("obsolete"); return UniTask.CompletedTask; });
+            pq.Clear();
+            pq.Enqueue(20, null, ct => { if (!ct.IsCancellationRequested) order.Add("fresh"); return UniTask.CompletedTask; });
+            Assert(order.Count == 2, "Closing popup must not overlap its replacement");
+            gate.TrySetResult();
+            Assert(System.Threading.SpinWait.SpinUntil(() => order.Count == 3, 1500)
+                && order[2] == "fresh", "Clear stranded the new popup behind the cancelled drain");
+            pq.Dispose();
         }
 
         private static void Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory()
@@ -498,7 +642,9 @@ namespace HCGF.Engine.Tests
             // Preload + low-memory eviction
             audio.PreloadSfxAsync("sfx/click").GetAwaiter().GetResult();
             Assert(audio.CachedSfxCount == 1, "Expected 1 cached SFX");
-            audio.TrimMemoryAsync(1, CancellationToken.None).GetAwaiter().GetResult();
+            using var pressure = new MemoryPressureService(new IMemoryPressureResponder[] { assets, audio });
+            pressure.TrimMemoryAsync(1).GetAwaiter().GetResult();
+            Assert(assets.CachedCount == 0, "Idle SFX still cached after low memory");
             Assert(audio.CachedSfxCount == 0, "TrimMemoryAsync must release SFX cache");
         }
 
@@ -523,9 +669,10 @@ namespace HCGF.Engine.Tests
 
             // 50ms throttle
             haptics.Play(HapticIntensity.Light);
-            clock.AdvanceMilliseconds(20);
+            clock.AdvanceMilliseconds(49);
             haptics.Play(HapticIntensity.Light);
-            clock.AdvanceMilliseconds(40);
+            Assert(((IHapticsDiagnostics)haptics).PlayedCount == 1, "49 ms must still be throttled");
+            clock.AdvanceMilliseconds(1);
             haptics.Play(HapticIntensity.Medium);
             Assert(haptics.PlayedCount == 2 && driver.Triggered.Count == 2 && driver.Triggered[0] == HapticIntensity.Light && driver.Triggered[1] == HapticIntensity.Medium,
                 "Haptics 50ms throttle failed");
@@ -552,6 +699,19 @@ namespace HCGF.Engine.Tests
 
         private static void YooAsset_InitProfileSelector_And_TagPreloadPauseResume()
         {
+            var offline = new YooAssetRuntimeSettings { EditorOfflinePackageRoot = "Library/Trail", PackageName = "Trail", UseRemoteCdn = true, RemoteBaseUrl = "https://cdn" };
+            var remote = new YooAssetRuntimeSettings { EditorRemoteCacheRoot = "Library/TestCache", UseRemoteCdn = true, RemoteBaseUrl = "https://cdn", FallbackBaseUrl = "https://backup" };
+            var host = YooInitParametersFactory.SelectProfile(HcgfPlatforms.Editor, remote);
+            Assert(host.PlayMode == YooPlayModeChoice.HostRemote && host.FallbackBaseUrl == "https://backup", "Editor host mode");
+            remote.EditorOfflinePackageRoot = "Library/Trail";
+            bool rejected = false;
+            try { YooInitParametersFactory.SelectProfile(HcgfPlatforms.Editor, remote); }
+            catch (ArgumentException) { rejected = true; }
+            Assert(rejected, "Conflicting Editor overrides");
+            var built = YooInitParametersFactory.SelectProfile(HcgfPlatforms.Editor, offline);
+            Assert(built.PlayMode == YooPlayModeChoice.OfflineBundle && built.PackageName == "Trail", "Editor ignored built package");
+            Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.DouyinMiniGame, offline).PlayMode == YooPlayModeChoice.WebRemote, "Editor path leaked into WebGL");
+            Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.Android, offline).PlayMode == YooPlayModeChoice.HostRemote, "Editor path leaked into native client");
             Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.Editor, true).PlayMode == YooPlayModeChoice.EditorSimulate, "Editor mode");
             Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.WeChatMiniGame, true, "https://cdn").PlayMode == YooPlayModeChoice.WebRemote, "MiniGame mode");
             Assert(YooInitParametersFactory.SelectProfile(HcgfPlatforms.Android, true, "https://cdn").PlayMode == YooPlayModeChoice.HostRemote, "Host CDN mode");
@@ -784,11 +944,106 @@ namespace HCGF.Engine.Tests
             public long? GetRemainingBytes() => RemainingBytes;
         }
 
+        private sealed class DelayedPopup : WindowPresenterBase<FakeView, UniTaskCompletionSource>
+        {
+            public override bool CacheOnClose => true;
+            public int Starts, Ends;
+            public CancellationToken LastToken;
+            protected override UniTask OnOpenAsync(UniTaskCompletionSource gate, CancellationToken token)
+            {
+                Starts++;
+                LastToken = token;
+                return gate?.Task ?? UniTask.CompletedTask; // simulate a non-cooperative async callback
+            }
+            protected override void OnBeforeClose() => Ends++;
+        }
+
+        private static void RejectDuplicatePopupWhileOpening()
+        {
+            using var ui = new UIService();
+            var popup = new DelayedPopup();
+            ui.RegisterFactory(() => popup);
+            var gate = new UniTaskCompletionSource();
+            var pending = ui.OpenAsync<DelayedPopup, UniTaskCompletionSource>(gate);
+            bool rejected = false;
+            try { ui.OpenAsync<DelayedPopup>().GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { rejected = true; }
+            gate.TrySetResult();
+            pending.GetAwaiter().GetResult();
+            Assert(rejected && popup.Starts == 1 && ui.OpenCount == 1, "Reentrant open bypassed pending guard");
+        }
+
+        private static void BackCancelsPendingPopupAndReleasesFirstView()
+        {
+            using var ui = new UIService();
+            int blocks = 0;
+            ui.SetInputBlockerHooks(() => blocks++, () => blocks--);
+            var view = new FakeView();
+            var popup = new DelayedPopup();
+            popup.AttachView(view);
+            ui.RegisterFactory(() => popup);
+            var gate = new UniTaskCompletionSource();
+            var pending = ui.OpenAsync<DelayedPopup, UniTaskCompletionSource>(gate);
+            Assert(ui.HandleBackPressed(), "Back should target pending popup");
+            gate.TrySetResult();
+            bool canceled = false;
+            try { pending.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { canceled = true; }
+            Assert(canceled && popup.Ends == 1 && ui.OpenCount == 0 && blocks == 0 && view.Destroyed == 1,
+                "Back allowed a late success or leaked a never-cached view");
+        }
+
+        private static void RefreshPopupResetsScopeAndCanBeCanceled()
+        {
+            using var ui = new UIService();
+            var view = new FakeView();
+            var popup = new DelayedPopup();
+            popup.AttachView(view);
+            ui.RegisterFactory(() => popup);
+            ui.OpenAsync<DelayedPopup>().GetAwaiter().GetResult();
+            var prior = popup.LastToken;
+            var gate = new UniTaskCompletionSource();
+            var pending = ui.OpenAsync<DelayedPopup, UniTaskCompletionSource>(gate);
+            ui.Close<DelayedPopup>();
+            gate.TrySetResult();
+            bool canceled = false;
+            try { pending.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { canceled = true; }
+            Assert(canceled && prior.IsCancellationRequested && popup.Ends == 2 && ui.OpenCount == 0,
+                "Refresh must release previous subscriptions and honor close");
+            Assert(ui.OpenAsync<DelayedPopup>().GetAwaiter().GetResult() == popup && view.Visible && view.Destroyed == 0,
+                "Previously cached view must remain reusable");
+            ui.Dispose();
+            Assert(view.Destroyed == 1 && popup.Ends == 3, "Shutdown must unbind and destroy cached view once");
+        }
+
+        private static void DisposeDuringPopupOpenRejectsLateCallback()
+        {
+            var ui = new UIService();
+            var view = new FakeView();
+            var popup = new DelayedPopup();
+            popup.AttachView(view);
+            ui.RegisterFactory(() => popup);
+            var gate = new UniTaskCompletionSource();
+            var pending = ui.OpenAsync<DelayedPopup, UniTaskCompletionSource>(gate);
+            ui.Dispose();
+            gate.TrySetResult();
+            bool canceled = false;
+            try { pending.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { canceled = true; }
+            Assert(canceled && ui.OpenCount == 0 && view.Destroyed == 1 && popup.Ends == 1,
+                "Shutdown must terminate pending open before releasing views");
+            try { ui.OpenAsync<DelayedPopup>().GetAwaiter().GetResult(); }
+            catch (ObjectDisposedException) { return; }
+            Assert(false, "Disposed service accepted open");
+        }
+
         private sealed class FakeView : IWindowView
         {
             public bool Visible { get; private set; }
             public void SetVisible(bool v) => Visible = v;
-            public void DestroyView() => Visible = false;
+            public int Destroyed;
+            public void DestroyView() { Visible = false; Destroyed++; }
         }
 
         private sealed class TestPresenter : WindowPresenterBase<FakeView, string>

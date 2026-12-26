@@ -22,6 +22,28 @@ flowchart LR
   - 每次 `IAssetService.LoadAsync<T>(address, ct)` 返回可 `Dispose()` 的 `AssetLease<T>`。
   - **谁申请谁释放**：窗口内资产绑定到 `WindowScope`（`BindDisposable`）；挂载在场景物体上的资产绑定到 `AssetReleaseOnDestroy`；切场景或收到低内存告警时调用 `IAssetService.UnloadUnusedAsync(ct)`。
 
+### 同步加载与释放后重试
+
+本地加载器可能直接返回 `UniTask.FromResult`。仅未完成的任务可以进入 `LocalAssetService` 的共享加载表。已完成的对象由缓存持有，最后一个租约释放后调用 `UnloadUnusedAsync` 才触发卸载。再次请求同一地址必须重新执行加载器。失败、空对象和取消不能产生有效租约。取消某位调用方的等待不取消共享加载，其他调用方仍能取得结果。
+
+参考 [SoundBindings](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/SoundBindings.cs) 注册本地短音频及卸载回调，参考 [SoundPanel](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/SoundPanel.cs) 用契约预热、持有、释放并重试。在独立工程点 Live Ops → Sound Lab → Warm → Hold → Trim，观察剩余缓存和引用都为 1。Free 后再 Trim 应全部归零。更大的资源应使用异步加载器，避免在主线程同步读取长音轨。
+
+### 预制体租约与对象池
+
+[TrailMarkers](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/TrailMarkers.cs) 用一个 AssetLease 持有预制体，按场景创建 PrefabPoolRegistry。预热可在帧预算耗尽时让出主线程。关闭时先取消并等待预热，归还所有已租对象，释放池，最后释放预制体租约并清理无引用缓存。资源服务清掉缓存不代表 Unity 已归还全部原生内存。预制体不能用 Resources.UnloadAsset 强制卸载。
+
+[GameObjectPool](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs) 在非激活节点下实例化活动模板，避免在定位前触发 OnEnable。Rent 的 parent 为空会移到场景根节点，有指定父节点时先设置父节点和位置，再激活并调用 IPoolable.OnRent。Return 调用 OnReturn 后停用实例并移回存放节点。保留完整 PoolHandle，旧代次的归还请求会被拒绝。TrimInactive 只裁剪空闲对象。Dispose 不替调用方回收尚在使用的实例，跨帧预热在释放后不会再填充池。
+
+### 配置覆盖与实验退出
+
+在 [Config Lab](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/ConfigPanel.cs) 中，组合根通过 [MeteorPolicy](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/MeteorPolicy.cs) 操作已有的 FiveLayerRemoteConfigService。棋盘里的 V1、V2、99、NaN 和 Empty 应用本地载荷。顶部 Fetch 和 BFF 503 走 [MeteorSource](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/MeteorPolicy.cs) 的回环 HTTP 请求。ApplyRemotePayload 会替换远程值集合，缺失的键退回低层。设有数值范围的键若收到空值、非数、无穷大、解析失败或越界值，则保留上一有效远程值。版本回退只保留上一次载荷。
+
+接入外部数据时，在组合根为 `IRemoteConfigSource` 注册一个游戏侧实现。由配置模块解析数据源并传入 `FiveLayerRemoteConfigService`。业务通过 `IRemoteConfigService.FetchAsync(ct)` 拉取，数据源负责鉴权、账号校验、解析和校验业务字段。返回非空版本和完整参数字典。空字典主动清空远程层，null 字典或空版本视为失败。开关集合传 null 保留原值。
+
+拉取失败或未注册数据源时返回 false，未配置数据源不会把 IsFetched 设为真。请求返回时检查取消令牌和修订号，后发请求、本地应用、成功回滚和切号均使旧响应失效。在主线程上调用。切号需主动调用 ResetForPlayerSwitch，清空远程值、版本、回滚历史和实验覆盖，保留全局紧急开关与静态默认值。业务若需按用户隔离开关，应在新会话加载后明确下发该用户的完整开关集合。
+
+重复注册实验时，每个实验键只有一份生效参数。多个实验覆盖同一参数时最近注册的合资格实验优先。退出实验或删除参数后，下层值重新生效，已冻结的快照保持不变。切换玩家时调用 ResetForPlayerSwitch 清理内存覆盖，加载新账户存档后再注册实验。实验分组与首次曝光保存在 HotProgress，退出实验不会清除历史。紧急开关应通过 IsEmergencyStopped 单独读取，不能从冻结参数推断。
+
 ## 3. 黄金样板指针与单一配置源规则
 
 - **活代码样板**：
@@ -55,3 +77,19 @@ flowchart LR
 | `hcgf config check` 失败 | 修改了配置表源数据但未重新导出，或手改了 `.g.cs` | 执行 `hcgf config export --project .` 重新生成并提交 |
 | `Doctor [AssetAddress]` 报错 | `[HcgfWindow(Address = ...)]` 指向了不存在的资产地址 | 核对资产路径并在 `IAssetService` 对应目录/分组中补齐资源 |
 | `YooAssetBridge` 未参与编译 | 项目未安装 YooAsset 或未定义 `HCGF_HAS_YOOASSET` | 通过 `Manage Modules` 启用 YooAsset 适配器并确认 Scripting Define |
+
+## 可选 YooAsset 集成回归
+
+安装 SDK 后由桥程序集的 versionDefines 启用适配器。使用 [Trail 的 Editor 接入](../../Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs)验证 SDK 2.3.18。未安装时该示例程序集不参与编译，默认玩法仍能用本地资源服务运行。
+
+- [YooAssetBootStep](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) 在 Editor 默认使用模拟构建目录。显式设置 EditorOfflinePackageRoot 时，改用该目录中的离线清单和实体包。若要在 Editor 验证 HostRemote，请指定独立可写的 EditorRemoteCacheRoot，设置 UseRemoteCdn 和 RemoteBaseUrl，并留空 EditorOfflinePackageRoot。两种目录互斥。此时仅挂载缓存文件系统，避免内置包掩盖请求失败。原生和小游戏目标忽略这两个 Editor 目录。离线模式初始化内置文件系统，Host 使用内置与缓存文件系统，Web 使用服务器或远端文件系统。RemoteBaseUrl 与 FallbackBaseUrl 指向资源包目录，缺省备用地址复用主地址。小游戏专用文件系统、真实网络和离线部署须分别回归。
+- 只有 manifest 更新成功才设置默认包。独立旁路示例指定 `SetAsDefaultPackage = false`，显式按包名取资源，不替换游戏已有默认包。
+- 持有一个 `AssetLease<T>` 时可复用预制体实例。先归还实例、释放池，再释放租约。ActiveLeaseCount 统计该服务发出的有效租约数量，无法据此推断依赖包已经从物理内存移除。
+- 附加场景以清单里的 AssetPath 去重。SDK 已派发的加载不能立即撤销，取消后要等待加载结束再卸载，之后才能重试。卸载前已经取消的操作应保留场景和句柄。Single 切换无法恢复旧场景。
+- 在仓库根目录执行 `HCGF_YOOASSET_SOURCE=/path/to/com.tuyoogame.yooasset ./Tools/Scripts/run_unity_tests.sh sample`。脚本检查清单证据与 PlayMode 测试结果，未启用此变量时验证默认本地资源路径。另设 `HCGF_YOOASSET_OFFLINE=1` 会先在隔离副本内构建 Standalone 实体包，再验证缺包恢复、场景加载和预制体实例。也可改设 `HCGF_YOOASSET_REMOTE=1`，通过本机 Go 资源服务器验证主地址 503、备用下载、跨进程缓存和主备同时失败后的单包重试。失败时不得打开附加场景或持有标记租约，样本捕获预载异常并提示用户点 Load 重试，避免把请求 URL 直接显示在 HUD 上。详见 [Trail 实体包操作说明](../../Samples/OrbitMergeFlagship/README.md#trail-离线实体包)。
+
+## 低内存回收顺序
+
+[MemoryPressureService](../../Packages/com.hcgf.framework/Runtime/Lifecycle/MemoryPressureService.cs) 按 Order 从小到大派发。注册后应在组合根初始化时解析一次，保证 Unity 告警有订阅者。一个响应者或其诊断处理器失败不会跳过其余响应者。取消或释放后停止后续派发。已开始的异步工作仍需自己响应取消。
+
+[样本 TrailStage](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/TrailStage.cs) 在 5 清理空闲标记，场景切换时跳过。AudioService 在 10 释放闲置音效租约，有播放中的一次性音效或中断时保留音效缓存。LocalAssetService 在 20 卸载零引用对象，实际移除前重新核对实例和引用数，防止前一个卸载回调重新租用后误删。注册的 YooAssetService 排在 25。可在 [Low Mem](../../Samples/OrbitMergeFlagship/README.md#low-mem-跨模块内存回收) 核对计数。

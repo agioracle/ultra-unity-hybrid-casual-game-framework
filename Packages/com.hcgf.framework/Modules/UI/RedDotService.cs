@@ -8,6 +8,7 @@ namespace HCGF.UI
     /// Hierarchical prefix-tree red-dot aggregator (e.g. "home/shop/daily" rolls up automatically
     /// into "home/shop" and "home") with leak-free subscription disposal.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class RedDotService : IRedDotService
     {
         private sealed class Node

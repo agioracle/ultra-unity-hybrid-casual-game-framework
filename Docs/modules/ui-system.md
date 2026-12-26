@@ -8,6 +8,10 @@
 
 ## 2. 窗口生命周期与防重入/防泄漏时序（Mermaid）
 
+- 同一 Presenter 正在加载、执行 OnOpenAsync 或播放入场动效时，再次 OpenAsync 会抛出 InvalidOperationException。应先等待原请求结束。刷新已完成打开的窗口会沿用实例，WindowPresenterBase 先执行 OnBeforeClose、清理旧作用域、执行 OnClosed，再绑定新参数。
+- Close<T> 或对已入栈且允许返回的窗口调用 HandleBackPressed 会取消对应的打开任务。调用方应等待任务退出后再重开。协作式异步操作应传入 windowCt。无法中断的加载返回后，服务会再次检查取消状态，清理未成功打开的对象并释放输入阻塞。
+- 首次打开成功前，CacheOnClose 不保证保留实例。首次打开失败会销毁视图，已缓存窗口重开失败则关闭并保留缓存。UIService.Dispose 取消在途任务并释放活动视图和缓存。参考 [Cancel UI 实验](../../Samples/OrbitMergeFlagship/README.md#cancel-ui-取消打开中的弹窗)。
+
 ```mermaid
 sequenceDiagram
     participant Caller as UseCase / Nav
@@ -15,7 +19,7 @@ sequenceDiagram
     participant Pres as ReactivePresenterBase (WindowScope)
     participant View as IWindowView (MonoBehaviour)
     Caller->>UI: OpenAsync<TPresenter, TArgs>(args, ct)
-    Note over UI: 若已在 _openingTypes 中防重入；取消旧打开CTS；从缓存或Factory获取实例
+    Note over UI: 同类型打开中拒绝重复请求。已完成打开的实例可以用新参数刷新
     UI->>Pres: OpenInternalAsync(args, openCt)
     Pres->>View: SetVisible(true)
     Pres->>Pres: OnOpenAsync(args, Scope.OpenToken)
@@ -66,3 +70,13 @@ sequenceDiagram
 | 窗口关闭后再打开，按钮点击触发两次 | `OnOpenAsync` 中绑定的 View 事件未在 `BindDisposable` 中解绑 | 将 `View.XxxClicked -= handler` 包装进 `BindDisposable` |
 | 编译报 `HCGF014` | 在非 UI/Features 程序集引用了 `R3` | 将 R3 移出纯核程序集，仅保留在 UI Presenter/UseCase 投影层 |
 | `BaselineGate` 报 `OnGUI() is forbidden` | 在 `Assets/Game/Features/` 中写了 `void OnGUI()` | 改用 uGUI + `TMP_Text` Passive MVP；调试指令统一注册到 `IDebugCommandRegistry` |
+
+### 完整显示参考画布
+
+固定位置的竖屏 HUD 在横屏 Game View 按宽度缩放时，底部按钮可能落到屏幕外。注册 `UIRuntimeSettings { ExpandToFit = true }` 或勾选 UISettingsAsset 的 Expand To Fit 可保证整个参考画布在可视区域内。默认关闭，维持原有 MatchWidthOrHeight 策略。OrbitMergeFlagship 的 PlayMode 测试使用屏幕坐标、EventSystem 射线和首个命中对象派发点击。
+
+### 弹窗批次与清空
+
+参见 [GuideTour](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/GuideView.cs)。在独占调度时先 Pause，集中 Enqueue 后在 finally 中 Resume。优先级大的先显示，同级按入队顺序显示。展示委托需要一直等待窗口关闭，返回 OpenAsync 只意味着打开完成。每张卡片出队前重新检查 canShow，所以跳过一组提示无需清空其他业务的消息。
+
+Clear 会丢弃待展示项，并请求取消执行中的委托。委托必须响应取消并释放窗口。清空后立即加入的新项使用新的取消令牌，等旧委托退出后才开始。回归用例见 HCGF.Engine.Tests 的 UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue。

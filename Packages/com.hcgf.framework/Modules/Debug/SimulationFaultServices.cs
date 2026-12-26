@@ -32,11 +32,13 @@ namespace HCGF.Debug
             IsActive = false;
         }
 
+        private SimulationFaultSnapshot ReadSnapshot() => Current;
+
         public void AttachToLiveDiagnosticsBridge()
         {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = SetSnapshot;
-            HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = () => Current;
+            HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = ReadSnapshot;
             HcgfLiveDiagnosticsBridge.ClearFaults = ClearAll;
 #endif
         }
@@ -45,9 +47,9 @@ namespace HCGF.Debug
         {
             ClearAll();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = null;
-            HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = null;
-            HcgfLiveDiagnosticsBridge.ClearFaults = null;
+            if (HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot == SetSnapshot) HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = null;
+            if (HcgfLiveDiagnosticsBridge.ReadFaultSnapshot == ReadSnapshot) HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = null;
+            if (HcgfLiveDiagnosticsBridge.ClearFaults == ClearAll) HcgfLiveDiagnosticsBridge.ClearFaults = null;
 #endif
         }
     }

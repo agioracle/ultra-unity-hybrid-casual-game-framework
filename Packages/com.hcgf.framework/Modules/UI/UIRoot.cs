@@ -19,7 +19,9 @@ namespace HCGF.UI
             scaler.referenceResolution = new Vector2(
                 settings.ReferenceWidth > 0f ? settings.ReferenceWidth : 1080f,
                 settings.ReferenceHeight > 0f ? settings.ReferenceHeight : 1920f);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.screenMatchMode = settings.ExpandToFit
+                ? CanvasScaler.ScreenMatchMode.Expand
+                : CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = Mathf.Clamp01(settings.MatchWidthOrHeight);
         }
 

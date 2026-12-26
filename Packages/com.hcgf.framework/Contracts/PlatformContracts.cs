@@ -54,6 +54,12 @@ namespace HCGF.Contracts.Platform
         void Trigger(HapticIntensity intensity);
     }
 
+    // Optional service diagnostics. Acceptance does not guarantee device vibration.
+    public interface IHapticsDiagnostics
+    {
+        int PlayedCount { get; }
+    }
+
     [HcgfCapability(ProviderCardinality.Single)]
     public interface IHapticsService
     {
@@ -70,6 +76,18 @@ namespace HCGF.Contracts.Platform
         void StartRecording();
         void StopRecording();
         UniTask<OperationResult> ShareRecordingAsync(CancellationToken ct = default);
+    }
+
+    public enum RecordingState { Idle, Starting, Recording, Stopping, Ready, Discarded, Failed }
+
+    /// <summary>Optional control on a recorder that confirms completion asynchronously.</summary>
+    public interface IRecordingControl
+    {
+        RecordingState State { get; }
+        int LastError { get; }
+        void StartSilentRecording(int maxSeconds);
+        // Drops the handle. File lifetime is controlled by the platform.
+        void DiscardRecording();
     }
 
     [HcgfCapability(ProviderCardinality.Single)]

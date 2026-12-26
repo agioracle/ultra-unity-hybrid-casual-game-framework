@@ -17,6 +17,7 @@ namespace HCGF.Audio
     /// <summary>
     /// Audio preferences persisted in SaveBucket.Prefs (zero PlayerPrefs coupling).
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class AudioPrefsModel : ISaveableModel
     {
         public const string Key = "hcgf.audio.prefs";
@@ -141,7 +142,8 @@ namespace HCGF.Audio
         public bool IsUnityBgmMuted => _unityBgmSource != null && _unityBgmSource.mute;
 #endif
 
-        public int Order => 40;
+        // Release idle clips before LocalAssetService (20) and YooAssetService (25).
+        public int Order => 10;
         public string ActiveMusicAddress => _activeMusicAddress;
         public bool IsSuspended => _guard.ShouldSuspendPlayback;
         public int CachedSfxCount => _sfxLeases.Count;
@@ -369,6 +371,13 @@ namespace HCGF.Audio
 
         public UniTask TrimMemoryAsync(int level, CancellationToken ct)
         {
+            if (ct.IsCancellationRequested) return UniTask.CompletedTask;
+#if UNITY_5_3_OR_NEWER
+            // PlayOneShot can overlap on a source. Retain all SFX leases during playback or suspension.
+            if (IsSuspended || UnityEngine.AudioListener.pause) return UniTask.CompletedTask;
+            foreach (var source in _unitySfxSources)
+                if (source != null && source.isPlaying) return UniTask.CompletedTask;
+#endif
             ReleaseSfxCache();
             return UniTask.CompletedTask;
         }

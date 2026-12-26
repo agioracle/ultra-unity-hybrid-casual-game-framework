@@ -24,6 +24,7 @@ namespace HCGF.Config
     /// <summary>
     /// Persists A/B experiment assignments and first-exposure records across restarts in HotProgress.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class ExperimentSaveModel : ISaveableModel
     {
         public const string Key = "hcgf.config.experiments";
@@ -131,7 +132,10 @@ namespace HCGF.Config
         private Dictionary<string, bool> _emergencySwitches = new Dictionary<string, bool>(StringComparer.Ordinal);
         private readonly Dictionary<string, (float Min, float Max)> _numericRanges = new Dictionary<string, (float, float)>(StringComparer.Ordinal);
 
-        private readonly Dictionary<string, ExperimentDefinition> _experiments = new Dictionary<string, ExperimentDefinition>(StringComparer.Ordinal);
+        // Keep each registered contribution separate so removing an experiment can
+        // reveal the previous owner's value without changing the frozen snapshot.
+        private readonly List<(string Key, Dictionary<string, string> Values)> _contributions =
+            new List<(string, Dictionary<string, string>)>();
         private readonly Dictionary<string, string> _assignedVariants = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly HashSet<string> _recordedExposures = new HashSet<string>(StringComparer.Ordinal);
         private readonly Func<CancellationToken, UniTask<(string Version, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, bool> Switches)>> _remoteFetcher;
@@ -140,6 +144,7 @@ namespace HCGF.Config
         private readonly ISaveService _save;
         private readonly ISimulationFaultSource _faults;
 
+        private long _revision;
         public bool IsFetched { get; private set; }
         public string ActiveVersion { get; private set; } = "static-v0";
         public bool IsSessionSnapshotFrozen { get; private set; }
@@ -172,6 +177,7 @@ namespace HCGF.Config
 
         public void ApplyRemotePayload(string version, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, bool> emergencySwitches = null)
         {
+            ++_revision;
             if (IsFetched)
             {
                 _previousRemoteLayer = new Dictionary<string, string>(_remoteLayer, StringComparer.Ordinal);
@@ -185,7 +191,7 @@ namespace HCGF.Config
             {
                 foreach (var kv in values)
                 {
-                    if (!IsValidKeyAndValue(kv.Key, kv.Value)) continue;
+                    if (string.IsNullOrWhiteSpace(kv.Key)) continue;
                     var k = kv.Key.Trim();
                     if (_numericRanges.TryGetValue(k, out var range))
                     {
@@ -198,7 +204,7 @@ namespace HCGF.Config
                             continue;
                         }
                     }
-                    nextRemote[k] = kv.Value;
+                    if (IsValidKeyAndValue(k, kv.Value)) nextRemote[k] = kv.Value;
                 }
             }
             _remoteLayer = nextRemote;
@@ -217,6 +223,7 @@ namespace HCGF.Config
         public bool RollbackToPreviousVersion()
         {
             if (_previousRemoteLayer == null) return false;
+            ++_revision;
             _remoteLayer = _previousRemoteLayer;
             if (_previousEmergencySwitches != null)
                 _emergencySwitches = _previousEmergencySwitches;
@@ -229,7 +236,16 @@ namespace HCGF.Config
 
         public void ResetForPlayerSwitch()
         {
+            ++_revision;
+            _remoteLayer.Clear();
+            _previousRemoteLayer = null;
+            _previousEmergencySwitches = null;
+            _previousVersion = null;
+            ActiveVersion = "static-v0";
+            IsFetched = false;
+            // Emergency stops are global and remain in force until explicitly replaced.
             _assignedVariants.Clear();
+            _contributions.Clear();
             _experimentLayer.Clear();
             _recordedExposures.Clear();
             _sessionSnapshot.Clear();
@@ -239,11 +255,11 @@ namespace HCGF.Config
         public void RegisterExperiment(ExperimentDefinition definition, PlayerId playerId)
         {
             if (definition == null) throw new ArgumentNullException(nameof(definition));
-            _experiments[definition.Key] = definition;
 
             if (definition.EligibilityPredicate != null && !definition.EligibilityPredicate(playerId))
             {
                 _assignedVariants[definition.Key] = definition.Variants[0];
+                ReplaceContribution(definition.Key, null);
                 return;
             }
 
@@ -261,12 +277,30 @@ namespace HCGF.Config
 
             _assignedVariants[definition.Key] = variant;
 
-            if (definition.VariantParameters.TryGetValue(variant, out var overrides))
+            definition.VariantParameters.TryGetValue(variant, out var overrides);
+            ReplaceContribution(definition.Key, overrides);
+        }
+
+        private void ReplaceContribution(string key, Dictionary<string, string> values)
+        {
+            for (var i = 0; i < _contributions.Count; i++)
             {
-                foreach (var kv in overrides)
-                    if (IsValidKeyAndValue(kv.Key, kv.Value))
-                        _experimentLayer[kv.Key.Trim()] = kv.Value;
+                if (_contributions[i].Key != key) continue;
+                _contributions.RemoveAt(i);
+                break;
             }
+            if (values != null && values.Count > 0)
+            {
+                var copy = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var kv in values)
+                    if (IsValidKeyAndValue(kv.Key, kv.Value))
+                        copy[kv.Key.Trim()] = kv.Value;
+                _contributions.Add((key, copy));
+            }
+            _experimentLayer.Clear();
+            foreach (var entry in _contributions)
+                foreach (var kv in entry.Values)
+                    _experimentLayer[kv.Key] = kv.Value;
         }
 
         public void FreezeSessionSnapshot()
@@ -347,14 +381,14 @@ namespace HCGF.Config
                 (_faults.Current.SimulateOffline || _faults.Current.SimulateNetworkTimeout))
                 return false;
 
-            if (_remoteFetcher == null)
-            {
-                IsFetched = true;
-                return true;
-            }
+            ct.ThrowIfCancellationRequested();
+            if (_remoteFetcher == null) return false;
+            var revision = ++_revision;
             try
             {
                 var (ver, vals, switches) = await _remoteFetcher(ct);
+                ct.ThrowIfCancellationRequested();
+                if (revision != _revision || string.IsNullOrWhiteSpace(ver) || vals == null) return false;
                 ApplyRemotePayload(ver, vals, switches);
                 return true;
             }

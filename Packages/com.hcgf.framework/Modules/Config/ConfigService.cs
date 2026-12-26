@@ -238,7 +238,9 @@ namespace HCGF.Config
                         new AnalyticsProperty("experiment_key", expKey),
                         new AnalyticsProperty("variant", variant),
                         new AnalyticsProperty("policy_version", policyVer));
+                r.TryResolve<IRemoteConfigSource>(out var source);
                 return new FiveLayerRemoteConfigService(
+                    remoteFetcher: source == null ? null : source.LoadAsync,
                     onExposure: onExposure,
                     experimentStore: expStore,
                     save: save,
