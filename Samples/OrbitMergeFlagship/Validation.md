@@ -6,14 +6,14 @@
 
 ## 验收状态与退出条件
 
-2026-12-26，以 [a2966ca3](#基线-a2966ca3) 为本次基线。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
+2026-12-26，以 [6d64a876](#基线-6d64a876) 为本次基线。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
 | 主状态 | 数量 | 认定范围 |
 | --- | ---: | --- |
-| 实 | 27 | 当前 Editor、开发者工具或本地服务观察到指定行为。包括预期降级，含局部阻塞的行保留平台限制 |
-| 模 | 8 | 当前运行走模拟渠道或开发回执。HTTP 到达本地 Go 也不能证明商店验签 |
-| 史 | 2 | 可复现的历史对照，当前没有同等断言 |
-| 败 | 1 | 微信首触可复现失败 |
+| 实 | 29 | 本轮或标注的既往 Editor、开发者工具或本地服务观察到指定行为。包括预期降级，含局部阻塞的行保留平台限制 |
+| 模 | 8 | 对应版本运行走模拟渠道或开发回执。HTTP 到达本地 Go 也不能证明商店验签 |
+| 史 | 0 | 可复现的历史对照，当前没有同等断言 |
+| 败 | 1 | 微信首触历史间歇失败未关闭，本轮两次直点成功 |
 | 未 | 0 | 仅指注册行的主状态。行内仍有未验路径和真机要求 |
 | 阻 | 5 | 两端广告与购买、原生平台缺外部条件。其他行的生产依赖另计 |
 
@@ -22,16 +22,32 @@
 | 检查 | 状态 | 复验与关闭条件 |
 | --- | --- | --- |
 | 输入一致性与门禁 | 通过 | [三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
-| 三端共同交互 | 部分通过 | Device → 数字挑战 → 结算。E/W 验不支持降级，T 录屏中通关。W 必须另过首触，[W/T 已补测远征、Cargo 和 Slide](#微信重载与三端玩法对照)，T 使用导出后处理 |
-| 微信冷启动 | 失败 | [窗口对照](#微信重载与三端玩法对照)。不预触、不切后台，重开后直点 Live Ops 可见中心。同步核对宿主触摸事件与 HUD 路由，独立鼠标和真机对照见[原生画布](#w-原生画布对照)。Home 恢复不计通过 |
-| Go 存档 | 部分通过 | E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。T 的 21100 待受信域名，按同一 Race 六步验证 v2 及热档、账本无副作用 |
+| 三端共同交互 | 通过 | [本轮 Cargo、Slide 与远征](#基线-6d64a876) 通过。以下为历史专项。 Device → 数字挑战 → 结算。E/W 验不支持降级，T 录屏中通关。W 必须另过首触，[W/T 已补测远征、Cargo 和 Slide](#微信重载与三端玩法对照)，T 使用导出后处理 |
+| 微信冷启动 | 部分通过 | [本轮两次直点成功](#基线-6d64a876)，换包首次加载失败。历史 [窗口对照](#微信重载与三端玩法对照)。不预触、不切后台，重开后直点 Live Ops 可见中心。同步核对宿主触摸事件与 HUD 路由，独立鼠标和真机对照见[原生画布](#w-原生画布对照)。Home 恢复不计通过 |
+| Go 存档 | 部分通过 | [本轮 W/G 读回和 E/G 回归](#基线-6d64a876)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。T 的 21100 待受信域名，按同一 Race 六步验证 v2 及热档、账本无副作用 |
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
-以上 5 组为 1 通过、3 部分、1 失败。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。正式发布还需关闭首触、图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+以上 5 组为 2 通过、3 部分。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。正式发布还需关闭首触、图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 基线 6d64a876
+
+2026-12-26，冻结源码 `eeb4f2b`，用相同的重建分析器导出。对比 [E](ValidationEvidence/6d64a876/Editor-inputs.json)、[W](ValidationEvidence/6d64a876/WeChat-inputs.json)、[T](ValidationEvidence/6d64a876/Douyin-inputs.json) 的 921 项输入和依赖锁一致。平台 SDK、项目设置和输出不同。[门禁](ValidationEvidence/6d64a876/Gates-summary.txt) 复用已核对的 919 项输入对应的离线结果，.NET 215 项、Go race 23 项。新增的两个抖音脚本另随导出验证。相对 a2966ca3，另四处变化为分析器、Go 路由和测试、抖音导出脚本。重测两个宿主、存档和图形。未重测的录制、侧边栏、振动和 Device 降级只保留原版本的证据。
+
+| 路径与复验 | 本次观察 | 边界 |
+| --- | --- | --- |
+| [Unity 隔离运行](ValidationEvidence/6d64a876/Editor-summary.txt) 与 [49 项样本用例](ValidationEvidence/6d64a876/PlayMode-cases.txt) | 主工程 EditMode 13、PlayMode 2，样本 49 全过。E/G 发奖三次启动，操作数、宝石、会话数依次 1/7/1、1/7/2、1/7/2 | 开发订单，不含商店验证 |
+| [W 导出](ValidationEvidence/6d64a876/WeChat-summary.txt) 与 [运行目录](ValidationEvidence/6d64a876/WeChat-runtime.json) | 测试 ID 和 65 文件一致，主目录 1,247,774 字节。Stable 2.01.2510280 换包普通编译报 fileSize=0、mismatch data size。Reload This Project 后日志为 8,009,014 字节，Loaded 首击 Live Ops 成功。同包普通编译再次加载成功，首击 Samples 成功 | 均未预触或切后台。换包后须重载并核对数据量。保留 GL_TEXTURE_RECTANGLE_ARB 告警。两次成功不能排除历史首触失败 |
+| [T 导出](ValidationEvidence/6d64a876/Douyin-summary.txt) 与 [运行目录](ValidationEvidence/6d64a876/Douyin-runtime.json) | 测试 ID 和 12 文件一致，主目录 854,532 字节。清编译缓存后仍见旧包，Refresh 后数据 a744cdedf3a09428、Wasm f1a01cfe514747b3，首击 Live Ops 成功。自动调整纹理深度，[12 项视图检查](ValidationEvidence/6d64a876/Texture.txt)，未见 texImage3D 错误 | 仍有 6 条 getInternalformatParameter 告警。不代表平台审核包体或真机 |
+| W/T Cargo、Slide，按[同一序列](#微信重载与三端玩法对照) | 5 → Undo → 0 → Redo 后 P=0、1 步、Redo no。两关分别 2、5 步 Delivered。Slide 依次点 1、4、5、8 后 Solved，返回 Merge | 本地玩法，未请求 G |
+| W/T Samples → Play Forge Expedition，第三关 Charge → Fire → Shield 后 W 普通编译、T Refresh | 两端均恢复 Boss 20、HP 13、能量 0、体力 0。蓄力两次、防御、开火、蓄力、开火，三关分别加 20、40、60。W 第 9 轮 1615 → 1735 币，24 → 27 胜。T 第 8 轮 1165 → 1285 币，21 → 24 胜 | 宿主本地恢复，未验证写满和真机强杀 |
+| W/G Live Ops → Save Lab → Race 连按六次，[SQLite 复核](ValidationEvidence/6d64a876/WeChat-Go.json) | A v1、B 冲突且禁止原样重试、合并 v2、读回 3 枚、C/D 错误凭据拒绝、再次读回 v2。完整性 ok，1 会话，仅 ColdArchive v2，HotProgress 和 CommercialLedger 各 0 行 | 本机 HTTPS、开发身份、W 原有调试配置。服务已停并移除临时私钥。T 保持校验，21100 条件未变，未重试 |
+| [可选安装器补丁](YooAssetProviders.patch) 按 [说明](README.md#trail-切换到-yooasset) 分别执行离线和本机远程模式 | [两次各 49 项及安装器标记](ValidationEvidence/6d64a876/YooAsset.txt)，资源和场景契约由生成安装器注册并共享租约。热缓存复用，主备 503 后仅恢复缺失的 marker 包 | 额外源码差异见 881d6f7，SDK 2.3.18。仅 E 专项，默认工程仍走 Local。未验 Player 自动选择和公网 CDN |
+
+清理前确认本次隔离工程退出、无锁、路径与打开文件。仅删除 T、W 的 Library 构建缓存及冻结副本主工程、样本、可选变体的 PackageCache。卷可用 KiB 分别从 5,106,972 到 7,709,652、5,007,396 到 7,195,460、7,202,920 到 7,221,960。三次窗口净增合计约 4.59 GiB，最后约 6.89 GiB 可用。卷同时有其他写入，未按目录大小推算。保留导出、开发者工具工程、日志、源码和失败复现。
 
 ### 历史证据复用
 
-对比 [当前输入](ValidationEvidence/a2966ca3/Editor-inputs.json) 与 [7f0c7b45](ValidationEvidence/7f0c7b45/Editor-inputs.json) 有 5 个变动，涉及抖音桥、Device、HUD、测试及分析器。故采用本次回流、录制、降级和首触结果。对比 [7c62098f](ValidationEvidence/7c62098f/Editor-inputs.json) 有 11 个变动，还包括组合根、网络、云档和 Go 路由等。Cargo 核心与命令历史未变，可参考双端玩法结果，界面和网络不外推。[fd11fbb1](ValidationEvidence/fd11fbb1/Editor-inputs.json) 相差 40 项，YooAsset 仅保留专项记录。
+对比 [a2966ca3 输入](ValidationEvidence/a2966ca3/Editor-inputs.json) 与 [7f0c7b45](ValidationEvidence/7f0c7b45/Editor-inputs.json) 有 5 个变动，涉及抖音桥、Device、HUD、测试及分析器。故采用本次回流、录制、降级和首触结果。对比 [7c62098f](ValidationEvidence/7c62098f/Editor-inputs.json) 有 11 个变动，还包括组合根、网络、云档和 Go 路由等。Cargo 核心与命令历史未变，可参考双端玩法结果，界面和网络不外推。[fd11fbb1](ValidationEvidence/fd11fbb1/Editor-inputs.json) 相差 40 项，YooAsset 仅保留专项记录。
 
 历史缓存复核覆盖 consent、budget、move、pool、adguard、native 六个专项。核对各自 Editor 证据、隔离测试结束记录、工程路径、锁及打开文件，只移除 7 对主工程与旗舰副本内部的 Library/PackageCache，保留所有源码、日志、复现材料、当前构建和独立编辑器。14 份缓存目录合计 23,878,120 KiB，卷可用空间从 8,661,976 到 8,762,476 KiB，净增加约 98 MiB，余约 8.36 GiB。目录统计不代表实际释放量。仍在写日志、留锁或来源不确定的副本及共享缓存均未动。
 
@@ -2198,7 +2214,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [回退、确定性、饱和计数](SourceIndex.md#kernel) | [棋盘](Assets/Game/Core/OrbitMergeBoard.cs)、[关卡](Assets/Game/Core/PuzzleRounds.cs)、LimitedEvent | 合成后撤销，重复种子重开，活动计数接近上限不可翻负 | E StandaloneFlagshipScene 仅覆盖主流程，未单独验证每个纯核边界 |
 | [Utility AI](Assets/Game/Core/LineDuel.cs) | Line Duel。点 1、2、3，重复末格 | 玩家胜利只结算一次。另构造需防守的局面检查 AI，评分异常应允许重试 | E Duel 两项，W/T 三局累计值和持久化通过。N GameplayKit_UtilityAI 检查异常重试与分配 |
 | [资源、场景和池](SourceIndex.md#asset) | [Trail](Assets/Game/Bootstrap/TrailStage.cs)、[标记池](Assets/Game/Bootstrap/TrailMarkers.cs)、Slide、Snake | 并发取同一预制体，取消一方，另一方可用。卸载再进，预热中释放后不得回填 | E Assets_Concurrent、Pool、Trail。N ObjectPool。E IPoolable 回调异常与再租恢复通过。W/T Trail 与 Snake，低内存为模拟。真机压力未验 |
-| [YooAsset](Assets/Game/Optional/YooTrail/YooTrail.cs) | [可选装配](README.md#trail-离线实体包)与[本机服务](README.md#trail-本机下载与缓存) | 预载标签、暂停、恢复。使主备返回 503，再恢复服务，只补缺失包并重启复用 | E 另装 2.3.18，[离线](ValidationEvidence/fd11fbb1/YooAsset-offline.txt)、[本机 HTTP](ValidationEvidence/fd11fbb1/YooAsset-remote.txt)实测。N YooAsset_InitProfileSelector。未验公网 CDN |
+| [YooAsset](Assets/Game/Optional/YooTrail/YooTrail.cs) | [可选装配](README.md#trail-离线实体包)与[本机服务](README.md#trail-本机下载与缓存) | 预载标签、暂停、恢复。使主备返回 503，再恢复服务，只补缺失包并重启复用 | [本轮安装器实测](#基线-6d64a876)。E 另装 2.3.18，历史[离线](ValidationEvidence/fd11fbb1/YooAsset-offline.txt)、[本机 HTTP](ValidationEvidence/fd11fbb1/YooAsset-remote.txt)实测。N YooAsset_InitProfileSelector。未验公网 CDN |
 | [存档、迁移、幂等](SourceIndex.md#save) | [Save Lab](Assets/Game/Bootstrap/SaveLab.cs) → Seed、Upgrade、+10、Reload、Damage、Retry，另走 Move A to B | 坏槽回退，写入不确定时只允许原事务重试，迁移不能覆盖已有目标 | E SaveLab 两项为实验存储，N Save_Indeterminate、Save_UnknownModuleKey。W/T 重启保留三局进度，非容量耗尽测试 |
 | [IConfigReferenceValidator](../../Packages/com.hcgf.framework/Contracts/ConfigContracts.cs#L8) | Live Ops → Config Lab → [Test Refs](Assets/Game/Bootstrap/ReferenceTrial.cs) 连点三次 | 坏引用、校验中取消均保留两张旧表。修复后重试一起切换。Table 仍读游戏配置 | [dfe2d9c7](#基线-dfe2d9c7) 隔离内存载荷。G 不参与 |
 | [配置与本地化](SourceIndex.md#config) | [Config Lab](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) → V1、BFF 503、Fetch 两次、Undo，主界面切语言 | 失败保留旧值，同版重放不挤掉回滚点。切语言后刷新文案 | E ConfigLab、E+G LocalGoBff_ConfigLab，N Config_AtomicLoad。跨表失败恢复见 Test Refs，未复测全部文案 |
@@ -2304,21 +2320,21 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 模块与提供者源码索引
 
-注册 ID 链接到 C# 声明。先查看[侧边栏、录屏与微信联调增量](#基线-a2966ca3)，第三列对应 [a2966ca3 E 用例](ValidationEvidence/a2966ca3/PlayMode-cases.txt)、[E 与 G](ValidationEvidence/a2966ca3/Editor-summary.txt)及 [W/T 现场记录](#侧边栏与录屏)，状态定义见[退出条件](#验收状态与退出条件)。史项按所列基线查阅 [7c62098f](#基线-7c62098f) 与 [fd11fbb1](#基线-fd11fbb1)。第四列查看[7f0c7b45 实测范围](#基线-7f0c7b45)及[隔离 PlayMode 用例](ValidationEvidence/7f0c7b45/PlayMode-cases.txt)，再按样本代码和操作入口复验。已选仅表示导出配置选择了该提供者，未列出结果的平台均待验。开发模拟与真实渠道分行。G 使用开发身份。微信首触需单独记录首次直点。
+注册 ID 链接到 C# 声明。第三列按[本轮记录](#基线-6d64a876)、[E 用例](ValidationEvidence/6d64a876/PlayMode-cases.txt)与 [E/G](ValidationEvidence/6d64a876/Editor-summary.txt) 更新。标注 a2966ca3 的子项沿用[平台专项](#基线-a2966ca3)，触感见所链接的历史版本。状态定义见[退出条件](#验收状态与退出条件)。史项按所列基线查阅 [7c62098f](#基线-7c62098f) 与 [fd11fbb1](#基线-fd11fbb1)。第四列查看[7f0c7b45 实测范围](#基线-7f0c7b45)及[隔离 PlayMode 用例](ValidationEvidence/7f0c7b45/PlayMode-cases.txt)，再按样本代码和操作入口复验。已选仅表示导出配置选择了该提供者，未列出结果的平台均待验。开发模拟与真实渠道分行。G 使用开发身份。微信首触需单独记录首次直点。
 
 操作入口列中的既往观察及历史证据保留原测试日期和版本，不能替代当轮复验。缺少产物哈希的记录无法追溯具体版本。参见[历史对照表](#模块与提供者历史记录)。
 
-| 注册 ID | 类型或契约 | a2966ca3 主状态与最近有效范围 | 7f0c7b45 历史范围 | fd11fbb1 历史范围 | 样本代码 | 操作入口、预期与既往观察 | 历史证据 |
+| 注册 ID | 类型或契约 | 6d64a876 主状态与最近有效范围 | 7f0c7b45 历史范围 | fd11fbb1 历史范围 | 样本代码 | 操作入口、预期与既往观察 | 历史证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [`hcgf.ads.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IAdMediationProvider | 阻 T 广告位 | T 缺真实广告位 | T 缺真实广告位 | [开发包接入](README.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
 | [`hcgf.ads.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IAdMediationProvider | 阻 W 广告位 | W 缺真实广告位 | W 缺真实广告位 | [开发包接入](README.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
 | [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | 模 E EventLab 队列与撤权，缺接收端 | E EventLab，模拟发送与重试 | E EventLab 隐私、重试与回放，仅本地观察 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [模拟](#events-埋点、归因与追踪) |
 | [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | 实 E Assets 并发、取消与回收 | E Assets 并发、取消与释放 | E 并发与取消，W/T Trail 标记释放 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [历史](#trail-预制体与资源回归) |
-| [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | 史 E fd11fbb1 本地包，CDN 待验 | 可选包未启用 | E 另装 2.3.18，离线和 HTTP 补包 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [E历史](#yooasset-版-trail) |
+| [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | 实 E [可选安装器与分包](#基线-6d64a876)，CDN 待验 | 可选包未启用 | E 另装 2.3.18，离线和 HTTP 补包 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [E历史](#yooasset-版-trail) |
 | [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | 实 E 主工程暂停恢复，真机听感待验 | E 主工程 AudioService 双重暂停与恢复 | E 中断配对、循环播放和静音 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [历史](#sound-lab-解码回归) |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | 实 E/G ConfigLab 故障重试，远端发布待验 | E ConfigLab，E+G 失败重试与冻结 | E 冻结、停用及回滚，E+G 故障重试 | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) |
 | [`hcgf.debug`](../../Packages/com.hcgf.framework/Modules/Debug/DebugCommandRegistry.cs) | 模块 | 实 E/G DebugLab 命令隔离与校时 | E DebugLab，E+G 校时 | E 设置覆盖和校时，W/T 实装输入缓冲 | [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab。非开发装配见 PlatformStudio.Tests，实际发布包待验 | [历史](#debug-lab-模块就绪与授权) |
-| [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 实 E Vault、Expedition，[W/T 远征](#微信重载与三端玩法对照)，付费权威账待验 | E Vault，E/W/T Expedition 结算 | E/W/T Vault，E 远征成长 | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [历史](#vault-双账本与离线恢复) |
+| [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 实 E Vault、Expedition，[W/T 远征](#基线-6d64a876)，付费权威账待验 | E Vault，E/W/T Expedition 结算 | E/W/T Vault，E 远征成长 | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [历史](#vault-双账本与离线恢复) |
 | [`hcgf.haptics`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | 模块 | 实 E Prism 节流，真机振感待验 | E Prism 节流，未验真机 | E Prism 节流，真机待验 | [PrismUseCase](Assets/Game/Features/Stages/PrismUseCase.cs) | 解谜落子和胜利调用不同强度。T 收到成功回调，W、T 重启保留强度，Prism 展示节流 | [历史](#prism-镜面光路与触感节流) |
 | [`hcgf.haptics.driver.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IHapticsDriver | 实 E EditorDefaults 降级 | E EditorDefaults 降级 | E 默认驱动 None、Heavy，未验振感 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 落子走默认驱动，未证明设备振动 | [E默认](#device-与-number-rush) |
 | [`hcgf.haptics.driver.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IHapticsDriver | 实 T [短振回执与关闭](#双端触感回归)，振感待验 | T 未单验振动 | T 多次 vibrateShort:ok，真机未验 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | T 落子收到 vibrateShort:ok，待真机强弱对照 | [T回调](#prism-镜面光路与触感节流) |
@@ -2336,23 +2352,23 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.network.unity`](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs) | IHttpService | 实 E/G HTTP、W/G 调试 HTTPS，T 阻 | E 请求头保护，E+G HTTP，W+G 调试 HTTPS，T 受阻 | E+G HTTP，W+G 回环 HTTPS 调试豁免 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 用 UnityHttpService 访问回环地址，鉴权与云档通过。W+G 已写入，T+G 临时调试联通，恢复校验后域名受限，见 [HTTPS-1](#https-1-本机联调与首触) | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.bff.http`](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) | IBffHttpClient | 实 E/G 会话隔离、W/G 开发会话，T 阻 | E+G 会话隔离，W+G 开发会话，T 受阻 | E+G 账号隔离，W+G 两个开发身份 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G、W+G 校时及开发凭据联调。T+G 开发会话见 [HTTPS-1](#https-1-本机联调与首触)。失效并发重试仅有 .NET 测试证据 | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.cloud`](../../Packages/com.hcgf.online/Runtime/OnlineModules.cs) | 模块 | 实 E/G、W/G Race 合并及拒绝，T 阻 | E/W+G Race 冲突与权限拒绝，T 受阻 | E/W+G 归档冲突与合并 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | Cloud Sync CAS 后读取同一账号。E+G 已验冲突、隔离与新目录恢复合成棋盘，其他玩法仍待验 | [E+G历史](#合成棋盘云端恢复) |
-| [`hcgf.online.cloud.http`](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) | ICloudSaveTransport | 实 E/G、W/G [3a10b52 冲突、拒绝与复读](#go-存档必填字段与权益对照)，T 阻 | E/W+G 409、403 与复读，T 受阻 | E+G 恢复，W+G 同档 v1、冲突合并 v2 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 测试注入 HttpCloudSaveTransport，读回 score=30 和 merges=1。W+G 使用生成选择，SQLite 读回 v1、v2。T+G 重启核对 v1 见 [HTTPS-1](#https-1-本机联调与首触) | [T+G](#https-1-本机联调与首触) |
+| [`hcgf.online.cloud.http`](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) | ICloudSaveTransport | 实 E/G、W/G [冲突、拒绝与复读](#基线-6d64a876)，T 阻 | E/W+G 409、403 与复读，T 受阻 | E+G 恢复，W+G 同档 v1、冲突合并 v2 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 测试注入 HttpCloudSaveTransport，读回 score=30 和 merges=1。W+G 使用生成选择，SQLite 读回 v1、v2。T+G 重启核对 v1 见 [HTTPS-1](#https-1-本机联调与首触) | [T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.cloud.sim`](../../Packages/com.hcgf.online/Runtime/Simulation/OnlineSimulationProviders.cs) | ICloudSaveTransport | 模 E EditorDefaults CAS | E EditorDefaults 模拟 CAS | E 模拟 v1，旧写冲突后原值保留 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | Cloud Sync CAS。W 显示 v1，T 显示 v2。仅内存模拟 | [模拟](#七玩法构建回归记录) |
 | [`hcgf.platform.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IPlatformService | 实 E EditorDefaults 降级 | E EditorDefaults 设备降级 | E Editor、安全区、本地游客 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 加载场景到 FirstInteractive 和 CommercialReady，未验证真机 | [E历史](#boot-编译选择与启动时间) |
-| [`hcgf.platform.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IPlatformService | 实 T 首触、普通前后台，真机待验 | T 首触进入 Live Ops | T 两次首触均进入 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | T 启动日志 DouyinMiniGame。登录和分享待验 | [T启动](#boot-编译选择与启动时间) |
+| [`hcgf.platform.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IPlatformService | 实 T 首触、a2966ca3 普通前后台，真机待验 | T 首触进入 Live Ops | T 两次首触均进入 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | T 启动日志 DouyinMiniGame。登录和分享待验 | [T启动](#boot-编译选择与启动时间) |
 | [`hcgf.platform.native`](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) | IPlatformService | 阻 原生委托、签名和设备 | 未选用，缺原生接入和设备 | 未选用 | 未接入 | 未验。需 Android 或 iOS 工程确认安全区和平台回调 | [真机待验](#渠道与真机复验) |
-| [`hcgf.platform.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPlatformService | 败 W [首触间歇失败](#微信重载与三端玩法对照)，本轮无需 Home 可恢复 | W 重开后首触未通过，Home 恢复 | W 重载首触成功，普通编译失败，重载恢复 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | W 启动日志 WeChatMiniGame。首触时序问题见验证记录 | [W首触失败](#https-1-本机联调与首触) |
-| [`hcgf.recorder.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IGameRecorderService | 实 T 静音录制至 Discard，未播放或分享 | T 未单验录屏 | T 待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | [Device → Record、Stop、Status、Discard](#基线-a2966ca3)。T 模拟器通过，分享未验 | [T部分](#device-与-number-rush) |
-| [`hcgf.recorder.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IGameRecorderService | 实 E/W 不支持降级 | E Device 不支持录屏 | E Device 录屏不可用 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Status，检查 Rec N/A 和录屏按钮禁用 | [默认](#device-与-number-rush) |
+| [`hcgf.platform.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPlatformService | 败 W [历史首触间歇失败](#微信重载与三端玩法对照)，[本轮两次成功](#基线-6d64a876) | W 重开后首触未通过，Home 恢复 | W 重载首触成功，普通编译失败，重载恢复 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | W 启动日志 WeChatMiniGame。首触时序问题见验证记录 | [W首触失败](#https-1-本机联调与首触) |
+| [`hcgf.recorder.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IGameRecorderService | 实 a2966ca3 T 静音录制至 Discard，未播放或分享 | T 未单验录屏 | T 待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | [Device → Record、Stop、Status、Discard](#基线-a2966ca3)。T 模拟器通过，分享未验 | [T部分](#device-与-number-rush) |
+| [`hcgf.recorder.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IGameRecorderService | 实 a2966ca3 E/W 不支持降级 | E Device 不支持录屏 | E Device 录屏不可用 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Status，检查 Rec N/A 和录屏按钮禁用 | [默认](#device-与-number-rush) |
 | [`hcgf.runtime.core`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | 模块 | 实 E ActiveModules、SessionLab，W/T 启动 | E ActiveModules、SessionLab、SaveLab，W/T 存档故障注入 | E 13 注册、0 停用，场景重入、会话切换与过期回调隔离 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 组合根启动、Debug Lab → Modules、Forge Duel 连招、Beacon 暂停与 Save Lab 故障演练见上表。真实平台存储异常待验 | [历史](#boot-编译选择与启动时间) |
-| [`hcgf.save.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISaveBucketStore | 实 T [重启 1165 币、21 胜](#抖音三维纹理增量回归)，未测写满 | T 重载读回 945 金币、16 胜 | T 重启保留 66/3500/70 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | T 重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [T 宿主](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
+| [`hcgf.save.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISaveBucketStore | 实 T [恢复 1225 币、23 胜](#基线-6d64a876)，未测写满 | T 重载读回 945 金币、16 胜 | T 重启保留 66/3500/70 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | T 重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [T 宿主](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
 | [`hcgf.save.file`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISaveBucketStore | 实 E 旗舰落盘，非宿主存储 | E 旗舰场景磁盘持久化 | E 旗舰场景重载、磁盘持久化 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | E 临时目录重载，验证钱包、授权和权益 | [E历史](#save-lab-存档故障回归) |
-| [`hcgf.save.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | ISaveBucketStore | 实 W [重编续战、1615 币](#微信重载与三端玩法对照)，未测写满 | W 重开保留 1395 金币 | W 重启保留 67/4200/84 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | W 切换机型重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [W 宿主与注入故障](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
-| [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | 实 E Trail 取消及重入，[W/T Slide 往返](#微信重载与三端玩法对照) | E Trail 取消、重试与 Slide 往返 | E/W/T Trail 附加与卸载，E Slide 单场景 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [历史](#trail-附加场景回归) |
-| [`hcgf.scenes.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | ISceneService | 史 E fd11fbb1 本机 HTTP，CDN 待验 | 可选包未启用 | E 另装 2.3.18，Trail 与 Slide | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。本地和本机 HTTP 分包的附加场景取消、重试、别名去重、卸载见上表，Single 切换见文首 Slide | [E历史](#yooasset-版-trail) |
-| [`hcgf.sidebar.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISidebarService | 实 T 卡片回流两次，普通恢复清零 | T 未验真实回流 | T 待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | [Device → Open Bar → 卡片 → Sidebar](#基线-a2966ca3)。模拟器回流与状态重置通过，真机待验，样本不发奖 | [T部分](#device-与-number-rush) |
-| [`hcgf.sidebar.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | ISidebarService | 实 E/W 不可用降级 | E EditorDefaults 降级 | E 降级提示与拒绝导航 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Sidebar，显示 Sidebar unavailable | [默认](#device-与-number-rush) |
-| [`hcgf.ui`](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs) | 模块 | 实 E PopupTour、SamplesMenu，W/T Device | E PopupTour、SamplesMenu，W/T 大厅与远征续战 | E 大厅路由、弹窗、间距与点击命中 | [OrbitMergeHudPresenter](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) | [Samples 大厅](#menu-1-示例大厅)、Passive MVP、红点树与 Popup Tour 见上表。设备安全区待验 | [历史](#popup-tour-与队列重入回归) |
+| [`hcgf.save.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | ISaveBucketStore | 实 W [重编续战、1675 币](#基线-6d64a876)，未测写满 | W 重开保留 1395 金币 | W 重启保留 67/4200/84 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | W 切换机型重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [W 宿主与注入故障](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
+| [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | 实 E Trail 取消及重入，[W/T Slide 往返](#基线-6d64a876) | E Trail 取消、重试与 Slide 往返 | E/W/T Trail 附加与卸载，E Slide 单场景 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [历史](#trail-附加场景回归) |
+| [`hcgf.scenes.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | ISceneService | 实 E [可选安装器与分包](#基线-6d64a876)，CDN 待验 | 可选包未启用 | E 另装 2.3.18，Trail 与 Slide | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。本地和本机 HTTP 分包的附加场景取消、重试、别名去重、卸载见上表，Single 切换见文首 Slide | [E历史](#yooasset-版-trail) |
+| [`hcgf.sidebar.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISidebarService | 实 a2966ca3 T 卡片回流两次，普通恢复清零 | T 未验真实回流 | T 待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | [Device → Open Bar → 卡片 → Sidebar](#基线-a2966ca3)。模拟器回流与状态重置通过，真机待验，样本不发奖 | [T部分](#device-与-number-rush) |
+| [`hcgf.sidebar.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | ISidebarService | 实 a2966ca3 E/W 不可用降级 | E EditorDefaults 降级 | E 降级提示与拒绝导航 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Sidebar，显示 Sidebar unavailable | [默认](#device-与-number-rush) |
+| [`hcgf.ui`](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs) | 模块 | 实 E PopupTour、SamplesMenu，W/T Device a2966ca3 | E PopupTour、SamplesMenu，W/T 大厅与远征续战 | E 大厅路由、弹窗、间距与点击命中 | [OrbitMergeHudPresenter](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) | [Samples 大厅](#menu-1-示例大厅)、Passive MVP、红点树与 Popup Tour 见上表。设备安全区待验 | [历史](#popup-tour-与队列重入回归) |
 
 ## 模块与提供者历史记录
 

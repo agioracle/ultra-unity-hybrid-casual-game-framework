@@ -1,0 +1,64 @@
+eeb4f2b + YooAssetProviders.patch / Editor SDK 2.3.18
+b61accafd9629589986cab45d3cbba48aa0eb8c5f3cec4d4b4c85e2f14d4d251  Samples/OrbitMergeFlagship/YooAssetProviders.patch
+== remote ==
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="49" result="Passed" total="49" passed="49" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:52:19Z" end-time="2026-12-26 13:52:51Z" duration="31.7186393">
+2026/12/26 21:52:11 listening on 127.0.0.1:52184
+2026/12/26 21:52:50 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 21:52:50 primary serve OrbitTrailDemo_ac1c9a04baaf4f4cbfe7653006650667.hash bytes=8
+2026/12/26 21:52:50 primary serve OrbitTrailDemo_ac1c9a04baaf4f4cbfe7653006650667.bytes bytes=465
+2026/12/26 21:52:50 primary 503 assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle
+2026/12/26 21:52:50 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 21:52:51 backup serve assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle bytes=5652
+2026/12/26 21:52:51 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+  YooAsset Trail manifest confirmed (scene and prefab, trail tag).
+[OrbitMerge] Debug Lab inspected 13 registered and 0 disabled modules
+[OrbitMerge] Push replay settled three orders once
+[OrbitMerge] Storage outage preserved paid balance and rights
+[OrbitMerge] Refund replay retained repurchase and wallet matched
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: YooAsset
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:53:01Z" end-time="2026-12-26 13:53:01Z" duration="0.322788">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:53:10Z" end-time="2026-12-26 13:53:10Z" duration="0.4853064">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:53:21Z" end-time="2026-12-26 13:53:21Z" duration="0.2915192">
+  GrantDone grant operations|gems|sessions = 1|7|2
+  Result (TrailWarm/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:53:29Z" end-time="2026-12-26 13:53:30Z" duration="0.3721098">
+  Result (TrailRepair/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:53:38Z" end-time="2026-12-26 13:53:42Z" duration="3.6075188">
+2026/12/26 21:52:11 listening on 127.0.0.1:52184
+2026/12/26 21:52:50 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 21:52:50 primary serve OrbitTrailDemo_ac1c9a04baaf4f4cbfe7653006650667.hash bytes=8
+2026/12/26 21:52:50 primary serve OrbitTrailDemo_ac1c9a04baaf4f4cbfe7653006650667.bytes bytes=465
+2026/12/26 21:52:50 primary 503 assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle
+2026/12/26 21:52:50 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 21:52:51 backup serve assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle bytes=5652
+2026/12/26 21:52:51 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+2026/12/26 21:53:30 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 21:53:38 primary serve OrbitTrailDemo.version bytes=32
+2026/12/26 21:53:38 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 21:53:39 backup 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 21:53:40 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 21:53:40 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/26 21:53:41 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+  Only the missing marker bundle downloaded again.
+=== ALL ISOLATED UNITY TESTS PASSED ===
+== offline ==
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="49" result="Passed" total="49" passed="49" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:55:12Z" end-time="2026-12-26 13:55:44Z" duration="31.9713148">
+[OrbitMerge] Missing Trail bundle rejected before opening scene
+[OrbitMerge] Offline Trail scene and marker bundles loaded
+  YooAsset Trail manifest confirmed (scene and prefab, trail tag).
+[OrbitMerge] Debug Lab inspected 13 registered and 0 disabled modules
+[OrbitMerge] Push replay settled three orders once
+[OrbitMerge] Storage outage preserved paid balance and rights
+[OrbitMerge] Refund replay retained repurchase and wallet matched
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: YooAsset
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:55:52Z" end-time="2026-12-26 13:55:52Z" duration="0.3071935">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:55:59Z" end-time="2026-12-26 13:55:59Z" duration="0.3084413">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-26 13:56:07Z" end-time="2026-12-26 13:56:07Z" duration="0.2903609">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
