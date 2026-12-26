@@ -86,7 +86,7 @@ namespace HCGF.Kernel.Time
                 throw new ArgumentOutOfRangeException(nameof(maxCap), "Max cap must be non-negative.");
 
             if (current >= maxCap)
-                return new RegenOutcome(current, 0, nowUtcMs, 0);
+                return new RegenOutcome(current, 0, System.Math.Max(nowUtcMs, lastAnchorUtcMs), 0);
 
             if (nowUtcMs <= lastAnchorUtcMs)
                 return new RegenOutcome(current, 0, lastAnchorUtcMs, intervalMs);

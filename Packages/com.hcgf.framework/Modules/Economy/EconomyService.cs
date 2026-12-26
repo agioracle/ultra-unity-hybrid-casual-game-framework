@@ -36,7 +36,9 @@ namespace HCGF.Economy
         public void Dispose()
         {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            HcgfLiveDiagnosticsBridge.QueryEconomyLedger = null;
+            // A secondary wallet must not disconnect the active game's inspector.
+            if (HcgfLiveDiagnosticsBridge.QueryEconomyLedger == _inventory.ReadDiagnosticsLedger)
+                HcgfLiveDiagnosticsBridge.QueryEconomyLedger = null;
 #endif
         }
 
@@ -89,6 +91,14 @@ namespace HCGF.Economy
         {
             if (costs == null || costs.Count == 0 || !operationId.IsValid)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            // This port can commit only local items. Refuse the whole request before reserving or spending.
+            for (var i = 0; i < costs.Count; i++)
+                if (costs[i].Authority != AssetAuthority.Local || costs[i].Amount <= 0)
+                    return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (reward != null)
+                for (var i = 0; i < reward.Items.Count; i++)
+                    if (reward.Items[i].Authority != AssetAuthority.Local || reward.Items[i].Amount <= 0)
+                        return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (_claims != null && _claims.HasClaimed(operationId))
                 return OperationResult.Completed(operationId.Value);
 
@@ -132,7 +142,7 @@ namespace HCGF.Economy
         }
     }
 
-    public sealed class EconomyFulfillmentPort : IRewardFulfillmentPort
+    public sealed class EconomyFulfillmentPort : IRewardFulfillmentPort, ILocalRefundPort
     {
         private readonly DualLedgerInventoryModel _inventory;
         private readonly IClock _clock;
@@ -141,6 +151,21 @@ namespace HCGF.Economy
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _clock = clock;
+        }
+
+        public OperationResult PrepareRefund(ISaveBatch hotProgressBatch, RewardSpec localPaid, OperationId refundId)
+        {
+            if (!refundId.IsValid || localPaid == null || localPaid.Items.Count == 0)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            foreach (var item in localPaid.Items)
+                if (item.Authority != AssetAuthority.Local || item.Origin != CurrencyOrigin.Paid ||
+                    string.IsNullOrWhiteSpace(item.ItemId) || item.Amount <= 0)
+                    return OperationResult.Rejected(ErrorCode.InvalidArgument);
+
+            var now = _clock?.UtcNowMilliseconds ?? 0L;
+            foreach (var item in localPaid.Items)
+                _inventory.ClawbackPaid(hotProgressBatch, item.ItemId, item.Amount, "iap_refund", refundId, now);
+            return OperationResult.Completed(refundId.Value);
         }
 
         public OperationResult PrepareGrantLocal(ISaveBatch hotProgressBatch, RewardSpec reward, string source, OperationId operationId)
@@ -178,16 +203,7 @@ namespace HCGF.Economy
             {
                 var inv = new DualLedgerInventoryModel();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                HcgfLiveDiagnosticsBridge.QueryEconomyLedger = () =>
-                {
-                    var rows = new List<string>(inv.LedgerCount);
-                    for (var i = 0; i < inv.LedgerCount; i++)
-                    {
-                        var tx = inv.GetLedgerEntry(i);
-                        rows.Add($"[{tx.TimestampUtcMs}] {tx.ItemId} free={tx.DeltaFree:+#;-#;0} paid={tx.DeltaPaid:+#;-#;0} src={tx.Source} op={tx.OperationId}");
-                    }
-                    return rows;
-                };
+                HcgfLiveDiagnosticsBridge.QueryEconomyLedger = inv.ReadDiagnosticsLedger;
 #endif
                 return inv;
             });

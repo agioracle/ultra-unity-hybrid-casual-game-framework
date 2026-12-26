@@ -19,6 +19,7 @@ namespace HCGF.Monetization.Core.Fulfillment
     /// Durable outbox in SaveBucket.CommercialLedger staging verified monetization rewards
     /// (from both Rewarded Ads and IAP) prior to idempotent delivery into HotProgress.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class PendingFulfillmentLedgerModel : ISaveableModel
     {
         public const string Key = "hcgf.monetization.pending_fulfillments";

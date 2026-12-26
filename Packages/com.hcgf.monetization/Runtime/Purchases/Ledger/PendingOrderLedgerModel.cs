@@ -28,6 +28,7 @@ namespace HCGF.Monetization.Purchases.Ledger
     /// Durable IAP order ledger persisted in SaveBucket.CommercialLedger.
     /// Never prunes non-terminal orders; prunes old terminal audit entries beyond capacity.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class PendingOrderLedgerModel : ISaveableModel, IPurchaseOrderQuery
     {
         public const string Key = "hcgf.monetization.pending_orders";

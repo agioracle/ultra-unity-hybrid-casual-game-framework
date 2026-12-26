@@ -11,6 +11,12 @@ namespace HCGF.Contracts.Privacy
         Denied = 3
     }
 
+    // Optional notification for long-lived displays that must close on withdrawal.
+    public interface IConsentChangeSource
+    {
+        event System.Action ConsentChanged;
+    }
+
     /// <summary>
     /// Fail-closed privacy compliance gate (GDPR / CCPA / ATT / PIPL) shared by
     /// StagedBootPipeline, Analytics, Attribution, Ads, and IAP.

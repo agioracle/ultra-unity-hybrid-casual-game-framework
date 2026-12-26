@@ -12,6 +12,7 @@ using HCGF.Monetization.Core.Fencing;
 using HCGF.Monetization.Core.Fulfillment;
 using HCGF.Monetization.Core.Revenue;
 using HCGF.Monetization.Purchases.Ledger;
+using HCGF.Monetization.Purchases.Gateways;
 
 namespace HCGF.Monetization.Purchases.Pipeline
 {
@@ -65,7 +66,9 @@ namespace HCGF.Monetization.Purchases.Pipeline
             if (!order.Verified && order.State < PurchaseOrderState.Fulfilled)
             {
                 var verifyRes = order.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll
-                    ? await _gateway.PollOrderStatusAsync(order.OwnerStorageId, order.OrderId, txCt)
+                    ? _gateway is IBoundOrderPoll bound
+                        ? await bound.PollOrderStatusAsync(order.OwnerStorageId, order.OrderId, order.ProductId, order.StoreId, txCt)
+                        : await _gateway.PollOrderStatusAsync(order.OwnerStorageId, order.OrderId, txCt)
                     : await _gateway.VerifyReceiptAsync(order.OwnerStorageId, order.OrderId, order.ProductId, order.StoreId, order.StoreToken, txCt);
 
                 if (!verifyRes.Succeeded)

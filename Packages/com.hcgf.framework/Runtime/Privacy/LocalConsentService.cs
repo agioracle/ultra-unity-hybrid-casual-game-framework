@@ -11,6 +11,7 @@ namespace HCGF.Runtime.Privacy
     /// Device-scoped privacy consent persistence in SaveBucket.Prefs.
     /// Defaults strictly to ConsentState.Unknown (Fail-Closed).
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class ConsentPrefsModel : ISaveableModel
     {
         public const string Key = "hcgf.privacy.consent";
@@ -48,11 +49,13 @@ namespace HCGF.Runtime.Privacy
     /// AllowsThirdPartySdks is true ONLY when explicitly GrantedPersonalized or GrantedNonPersonalized.
     /// Registered in CoreRuntimeModule so Boot, Analytics, Attribution, Ads, and IAP all share one compliance gate.
     /// </summary>
-    public sealed class LocalConsentService : IConsentService
+    public sealed class LocalConsentService : IConsentService, IConsentChangeSource
     {
         private readonly ConsentPrefsModel _model;
         private readonly ISaveService _save;
         private readonly Func<CancellationToken, UniTask<ConsentState>> _promptBridge;
+
+        public event Action ConsentChanged;
 
         public ConsentState CurrentState => _model.State;
 
@@ -72,6 +75,7 @@ namespace HCGF.Runtime.Privacy
 
         public void ApplyDecision(ConsentState state)
         {
+            var before = CurrentState;
             if (_save != null && _save.IsLoaded)
             {
                 using var batch = _save.BeginBatch(SaveBucket.Prefs);
@@ -83,6 +87,7 @@ namespace HCGF.Runtime.Privacy
                 var dummy = new MemoryPrefsBatch();
                 _model.SetState(dummy, state);
             }
+            if (CurrentState != before) ConsentChanged?.Invoke();
         }
 
         public async UniTask<ConsentState> EnsureConsentAsync(CancellationToken ct = default)

@@ -113,10 +113,14 @@ namespace HCGF.Monetization.Opportunities
 
         public UniTask<OperationResult> ExecuteAsync(OpportunityOption option, OperationId operationId, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return UniTask.FromResult(OperationResult.Cancelled());
             if (option == null || !operationId.IsValid)
                 return UniTask.FromResult(OperationResult.Rejected(ErrorCode.InvalidArgument));
             if (option.Reward == null || option.Reward.Items.Count == 0)
                 return UniTask.FromResult(OperationResult.Completed(operationId.Value));
+            for (var i = 0; i < option.Reward.Items.Count; i++)
+                if (option.Reward.Items[i].Authority != AssetAuthority.Local || option.Reward.Items[i].Amount <= 0)
+                    return UniTask.FromResult(OperationResult.Rejected(ErrorCode.InvalidArgument));
             if (_fulfillment == null)
                 return UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
             if (_claims.HasClaimed(operationId))
@@ -149,6 +153,7 @@ namespace HCGF.Monetization.Opportunities
 
         public UniTask<OperationResult> ExecuteAsync(OpportunityOption option, OperationId operationId, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return UniTask.FromResult(OperationResult.Cancelled());
             if (option == null || !operationId.IsValid || string.IsNullOrWhiteSpace(option.CostItemId) || option.CostAmount <= 0)
                 return UniTask.FromResult(OperationResult.Rejected(ErrorCode.InvalidArgument));
             if (_exchange == null)
@@ -204,6 +209,7 @@ namespace HCGF.Monetization.Opportunities
 
         public UniTask<OperationResult> ExecuteAsync(OpportunityOption option, OperationId operationId, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return UniTask.FromResult(OperationResult.Cancelled());
             if (option == null || !operationId.IsValid)
                 return UniTask.FromResult(OperationResult.Rejected(ErrorCode.InvalidArgument));
             if (!_strategies.TryGetValue(option.Kind, out var strategy))

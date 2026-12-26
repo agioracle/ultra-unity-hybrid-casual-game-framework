@@ -32,14 +32,20 @@ namespace HCGF.Monetization.Core.Revenue
         {
             if (!AllowsReporting || _providers.Count == 0) return;
             var copy = info;
-            MultiProviderFanout.InvokeEach(_providers, p => p.ReportAdRevenue(in copy));
+            MultiProviderFanout.InvokeEach(_providers, p =>
+            {
+                if (AllowsReporting) p.ReportAdRevenue(in copy);
+            });
         }
 
         public void ReportPurchaseRevenue(string productId, double priceUsd, string currencyCode, string orderId)
         {
             if (!AllowsReporting || _providers.Count == 0) return;
             var cur = string.IsNullOrEmpty(currencyCode) ? "USD" : currencyCode;
-            MultiProviderFanout.InvokeEach(_providers, p => p.ReportPurchaseRevenue(productId, priceUsd, cur, orderId));
+            MultiProviderFanout.InvokeEach(_providers, p =>
+            {
+                if (AllowsReporting) p.ReportPurchaseRevenue(productId, priceUsd, cur, orderId);
+            });
         }
     }
 }

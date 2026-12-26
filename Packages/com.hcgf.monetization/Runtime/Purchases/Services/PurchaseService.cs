@@ -99,6 +99,8 @@ namespace HCGF.Monetization.Purchases.Services
 
         public async UniTask<OperationResult> PurchaseAsync(string productId, CancellationToken ct = default)
         {
+            // Reject abandoned UI requests before checkout. Once started, settlement uses the transaction token.
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             if (string.IsNullOrWhiteSpace(productId))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (_catalog.RequireRegisteredProducts && !_catalog.TryGetProduct(productId, out _))
@@ -118,6 +120,12 @@ namespace HCGF.Monetization.Purchases.Services
                 var storeSku = _catalog.TryGetProduct(productId, out var def)
                     ? def.ResolveStoreSku(_channel.StoreId)
                     : productId;
+
+                if (_channel is IStoreCheckoutPreflight preflight)
+                {
+                    var checkoutReady = preflight.CheckCheckout(storeSku);
+                    if (!checkoutReady.IsReady) return OperationResult.Unavailable(checkoutReady.Reason);
+                }
 
                 string orderId;
                 if (_channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
@@ -275,6 +283,17 @@ namespace HCGF.Monetization.Purchases.Services
             _transactionBusy = true;
             try
             {
+                // Commit the paid reversal first. A commercial write failure can retry the
+                // same order without repeating its debit or losing the entitlement callback.
+                if (revocation.LocalPaid != null)
+                {
+                    if (_fulfillment == null) return OperationResult.Unavailable(ErrorCode.NotReady);
+                    var reversal = _fulfillment.ReversePaidOrder(revocation.OrderId, revocation.LocalPaid);
+                    if (!reversal.Succeeded) return reversal;
+                    if (!_session.IsCurrent(ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, revocation.RevocationId.Value);
+                }
+
                 bool newlyRevoked;
                 using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
                 {
@@ -300,7 +319,10 @@ namespace HCGF.Monetization.Purchases.Services
                 }
 
                 if (newlyRevoked && _session.IsCurrent(ownerSnapshot))
-                    await _entitlements.DispatchRevocationSideEffectsAsync(revocation, _guard.TransactionToken);
+                    await _entitlements.DispatchRevocationSideEffectsAsync(revocation, _guard.TransactionToken,
+                        () => _session.IsCurrent(ownerSnapshot));
+                if (!_session.IsCurrent(ownerSnapshot))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, revocation.RevocationId.Value);
 
                 return OperationResult.Completed(revocation.RevocationId.Value);
             }

@@ -27,8 +27,14 @@ namespace HCGF.Contracts.Monetization
         public string OrderId { get; }
         public OperationId RevocationId { get; }
 
+        public RewardSpec LocalPaid { get; }
+
         public EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId = null)
+            : this(entitlementId, revocationId, orderId, null) { }
+
+        public EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId, RewardSpec localPaid)
         {
+            LocalPaid = localPaid;
             EntitlementId = entitlementId ?? string.Empty;
             RevocationId = revocationId;
             OrderId = orderId ?? string.Empty;
@@ -425,6 +431,12 @@ namespace HCGF.Contracts.Monetization
         public bool IsPendingServerPush { get; set; }
         public double PriceUsd { get; set; }
         public string CurrencyCode { get; set; } = "USD";
+    }
+
+    /// <summary>Optional side-effect-free SKU check before reserving an order. Never gates recovery.</summary>
+    public interface IStoreCheckoutPreflight
+    {
+        CapabilityReadiness CheckCheckout(string storeSku);
     }
 
     [HcgfCapability(ProviderCardinality.Single)]

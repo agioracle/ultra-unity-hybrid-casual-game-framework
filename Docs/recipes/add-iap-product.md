@@ -14,6 +14,7 @@
 
 1. **在单一配置源登记商品与四端 SKU**：
    - 在 `ProductConfig` 表新增条目，显式配置逻辑 `ProductId`、`Kind`（`Consumable` / `NonConsumable` / `Subscription`）、四渠道 SKU（`AppleSku` / `GooglePlaySku` / `WeChatSku` / `DouyinSku`）、兜底价格 `FallbackPriceUsd` 与币种 `CurrencyCode`。
+   - 微信和抖音直付分别在 WeChatAdapterSettingsAsset、DouyinAdapterSettingsAsset 的 skuBuyQuantities 中填写渠道 storeSku 和正整数 buyQuantity，数量需与渠道和服务端商品一致。纯数字 SKU 也必须映射。不要从 SKU 猜价格。配置区服、环境及微信 Midas OfferId，测试环境显式设为 1。用组合根注册设置并检查 CheckCheckout，不要手工创建渠道。模拟广告及开发版 Order Lab 不提供真实支付凭据。
    - 导出配置并验证零漂移：
      ```bash
      dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- config export --project .

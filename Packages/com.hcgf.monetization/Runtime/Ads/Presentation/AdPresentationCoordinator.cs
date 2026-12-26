@@ -32,6 +32,7 @@ namespace HCGF.Monetization.Ads.Presentation
         private readonly RevenueAttributionBridge _revenueBridge;
 
         public bool IsShowing { get; private set; }
+        internal IConsentService Consent => _consent;
         public IAdMediationProvider Provider => _provider;
         public CancellationToken TransactionToken => _guard.TransactionToken;
 

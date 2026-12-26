@@ -66,12 +66,16 @@ namespace HCGF.Monetization.Core.Entitlements
             return _ledger.Revoke(commercialBatch, context.EntitlementId, context.RevocationId);
         }
 
-        public async UniTask DispatchRevocationSideEffectsAsync(EntitlementRevocationContext context, CancellationToken ct = default)
+        public async UniTask DispatchRevocationSideEffectsAsync(EntitlementRevocationContext context, CancellationToken ct = default,
+            Func<bool> ownerStillCurrent = null)
         {
             if (!string.IsNullOrWhiteSpace(context.EntitlementId))
                 _ledger.NotifyChanged(context.EntitlementId, false);
             for (var i = 0; i < _revocationHandlers.Count; i++)
+            {
+                if (ownerStillCurrent != null && !ownerStillCurrent()) return;
                 await _revocationHandlers[i].HandleRevocationAsync(context, ct);
+            }
         }
 
         public async UniTask<OperationResult<bool>> RevokeAsync(EntitlementRevocationContext context, CancellationToken ct = default)

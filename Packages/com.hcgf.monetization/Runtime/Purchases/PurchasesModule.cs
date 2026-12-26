@@ -38,6 +38,8 @@ namespace HCGF.Monetization.Purchases
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            var offline = context.IsDevelopmentBuild &&
+                context.GetSettingsOrDefault<PurchaseGatewaySettings>().OfflineDevelopmentCatalog;
             var catSettings = context.GetSettingsOrDefault<ProductCatalogSettings>();
             registrar.RegisterFactory<ProductCatalog>(r =>
             {
@@ -52,7 +54,7 @@ namespace HCGF.Monetization.Purchases
                         if (s is BffProductCatalogSource) hasBffSource = true;
                     }
                 }
-                if (!hasBffSource && r.TryResolve<IHttpService>(out var http))
+                if (!offline && !hasBffSource && r.TryResolve<IHttpService>(out var http))
                     allSources.Add(new BffProductCatalogSource(http));
 
                 r.TryResolve<IStoreProductMetadataProvider>(out var metaProvider);
@@ -71,7 +73,7 @@ namespace HCGF.Monetization.Purchases
             registrar.RegisterFactory<IBootStep>(r =>
             {
                 BffRevocationSyncService sync = null;
-                if (r.TryResolve<IBffHttpClient>(out var bff))
+                if (!offline && r.TryResolve<IBffHttpClient>(out var bff))
                     sync = new BffRevocationSyncService(bff, r.Resolve<IPlayerSession>(), r.Resolve<IPurchaseService>());
                 return new BffRevocationSyncBootStep(sync);
             });

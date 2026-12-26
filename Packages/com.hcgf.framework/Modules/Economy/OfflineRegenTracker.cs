@@ -62,7 +62,11 @@ namespace HCGF.Economy
         public void ResetAnchorIfDroppedBelowCap(string itemId, long totalBefore, long totalAfter, long nowUtcMs)
         {
             if (_configs.TryGetValue(itemId, out var cfg) && totalBefore >= cfg.MaxCap && totalAfter < cfg.MaxCap)
-                _anchorsMs[itemId] = nowUtcMs;
+            {
+                // Spending during a clock rollback must not move the persisted anchor backwards.
+                _anchorsMs[itemId] = _anchorsMs.TryGetValue(itemId, out var previous)
+                    ? System.Math.Max(previous, nowUtcMs) : nowUtcMs;
+            }
         }
 
         public void Clear() => _anchorsMs.Clear();

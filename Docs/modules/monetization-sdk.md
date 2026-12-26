@@ -26,7 +26,37 @@ stateDiagram-v2
     Completed --> [*]
 ```
 
+#### 非消耗品购买入口
+
+[Orbit Merge 示例](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 下单前查询 no_ads，已有权益返回 already_owned。进入其他页面或关闭窗口不会中断已开始的结算。退款同步清除权益后可再次购买。商品与权益的对应关系由业务指定。客户端检查只能防止本机重复发起，跨设备的购买资格仍需由商店和权威后端核对。历史多笔有效订单需要分别处理，不能丢弃已支付的订单。
+
+#### Family B 跨渠道预下单
+
+对配置了 EntitlementID 的 NonConsumable，Go BFF 在一个 SQLite 事务内按账户和权益检查已购及待支付订单。已有权益返回 409 already_owned，独立的待支付订单返回 409 order_pending。消耗品不受此限制。跨渠道使用同一个账户作用域才共享检查。旧数据库的历史重复订单仍须分别对账。
+
+[HTTP 网关](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) 默认每次调用生成一个请求键，网络层重试沿用此键。业务跨调用恢复时须在发起请求前保存稳定键，使用显式键重载。相同账户、键、渠道和商品重放返回订单的当前状态，只有 PENDING 可进入结账。已支付或已取消的历史响应不能再次拉起商店。网关将已购与待支付冲突分别返回给调用方。
+
+收到 order_pending 后先查原单。网络超时、关窗或设备离线不能证明支付失败。待支付记录不会自动过期，需在服务端核实渠道终态后通过可信回调确认或取消。取消未付款订单不扣款，撤销最后一笔已付款权益后才允许新购。没有渠道对账或取消回调时可能长期阻塞新购，发布前须接入。演示见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+
+#### 余额与权益的读取失败
+
+Go BFF 在同一个 SQLite 读事务中加载权益和撤销记录。查询、扫描或迭代失败时，`/v1/account/entitlements` 和 `/v1/monetization/state` 返回 503 `storage_unavailable`，不返回部分结果。`/v1/wallet/{itemId}` 对不存在的货币返回 0，对存储读取失败返回 503。客户端保留本地订单、权益和余额，恢复后重新同步。每次请求只读一种货币，两次请求之间可能发生交易。
+
+单笔发奖、验单、推送确认或游客合并使任一货币超过 Int64 上限时，服务端返回 409 `wallet_overflow` 并回滚整笔事务。处理时先检查余额上限和交易明细，不要把 409 当成成功重放。
+
+#### 退款同步
+
+[Order Lab 的 Sync Refunds](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单) 使用 `BffRevocationSyncService`。服务端从鉴权范围返回 `scopeId` 和 `revocations`。客户端校验响应范围，收据订单优先用 `clientOrderId` 对齐本地订单，推送订单使用 `orderId`。订单和权益随 CommercialLedger 一起提交，之后调用 `IEntitlementRevocationHandler`。处理失败时保留故障状态，切号时停止后续通知和剩余记录。回调执行前若进程退出，已提交的事件不会自动重发，必要状态应从持久化账本复原。
+
+Go 针对同一订单仅同步第一条撤销事件，其他有效付费订单仍授予同一权益时，此事件不含权益名。回调可用于刷新显示。BFF 扣回服务端余额，再按原订单返回 localPaid 数组，包含 Local 且 Paid 的物品和数量。已取消且从未支付的推送订单没有扣回明细。旧服务端省略该字段时仅处理权益和订单，部署应先升级 BFF。
+
+客户端 `MonetizationFulfillmentService.ReversePaidOrder` 在 HotProgress 内先检查原发奖键 `iap:<orderId>`。已发奖时通过 `ILocalRefundPort` 将所有付费项和 `refund:<orderId>` 同批提交。未发奖时保留两个操作键以拦截迟到发放。此后提交 CommercialLedger 的订单及权益。任一阶段失败应重新拉取退款列表。已扣回的订单重试只补齐未完成阶段。自定义本地发奖端口需同时实现 `ILocalRefundPort`。默认实现只扣到零，不产生负余额，不扣免费项。跨设备消费、负债追偿和历史数据迁移需单独验证。禁止将退款 webhook 密钥写入客户端。
+
 ### 2.2 两阶段跨桶幂等履约（`MonetizationFulfillmentService`）
+
+业务统一调用 `FulfillRewardAsync`。混合奖励要求注入 `IPlayerSession` 和远端端口，默认模块会从容器解析。缺少必要依赖返回 Unavailable。远端先按操作号确认权威项，回到原会话后才进入下图的本地流程。切号返回 PendingRecovery，不能给新账户写入。只有当前操作能触发随附的冷却与报价回调，其他积压记录由 `ReconcileAllPending` 单独恢复。
+
+调用方须持久保存操作号和原始奖励以便断点重试。Go BFF 对同一操作号校验账户、来源与规范化后的有序权威奖励列表，冲突返回 409。远端确认与本地暂存之间仍有中断窗口，本地账本无法独自恢复未暂存的内容。广告仅剩未确认报价时不能据此推断平台已验奖。[Order Lab 的 Resume Grant](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrderLab.cs) 在首次远程请求前持久化单笔操作的 v1 奖励，再用相同操作号和原始明细补发。生产项目应按账户隔离每笔记录，保留来源、奖励版本及验证所需凭据，并在重登后从未完成记录恢复。对照 [Order Lab 的 Mixed](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 ```mermaid
 sequenceDiagram
@@ -48,12 +78,27 @@ sequenceDiagram
 - **多道具冻结报价（`FrozenQuoteLedgerModel`）**：播放激励视频前锁定奖励规格与 `OperationId` 落盘，防止播放期间配置热更或重启导致发奖漂移。
 - **Editor Mock 与故障注入**：Editor/Dev 默认经 `DevSimAdMediationProvider`、`DevSimPurchaseProviders` 与 `RuntimeSimulationFaultSource`（HCGF Studio → Simulation & Diagnostics）模拟无填充、掉单、延迟确认、离线、退款等场景。
 
+### 多选一机会
+
+`IMonetizationOpportunityService.Evaluate` 按输入顺序返回资格和原因。余额规则区分 FreeOnly 与 PaidOnly，自定义规则可继续拒绝已通过基础检查的候选项。排序与互斥由业务定义。执行前再次评估所选候选项，避免使用已失效的展示结果。直接调用 ExecuteAsync 只分派策略，不会自动执行资格规则。
+
+[Summit](../../Samples/OrbitMergeFlagship/README.md#summit-登山与机会选择) 每段使用相同领取键，先检查是否已领，再由免费策略或货币交换策略在 HotProgress 内提交。每次 Retry 创建新的隔离账本。持久化业务应将赛季或对局标识纳入领取键。
+
+补给区复用同一机会服务。免费与激励视频以补给领取键发奖。内购按订单 ID 发放付费宝石，成功后再以补给领取键执行 PaidOnly 兑换。两步独立提交，不能把订单 ID 当作所有选项共享的领取键。等待恢复期间锁住其他选项。此处仅演示内存模拟，线上须持久化订单与补给意图的对应关系并在重启后对账。
+
+直接调用 `PurchaseService.PurchaseAsync`、调用机会服务或内置策略前已取消的请求返回 Cancelled，不消费余额、不发奖、不拉起渠道。交易已经开始时按下节的交易令牌处理。
+
 ## 4. 生命周期、并发与可靠性契约
 
 - **会话围栏与交易隔离**：`RewardedAdService` 与 `PurchaseService` 在进入交易后自动切换至 `MonetizationTransactionGuard.TransactionToken`（脱离调用方 UI `CancellationToken`），关闭弹窗不断单；`PurchaseOrderProcessor` 每步校验 `IsOwnerStillCurrent(ownerSnapshot)`，切号后立即返回 `PendingRecovery(ErrorCode.OwnerChanged)`，严禁错发给新账号。此外，远程配置开启 `kill_iap` 急停时仅阻断新购，仍允许 `RecoverPendingAsync` 补单。
 - **双协议族差异**：
   - **Family A (`ReceiptPull`)**：Apple / Google Play — 客户端拿 `StoreToken` 调 `/v1/iap/verify-receipt`，成功后 `AcknowledgeOrConsumeAsync`。
+    - **收据重试**。首次请求前持久化 `clientOrderId`，超时后沿用原值。Go BFF 为同一商店收据绑定首次账号、商品和客户端订单号。更换或清空已绑定的订单号返回 HTTP 409，避免同一笔支付生成第二个本地履约键。旧版空订单号只允许继续以空值重试。验单和查单响应不返回 `receiptToken`。参见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+  - [HTTP 验单](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs)要求响应显式返回非空字符串 scopeId、productId、storeId、protocolFamily、orderId、status。预下单仅接受匹配本次请求的 PENDING。验收据要匹配 clientOrderId，轮询要匹配服务端 orderId。履约及 Order Lab 使用携带商品、渠道的查单重载。旧的三参数查询缺少预期商品和渠道，只适合独立状态查询。即便响应是退款或取消也先校验绑定，错单保留待恢复状态。
+  - PAID 至少需要有效权益或奖励。grants 每项都要有字符串 itemId、正整数 amount、明确的 Paid/Free 及 Local/Authoritative。整包校验失败时不发放任何项，不回退到单项字段。旧版单项 grantItemId 和 grantAmount 只在没有 grants 字段时生效。升级前先检查服务端字段与 [OrderRecord](../../Server/hcgf-bff/api/openapi.yaml) 一致。MiniJsonReader 拒绝重复字段、尾随内容、非法转义与非法数字，避免歧义。
+  - 本地 Go BFF 的同账号预下单重试必须保持渠道和商品一致。同渠道同账号的收据重放也必须保持商品一致。参数不一致返回 HTTP 403，客户端不得据此发奖。
   - **Family B (`OrderPrecreatePushPoll`)**：微信米大师 / 抖音 — 先 `/v1/iap/precreate` 预下单，支付后由平台 S2S 回调 `/v1/iap/webhook/push`，客户端轮询 `/v1/iap/orders/{orderId}`（`IsPendingServerPush` 返回 `PendingRecovery`）。
+- **小游戏直付迁移**。微信和抖音的 SKU 都要显式填写 skuBuyQuantities，即使 SKU 本身为数字。未映射时 ResolveBuyQuantity 返回 0。平台安装器注入的渠道实现 IStoreCheckoutPreflight，PurchaseService 在预下单前检查 SKU，SDK 调用前再次检查。已付款订单的恢复不依赖当前商品映射。微信 iOS 客服转接不使用直付数量，抖音 iOS 仍禁用。详见[接入配方](../recipes/add-iap-product.md)。
 - **物理边界承认**：离线时钟回拨不可仅靠客户端绝对防篡改；无凭证崩溃恢复依赖平台商店未消费订单查询或服务端补单接口。
 
 ## 5. 严禁事项（Anti-Patterns）
@@ -71,3 +116,13 @@ sequenceDiagram
 | 插屏被拦截并提示 `(default: no IAdContextProvider)` | 未在组合根注册 `IAdContextProvider` 且调用时未填等级/新手状态 | 在 `GameLifetimeScope` 注册 `IAdContextProvider` 实例 |
 | Release 构建报 `HCGF003` | 选中了 `DevelopmentSimulation` 提供者 | 使用 `hcgf modules switch-provider` 切换为对应平台的 `Production` 提供者 |
 | 支付成功但未发货，状态停在 `PendingRecovery` | 确认屏障未完成或 BFF 尚未收到平台 webhook | 切回前台/重进时触发 `Stage2_CommercialReady` 补单恢复流程 |
+
+### 无后端的独立开发包
+
+本地模拟商店通过 PurchaseGatewaySettings.OfflineDevelopmentCatalog 显式关闭自动添加的 BFF 商品目录和启动撤权拉取。仅在 IModuleInstallContext.IsDevelopmentBuild 为真时生效，默认关闭，显式注册的目录来源仍按原顺序执行。生产项目必须配置可信网关、凭据校验和真实撤权流程。
+
+### 横幅退出和授权变更
+
+展示前调用 `IAdService.Banner.TryShow`。提供者缺少 IBannerAdProvider 时返回 false。销毁服务或获得免广告权益时收起已显示的横幅。LocalConsentService 实现可选接口 IConsentChangeSource，ApplyDecision 改变当前授权后通知横幅服务。撤回立即收起，重新允许后仍需主动调用 TryShow。自定义授权服务可实现相同接口，或在撤回时显式 Hide。IsVisible 只反映提供者返回的状态，实际曝光仍需渠道确认。
+
+[Ad Lab 操作表](../../Samples/OrbitMergeFlagship/README.md#ad-lab-广告与奖励) 使用开发模拟提供者注册的独立工厂运行，故障源与主游戏隔离。生产提供者无需注册此工厂。

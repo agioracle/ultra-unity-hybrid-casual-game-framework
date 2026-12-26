@@ -7,7 +7,6 @@ using HCGF.Contracts.Modules;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Collections;
-using HCGF.Runtime.Lifecycle;
 
 [assembly: HcgfModuleAssembly]
 
@@ -39,6 +38,13 @@ namespace HCGF.Analytics
         private readonly IDisposable _pauseSub;
         private readonly IDisposable _quitSub;
         private int _unpersistedOfflineCount;
+        private bool _bufferLoaded;
+        private bool _disposed;
+        private bool _dispatching;
+        private int _consentVersion;
+        private bool CanReport => !_disposed && _consent != null && _consent.AllowsThirdPartySdks;
+        public long StorageWriteFailures { get; private set; }
+        public long StorageReadFailures { get; private set; }
 
         public int BufferedCount => _offlineBuffer.Count;
         public long DroppedBufferedEvents => _offlineBuffer.DroppedCount;
@@ -64,25 +70,38 @@ namespace HCGF.Analytics
             _eventFilter = eventFilter;
             _optionalPersistStore = optionalPersistStore;
             _persistScopeId = persistScopeId;
-            LoadPersistedBuffer();
+            if (_consent is IConsentChangeSource changes) changes.ConsentChanged += OnConsentChanged;
             if (eventBus != null)
             {
                 _pauseSub = eventBus.Subscribe<AppPauseEvent>(e =>
                 {
                     if (!e.IsPaused) return;
-                    if (IsOnline && _offlineBuffer.Count > 0) FlushBuffered();
+                    if (IsOnline) FlushBuffered();
                     if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
                 });
                 _quitSub = eventBus.Subscribe<AppQuitEvent>(_ =>
                 {
-                    if (IsOnline && _offlineBuffer.Count > 0) FlushBuffered();
+                    if (IsOnline) FlushBuffered();
                     if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
                 });
             }
         }
 
+        private void OnConsentChanged()
+        {
+            if (_disposed || CanReport) return;
+            _consentVersion++;
+            _offlineBuffer.Clear();
+            // Explicit withdrawal invalidates even a queue that hasn't been read yet.
+            _bufferLoaded = true;
+            FlushBufferToDisk();
+        }
+
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
+            if (_consent is IConsentChangeSource changes) changes.ConsentChanged -= OnConsentChanged;
             if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
             _pauseSub?.Dispose();
             _quitSub?.Dispose();
@@ -100,8 +119,8 @@ namespace HCGF.Analytics
             }
 
             // Strict Fail-Closed privacy gate (Ch 10 / Ch 16.1): missing or ungranted consent NEVER transmits telemetry!
-            if (_consent == null || !_consent.AllowsThirdPartySdks)
-                return false;
+            if (!CanReport || _dispatching) return false;
+            var version = _consentVersion;
 
             var trimmed = eventName.Trim();
             if (_eventFilter != null && !_eventFilter(trimmed))
@@ -110,6 +129,7 @@ namespace HCGF.Analytics
                 return false;
             }
 
+            if (!EnsureBufferLoaded() || !CanReport || version != _consentVersion) return false;
             var sanitized = SanitizeProperties(properties);
             var evt = new AnalyticsEvent(trimmed, sanitized);
 
@@ -123,38 +143,45 @@ namespace HCGF.Analytics
             }
 
             FlushBuffered();
+            if (!CanReport || version != _consentVersion) return false;
             DispatchSingle(in evt);
             return true;
         }
 
         public void FlushBufferToDisk()
         {
-            _unpersistedOfflineCount = 0;
-            PersistBuffer();
+            // A flush before the platform is ready must not overwrite a previous session.
+            if (!_bufferLoaded) return;
+            try
+            {
+                if (PersistBuffer())
+                {
+                    _unpersistedOfflineCount = 0;
+                    return;
+                }
+            }
+            catch (System.IO.IOException) { }
+            StorageWriteFailures++;
+            _unpersistedOfflineCount = Math.Max(1, _unpersistedOfflineCount);
         }
 
         public int FlushBuffered()
         {
-            if (!IsOnline || _consent == null || !_consent.AllowsThirdPartySdks) return 0;
+            if (!IsOnline || !CanReport || _dispatching) return 0;
+            var version = _consentVersion;
+            if (!EnsureBufferLoaded()) return 0;
             var count = _offlineBuffer.Count;
-            if (count == 0) return 0;
+            if (count == 0)
+            {
+                if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
+                return 0;
+            }
 
             var batch = new AnalyticsEvent[count];
             for (var i = 0; i < count; i++) batch[i] = _offlineBuffer[i];
 
-            var batchCopy = (IReadOnlyList<AnalyticsEvent>)batch;
-            var ok = MultiProviderFanout.InvokeEach(_sinks, s =>
-            {
-                if (s is IAnalyticsBatchSink batchSink)
-                {
-                    batchSink.TrackBatch(batchCopy);
-                }
-                else
-                {
-                    for (var i = 0; i < batch.Length; i++)
-                        s.Track(in batch[i]);
-                }
-            }, _sinkErrorHandler);
+            var ok = Dispatch(version, batch, default);
+            if (version != _consentVersion || !CanReport) return 0;
 
             // Only clear offline buffer & credit DeliveredEventCount when at least one sink delivered (or zero sinks configured)
             if (_sinks.Count > 0 && ok == 0)
@@ -166,10 +193,42 @@ namespace HCGF.Analytics
             return batch.Length;
         }
 
+        private int Dispatch(int version, AnalyticsEvent[] batch, in AnalyticsEvent single)
+        {
+            int completed = 0;
+            _dispatching = true;
+            try
+            {
+                foreach (var sink in _sinks)
+                {
+                    if (!CanReport || version != _consentVersion) break;
+                    if (sink == null) continue;
+                    try
+                    {
+                        if (batch == null) sink.Track(in single);
+                        else if (sink is IAnalyticsBatchSink bulk) bulk.TrackBatch(batch);
+                        else
+                        {
+                            for (int i = 0; i < batch.Length; i++)
+                            {
+                                if (!CanReport || version != _consentVersion) return completed;
+                                sink.Track(in batch[i]);
+                            }
+                        }
+                        completed++;
+                    }
+                    catch (Exception ex) { _sinkErrorHandler?.Invoke(sink, ex); }
+                }
+                return completed;
+            }
+            finally { _dispatching = false; }
+        }
+
         private void DispatchSingle(in AnalyticsEvent evt)
         {
-            var copy = evt;
-            var ok = MultiProviderFanout.InvokeEach(_sinks, s => s.Track(in copy), _sinkErrorHandler);
+            var version = _consentVersion;
+            var ok = Dispatch(version, null, in evt);
+            if (!CanReport || version != _consentVersion) return;
             if (ok > 0)
             {
                 DeliveredEventCount++;
@@ -184,9 +243,9 @@ namespace HCGF.Analytics
             }
         }
 
-        private void PersistBuffer()
+        private bool PersistBuffer()
         {
-            if (_optionalPersistStore == null) return;
+            if (_optionalPersistStore == null) return true;
             var sb = new StringBuilder(256);
             for (var i = 0; i < _offlineBuffer.Count; i++)
             {
@@ -201,7 +260,24 @@ namespace HCGF.Analytics
                 sb.Append('\n');
             }
             var bytes = Encoding.UTF8.GetBytes(sb.ToString());
-            _optionalPersistStore.WriteSlotBytes(_persistScopeId, SaveBucket.ColdArchive, 0, bytes);
+            return _optionalPersistStore.WriteSlotBytes(_persistScopeId, SaveBucket.ColdArchive, 0, bytes) == BucketWriteOutcome.Succeeded;
+        }
+
+        // The platform SDK (notably TT.PlayerPrefs) may not exist during DI construction.
+        private bool EnsureBufferLoaded()
+        {
+            if (_bufferLoaded) return true;
+            try
+            {
+                LoadPersistedBuffer();
+                _bufferLoaded = true;
+                return true;
+            }
+            catch (System.IO.IOException)
+            {
+                StorageReadFailures++;
+                return false;
+            }
         }
 
         private void LoadPersistedBuffer()
@@ -209,11 +285,20 @@ namespace HCGF.Analytics
             if (_optionalPersistStore == null) return;
             var bytes = _optionalPersistStore.ReadSlotBytes(_persistScopeId, SaveBucket.ColdArchive, 0);
             if (bytes == null || bytes.Length == 0) return;
+            var version = _consentVersion;
             var lines = Encoding.UTF8.GetString(bytes).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
             for (var i = 0; i < lines.Length; i++)
             {
                 var parts = lines[i].Split('\t');
                 if (parts.Length == 0 || !IsValidEventName(parts[0])) continue;
+                var name = parts[0].Trim();
+                if (_eventFilter != null && !_eventFilter(name))
+                {
+                    FilteredOutEvents++;
+                    _unpersistedOfflineCount++;
+                    continue;
+                }
+                if (!CanReport || version != _consentVersion) return;
                 var props = new List<AnalyticsProperty>(Math.Max(0, parts.Length - 1));
                 for (var p = 1; p < parts.Length; p++)
                 {
@@ -221,7 +306,7 @@ namespace HCGF.Analytics
                     if (eq > 0)
                         props.Add(new AnalyticsProperty(parts[p].Substring(0, eq), parts[p].Substring(eq + 1)));
                 }
-                var evt = new AnalyticsEvent(parts[0], props.ToArray());
+                var evt = new AnalyticsEvent(name, SanitizeProperties(props.ToArray()));
                 _offlineBuffer.Push(in evt);
             }
         }

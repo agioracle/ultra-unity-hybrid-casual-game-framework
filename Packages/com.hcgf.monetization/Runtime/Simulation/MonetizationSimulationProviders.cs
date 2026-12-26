@@ -11,6 +11,9 @@ namespace HCGF.Monetization.Simulation
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            // Allow development tools to exercise a private fault source without changing live ads.
+            registrar.RegisterInstance<System.Func<ISimulationFaultSource, IAdMediationProvider>>(
+                source => new DevSimAdMediationProvider(source));
             registrar.RegisterFactory<IAdMediationProvider>(r =>
             {
                 r.TryResolve<ISimulationFaultSource>(out var faults);
@@ -24,6 +27,8 @@ namespace HCGF.Monetization.Simulation
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            registrar.RegisterInstance<System.Func<ISimulationFaultSource, IPurchaseChannel>>(
+                source => new DevSimPurchaseChannel(source));
             registrar.RegisterFactory<IPurchaseChannel>(r =>
             {
                 r.TryResolve<ISimulationFaultSource>(out var faults);
@@ -37,6 +42,8 @@ namespace HCGF.Monetization.Simulation
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            registrar.RegisterInstance<System.Func<ISimulationFaultSource, IPurchaseVerificationGateway>>(
+                source => new DevSimPurchaseVerificationGateway(source));
             registrar.RegisterFactory<IPurchaseVerificationGateway>(r =>
             {
                 r.TryResolve<ISimulationFaultSource>(out var faults);

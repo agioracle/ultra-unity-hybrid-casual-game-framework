@@ -29,6 +29,19 @@ namespace HCGF.Economy
         public int LedgerCount => _ledger.Count;
         public EconomyLedgerEntry GetLedgerEntry(int index) => _ledger[index];
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal IReadOnlyList<string> ReadDiagnosticsLedger()
+        {
+            var rows = new List<string>(LedgerCount);
+            for (var i = 0; i < LedgerCount; i++)
+            {
+                var tx = GetLedgerEntry(i);
+                rows.Add($"[{tx.TimestampUtcMs}] {tx.ItemId} free={tx.DeltaFree:+#;-#;0} paid={tx.DeltaPaid:+#;-#;0} src={tx.Source} op={tx.OperationId}");
+            }
+            return rows;
+        }
+#endif
+
         public void SetDynamicCap(string itemId, long cap) => _wallet.SetDynamicCap(itemId, cap);
         public void ConfigureOfflineRegen(RegenResourceConfig cfg) => _regen.Configure(cfg);
         public DualBalance GetBalance(string itemId) => _wallet.GetBalance(itemId);
@@ -59,9 +72,11 @@ namespace HCGF.Economy
         public long ClawbackPaid(ISaveBatch batch, string itemId, long amount, string source, OperationId revocationId, long nowUtcMs)
         {
             ValidateHotBatch(batch);
+            var before = _wallet.GetTotal(itemId);
             var deducted = _wallet.ApplyClawbackPaid(itemId, amount);
             if (deducted <= 0) return 0;
             batch.MarkDirty(this);
+            _regen.ResetAnchorIfDroppedBelowCap(itemId, before, _wallet.GetTotal(itemId), nowUtcMs);
             PushAudit(itemId, 0, -deducted, source ?? "refund_clawback", revocationId.Value, "refund", nowUtcMs);
             return deducted;
         }

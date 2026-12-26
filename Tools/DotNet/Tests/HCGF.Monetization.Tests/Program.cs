@@ -64,20 +64,54 @@ namespace HCGF.Monetization.Tests
 
         private static int Main()
         {
+            Run(nameof(RefundSync_PaidBundle), RefundSync_PaidBundle);
+            Run(nameof(RefundSync_PendingGrant), RefundSync_PendingGrant);
+            Run(nameof(RefundSync_MatchesLocalOrder), RefundSync_MatchesLocalOrder);
+            Run(nameof(RefundSync_StopsOnSwitch), RefundSync_StopsOnSwitch);
+            Run(nameof(RefundSync_RejectsForeignState), RefundSync_RejectsForeignState);
+            Run(nameof(Mixed_AccountSwitch), Mixed_AccountSwitch);
+            Run(nameof(Mixed_MissingPort), Mixed_MissingPort);
+            Run(nameof(Mixed_RemoteRetry), Mixed_RemoteRetry);
+            Run(nameof(Mixed_IsolateCallbacks), Mixed_IsolateCallbacks);
             Run(nameof(Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate), Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate);
             Run(nameof(Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange), Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange);
+            Run(nameof(Banner_Unsupported_Withdrawal_And_Disposal), Banner_Unsupported_Withdrawal_And_Disposal);
             Run(nameof(Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt), Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt);
             Run(nameof(Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed), Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed);
             Run(nameof(IAP_CatalogSku_DualProtocol_FamilyA_FamilyB_OwnerFence_And_RefundRevocation), IAP_CatalogSku_DualProtocol_FamilyA_FamilyB_OwnerFence_And_RefundRevocation);
+            Run("CloudFence_BusyCancellation", () => CloudFence("BusyCancellation"));
+            Run("CloudFence_Repeat", () => CloudFence("Repeat"));
+            Run("CloudFence_Owner", () => CloudFence("Owner"));
+            Run("CloudFence_PullSwitch", () => CloudFence("PullSwitch"));
+            Run("CloudFence_LegacyBucket", () => CloudFence("LegacyBucket"));
+            Run("CloudFence_Retry409", () => CloudFence("Retry409"));
             Run(nameof(Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration), Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration);
+            Run(nameof(Attribution_WithdrawalStopsSiblingProviders), Attribution_WithdrawalStopsSiblingProviders);
+            Run(nameof(Trace_HeadersAndReceiptsAreRedacted), Trace_HeadersAndReceiptsAreRedacted);
+            Run(nameof(Analytics_RevocationDuringDispatchStopsFanout), Analytics_RevocationDuringDispatchStopsFanout);
+            Run(nameof(Analytics_RevocationPurgesPersistedQueue), Analytics_RevocationPurgesPersistedQueue);
+            Run(nameof(Analytics_RestoreRechecksPrivacyAndFilter), Analytics_RestoreRechecksPrivacyAndFilter);
+            Run(nameof(Analytics_RetryStorageFailureOnQuit), Analytics_RetryStorageFailureOnQuit);
             Run(nameof(Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation), Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation);
+            Run(nameof(Regen_RollbackSpend), Regen_RollbackSpend);
+            Run(nameof(Regen_ClawbackFromFull), Regen_ClawbackFromFull);
             Run(nameof(Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen), Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen);
             Run(nameof(LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy), LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy);
             Run(nameof(TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset), TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset);
             Run(nameof(LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset), LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset);
             Run(nameof(Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults), Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults);
             Run(nameof(FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce), FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce);
+            Run(nameof(Iap_PrecreateRequiresBinding), Iap_PrecreateRequiresBinding);
+            Run(nameof(Iap_ReceiptRequiresBinding), Iap_ReceiptRequiresBinding);
+            Run(nameof(Iap_PollRejectsPartialGrants), Iap_PollRejectsPartialGrants);
             Run(nameof(BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService), BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService);
+            Run(nameof(Bff_LateTimeResponseDoesNotRewindClock), Bff_LateTimeResponseDoesNotRewindClock);
+            Run(nameof(Bff_MigrationProof), Bff_MigrationProof);
+            Run(nameof(Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion), Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion);
+            Run(nameof(Bff_RejectsUnboundSessionBeforeDataAccess), Bff_RejectsUnboundSessionBeforeDataAccess);
+            Run(nameof(Bff_CancelledLoginCannotSeedCache), Bff_CancelledLoginCannotSeedCache);
+            Run(nameof(Bff_RefreshRejectsForeignOwner), Bff_RefreshRejectsForeignOwner);
+            Run(nameof(Bff_ParallelSessionMisses_ShareOneReservationPerScope), Bff_ParallelSessionMisses_ShareOneReservationPerScope);
             Run(nameof(Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush), Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush);
             Run(nameof(BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape), BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape);
             Run(nameof(PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency), PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency);
@@ -87,6 +121,171 @@ namespace HCGF.Monetization.Tests
 
             Console.WriteLine($"HCGF Monetization, Online, Economy, Privacy & Analytics Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void RefundSync_PaidBundle() => CheckRefundSync(bundle: true);
+        private static void RefundSync_PendingGrant() => CheckRefundSync(bundle: true, deferred: true);
+        private static void RefundSync_MatchesLocalOrder() => CheckRefundSync();
+        private static void RefundSync_StopsOnSwitch() => CheckRefundSync(switchOwner: true);
+        private static void RefundSync_RejectsForeignState() => CheckRefundSync(foreign: true);
+
+        private static void CheckRefundSync(bool switchOwner = false, bool foreign = false, bool bundle = false, bool deferred = false)
+        {
+            using var session = SignIn("refund_a");
+            var owner = session.Current.Scope.StorageId;
+            var ledger = new EntitlementLedgerModel();
+            var orders = new PendingOrderLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var pending = new PendingFulfillmentLedgerModel();
+            var claims = new LocalClaimLedgerModel();
+            var store = new InMemoryBucketStore();
+            var save = new ShardedSaveService(store, session, new ISaveableModel[] { ledger, orders, inv, pending, claims });
+            save.LoadForCurrentSession();
+            var dispatched = new List<string>();
+            var rights = new EntitlementService(save, ledger, new[] { new RecordingRevocationHandler(dispatched) });
+            rights.Grant("bundle");
+            using (var batch = save.BeginBatch(SaveBucket.CommercialLedger))
+            {
+                orders.Upsert(batch, new PendingPurchaseOrder { OwnerStorageId = owner, OrderId = "local", ProductId = "bundle",
+                    StoreId = "apple", State = PurchaseOrderState.Completed });
+                Assert(save.Commit(batch).Succeeded, "Seed order");
+            }
+            var channel = new FakePurchaseChannel("apple", PurchaseProtocolFamily.ReceiptPull);
+            var gateway = new FakeVerificationGateway();
+            var fulfillment = new MonetizationFulfillmentService(save, pending, claims, new EconomyFulfillmentPort(inv));
+            var original = OperationId.Compose("iap", "local");
+            if (bundle)
+            {
+                var paid = new RewardSpec(new ItemAmount("coins", 2000, AssetAuthority.Local, CurrencyOrigin.Paid),
+                    new ItemAmount("gems", 50, AssetAuthority.Local, CurrencyOrigin.Paid));
+                Assert(fulfillment.FulfillRewardAsync(OperationId.Compose("iap", "another"), "test", RewardSpec.PaidLocal("coins", 10)).GetAwaiter().GetResult().Succeeded, "Other paid grant");
+                Assert(fulfillment.FulfillRewardAsync(OperationId.Compose("gift", "daily"), "test", RewardSpec.Local("coins", 40)).GetAwaiter().GetResult().Succeeded, "Free grant");
+                Assert(fulfillment.StageLocalRewards(original, "iap", paid).Succeeded, "Stage bundle");
+                if (!deferred) Assert(fulfillment.ReconcileAllPending().Succeeded, "Receive bundle");
+            }
+            var processor = new PurchaseOrderProcessor(channel, gateway, save, orders, rights, fulfillment);
+            var purchases = new PurchaseService(channel, gateway, session, save, orders, processor, rights, fulfillment);
+            var body = "{\"scopeId\":\"" + (foreign ? "another" : owner) + "\",\"revocations\":[" +
+                "{\"revocationId\":\"first\",\"orderId\":\"server\",\"clientOrderId\":\"local\",\"entitlementId\":\"bundle\"}," +
+                "{\"revocationId\":\"second\",\"orderId\":\"two\",\"entitlementId\":\"other\"}]}";
+            if (bundle)
+                body = body.Replace("\"first\"", "\"first\",\"localPaid\":[" +
+                    "{\"itemId\":\"coins\",\"amount\":2000,\"origin\":\"Paid\",\"authority\":\"Local\"}," +
+                    "{\"itemId\":\"gems\",\"amount\":50,\"origin\":\"Paid\",\"authority\":\"Local\"}]");
+            var transport = new StubHttpTransport(req => new HttpResponse(200,
+                req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal) ? "{\"token\":\"test\",\"scopeId\":\"" + owner + "\"}" : body));
+            var sync = new BffRevocationSyncService(new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport)), session, purchases);
+            int changes = 0;
+            ledger.EntitlementChanged += (name, active) =>
+            {
+                if (active) return;
+                changes++;
+                if (!switchOwner || name != "bundle") return;
+                session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("refund_b")), true);
+                save.LoadForCurrentSession();
+                rights.Grant("other");
+            };
+            if (bundle)
+            {
+                var valid = body;
+                foreach (var bad in new[] { valid.Replace("2000", "2.5"), valid.Replace("Paid", "Free").Replace("localFree", "localPaid"),
+                    valid.Replace("\"Local\"", "\"Authoritative\""), valid.Replace("\"localPaid\":[", "\"localPaid\":[null,") })
+                {
+                    body = bad;
+                    Assert(!sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded && changes == 0 &&
+                        !claims.HasClaimed(OperationId.Compose("refund", "local")), "Invalid refund must not reserve or debit");
+                }
+                body = valid;
+                store.NextWriteOutcome = BucketWriteOutcome.Failed;
+                Assert(!sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded, "Write failure must propagate");
+                store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+                Assert(inv.GetBalance("coins").Paid == (deferred ? 10 : 2010) && inv.GetBalance("gems").Paid == (deferred ? 0 : 50), "Bundle rollback");
+            }
+            if (bundle && !deferred)
+            {
+                var local = new RewardSpec(new ItemAmount("coins", 2000, AssetAuthority.Local, CurrencyOrigin.Paid),
+                    new ItemAmount("gems", 50, AssetAuthority.Local, CurrencyOrigin.Paid));
+                Assert(fulfillment.ReversePaidOrder("local", local).Succeeded, "HotProgress reversal");
+                save.LoadForCurrentSession();
+                store.NextWriteOutcome = BucketWriteOutcome.Failed;
+                Assert(!sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded &&
+                    rights.HasEntitlement("bundle") && changes == 0 && inv.GetBalance("coins").Paid == 10, "Commercial failure must not repeat debit");
+                store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+                save.LoadForCurrentSession();
+            }
+            var result = sync.SyncServerRevocationsAsync().GetAwaiter().GetResult();
+            if (foreign) Assert(!result.Succeeded && changes == 0 && rights.HasEntitlement("bundle"), "Foreign response must not mutate local account");
+            else if (switchOwner) Assert(result.IsPendingRecovery && result.Reason == ErrorCode.OwnerChanged &&
+                rights.HasEntitlement("other") && changes == 1 && dispatched.Count == 0, "Second revocation followed a different account");
+            else
+            {
+                save.LoadForCurrentSession();
+                Assert(result.Succeeded && orders.Find("local").State == PurchaseOrderState.Refunded && !rights.HasEntitlement("bundle"),
+                    "Refund did not match local receipt order");
+                if (bundle)
+                {
+                    Assert(fulfillment.ReconcileAllPending().Succeeded && inv.GetBalance("coins").Paid == 10 &&
+                        inv.GetBalance("coins").Free == 40 && inv.GetBalance("gems").Paid == 0, "Refund must only reverse delivered paid grants");
+                    Assert(fulfillment.FulfillRewardAsync(OperationId.Compose("iap", "later"), "test", RewardSpec.PaidLocal("gems", 80)).GetAwaiter().GetResult().Succeeded, "Repurchase");
+                }
+                rights.Grant("bundle");
+                var previous = changes;
+                Assert(sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded &&
+                    rights.HasEntitlement("bundle") && changes == previous, "Replay revoked a later grant");
+                if (bundle) Assert(inv.GetBalance("gems").Paid == 80 && inv.GetBalance("coins").Paid == 10, "Replay double debit");
+            }
+        }
+
+        private enum MixedCase { MissingPort, RemoteRetry, IsolateCallbacks, AccountSwitch }
+        private static void Mixed_AccountSwitch() => CheckMixed(MixedCase.AccountSwitch);
+        private static void Mixed_MissingPort() => CheckMixed(MixedCase.MissingPort);
+        private static void Mixed_RemoteRetry() => CheckMixed(MixedCase.RemoteRetry);
+        private static void Mixed_IsolateCallbacks() => CheckMixed(MixedCase.IsolateCallbacks);
+
+        private static void CheckMixed(MixedCase mode)
+        {
+            var session = SignIn("mixed_grant");
+            var claims = new LocalClaimLedgerModel();
+            var pending = new PendingFulfillmentLedgerModel();
+            var inv = new DualLedgerInventoryModel();
+            var save = new ShardedSaveService(new InMemoryBucketStore(), session, new ISaveableModel[] { claims, pending, inv });
+            save.LoadForCurrentSession();
+            var remote = new RecordingRemoteFulfillmentPort();
+            var service = new MonetizationFulfillmentService(save, pending, claims, new EconomyFulfillmentPort(inv), mode == MixedCase.MissingPort ? null : remote, session);
+            var id = OperationId.Compose("mixed", "one");
+            var spec = new RewardSpec(new ItemAmount("coins", 4), new ItemAmount("vip", 7, AssetAuthority.Authoritative));
+            int hot = 0, applied = 0;
+            OperationResult Submit() => service.FulfillRewardAsync(id, "rv", spec, default, _ => hot++, _ => applied++).GetAwaiter().GetResult();
+            if (mode == MixedCase.IsolateCallbacks)
+                service.StageLocalRewards(OperationId.Compose("iap", "unrelated"), "iap", RewardSpec.Local("other", 1));
+            else
+            {
+                if (mode == MixedCase.AccountSwitch)
+                    remote.OnRemote = () => session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("mixed_b")), true);
+                else remote.Fail = true;
+                var failed = Submit();
+                Assert(!failed.Succeeded && !claims.HasClaimed(id) && pending.Entries.Count == 0 &&
+                    inv.GetBalance("coins").Free == 0 && hot == 0 && applied == 0, "Missing or pending remote cannot finish local reward");
+                if (mode == MixedCase.AccountSwitch)
+                {
+                    Assert(failed.IsPendingRecovery && remote.CallCount == 1, "Late reply must not follow account switch");
+                    return;
+                }
+                if (mode == MixedCase.MissingPort)
+                {
+                    var onlyRemote = new RewardSpec(new ItemAmount("vip", 7, AssetAuthority.Authoritative));
+                    Assert(!service.FulfillRewardAsync(id, "rv", onlyRemote).GetAwaiter().GetResult().Succeeded, "No port for remote-only grant");
+                    var unfenced = new MonetizationFulfillmentService(save, pending, claims, new EconomyFulfillmentPort(inv), remote);
+                    Assert(!unfenced.FulfillRewardAsync(id, "rv", spec).GetAwaiter().GetResult().Succeeded &&
+                        remote.CallCount == 0, "No mixed dispatch without player session");
+                    return;
+                }
+                Assert(remote.CallCount == 1, "Retry reaches remote");
+                remote.Fail = false;
+            }
+            Assert(Submit().Succeeded && Submit().Succeeded && inv.GetBalance("coins").Free == 4 &&
+                remote.LastCount == 1 && hot == 1 && applied == 1, "Exactly one operation owns its callbacks");
+            Assert(service.ReconcileAllPending().Succeeded && inv.GetBalance("other").Free == (mode == MixedCase.IsolateCallbacks ? 1 : 0), "Independent recovery");
         }
 
         private static void Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate()
@@ -174,15 +373,74 @@ namespace HCGF.Monetization.Tests
             Assert(evaluated[0].Eligible && !evaluated[1].Eligible && evaluated[1].Reason == "insufficient_balance" && evaluated[2].Eligible,
                 "Auto-context evaluation failed");
 
+            var cancelledToken = new System.Threading.CancellationToken(true);
+            foreach (var option in new[] { new OpportunityOption("free", OfferOptionKind.Free, "", RewardSpec.Local("hearts", 1)), opts[2], opts[0] })
+            {
+                var key = OperationId.Compose("pre_cancel", option.OptionId);
+                var cancelled = orch.ExecuteAsync(option, key, cancelledToken).GetAwaiter().GetResult();
+                Assert(cancelled.Status == OperationStatus.Cancelled && !claims.HasClaimed(key) &&
+                    inv.GetTotal("gems") == 10 && inv.GetTotal("hearts") == 0 && inv.GetTotal("coins") == 0,
+                    "Cancelled offer must not spend or grant: " + option.OptionId);
+            }
+
+            foreach (var strategy in new IOpportunityExecutionStrategy[] {
+                new FreeOptionStrategy(save, claims, fulfillPort),
+                new CurrencyExchangeOptionStrategy(OfferOptionKind.HardCurrency, ecoSvc),
+                new RewardedAdOpportunityStrategy(rvSvc) })
+            {
+                var option = strategy.SupportedKind == OfferOptionKind.Free ?
+                    new OpportunityOption("free", OfferOptionKind.Free, "", RewardSpec.Local("hearts", 1)) :
+                    strategy.SupportedKind == OfferOptionKind.RewardedAd ? opts[0] : opts[2];
+                var key = OperationId.Compose("direct_cancel", option.OptionId);
+                var cancelled = strategy.ExecuteAsync(option, key, cancelledToken).GetAwaiter().GetResult();
+                Assert(cancelled.Status == OperationStatus.Cancelled && !claims.HasClaimed(key) &&
+                    inv.GetTotal("gems") == 10 && inv.GetTotal("hearts") == 0 && inv.GetTotal("coins") == 0,
+                    "Cancelled direct strategy must not spend or grant: " + option.OptionId);
+            }
+
             // 2. Multi-item rewarded ad via Strategy uses FrozenRewardQuote without nested batch!
             var rvExec = orch.ExecuteAsync(opts[0], OperationId.Compose("opp_rv", "1")).GetAwaiter().GetResult();
             Assert(rvExec.Succeeded && inv.GetTotal("coins") == 50 && inv.GetTotal("hearts") == 1,
                 $"Multi-item rewarded opportunity failed: coins={inv.GetTotal("coins")}, hearts={inv.GetTotal("hearts")}");
 
+            var mixed = new RewardSpec(new ItemAmount("hearts", 1), new ItemAmount("remote", 2, AssetAuthority.Authoritative));
+            foreach (var kind in new[] { OfferOptionKind.Free, OfferOptionKind.HardCurrency })
+            {
+                var invalid = new OpportunityOption("mixed", kind, "", mixed, "gems", 5);
+                var key = OperationId.Compose("mixed", kind.ToString());
+                var res = orch.ExecuteAsync(invalid, key).GetAwaiter().GetResult();
+                Assert(res.Status == OperationStatus.Rejected && !claims.HasClaimed(key), "Mixed offer must not reserve a claim");
+            }
+            var remoteCost = OperationId.Compose("remote", "cost");
+            var badCost = ecoSvc.TryAtomicExchange(new[] { new ItemAmount("gems", 1, AssetAuthority.Authoritative) },
+                SpendOrder.FreeFirst, RewardSpec.Local("hearts", 2), "bad", remoteCost);
+            Assert(!badCost.Succeeded && !claims.HasClaimed(remoteCost) && inv.GetTotal("gems") == 10 &&
+                inv.GetTotal("hearts") == 1, "Non-local exchange must not change either balance");
+
             // 3. Atomic single-batch currency exchange (spends 5 gems AND grants 2 hearts atomically!)
             var curExec = orch.ExecuteAsync(opts[2], OperationId.Compose("opp_cur", "1")).GetAwaiter().GetResult();
             Assert(curExec.Succeeded && inv.GetTotal("gems") == 5 && inv.GetTotal("hearts") == 3,
                 $"Atomic currency exchange failed: gems={inv.GetTotal("gems")}, hearts={inv.GetTotal("hearts")}");
+        }
+
+        private static void Banner_Unsupported_Withdrawal_And_Disposal()
+        {
+            var consent = new LocalConsentService(new ConsentPrefsModel());
+            var provider = new DevSimAdMediationProvider();
+            using var pres = new AdPresentationCoordinator(provider, consent);
+            using var banner = new BannerAdService(pres);
+            Assert(!banner.TryShow() && !provider.BannerShowing, "Unknown must block banners");
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            using var unsupported = new AdPresentationCoordinator(new FakeAdProvider(), consent);
+            using var absent = new BannerAdService(unsupported);
+            Assert(!absent.TryShow() && !absent.IsVisible, "No banner bridge must fail closed");
+            Assert(banner.TryShow() && provider.BannerShowing, "Banner should be visible");
+            consent.ApplyDecision(ConsentState.Denied);
+            Assert(!provider.BannerShowing && !banner.IsVisible, "Withdrawal must close banner");
+            consent.ApplyDecision(ConsentState.GrantedPersonalized);
+            Assert(!provider.BannerShowing && banner.TryShow(), "Regrant requires explicit show");
+            banner.Dispose();
+            Assert(!provider.BannerShowing && !banner.TryShow(), "Disposed banner cannot reopen");
         }
 
         private static void Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt()
@@ -200,7 +458,7 @@ namespace HCGF.Monetization.Tests
             save.LoadForCurrentSession();
 
             var entSvc = new EntitlementService(save, ents);
-            var prov = new FakeAdProvider();
+            var prov = new DevSimAdMediationProvider();
             var settings = new AdPolicySettings { InterstitialCooldownSeconds = 30, InterstitialMaxPerSession = 2, MinLevelForInterstitial = 3 };
             var freq = new AdFrequencyTracker(save, null, clock, session);
             var pres = new AdPresentationCoordinator(prov, new FakeConsent { Allows = true }, eventBus: bus);
@@ -321,6 +579,15 @@ namespace HCGF.Monetization.Tests
             var chanA = new FakePurchaseChannel("apple", PurchaseProtocolFamily.ReceiptPull);
             var procA = new PurchaseOrderProcessor(chanA, gw, save, orders, entSvc, monFulfill);
             var iapA = new PurchaseService(chanA, gw, session, save, orders, procA, entSvc, monFulfill, catalog: catalog);
+            var cancelledDirect = iapA.PurchaseAsync("no_ads_pack", new CancellationToken(true)).GetAwaiter().GetResult();
+            Assert(cancelledDirect.Status == OperationStatus.Cancelled && string.IsNullOrEmpty(chanA.LastStoreSku) &&
+                orders.Orders.Count == 0 && !ents.HasEntitlement("no_ads") && inv.GetBalance("gems").Paid == 0,
+                "Pre-cancelled direct purchase created an order or reached the channel");
+            var cancelledPurchase = new IapOpportunityStrategy(iapA).ExecuteAsync(
+                new OpportunityOption("pack", OfferOptionKind.IapProduct, "no_ads_pack", RewardSpec.PaidLocal("gems", 100)),
+                OperationId.Compose("cancel", "pack"), new CancellationToken(true)).GetAwaiter().GetResult();
+            Assert(cancelledPurchase.Status == OperationStatus.Cancelled && string.IsNullOrEmpty(chanA.LastStoreSku) &&
+                !ents.HasEntitlement("no_ads") && inv.GetBalance("gems").Paid == 0, "Cancelled store strategy contacted channel");
             var resA = iapA.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult();
             Assert(resA.Succeeded && chanA.LastStoreSku == "com.studio.no_ads.ios" && ents.HasEntitlement("no_ads") && inv.GetBalance("gems").Paid == 100,
                 $"Family A purchase or catalog SKU failed: sku={chanA.LastStoreSku}");
@@ -331,8 +598,15 @@ namespace HCGF.Monetization.Tests
             gw.FamilyBPendingOnce = true;
             var procB = new PurchaseOrderProcessor(chanB, gw, save, orders, entSvc, monFulfill);
             var iapB = new PurchaseService(chanB, gw, session, save, orders, procB, entSvc, monFulfill, catalog: catalog);
+            var countBefore = orders.Orders.Count;
+            chanB.BlockCheckout = true;
+            var denied = iapB.PurchaseAsync("gems_500").GetAwaiter().GetResult();
+            Assert(!denied.Succeeded && chanB.LastStoreSku == null && gw.PrecreateCalls == 0 &&
+                orders.Orders.Count == countBefore, "Invalid checkout reserved an order");
+            chanB.BlockCheckout = false;
             var resB1 = iapB.PurchaseAsync("gems_500").GetAwaiter().GetResult();
             Assert(resB1.IsPendingRecovery && chanB.LastStoreSku == "300" && inv.GetBalance("gems").Paid == 100, "Family B pending push must wait cleanly");
+            chanB.BlockCheckout = true; // removed SKU must not block settlement
             var recB = iapB.RecoverPendingAsync().GetAwaiter().GetResult();
             Assert(recB.Succeeded && inv.GetBalance("gems").Paid == 600, "Family B recover failed");
 
@@ -349,6 +623,69 @@ namespace HCGF.Monetization.Tests
             Assert(iapA.ProcessRefundAsync(revCtx).GetAwaiter().GetResult().Succeeded, "Refund failed");
             Assert(!ents.HasEntitlement("no_ads") && revocations.Count == 1, "Entitlement revocation failed");
             Assert(iapA.ProcessRefundAsync(revCtx).GetAwaiter().GetResult().Succeeded && revocations.Count == 1, "Refund must be idempotent");
+        }
+
+        private static void CloudFence(string scenario)
+        {
+            var session = SignIn("cloud_old");
+            var scope = session.Current.Scope.StorageId;
+            var transport = new FakeCloudTransport();
+            var cloud = new CloudSaveSyncService(transport, session);
+            transport.ForceServerVersion(scope, 3, "A");
+            if (scenario == "BusyCancellation")
+            {
+                using var cancelled = new CancellationTokenSource();
+                transport.OnRead = () =>
+                {
+                    Assert(cloud.PushWithCasAsync("B").GetAwaiter().GetResult().Reason.Equals(ErrorCode.Busy),
+                        "Write overlapped an unfinished read");
+                    cancelled.Cancel();
+                };
+                bool observed = false;
+                try { cloud.PullAsync(cancelled.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { observed = true; }
+                Assert(observed && cloud.LastKnownServerVersion == 0 && transport.PutCount == 0, "Cancelled read changed state");
+                transport.OnRead = null;
+                Assert(cloud.PullAsync().GetAwaiter().GetResult().Value.Version == 3, "Read lock leaked");
+                return;
+            }
+            if (scenario == "LegacyBucket")
+            {
+                var put = cloud.PushBucketWithCasAsync(SaveBucket.ColdArchive, "B").GetAwaiter().GetResult();
+                Assert(!put.Succeeded && transport.PutCount == 0 && !cloud.PullBucketAsync(SaveBucket.ColdArchive).GetAwaiter().GetResult().Succeeded,
+                    "Legacy transport aliased ColdArchive to HotProgress");
+                cloud.Mode = DataAuthorityMode.ModeD_ServerAuthoritative;
+                var auth = cloud.PushBucketWithCasAsync(SaveBucket.HotProgress, "B", serverAuthorityToken: "server").GetAwaiter().GetResult();
+                Assert(!auth.Succeeded && transport.PutCount == 0, "Legacy transport silently dropped authority token");
+                return;
+            }
+            if (scenario == "PullSwitch")
+            {
+                transport.OnRead = session.SignOut;
+                var pull = cloud.PullAsync().GetAwaiter().GetResult();
+                Assert(!pull.Succeeded && pull.Value.Version == 0, "Previous player's payload returned after sign-out");
+                return;
+            }
+            if (scenario == "Retry409")
+            {
+                transport.OnRetry = () => transport.ForceServerVersion(scope, 4, "C");
+                var retry = cloud.PushWithCasAsync("B", CloudConflictStrategy.PreferLocalOverwrite).GetAwaiter().GetResult();
+                Assert(!retry.Succeeded && cloud.LastKnownServerVersion == 4 && cloud.LastConflictRemoteDocument.PayloadBase64 == "C",
+                    "Second conflict returned obsolete remote data");
+                return;
+            }
+            Assert(!cloud.PushWithCasAsync("B").GetAwaiter().GetResult().Succeeded, "Conflict expected");
+            if (scenario == "Owner")
+            {
+                session.SignOut();
+                Assert(cloud.LastConflictRemoteDocument.Version == 0, "Conflict visible after logout");
+                return;
+            }
+            Assert(!cloud.PushWithCasAsync("B").GetAwaiter().GetResult().Succeeded && transport.PutCount == 1,
+                "Repeating KeepRemote overwrote unseen changes");
+            Assert(cloud.PullAsync().GetAwaiter().GetResult().Value.PayloadBase64 == "A", "A lost");
+            Assert(cloud.PushWithCasAsync("AB").GetAwaiter().GetResult().Value == 4, "Resolved write failed");
+            Assert(cloud.LastConflictRemoteDocument.Version == 0, "Resolved conflict retained");
         }
 
         private static void Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration()
@@ -375,8 +712,105 @@ namespace HCGF.Monetization.Tests
             var wxAuth = new PlatformScope("com.studio.ultra", "wx", PlayerId.Parse("a1"));
             Assert(!mig.MigrateGuestAccountAsync(wxGuest, appAuth, OperationId.Compose("mig", "1")).GetAwaiter().GetResult().Succeeded,
                 "Cross-platform migration must be rejected");
+            Assert(mig.MigrateGuestAccountAsync(wxGuest, wxAuth, OperationId.Compose("mig", "2")).GetAwaiter().GetResult().Reason == ErrorCode.OwnerChanged,
+                "Remote migration must require the signed-in destination");
+            session.SignIn(wxAuth, true);
             Assert(mig.MigrateGuestAccountAsync(wxGuest, wxAuth, OperationId.Compose("mig", "2")).GetAwaiter().GetResult().Succeeded,
                 "Same-platform migration must succeed");
+        }
+
+        private sealed class StartupStore : ISaveBucketStore
+        {
+            public int Reads, Writes;
+            public BucketWriteOutcome Outcome;
+            public bool Ready;
+            public byte[] Data = System.Text.Encoding.UTF8.GetBytes("prior_session\n");
+            public byte[] ReadSlotBytes(string scope, SaveBucket bucket, int slot)
+            {
+                Reads++;
+                if (!Ready) throw new System.IO.IOException("platform still starting");
+                return Data;
+            }
+            public BucketWriteOutcome WriteSlotBytes(string scope, SaveBucket bucket, int slot, ReadOnlySpan<byte> data)
+            {
+                Writes++;
+                if (Outcome != BucketWriteOutcome.Succeeded) return Outcome;
+                Data = data.ToArray();
+                return BucketWriteOutcome.Succeeded;
+            }
+            public void DeleteScope(string scope) => throw new InvalidOperationException();
+            public long? GetRemainingCapacityBytes() => null;
+        }
+
+        private static void Analytics_RevocationDuringDispatchStopsFanout()
+        {
+            foreach (var offline in new[] { false, true })
+            {
+                var consent = new LocalConsentService(new ConsentPrefsModel());
+                consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+                var first = new List<AnalyticsEvent>();
+                var second = new List<AnalyticsEvent>();
+                var revoke = new ConditionalSink(() => { consent.ApplyDecision(ConsentState.Denied); return false; }, first);
+                using var pipe = new AnalyticsPipelineService(new IAnalyticsSink[] { revoke, new RecordingSink(second) }, consent);
+                pipe.IsOnline = !offline;
+                pipe.Track("level_start");
+                if (offline)
+                {
+                    pipe.Track("level_end");
+                    pipe.IsOnline = true;
+                    pipe.Track("next_round");
+                }
+                Assert(first.Count == 1 && second.Count == 0 && pipe.BufferedCount == 0, "Revocation must stop both the dispatch loop and the next sink");
+            }
+        }
+
+        private static void Analytics_RevocationPurgesPersistedQueue()
+        {
+            var consent = new LocalConsentService(new ConsentPrefsModel());
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            var received = new List<AnalyticsEvent>();
+            var store = new StartupStore { Ready = true };
+            using (var pipe = new AnalyticsPipelineService(new[] { new RecordingSink(received) }, consent, optionalPersistStore: store))
+            {
+                pipe.IsOnline = false;
+                pipe.Track("run");
+                pipe.FlushBufferToDisk();
+                consent.ApplyDecision(ConsentState.Denied);
+                Assert(pipe.BufferedCount == 0 && store.Data.Length == 0, "Withdrawal must remove the old queue");
+            }
+            store.Data = System.Text.Encoding.UTF8.GetBytes("previous_process\n");
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            using var cold = new AnalyticsPipelineService(new[] { new RecordingSink(received) }, consent, optionalPersistStore: store);
+            consent.ApplyDecision(ConsentState.Denied);
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            Assert(cold.FlushBuffered() == 0 && received.Count == 0, "Withdrawal before first read must invalidate persisted events");
+        }
+
+        private static void Analytics_RestoreRechecksPrivacyAndFilter()
+        {
+            var store = new StartupStore { Ready = true, Data = System.Text.Encoding.UTF8.GetBytes("retired\nrun\temail=synthetic\n") };
+            var received = new List<AnalyticsEvent>();
+            using var pipe = new AnalyticsPipelineService(new[] { new RecordingSink(received) }, new FakeConsent { Allows = true },
+                eventFilter: n => n != "retired", optionalPersistStore: store);
+            Assert(pipe.FlushBuffered() == 1 && received[0].Name == "run" && received[0].Properties[0].Value == "[REDACTED]",
+                "Restored events must pass current filter and sanitization");
+        }
+
+        private static void Analytics_RetryStorageFailureOnQuit()
+        {
+            foreach (var outcome in new[] { BucketWriteOutcome.Failed, BucketWriteOutcome.Indeterminate })
+            {
+                var store = new StartupStore { Ready = true, Outcome = outcome };
+                var bus = new StructEventBus();
+                using var pipe = new AnalyticsPipelineService(consent: new FakeConsent { Allows = true }, optionalPersistStore: store, eventBus: bus);
+                pipe.IsOnline = false;
+                pipe.Track("second");
+                bus.Publish(new AppPauseEvent(true));
+                store.Outcome = BucketWriteOutcome.Succeeded;
+                bus.Publish(new AppQuitEvent());
+                Assert(store.Writes == 2 && System.Text.Encoding.UTF8.GetString(store.Data) == "prior_session\nsecond\n",
+                    "Failed or indeterminate writes must remain dirty for the next lifecycle flush");
+            }
         }
 
         private static void Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation()
@@ -401,6 +835,48 @@ namespace HCGF.Monetization.Tests
             pipe.IsOnline = true;
             Assert(pipe.FlushBuffered() == 1 && received.Count == 1 && sinkErrors == 1, "Flush + fault-isolated fanout failed");
             Assert(received[0].Properties.First(p => p.Key == "email").Value == "[REDACTED]", "PII email must be redacted");
+            var store = new StartupStore();
+            consent.Allows = false;
+            using var cold = new AnalyticsPipelineService(new[] { new RecordingSink(received) }, consent, optionalPersistStore: store);
+            cold.FlushBufferToDisk();
+            Assert(!cold.Track("denied") && cold.FlushBuffered() == 0 && store.Reads == 0 && store.Writes == 0, "DI and denied tracking must not touch host storage");
+            consent.Allows = true;
+            Assert(!cold.Track("early") && cold.StorageReadFailures == 1 && store.Writes == 0, "Startup failure must preserve the previous queue");
+            store.Ready = true;
+            cold.IsOnline = false;
+            Assert(cold.Track("next_session") && cold.BufferedCount == 2, "Retry must append after restored events");
+            cold.IsOnline = true;
+            Assert(cold.FlushBuffered() == 2 && cold.FlushBuffered() == 0 && store.Reads == 2 && store.Data.Length == 0, "Restore and drain once");
+            Assert(received[1].Name == "prior_session" && received[2].Name == "next_session", "Restore order");
+        }
+
+        private static void Regen_RollbackSpend() => CheckFullAnchor(false);
+        private static void Regen_ClawbackFromFull() => CheckFullAnchor(true);
+
+        private static void CheckFullAnchor(bool refund)
+        {
+            var inv = new DualLedgerInventoryModel();
+            inv.ConfigureOfflineRegen(new RegenResourceConfig("fuel", 5, 60_000));
+            var save = new ShardedSaveService(new InMemoryBucketStore(), SignIn("regen"),
+                new ISaveableModel[] { inv });
+            save.LoadForCurrentSession();
+            using (var b = save.BeginBatch(SaveBucket.HotProgress))
+            {
+                inv.Grant(b, "fuel", 5, refund, "seed", OperationId.Compose("seed", "1"), 100_000);
+                inv.SyncOfflineRegen(b, "fuel", 100_000);
+                if (refund)
+                    Assert(inv.ClawbackPaid(b, "fuel", 2, "refund", OperationId.Compose("refund", "1"), 400_000) == 2, "refund failed");
+                else
+                    Assert(inv.TrySpendBundle(b, new[] { new ItemAmount("fuel", 2) }, SpendOrder.FreeOnly,
+                        "play", OperationId.Compose("play", "1"), 10_000), "spend failed");
+                Assert(save.Commit(b).Succeeded, "save failed");
+            }
+            save.LoadForCurrentSession();
+            using var check = save.BeginBatch(SaveBucket.HotProgress);
+            long start = refund ? 400_000 : 100_000;
+            Assert(inv.SyncOfflineRegen(check, "fuel", start + 59_999) == 0, "unearned regeneration after reload");
+            Assert(inv.SyncOfflineRegen(check, "fuel", start + 60_000) == 1, "incorrect next tick");
+            Assert(save.Commit(check).Succeeded, "sync failed");
         }
 
         private static void Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen()
@@ -656,6 +1132,268 @@ namespace HCGF.Monetization.Tests
             Assert(report.Succeeded, "Fault Playbook failed: " + string.Join("; ", report.FailureMessages));
         }
 
+        private static void Bff_LateTimeResponseDoesNotRewindClock()
+        {
+            var clock = new TrustedClockService(new ManualClock());
+            var slow = new UniTaskCompletionSource<HttpResponse>();
+            var cancelled = new UniTaskCompletionSource<HttpResponse>();
+            int calls = 0;
+            var transport = new AsyncStubHttpTransport((req, ct) =>
+            {
+                switch (++calls)
+                {
+                    case 1: return slow.Task;
+                    case 2: return UniTask.FromResult(new HttpResponse(200, "{\"serverUtcMs\":20000}"));
+                    case 3: return cancelled.Task;
+                    default: return UniTask.FromResult(new HttpResponse(200, "{\"serverUtcMs\":0}"));
+                }
+            });
+            var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport), clock);
+            var first = client.FetchServerTimeUtcMsAsync();
+            Assert(client.FetchServerTimeUtcMsAsync().GetAwaiter().GetResult() == 20000, "Second anchor missing");
+            slow.TrySetResult(new HttpResponse(200, "{\"serverUtcMs\":10000}"));
+            Assert(first.GetAwaiter().GetResult() == null && clock.LastServerAnchorUtcMs == 20000,
+                "Late response rewound trusted clock");
+            using var cancel = new CancellationTokenSource();
+            var pending = client.FetchServerTimeUtcMsAsync(cancel.Token);
+            cancel.Cancel();
+            cancelled.TrySetResult(new HttpResponse(200, "{\"serverUtcMs\":30000}"));
+            try { pending.GetAwaiter().GetResult(); Assert(false, "Caller cancellation ignored"); }
+            catch (OperationCanceledException) { }
+            Assert(client.FetchServerTimeUtcMsAsync().GetAwaiter().GetResult() == null &&
+                clock.LastServerAnchorUtcMs == 20000, "Invalid or cancelled response replaced anchor");
+        }
+
+        private static void Bff_MigrationProof()
+        {
+            const string good = "{\"status\":\"migrated\",\"migrationId\":\"move\",\"fromGuestScopeId\":\"guest\",\"toAuthScopeId\":\"member\"}";
+            int guests = 0, members = 0, moves = 0;
+            string response = good;
+            bool rejectProof = false;
+            var transport = new StubHttpTransport(req =>
+            {
+                if (req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal))
+                {
+                    bool guest = req.JsonBody.Contains("\"guest\"");
+                    string owner = guest ? "guest" : "member";
+                    int version = guest ? ++guests : ++members;
+                    return new HttpResponse(200, "{\"scopeId\":\"" + owner + "\",\"token\":\"" + owner + version + "\"}");
+                }
+                moves++;
+                return rejectProof || req.JsonBody.Contains("\"guest1\"")
+                    ? new HttpResponse(401, "{\"error\":\"guest_session_proof_required\"}")
+                    : new HttpResponse(200, response);
+            });
+            var cloud = new HttpCloudSaveTransport(new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport)));
+            OperationResult Move() => cloud.MigrateGuestAsync("guest", "member", "move", default).GetAwaiter().GetResult();
+            Assert(Move().Succeeded && guests == 2 && members == 1 && moves == 2, "Only the expired guest proof must refresh");
+            foreach (var invalid in new[] { "{}", good.Replace("migrated", "pending"), good.Replace("move", "other"),
+                good.Replace("guest", "wrong"), good.Replace("member", "wrong") })
+            {
+                response = invalid;
+                Assert(Move().IsPendingRecovery, "An unverified acknowledgment must not authorize local deletion");
+            }
+            int before = moves;
+            rejectProof = true;
+            Assert(!Move().Succeeded && moves == before + 2 && members == 1, "Guest proof retry must be bounded");
+        }
+
+        private static void Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion()
+        {
+            const string good = "{\"scopeId\":\"owner\",\"bucket\":\"ColdArchive\",\"version\":1,\"payloadBase64\":\"AQ==\"}";
+            string response = good;
+            int code = 200;
+            var transport = new StubHttpTransport(req => req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal)
+                ? new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"valid\"}")
+                : new HttpResponse(code, response));
+            var cloud = new HttpCloudSaveTransport(new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport)));
+            bool Read() => cloud.GetLatestBucketAsync("owner", SaveBucket.ColdArchive, default).GetAwaiter().GetResult().Succeeded;
+            bool Write() => cloud.PutBucketCasAsync("owner", SaveBucket.ColdArchive, 0, "AQ==", null, default).GetAwaiter().GetResult().Succeeded;
+            Assert(Read() && Write(), "Valid save refused");
+            foreach (string invalid in new[] { "{}", good.Replace("owner", "OTHER"), good.Replace("ColdArchive", "HotProgress"),
+                good.Replace("\"bucket\":\"ColdArchive\",", ""), good.Replace(":1", ":-1"), good.Replace(":1", ":\"1\""),
+                good.Replace("\"AQ==\"", "false"), good.Replace("\"version\":1,", "") })
+            {
+                response = invalid;
+                code = 200;
+                Assert(!Read() && !Write(), "Invalid document accepted");
+                code = 409;
+                response = "{\"error\":\"version_conflict\",\"remote\":" + invalid + "}";
+                Assert(!Write(), "Invalid conflict accepted");
+            }
+            code = 200;
+            response = good.Replace(":1", ":42");
+            Assert(!Write(), "Unrelated acknowledgement advanced version");
+            response = good.Replace("AQ==", "Ag==");
+            Assert(!Write(), "Different write treated as successful");
+        }
+
+        private static void Bff_RejectsUnboundSessionBeforeDataAccess()
+        {
+            foreach (var body in new[] {
+                "{\"token\":\"wrong\",\"scopeId\":\"OWNER\"}",
+                "{\"token\":\"wrong\"}", "{\"token\":123,\"scopeId\":\"owner\"}",
+                "{\"token\":\"  \",\"scopeId\":\"owner\"}", "{\"token\":\"wrong\",\"scopeId\":123}" })
+            {
+                int auth = 0, data = 0;
+                var transport = new StubHttpTransport(req =>
+                {
+                    if (req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal))
+                    {
+                        auth++;
+                        return new HttpResponse(200, body);
+                    }
+                    data++;
+                    return new HttpResponse(200, "{}");
+                });
+                var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+                var scope = body.Contains("\"scopeId\":123") ? "123" : "owner";
+                var read = client.GetAuthenticatedAsync(scope, "/v1/save").GetAwaiter().GetResult();
+                var write = client.PostAuthenticatedAsync(scope, "/v1/save", "{}").GetAwaiter().GetResult();
+                Assert(!read.IsSuccess && !write.IsSuccess && auth == 2 && data == 0, "Invalid session reached save or was cached");
+            }
+        }
+
+        private static void Bff_CancelledLoginCannotSeedCache()
+        {
+            int calls = 0;
+            var gate = new UniTaskCompletionSource<HttpResponse>();
+            var transport = new AsyncStubHttpTransport((req, ct) => ++calls == 1 ? gate.Task :
+                UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"fresh\"}")));
+            var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+            using var cancel = new CancellationTokenSource();
+            var pending = client.EnsureScopeTokenAsync("owner", cancel.Token);
+            cancel.Cancel();
+            gate.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"stale\"}"));
+            try { pending.GetAwaiter().GetResult(); Assert(false, "Cancelled session was returned"); }
+            catch (OperationCanceledException) { }
+            Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
+                "Cancelled session was reused");
+            try { client.EnsureScopeTokenAsync("owner", cancel.Token).GetAwaiter().GetResult(); Assert(false, "Cancelled cache hit"); }
+            catch (OperationCanceledException) { }
+        }
+
+        private static void Bff_RefreshRejectsForeignOwner()
+        {
+            int auth = 0, writes = 0;
+            var transport = new StubHttpTransport(req =>
+            {
+                if (req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal))
+                    return new HttpResponse(200, ++auth == 2 ? "{\"scopeId\":\"other\",\"token\":\"foreign\"}" :
+                        "{\"scopeId\":\"owner\",\"token\":\"valid\"}");
+                writes++;
+                return new HttpResponse(401, "{}");
+            });
+            var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+            var response = client.PostAuthenticatedAsync("owner", "/v1/save", "{}").GetAwaiter().GetResult();
+            Assert(response.StatusCode == 401 && writes == 1 && auth == 2, "Must not replay POST with a foreign session");
+            Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "valid" && auth == 3,
+                "Rejected refresh must not populate cache");
+        }
+
+        private static void Bff_ParallelSessionMisses_ShareOneReservationPerScope()
+        {
+            var calls = 0;
+            var pending = new UniTaskCompletionSource<HttpResponse>();
+            var transport = new AsyncStubHttpTransport((req, ct) =>
+            {
+                Interlocked.Increment(ref calls);
+                if (req.JsonBody.Contains("\"separate\""))
+                    return UniTask.FromResult(new HttpResponse(200, "{\"token\":\"separate-test\",\"scopeId\":\"separate\"}"));
+                return pending.Task;
+            });
+            var bff = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+            var readers = new UniTask<string>[48];
+            System.Threading.Tasks.Parallel.For(0, readers.Length, i =>
+            {
+                readers[i] = bff.EnsureScopeTokenAsync("parallel");
+            });
+            Assert(calls == 1, "Only one HTTP request may own a cache miss per scope");
+            var other = bff.EnsureScopeTokenAsync("separate");
+            Assert(calls == 2, "Different scopes must authenticate independently");
+            pending.TrySetResult(new HttpResponse(200, "{\"token\":\"session-test\",\"scopeId\":\"parallel\"}"));
+            foreach (var reader in readers)
+                Assert(reader.GetAwaiter().GetResult() == "session-test", "Shared authentication failed");
+            Assert(other.GetAwaiter().GetResult() == "separate-test", "Separate scope failed");
+            Assert(bff.EnsureScopeTokenAsync("parallel").GetAwaiter().GetResult() == "session-test" && calls == 2,
+                "Cache must remain populated after completion");
+        }
+
+        private static HttpPurchaseVerificationGateway TestOrderGateway(GoBffProtocolTransport transport)
+            => new HttpPurchaseVerificationGateway(new BffSessionClient(
+                new UnityHttpService("https://bff.hcgf.local", transport, maxGetRetries: 0)));
+
+        private const string PushOrder = "{\"scopeId\":\"owner\",\"storeId\":\"wechat_midas\",\"productId\":\"gems_500\"," +
+            "\"protocolFamily\":\"OrderPrecreatePushPoll\",\"orderId\":\"order1\",\"status\":\"PENDING\"}";
+
+        private static void Iap_PrecreateRequiresBinding()
+        {
+            var transport = new GoBffProtocolTransport();
+            var gateway = TestOrderGateway(transport);
+            foreach (var body in new[] {
+                "{\"orderId\":\"order1\",\"status\":\"PENDING\"}",
+                PushOrder.Replace("owner", "other"), PushOrder.Replace("wechat_midas", "douyin_pay"),
+                PushOrder.Replace("gems_500", "other"), PushOrder.Replace("OrderPrecreatePushPoll", "ReceiptPull"),
+                PushOrder.Replace("\"order1\"", "123")
+            })
+            {
+                transport.PrecreateOverride = body;
+                var result = gateway.PrecreateOrderAsync("owner", "gems_500", "wechat_midas", default).GetAwaiter().GetResult();
+                Assert(!result.Succeeded && result.Value == null, "Unbound order reached checkout: " + body);
+            }
+        }
+
+        private static void Iap_ReceiptRequiresBinding()
+        {
+            var transport = new GoBffProtocolTransport();
+            var gateway = TestOrderGateway(transport);
+            const string paid = "{\"orderId\":\"server1\",\"scopeId\":\"owner\",\"storeId\":\"apple\",\"productId\":\"pack\"," +
+                "\"protocolFamily\":\"ReceiptPull\",\"clientOrderId\":\"local1\",\"status\":\"PAID\",\"entitlementId\":\"vip\"}";
+            foreach (var body in new[] {
+                paid.Replace("local1", "local2"), paid.Replace("owner", "someone_else"),
+                paid.Replace("pack", "other"), paid.Replace("apple", "google"),
+                paid.Replace("ReceiptPull", "OrderPrecreatePushPoll"), paid.Replace("\"local1\"", "null"),
+                paid.Replace("owner", "other").Replace("PAID", "REFUNDED")
+            })
+            {
+                transport.ReceiptOverride = body;
+                var result = gateway.VerifyReceiptAsync("owner", "local1", "pack", "apple", "test", default).GetAwaiter().GetResult();
+                Assert(result.IsPendingRecovery && result.Value == null, "Unbound receipt changed settlement: " + body);
+            }
+            transport.ReceiptOverride = paid;
+            Assert(gateway.VerifyReceiptAsync("owner", "local1", "pack", "apple", "test", default)
+                .GetAwaiter().GetResult().Value.EntitlementId == "vip", "Valid entitlement-only order");
+        }
+
+        private static void Iap_PollRejectsPartialGrants()
+        {
+            var transport = new GoBffProtocolTransport();
+            var gateway = TestOrderGateway(transport);
+            foreach (var body in new[] { PushOrder.Replace("owner", "wrong"), PushOrder.Replace("gems_500", "other"),
+                PushOrder.Replace("wechat_midas", "douyin_pay"), PushOrder.Replace("OrderPrecreatePushPoll", "ReceiptPull") })
+            {
+                transport.PollOverride = body.Replace("PENDING", "REFUNDED");
+                var result = gateway.PollOrderStatusAsync("owner", "order1", "gems_500", "wechat_midas", default).GetAwaiter().GetResult();
+                Assert(result.IsPendingRecovery && result.Value == null, "Unbound refund closed order: " + body);
+            }
+            var prefix = PushOrder.Replace("PENDING", "PAID").TrimEnd('}') + ",";
+            const string good = "{\"itemId\":\"gems\",\"amount\":5,\"authority\":\"Local\",\"origin\":\"Paid\"}";
+            foreach (var fields in new[] {
+                "\"grants\":[" + good + ",null]", "\"grants\":[" + good + ",{}]",
+                "\"grants\":[" + good.Replace("Local", "unknown") + "]",
+                "\"grants\":[" + good.Replace("Paid", "unknown") + "]",
+                "\"grants\":[" + good.Replace(":5", ":1.25") + "]",
+                "\"grantItemId\":\"gems\",\"grantAmount\":\"100\"",
+                "\"grants\":false,\"grantItemId\":\"gems\",\"grantAmount\":500",
+                "\"entitlementId\":123", "\"grants\":[]"
+            })
+            {
+                transport.PollOverride = prefix + fields + "}";
+                var result = gateway.PollOrderStatusAsync("owner", "order1", default).GetAwaiter().GetResult();
+                Assert(result.IsPendingRecovery && result.Value == null, "Partial grant accepted: " + fields);
+            }
+        }
+
         private static void BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService()
         {
             var transport = new GoBffProtocolTransport();
@@ -685,8 +1423,23 @@ namespace HCGF.Monetization.Tests
             // 3. Family B precreate -> PENDING poll -> server push -> PAID poll
             var pre = iapGateway.PrecreateOrderAsync(scope, "gems_500", "wechat_midas", CancellationToken.None).GetAwaiter().GetResult();
             Assert(pre.Succeeded && !string.IsNullOrEmpty(pre.Value), "Family B precreate failed");
+            foreach (var status in new[] { "PAID", "CANCELLED", "REFUNDED", "", "UNKNOWN" })
+            {
+                transport.PrecreateOverride = "{\"orderId\":\"old\",\"status\":\"" + status + "\"}";
+                var closed = iapGateway.PrecreateOrderAsync(scope, "gems_500", "wechat_midas", "prior", CancellationToken.None).GetAwaiter().GetResult();
+                Assert(closed.Status == OperationStatus.Rejected, "Old precreate response reopened checkout: " + status);
+            }
+            transport.PrecreateOverride = null;
             var pollPending = iapGateway.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
             Assert(pollPending.Succeeded && pollPending.Value.IsPendingServerPush, "Expected PENDING before webhook push");
+            Assert(pollPending.Value.Rewards == null, "Pending orders cannot expose a grant");
+            foreach (var invalid in new[] { "{}", "{\"status\":\"PAID\"}", "{\"orderId\":\"other\",\"status\":\"PAID\"}", "{\"orderId\":\"ordB_http1\",\"status\":\"UNKNOWN\"}" })
+            {
+                transport.PollOverride = invalid;
+                var rejected = iapGateway.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
+                Assert(rejected.IsPendingRecovery && rejected.Value == null, "Unverified response must not grant rewards");
+            }
+            transport.PollOverride = null;
             transport.ConfirmOrder(pre.Value);
             var pollPaid = iapGateway.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
             Assert(pollPaid.Succeeded && !pollPaid.Value.IsPendingServerPush && pollPaid.Value.Rewards.Items[0].Amount == 500, "Expected PAID 500 gems after push");
@@ -942,7 +1695,7 @@ namespace HCGF.Monetization.Tests
                 // Switch back to free account, show banner, then switch to VIP account
                 sessBanner.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("banner_free")), true);
                 bSave.LoadForCurrentSession();
-                var bPres = new AdPresentationCoordinator(new FakeAdProvider(), new FakeConsent { Allows = true });
+                var bPres = new AdPresentationCoordinator(new DevSimAdMediationProvider(), new FakeConsent { Allows = true });
                 using var banner = new BannerAdService(bPres, bEnts, new AdPolicySettings());
                 Assert(banner.TryShow() && banner.IsVisible, "Free user banner should be visible");
 
@@ -1186,6 +1939,8 @@ namespace HCGF.Monetization.Tests
                     UseShellExecute = false
                 };
                 psi.Environment["PORT"] = port.ToString();
+                psi.Environment.Remove("HCGF_TLS_CERT_FILE");
+                psi.Environment.Remove("HCGF_TLS_KEY_FILE");
                 psi.Environment["HCGF_BIND_HOST"] = "127.0.0.1";
                 psi.Environment["HCGF_SQLITE_PATH"] = tmpDb;
                 psi.Environment["HCGF_ALLOW_INSECURE_DEV_AUTH"] = "true";
@@ -1272,7 +2027,7 @@ namespace HCGF.Monetization.Tests
                 var pre2 = iapGateway.PrecreateOrderAsync(scope, "gems_500", "wechat_midas", "idem_loop_500", CancellationToken.None).GetAwaiter().GetResult();
                 Assert(pre1.Succeeded && pre2.Succeeded && pre1.Value == pre2.Value, "Real BFF Idempotency-Key precreate failed");
                 var dupOwned = iapGateway.PrecreateOrderAsync(scope, "no_ads_pack", "wechat_midas", "idem_loop_owned", CancellationToken.None).GetAwaiter().GetResult();
-                Assert(dupOwned.Status == OperationStatus.Rejected, "Real BFF must reject NonConsumable precreate when already owned");
+                Assert(dupOwned.Status == OperationStatus.Rejected && dupOwned.Reason.ToString() == "already_owned", "Real BFF must reject NonConsumable precreate when already owned");
 
                 // 3d. Server refund -> BffRevocationSyncService syncs offline refund and revokes local no_ads entitlement!
                 var scopeObj = new PlatformScope("com.studio.ultra", "wx", PlayerId.Parse("loop_u2"));
@@ -1323,6 +2078,8 @@ namespace HCGF.Monetization.Tests
                     "Real BFF guest PUT failed");
                 var mig = cloudTransport.MigrateGuestAsync(guestScope, authScope, "mig_loop_1", CancellationToken.None).GetAwaiter().GetResult();
                 Assert(mig.Succeeded, "Real BFF authenticated guest migration failed: " + mig.Reason);
+                var stalePut = cloudTransport.PutCasAsync(guestScope, 0, "AQ==", default).GetAwaiter().GetResult();
+                Assert(!stalePut.Succeeded && stalePut.Reason == ErrorCode.OwnerChanged, "Retired guest must not enter CAS conflict resolution");
             }
             finally
             {
@@ -1409,6 +2166,33 @@ namespace HCGF.Monetization.Tests
             public void Dispose() { _act?.Invoke(); _act = null; }
         }
 
+        private sealed class WithdrawAttribution : IAttributionProvider
+        {
+            private readonly IConsentService _consent;
+            public WithdrawAttribution(IConsentService consent) => _consent = consent;
+            public void ReportAdRevenue(in AdRevenueInfo info) => _consent.ApplyDecision(ConsentState.Denied);
+            public void ReportPurchaseRevenue(string productId, double amount, string currency, string transactionId)
+                => _consent.ApplyDecision(ConsentState.Denied);
+        }
+
+        private static void Attribution_WithdrawalStopsSiblingProviders()
+        {
+            var consent = new LocalConsentService(new ConsentPrefsModel());
+            var last = new RecordingAttribution();
+            var bridge = new RevenueAttributionBridge(consent, new IAttributionProvider[] { new WithdrawAttribution(consent), last });
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            bridge.ReportAdRevenue(new AdRevenueInfo("lab", "unit", "sample", "reward", 0.1, "test"));
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            bridge.ReportPurchaseRevenue("sample", 0.1, "USD", "test");
+            Assert(last.AdRevenues.Count == 0 && last.Purchases.Count == 0, "Attribution continued after consent withdrawal");
+        }
+
+        private static void Trace_HeadersAndReceiptsAreRedacted()
+        {
+            var detail = OperationTracer.SanitizeDetail("Authorization: Bearer sampleOne, receiptToken=sampleTwo, access_token=sampleThree, stage=verified");
+            Assert(!detail.Contains("sample") && detail.Contains("stage=verified"), "Trace preserved a synthetic credential or hid the safe stage");
+        }
+
         private sealed class RecordingAttribution : IAttributionProvider
         {
             public List<AdRevenueInfo> AdRevenues { get; } = new List<AdRevenueInfo>();
@@ -1453,6 +2237,9 @@ namespace HCGF.Monetization.Tests
             private readonly Dictionary<string, string> _orderStatus = new Dictionary<string, string>();
             private string _activeScope;
 
+            public string PrecreateOverride { get; set; }
+            public string ReceiptOverride { get; set; }
+            public string PollOverride { get; set; }
             public void ConfirmOrder(string orderId) => _orderStatus[orderId] = "PAID";
 
             public UniTask<HttpResponse> SendAsync(HttpTransportRequest req, CancellationToken ct)
@@ -1477,23 +2264,25 @@ namespace HCGF.Monetization.Tests
                     var pay = System.Text.RegularExpressions.Regex.Match(req.JsonBody, "\"payloadBase64\":\"([^\"]*)\"").Groups[1].Value;
                     _saves.TryGetValue(_activeScope, out var cur);
                     if (cur.Ver != ev)
-                        return UniTask.FromResult(new HttpResponse(409, $"{{\"error\":\"version_conflict\",\"remote\":{{\"version\":{cur.Ver},\"payloadBase64\":\"{cur.Payload ?? ""}\"}}}}", "409"));
+                        return UniTask.FromResult(new HttpResponse(409, $"{{\"error\":\"version_conflict\",\"remote\":{{\"scopeId\":\"{_activeScope}\",\"version\":{cur.Ver},\"payloadBase64\":\"{cur.Payload ?? ""}\"}}}}", "409"));
                     var next = (cur.Ver + 1, pay);
                     _saves[_activeScope] = next;
                     return UniTask.FromResult(new HttpResponse(200, $"{{\"scopeId\":\"{_activeScope}\",\"version\":{next.Item1},\"payloadBase64\":\"{next.pay}\"}}"));
                 }
                 if (req.Url.EndsWith("/v1/iap/verify-receipt", StringComparison.Ordinal))
-                    return UniTask.FromResult(new HttpResponse(200, "{\"orderId\":\"ordA_http1\",\"status\":\"PAID\",\"entitlementId\":\"no_ads\",\"grantItemId\":\"gems\",\"grantAmount\":100}"));
+                    return UniTask.FromResult(new HttpResponse(200, ReceiptOverride ?? "{\"scopeId\":\"" + _activeScope + "\",\"productId\":\"no_ads_pack\",\"storeId\":\"apple\",\"protocolFamily\":\"ReceiptPull\",\"clientOrderId\":\"local_1\",\"orderId\":\"ordA_http1\",\"status\":\"PAID\",\"entitlementId\":\"no_ads\",\"grantItemId\":\"gems\",\"grantAmount\":100}"));
                 if (req.Url.EndsWith("/v1/iap/precreate", StringComparison.Ordinal))
                 {
+                    if (PrecreateOverride != null) return UniTask.FromResult(new HttpResponse(200, PrecreateOverride));
                     _orderStatus["ordB_http1"] = "PENDING";
-                    return UniTask.FromResult(new HttpResponse(200, "{\"orderId\":\"ordB_http1\",\"status\":\"PENDING\",\"grantItemId\":\"gems\",\"grantAmount\":500}"));
+                    return UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"" + _activeScope + "\",\"productId\":\"gems_500\",\"storeId\":\"wechat_midas\",\"protocolFamily\":\"OrderPrecreatePushPoll\",\"orderId\":\"ordB_http1\",\"status\":\"PENDING\",\"grantItemId\":\"gems\",\"grantAmount\":500}"));
                 }
                 if (req.Url.Contains("/v1/iap/orders/"))
                 {
                     var oid = req.Url.Substring(req.Url.LastIndexOf('/') + 1);
+                    if (PollOverride != null) return UniTask.FromResult(new HttpResponse(200, PollOverride));
                     var st = _orderStatus.TryGetValue(oid, out var s) ? s : "PENDING";
-                    return UniTask.FromResult(new HttpResponse(200, $"{{\"orderId\":\"{oid}\",\"status\":\"{st}\",\"grantItemId\":\"gems\",\"grantAmount\":500}}"));
+                    return UniTask.FromResult(new HttpResponse(200, $"{{\"scopeId\":\"{_activeScope}\",\"productId\":\"gems_500\",\"storeId\":\"wechat_midas\",\"protocolFamily\":\"OrderPrecreatePushPoll\",\"orderId\":\"{oid}\",\"status\":\"{st}\",\"grantItemId\":\"gems\",\"grantAmount\":500}}"));
                 }
                 return UniTask.FromResult(new HttpResponse(404, "{\"error\":\"not_found\"}", "404"));
             }
@@ -1517,8 +2306,12 @@ namespace HCGF.Monetization.Tests
             public UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, CancellationToken ct = default) => UniTask.FromResult(NextRewardedResult);
         }
 
-        private sealed class FakePurchaseChannel : IPurchaseChannel
+        private sealed class FakePurchaseChannel : IPurchaseChannel, IStoreCheckoutPreflight
         {
+            public bool BlockCheckout;
+            public CapabilityReadiness CheckCheckout(string sku) => BlockCheckout
+                ? CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady)
+                : CapabilityReadiness.Ready();
             public string StoreId { get; }
             public PurchaseProtocolFamily ProtocolFamily { get; }
             public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
@@ -1537,9 +2330,13 @@ namespace HCGF.Monetization.Tests
 
         private sealed class FakeVerificationGateway : IPurchaseVerificationGateway
         {
+            public int PrecreateCalls;
             public bool FamilyBPendingOnce;
             public UniTask<OperationResult<string>> PrecreateOrderAsync(string owner, string productId, string storeId, CancellationToken ct)
-                => UniTask.FromResult(OperationResult<string>.Completed("srv_ord_" + productId));
+            {
+                PrecreateCalls++;
+                return UniTask.FromResult(OperationResult<string>.Completed("srv_ord_" + productId));
+            }
             public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string owner, string orderId, string productId, string storeId, string token, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant
                 {
@@ -1577,12 +2374,16 @@ namespace HCGF.Monetization.Tests
         {
             private readonly Dictionary<string, CloudSaveDocument> _docs = new Dictionary<string, CloudSaveDocument>(StringComparer.Ordinal);
             public int PutCount;
+            public Action OnRead, OnRetry;
             public void ForceServerVersion(string scope, long ver, string payload) => _docs[scope] = new CloudSaveDocument(ver, payload);
             public UniTask<OperationResult<CloudSaveDocument>> GetLatestAsync(string scope, CancellationToken ct)
-                => UniTask.FromResult(OperationResult<CloudSaveDocument>.Completed(_docs.TryGetValue(scope, out var d) ? d : default));
+            {
+                OnRead?.Invoke();
+                return UniTask.FromResult(OperationResult<CloudSaveDocument>.Completed(_docs.TryGetValue(scope, out var d) ? d : default));
+            }
             public UniTask<OperationResult<CloudPutOutcome>> PutCasAsync(string scope, long expectedVersion, string payload, CancellationToken ct)
             {
-                PutCount++;
+                if (++PutCount == 2) OnRetry?.Invoke();
                 _docs.TryGetValue(scope, out var cur);
                 if (cur.Version != expectedVersion)
                     return UniTask.FromResult(OperationResult<CloudPutOutcome>.Completed(new CloudPutOutcome(false, true, cur.Version, cur)));
@@ -1614,10 +2415,16 @@ namespace HCGF.Monetization.Tests
         private sealed class RecordingRemoteFulfillmentPort : IRemoteRewardFulfillmentPort
         {
             public int CallCount { get; private set; }
+            public bool Fail;
+            public Action OnRemote;
+            public int LastCount;
             public bool LastCtWasCancelled { get; private set; }
             public UniTask<OperationResult> FulfillAuthoritativeAsync(RewardSpec authoritativeItems, string source, OperationId operationId, CancellationToken ct = default)
             {
                 CallCount++;
+                OnRemote?.Invoke();
+                LastCount = authoritativeItems.Items.Count;
+                if (Fail) return UniTask.FromResult(OperationResult.PendingRecovery(ErrorCode.NetworkUnavailable));
                 LastCtWasCancelled = ct.IsCancellationRequested;
                 return UniTask.FromResult(ct.IsCancellationRequested ? OperationResult.Cancelled(operationId.Value) : OperationResult.Completed(operationId.Value));
             }
