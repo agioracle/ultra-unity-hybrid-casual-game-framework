@@ -307,6 +307,7 @@ dbdir=$(mktemp -d)
 - 运行[小游戏导出配置](Assets/Game/Editor/OrbitMergeSceneBuilder.cs) 前，同时设置 `ORBIT_BFF_PORT=18766 ORBIT_BFF_HTTPS=1`。仅指定端口仍使用 HTTP。手动 Editor 联调在启动前设置 `HCGF_TEST_BFF_PORT=18766 HCGF_TEST_BFF_HTTPS=1`，主场景 Editor 默认云存档仍为模拟。隔离测试脚本自建 HTTP 服务，不继承这些证书设置。
 - [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 仅在开发模式下连接回环地址。HTTPS 的 Resume Grant 使用独立存档标识。协议切换前先在原服务完成待恢复交易。
 - 抖音 4.27.0.1 仅在授权的独立调试工程中使用本机域名豁免。先记录 Details → Project Configuration 中的域名选项及项目文件原值。变更后点 Compile，仅 Refresh 可能仍沿用上次设置。以服务端新增会话和云档读回为准。调试后恢复原值，再次 Compile 并确认预期的域名限制。正式验收使用受信证书与获准域名。
+- [超时和取消](../../Docs/modules/platform-matrix.md) 可运行 run_unity_tests.sh sample 中的 Network_StalledLoopback_Timeout_And_Cancel_While_Paused。它用本机无响应监听器检查暂停游戏时的一秒时限与主动取消。小游戏开发配置的单次请求时限是 5 秒，自动重试次数为 0。鉴权和后续业务请求分别计时。首连慢时先检查服务日志，终态失败后可以手动重试 Fetch。涉及发货或扣款时先查原订单，不能因客户端超时推断操作未执行。
 - 从 Live Ops → Debug Lab 先检查 BFF 时间，再进 Order Lab 点 Reserve Pack，观察数据库。若控制台拒绝域名或证书且库中无新记录，只能确认失败处理。核对宿主的域名许可、证书信任及 IP 匹配。不要把本机开发鉴权服务暴露到外网。
 
 ### 记忆配对和关灯解谜
