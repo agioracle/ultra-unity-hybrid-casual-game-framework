@@ -1,0 +1,53 @@
+{
+  "platform": "WeChat",
+  "baseline": "9b78fb0b6f9bf088eddf2d49d4c94f4a7f67303c07658e8821e70b37c1116a99",
+  "output": "84809d397c6ea4a53a2bfaa0d761db60548a1d42489caac8b9c7eb240ee80856",
+  "matchedFilesExcludingProjectConfig": 65,
+  "testAppIdMatched": true,
+  "configChanges": [
+    "editorSetting",
+    "isGameTourist",
+    "packOptions",
+    "projectname",
+    "setting"
+  ],
+  "settingChanges": [
+    "compileWorklet",
+    "condition",
+    "disableSWC",
+    "localPlugins",
+    "minifyWXML",
+    "minifyWXSS",
+    "swc",
+    "useCompilerPlugins"
+  ],
+  "privateKeys": [
+    "condition",
+    "libVersion",
+    "projectname",
+    "setting"
+  ],
+  "privateSettings": [
+    "autoAudits",
+    "bigPackageSizeSupport",
+    "checkInvalidKey",
+    "compileHotReLoad",
+    "coverView",
+    "ignoreDevUnusedFiles",
+    "lazyloadPlaceholderEnable",
+    "preloadBackgroundData",
+    "showES6CompileOption",
+    "showShadowRootInWxmlPanel",
+    "skylineRenderEnable",
+    "urlCheck",
+    "useApiHook",
+    "useIsolateContext",
+    "useLanDebug",
+    "useStaticServer"
+  ],
+  "urlCheck": {
+    "exported": false,
+    "opened": false,
+    "privateOverride": false
+  }
+}
