@@ -12,6 +12,7 @@ namespace HCGF.Runtime.Save
     /// Commercial claim IDs (iap:/rv:/ad:/refund:) are pinned in a non-evicting set so they
     /// NEVER wrap out of the general gameplay FIFO and double-grant.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class LocalClaimLedgerModel : ISaveableModel, ILocalClaimLedger
     {
         public const string Key = "hcgf.runtime.local_claim_ledger";

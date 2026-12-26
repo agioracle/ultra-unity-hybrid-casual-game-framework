@@ -104,11 +104,24 @@ namespace HCGF.Runtime.Save
                 throw new InvalidOperationException("Cannot load save before PlayerSession is ready.");
 
             LastLoadHadCorruption = false;
-            _loadedOwner = owner;
-            foreach (var kv in _buckets)
-                LoadBucket(ResolveBucketScope(owner.Scope.StorageId, kv.Key), kv.Value);
-
-            IsLoaded = true;
+            IsLoaded = false;
+            _loadedOwner = default;
+            try
+            {
+                foreach (var kv in _buckets)
+                    LoadBucket(ResolveBucketScope(owner.Scope.StorageId, kv.Key), kv.Value);
+                if (!_session.IsCurrent(owner))
+                    throw new InvalidOperationException("PlayerSession changed during save load.");
+                _loadedOwner = owner;
+                IsLoaded = true;
+            }
+            catch
+            {
+                // Never expose a mix of two accounts or allow a partial load to be committed.
+                foreach (var state in _buckets.Values)
+                    ClearLoadedState(state);
+                throw;
+            }
         }
 
         /// <summary>
@@ -194,12 +207,15 @@ namespace HCGF.Runtime.Save
                 outcome = _store.WriteSlotBytes(ResolveBucketScope(active.Owner.Scope.StorageId, state.Bucket), state.Bucket, nextSlot, encodedBytes);
             }
 
-            if (outcome == BucketWriteOutcome.Failed)
+            if (outcome != BucketWriteOutcome.Succeeded && outcome != BucketWriteOutcome.Indeterminate)
             {
                 active.RollbackInternal();
                 _activeBatch = null;
-                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_failed", state.Bucket.ToString());
-                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.Unknown, state.Sequence);
+                bool capacity = outcome == BucketWriteOutcome.CapacityExceeded;
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()),
+                    capacity ? "save_capacity_exceeded" : "save_failed", state.Bucket.ToString());
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted,
+                    capacity ? ErrorCode.StorageCapacityExceeded : ErrorCode.Unknown, state.Sequence);
             }
 
             if (outcome == BucketWriteOutcome.Indeterminate)
@@ -334,7 +350,7 @@ namespace HCGF.Runtime.Save
             return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
         }
 
-        private void LoadBucket(string scopeId, BucketState state)
+        private static void ClearLoadedState(BucketState state)
         {
             state.Sequence = 0;
             state.ActiveSlot = 0;
@@ -345,7 +361,11 @@ namespace HCGF.Runtime.Save
 
             for (var i = 0; i < state.Models.Count; i++)
                 state.Models[i].ResetToDefault();
+        }
 
+        private void LoadBucket(string scopeId, BucketState state)
+        {
+            ClearLoadedState(state);
             var raw0 = _store.ReadSlotBytes(scopeId, state.Bucket, 0);
             var raw1 = _store.ReadSlotBytes(scopeId, state.Bucket, 1);
 
@@ -354,11 +374,13 @@ namespace HCGF.Runtime.Save
             var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, state.Bucket, out f0);
             var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, state.Bucket, out f1);
 
+            if ((!ok0 && raw0 != null) || (!ok1 && raw1 != null))
+                LastLoadHadCorruption = true;
+
             if (!ok0 && !ok1)
             {
                 if (raw0 != null || raw1 != null)
                 {
-                    LastLoadHadCorruption = true;
                     _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_all_slots_corrupted", scopeId);
                 }
                 CaptureInitialModelSnapshots(state);
@@ -405,6 +427,8 @@ namespace HCGF.Runtime.Save
                     throw new InvalidOperationException($"Missing ISaveMigrator for '{saveKey}' from v{curVer} towards v{targetVersion}.");
                 if (migrator.ToVersion <= curVer)
                     throw new InvalidOperationException($"Invalid ISaveMigrator for '{saveKey}': ToVersion ({migrator.ToVersion}) must strictly exceed FromVersion ({curVer}).");
+                if (migrator.ToVersion > targetVersion)
+                    throw new InvalidOperationException($"Invalid ISaveMigrator for '{saveKey}': v{migrator.ToVersion} exceeds runtime v{targetVersion}.");
                 curBytes = migrator.Migrate(curBytes) ?? Array.Empty<byte>();
                 curVer = migrator.ToVersion;
             }

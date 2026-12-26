@@ -27,7 +27,24 @@ namespace HCGF.Online.CloudSave
             new Dictionary<(string, SaveBucket), long>();
 
         public DataAuthorityMode Mode { get; set; } = DataAuthorityMode.ModeB_LocalFirstCloudProgress;
-        public CloudSaveDocument LastConflictRemoteDocument { get; private set; }
+        private readonly HashSet<(string ScopeId, SaveBucket Bucket)> _unresolved = new HashSet<(string, SaveBucket)>();
+        private readonly HashSet<(string ScopeId, SaveBucket Bucket)> _busy = new HashSet<(string, SaveBucket)>();
+        private PlayerSessionSnapshot _conflictOwner;
+        private CloudSaveDocument _lastConflict;
+        private SaveBucket _conflictBucket;
+        public CloudSaveDocument LastConflictRemoteDocument =>
+            _conflictOwner.IsReady && _session.IsCurrent(_conflictOwner) ? _lastConflict : default;
+
+        private void Accept((string ScopeId, SaveBucket Bucket) key, long version)
+        {
+            _knownVersions[key] = version;
+            _unresolved.Remove(key);
+            if (_conflictBucket == key.Bucket && _conflictOwner.IsReady && _conflictOwner.Scope.StorageId == key.ScopeId)
+            {
+                _lastConflict = default;
+                _conflictOwner = default;
+            }
+        }
 
         public long LastKnownServerVersion =>
             _session.Current.IsReady && _knownVersions.TryGetValue((_session.Current.Scope.StorageId, SaveBucket.HotProgress), out var v) ? v : 0L;
@@ -58,12 +75,22 @@ namespace HCGF.Online.CloudSave
                 return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NotReady);
 
             var snap = _session.Current;
-            var res = _transport is IBucketedCloudSaveTransport bucketed
-                ? await bucketed.GetLatestBucketAsync(snap.Scope.StorageId, bucket, ct)
-                : await _transport.GetLatestAsync(snap.Scope.StorageId, ct);
-            if (res.Succeeded && _session.IsCurrent(snap))
-                _knownVersions[(snap.Scope.StorageId, bucket)] = res.Value.Version;
-            return res;
+            if (bucket != SaveBucket.HotProgress && !(_transport is IBucketedCloudSaveTransport))
+                return OperationResult<CloudSaveDocument>.Rejected(ErrorCode.PlatformUnsupported);
+            var key = (snap.Scope.StorageId, bucket);
+            if (!_busy.Add(key)) return OperationResult<CloudSaveDocument>.Rejected(ErrorCode.Busy);
+            try
+            {
+                var res = _transport is IBucketedCloudSaveTransport bucketed
+                    ? await bucketed.GetLatestBucketAsync(snap.Scope.StorageId, bucket, ct)
+                    : await _transport.GetLatestAsync(snap.Scope.StorageId, ct);
+                ct.ThrowIfCancellationRequested();
+                if (!_session.IsCurrent(snap))
+                    return OperationResult<CloudSaveDocument>.Rejected(ErrorCode.OwnerChanged);
+                if (res.Succeeded) Accept(key, res.Value.Version);
+                return res;
+            }
+            finally { _busy.Remove(key); }
         }
 
         public UniTask<OperationResult<long>> PushWithCasAsync(
@@ -96,48 +123,47 @@ namespace HCGF.Online.CloudSave
             var snap = _session.Current;
             var scopeId = snap.Scope.StorageId;
             var key = (scopeId, bucket);
+            if (!(_transport is IBucketedCloudSaveTransport) &&
+                (bucket != SaveBucket.HotProgress || Mode == DataAuthorityMode.ModeD_ServerAuthoritative))
+                return OperationResult<long>.Rejected(ErrorCode.PlatformUnsupported);
+
             _knownVersions.TryGetValue(key, out var expectedVersion);
-
-            var put = _transport is IBucketedCloudSaveTransport bucketedPut
-                ? await bucketedPut.PutBucketCasAsync(scopeId, bucket, expectedVersion, payloadBase64, serverAuthorityToken, ct)
-                : await _transport.PutCasAsync(scopeId, expectedVersion, payloadBase64, ct);
-            if (!put.Succeeded)
+            var conflict = new ErrorCode("cloud_version_conflict");
+            // Observing a 409 version is not permission to overwrite it on the next tap.
+            if (_unresolved.Contains(key) && conflictStrategy != CloudConflictStrategy.PreferLocalOverwrite)
+                return OperationResult<long>.Rejected(conflict, expectedVersion.ToString());
+            if (!_busy.Add(key)) return OperationResult<long>.Rejected(ErrorCode.Busy);
+            try
             {
-                return put.Status == OperationStatus.Unavailable
-                    ? OperationResult<long>.Unavailable(put.Reason)
-                    : OperationResult<long>.Rejected(put.Reason);
-            }
-            if (!_session.IsCurrent(snap))
-                return OperationResult<long>.PendingRecovery(ErrorCode.OwnerChanged);
-
-            if (put.Value.Succeeded)
-            {
-                _knownVersions[key] = put.Value.NewVersion;
-                return OperationResult<long>.Completed(put.Value.NewVersion);
-            }
-
-            if (put.Value.Conflict)
-            {
-                LastConflictRemoteDocument = put.Value.RemoteDocument;
-                var remoteVer = put.Value.RemoteDocument.Version;
-                _knownVersions[key] = remoteVer;
-                if (conflictStrategy == CloudConflictStrategy.PreferLocalOverwrite && Mode != DataAuthorityMode.ModeD_ServerAuthoritative)
+                for (int attempt = 0; ; attempt++)
                 {
-                    var retry = _transport is IBucketedCloudSaveTransport bucketedRetry
-                        ? await bucketedRetry.PutBucketCasAsync(scopeId, bucket, remoteVer, payloadBase64, serverAuthorityToken, ct)
-                        : await _transport.PutCasAsync(scopeId, remoteVer, payloadBase64, ct);
+                    ct.ThrowIfCancellationRequested();
+                    var put = _transport is IBucketedCloudSaveTransport bucketed
+                        ? await bucketed.PutBucketCasAsync(scopeId, bucket, expectedVersion, payloadBase64, serverAuthorityToken, ct)
+                        : await _transport.PutCasAsync(scopeId, expectedVersion, payloadBase64, ct);
                     if (!_session.IsCurrent(snap))
                         return OperationResult<long>.PendingRecovery(ErrorCode.OwnerChanged);
-                    if (retry.Succeeded && retry.Value.Succeeded)
+                    if (!put.Succeeded)
+                        return put.Status == OperationStatus.Unavailable
+                            ? OperationResult<long>.Unavailable(put.Reason)
+                            : OperationResult<long>.Rejected(put.Reason);
+                    if (put.Value.Succeeded)
                     {
-                        _knownVersions[key] = retry.Value.NewVersion;
-                        return OperationResult<long>.Completed(retry.Value.NewVersion);
+                        Accept(key, put.Value.NewVersion);
+                        return OperationResult<long>.Completed(put.Value.NewVersion);
                     }
+                    if (!put.Value.Conflict) return OperationResult<long>.Rejected(ErrorCode.Unknown);
+                    _conflictOwner = snap;
+                    _conflictBucket = bucket;
+                    _lastConflict = put.Value.RemoteDocument;
+                    _unresolved.Add(key);
+                    _knownVersions[key] = expectedVersion = _lastConflict.Version;
+                    if (attempt != 0 || conflictStrategy != CloudConflictStrategy.PreferLocalOverwrite ||
+                        Mode == DataAuthorityMode.ModeD_ServerAuthoritative)
+                        return OperationResult<long>.Rejected(conflict, expectedVersion.ToString());
                 }
-                return OperationResult<long>.Rejected(new ErrorCode("cloud_version_conflict"), remoteVer.ToString());
             }
-
-            return OperationResult<long>.Rejected(ErrorCode.Unknown);
+            finally { _busy.Remove(key); }
         }
     }
 }

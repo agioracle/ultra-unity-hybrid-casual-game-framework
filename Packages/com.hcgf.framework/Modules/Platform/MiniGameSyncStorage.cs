@@ -32,7 +32,7 @@ namespace HCGF.Platform
 
     /// <summary>
     /// Pure-C# delegate bridge for MiniGame official SDK synchronous KV storage APIs
-    /// (e.g. WeChatWASM.WX.Storage*Sync, TTSDK.TT.PlayerPrefs.*).
+    /// (e.g. WeChatWASM.WX.CallJSFunctionWithReturn, TTSDK.TT.PlayerPrefs.*).
     /// Zero custom .jslib / P/Invoke; never coerces host exceptions into NotFound or Ok.
     /// </summary>
     public class DelegateSyncStorageBridge : ISyncStorageBridge
@@ -144,19 +144,33 @@ namespace HCGF.Platform
         public byte[] ReadSlotBytes(string scopeId, SaveBucket bucket, int slotIndex)
         {
             var res = _bridge.GetString(MakeKey(scopeId, bucket, slotIndex));
-            if (res.Status == SyncStorageStatus.HostError)
-                throw new System.IO.IOException($"MiniGame sync storage host read error for bucket {bucket} slot {slotIndex}.");
-            if (res.Status != SyncStorageStatus.Ok || string.IsNullOrEmpty(res.Value))
-                return null;
+            if (res.Status == SyncStorageStatus.NotFound) return null;
+            if (res.Status != SyncStorageStatus.Ok || res.Value == null)
+                throw new System.IO.IOException($"MiniGame storage read failed ({res.Status}) for bucket {bucket} slot {slotIndex}.");
+            // Preserve damaged vs absent for A/B fallback, diagnostics and guest migration.
             try { return Convert.FromBase64String(res.Value); }
-            catch (FormatException) { return null; }
+            catch (FormatException) { return Array.Empty<byte>(); }
         }
 
         public BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data)
         {
+            string key = MakeKey(scopeId, bucket, slotIndex);
+            // Both the key and Base64 are ASCII. Budget the full new slot without
+            // assuming the host can reclaim the old value before replacing it.
+            long required = key.Length + 4L * ((data.Length + 2L) / 3L);
+            var remaining = _bridge.GetRemainingBytes();
+            if (required > 10L * 1024 * 1024 || (remaining.HasValue && remaining.Value < required))
+                return BucketWriteOutcome.CapacityExceeded;
             var b64 = Convert.ToBase64String(data.ToArray());
-            var st = _bridge.SetString(MakeKey(scopeId, bucket, slotIndex), b64);
-            if (st == SyncStorageStatus.Ok) return BucketWriteOutcome.Succeeded;
+            var st = _bridge.SetString(key, b64);
+            if (st == SyncStorageStatus.Ok)
+            {
+                // A void SDK setter can silently ignore writes. Only advance the
+                // committed sequence after observing this exact frame in the slot.
+                var actual = _bridge.GetString(key);
+                return actual.Status == SyncStorageStatus.Ok && string.Equals(actual.Value, b64, StringComparison.Ordinal)
+                    ? BucketWriteOutcome.Succeeded : BucketWriteOutcome.Indeterminate;
+            }
             if (st == SyncStorageStatus.HostError) return BucketWriteOutcome.Indeterminate;
             return BucketWriteOutcome.Failed;
         }
@@ -165,8 +179,15 @@ namespace HCGF.Platform
         {
             foreach (SaveBucket bucket in Enum.GetValues(typeof(SaveBucket)))
             {
-                _bridge.Remove(MakeKey(scopeId, bucket, 0));
-                _bridge.Remove(MakeKey(scopeId, bucket, 1));
+                for (var slot = 0; slot < 2; slot++)
+                {
+                    var key = MakeKey(scopeId, bucket, slot);
+                    if (ReadSlotBytes(scopeId, bucket, slot) == null) continue;
+                    var status = _bridge.Remove(key);
+                    if ((status != SyncStorageStatus.Ok && status != SyncStorageStatus.NotFound) ||
+                        _bridge.GetString(key).Status != SyncStorageStatus.NotFound)
+                        throw new System.IO.IOException($"MiniGame storage deletion not confirmed for {bucket} slot {slot}.");
+                }
             }
         }
 

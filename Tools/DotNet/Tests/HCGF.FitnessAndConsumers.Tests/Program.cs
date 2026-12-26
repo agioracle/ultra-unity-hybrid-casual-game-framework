@@ -553,6 +553,17 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(flakyAckChannel.AckCalls == 2, "Expected second ack attempt to succeed");
         }
 
+        private sealed class BusyGuestStore : ISaveBucketStore
+        {
+            private readonly ISaveBucketStore _inner;
+            public BusyGuestStore(ISaveBucketStore inner) => _inner = inner;
+            public long? GetRemainingCapacityBytes() => null;
+            public byte[] ReadSlotBytes(string scope, SaveBucket bucket, int slot) => _inner.ReadSlotBytes(scope, bucket, slot);
+            public BucketWriteOutcome WriteSlotBytes(string scope, SaveBucket bucket, int slot, ReadOnlySpan<byte> bytes)
+                => _inner.WriteSlotBytes(scope, bucket, slot, bytes);
+            public void DeleteScope(string scope) => throw new System.IO.IOException("Deletion refused");
+        }
+
         private static void CloudSyncAuthorityModes_And_LocalGuestMigration()
         {
             var store = new InMemoryBucketStore();
@@ -584,10 +595,37 @@ namespace HCGF.FitnessAndConsumers.Tests
             var blockedD = cloud.PushBucketWithCasAsync(SaveBucket.HotProgress, "AQID").GetAwaiter().GetResult();
             Assert(!blockedD.Succeeded, "Mode D must reject push without serverAuthorityToken");
             var allowedD = cloud.PushBucketWithCasAsync(SaveBucket.HotProgress, "AQID", serverAuthorityToken: "srv_tok_1").GetAwaiter().GetResult();
-            Assert(allowedD.Succeeded, "Mode D push with serverAuthorityToken failed");
+            Assert(allowedD.Succeeded && transport.Authority == "srv_tok_1", "Mode D push with serverAuthorityToken failed");
 
             // Same-platform Guest -> Authenticated migration migrates local ISaveBucketStore buckets AND tombstones guest!
             session.SignIn(authScope, isAuthenticated: true);
+            var localId = OperationId.Compose("mig", "local77");
+            var foreign = new PlatformScope("other.game", "wx", PlayerId.Parse("guest_77"));
+            Assert(!migration.MigrateGuestAccountAsync(foreign, authScope, localId).GetAwaiter().GetResult().Succeeded &&
+                transport.MigrationCount == 0, "Cross-game migration reached transport");
+            transport.RejectMigration = true;
+            Assert(!migration.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult().Succeeded &&
+                store.ReadSlotBytes(authScope.StorageId, SaveBucket.HotProgress, 0) == null &&
+                store.ReadSlotBytes(authScope.StorageId, SaveBucket.HotProgress, 1) == null,
+                "Rejected remote migration leaked guest data into destination");
+            transport.RejectMigration = false;
+            transport.AfterMove = () => session.SignIn(authScope, isAuthenticated: true);
+            var staleOwner = migration.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult();
+            Assert(!staleOwner.Succeeded && staleOwner.Reason.Equals(ErrorCode.OwnerChanged) &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) != null,
+                "A new session must fence the previous migration");
+            transport.AfterMove = null;
+            store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;
+            var uncertain = migration.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult();
+            Assert(!uncertain.Succeeded && uncertain.Reason.Equals(ErrorCode.SaveRecoveryRequired) &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) != null,
+                "Uncertain local write must preserve guest data for replay");
+            store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+            var busy = new GuestAccountMigrationService(transport, session, localStore: new BusyGuestStore(store));
+            var cleanup = busy.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult();
+            Assert(cleanup.IsPendingRecovery && cleanup.Reason.Equals(ErrorCode.SaveRecoveryRequired) &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) != null,
+                "Guest cleanup failure must be retryable");
             var mig = migration.MigrateGuestAccountAsync(guestScope, authScope, OperationId.Compose("mig", "local77")).GetAwaiter().GetResult();
             Assert(mig.Succeeded, "Same-platform migration failed");
 
@@ -595,7 +633,9 @@ namespace HCGF.FitnessAndConsumers.Tests
             var saveAuth = new ShardedSaveService(store, session, new ISaveableModel[] { invAuth });
             saveAuth.LoadForCurrentSession();
             Assert(invAuth.GetTotal("coins") == 777, $"Migrated local coins missing: got {invAuth.GetTotal("coins")}");
-            Assert(store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 0) == null, "Guest local storage must be tombstoned after migration");
+            Assert(store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 0) == null &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) == null,
+                "Guest local storage must be tombstoned after migration");
         }
 
         private static void ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults()
@@ -906,8 +946,17 @@ namespace HCGF.FitnessAndConsumers.Tests
                 => UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant { OrderId = oid }));
         }
 
-        private sealed class SampleCloudTransport : ICloudSaveTransport
+        private sealed class SampleCloudTransport : IBucketedCloudSaveTransport
         {
+            public string Authority;
+            public UniTask<OperationResult<CloudSaveDocument>> GetLatestBucketAsync(string s, SaveBucket bucket, CancellationToken ct)
+                => GetLatestAsync(s, ct);
+            public UniTask<OperationResult<CloudPutOutcome>> PutBucketCasAsync(string s, SaveBucket bucket, long exp,
+                string pay, string authority, CancellationToken ct)
+            {
+                Authority = authority;
+                return PutCasAsync(s, exp, pay, ct);
+            }
             private long _ver;
             public UniTask<OperationResult<CloudSaveDocument>> GetLatestAsync(string s, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<CloudSaveDocument>.Completed(new CloudSaveDocument(_ver, "")));
@@ -917,8 +966,16 @@ namespace HCGF.FitnessAndConsumers.Tests
                 _ver++;
                 return UniTask.FromResult(OperationResult<CloudPutOutcome>.Completed(new CloudPutOutcome(true, false, _ver)));
             }
+            public Action AfterMove;
+            public int MigrationCount;
+            public bool RejectMigration;
             public UniTask<OperationResult> MigrateGuestAsync(string f, string t, string m, CancellationToken ct)
-                => UniTask.FromResult(OperationResult.Completed(m));
+            {
+                MigrationCount++;
+                AfterMove?.Invoke();
+                return UniTask.FromResult(RejectMigration
+                    ? OperationResult.Rejected(ErrorCode.InvalidArgument) : OperationResult.Completed(m));
+            }
         }
 
         private static void Run(string name, Action test)

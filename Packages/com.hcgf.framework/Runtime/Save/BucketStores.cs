@@ -20,8 +20,8 @@ namespace HCGF.Runtime.Save
         public BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data)
         {
             var outcome = NextWriteOutcome;
-            if (outcome == BucketWriteOutcome.Failed)
-                return BucketWriteOutcome.Failed;
+            if (outcome == BucketWriteOutcome.Failed || outcome == BucketWriteOutcome.CapacityExceeded)
+                return outcome;
 
             _slots[(scopeId, bucket, slotIndex)] = data.ToArray();
             return outcome;

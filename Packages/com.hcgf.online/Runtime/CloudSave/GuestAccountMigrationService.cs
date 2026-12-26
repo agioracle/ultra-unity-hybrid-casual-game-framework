@@ -22,7 +22,9 @@ namespace HCGF.Online.CloudSave
         private readonly ISaveBucketStore _localStore;
         private readonly ISaveService _saveService;
         private readonly ISimulationFaultSource _faults;
-        private bool _isMigrating;
+        private int _isMigrating;
+        private static readonly SaveBucket[] PlayerBuckets =
+            { SaveBucket.HotProgress, SaveBucket.ColdArchive, SaveBucket.CommercialLedger };
 
         public DataAuthorityMode Mode { get; set; } = DataAuthorityMode.ModeB_LocalFirstCloudProgress;
 
@@ -48,60 +50,87 @@ namespace HCGF.Online.CloudSave
         {
             if (!guestScope.IsValid || !authScope.IsValid || !migrationId.IsValid || guestScope.Equals(authScope))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (!string.Equals(guestScope.PlatformKey, authScope.PlatformKey, StringComparison.Ordinal))
+            if (!string.Equals(guestScope.GameId, authScope.GameId, StringComparison.Ordinal) ||
+                !string.Equals(guestScope.PlatformKey, authScope.PlatformKey, StringComparison.Ordinal))
                 return OperationResult.Rejected(ErrorCode.PlatformUnsupported, "cross_platform_migration_forbidden");
             if (Mode != DataAuthorityMode.ModeA_PureOffline && _faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
                 return OperationResult.Unavailable(ErrorCode.NetworkUnavailable);
-            if (_isMigrating)
+            var owner = _session.Current;
+            if (!owner.IsReady || !owner.IsAuthenticated || !owner.Scope.Equals(authScope))
+                return OperationResult.Rejected(ErrorCode.OwnerChanged);
+            if (_saveService?.RecoveryRequired == true)
+                return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+            ct.ThrowIfCancellationRequested();
+            if (Interlocked.CompareExchange(ref _isMigrating, 1, 0) != 0)
                 return OperationResult.Unavailable(ErrorCode.Busy);
 
-            _isMigrating = true;
+            bool localPhase = false;
             try
             {
-                var anySkippedNonEmptyGuestCommercial = false;
-                if (_localStore != null)
-                {
-                    foreach (var bucket in new[] { SaveBucket.HotProgress, SaveBucket.ColdArchive, SaveBucket.CommercialLedger })
-                    {
-                        var guestWinning = SelectBestSlotBytes(_localStore, guestScope.StorageId, bucket, out var guestFrame);
-                        if (guestWinning == null) continue;
-
-                        var dstWinning = SelectBestSlotBytes(_localStore, authScope.StorageId, bucket, out var dstFrame);
-                        var dstHasRealData = dstWinning != null && dstFrame.Sequence > 0 && dstFrame.Records != null && dstFrame.Records.Count > 0;
-                        if (dstHasRealData)
-                        {
-                            if (bucket == SaveBucket.CommercialLedger && guestFrame.Records != null && guestFrame.Records.Count > 0)
-                                anySkippedNonEmptyGuestCommercial = true;
-                            continue;
-                        }
-
-                        var wr = _localStore.WriteSlotBytes(authScope.StorageId, bucket, 0, guestWinning);
-                        if (wr != BucketWriteOutcome.Succeeded)
-                            return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
-                    }
-                }
-
+                // Never expose guest bytes to a destination before remote ownership is confirmed.
+                // A partial local write can be retried with the same remote operation id.
                 if (Mode != DataAuthorityMode.ModeA_PureOffline)
                 {
                     var remote = await _transport.MigrateGuestAsync(guestScope.StorageId, authScope.StorageId, migrationId.Value, ct);
                     if (!remote.Succeeded) return remote;
                 }
 
-                if (!anySkippedNonEmptyGuestCommercial)
-                    _localStore?.DeleteScope(guestScope.StorageId);
+                ct.ThrowIfCancellationRequested();
+                if (!_session.IsCurrent(owner))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, migrationId.Value);
+                if (_saveService?.RecoveryRequired == true)
+                    return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
 
-                if (_saveService != null && _session.Current.IsReady && _session.Current.Scope.Equals(authScope))
-                    _saveService.LoadForCurrentSession();
-
+                if (_localStore == null) return OperationResult.Completed(migrationId.Value);
+                localPhase = true;
+                var copies = new byte[PlayerBuckets.Length][];
+                var slots = new int[PlayerBuckets.Length];
+                for (int i = 0; i < PlayerBuckets.Length; i++)
+                {
+                    var bucket = PlayerBuckets[i];
+                    var guest = SelectBestSlotBytes(_localStore, guestScope.StorageId, bucket, out var frame, out var damaged);
+                    if (damaged) return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                    if (guest == null) continue;
+                    var existing = SelectBestSlotBytes(_localStore, authScope.StorageId, bucket, out _, out damaged);
+                    if (damaged) return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                    if (existing != null)
+                    {
+                        // A matching frame is a completed step of an earlier attempt.
+                        if (bucket == SaveBucket.CommercialLedger && frame.Records.Count > 0 &&
+                            !guest.AsSpan().SequenceEqual(existing))
+                            return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                        continue;
+                    }
+                    copies[i] = guest;
+                    slots[i] = (int)(frame.Sequence & 1);
+                }
+                for (int i = 0; i < PlayerBuckets.Length; i++)
+                {
+                    if (copies[i] == null) continue;
+                    var outcome = _localStore.WriteSlotBytes(authScope.StorageId, PlayerBuckets[i], slots[i], copies[i]);
+                    if (outcome != BucketWriteOutcome.Succeeded)
+                        return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                }
+                _saveService?.LoadForCurrentSession();
+                if (!_session.IsCurrent(owner))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, migrationId.Value);
+                if (_saveService?.RecoveryRequired == true || _saveService is ShardedSaveService { LastLoadHadCorruption: true })
+                    return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                _localStore.DeleteScope(guestScope.StorageId);
                 return OperationResult.Completed(migrationId.Value);
+            }
+            catch (Exception error) when (localPhase && (error is System.IO.IOException || error is UnauthorizedAccessException))
+            {
+                // Remote migration may already be committed. Never report local cleanup as complete.
+                return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
             }
             finally
             {
-                _isMigrating = false;
+                Interlocked.Exchange(ref _isMigrating, 0);
             }
         }
 
-        private static byte[] SelectBestSlotBytes(ISaveBucketStore store, string scopeId, SaveBucket bucket, out DecodedBucketFrame winningFrame)
+        private static byte[] SelectBestSlotBytes(ISaveBucketStore store, string scopeId, SaveBucket bucket, out DecodedBucketFrame winningFrame, out bool damaged)
         {
             winningFrame = default;
             var raw0 = store.ReadSlotBytes(scopeId, bucket, 0);
@@ -111,6 +140,7 @@ namespace HCGF.Online.CloudSave
             var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, bucket, out f0);
             var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, bucket, out f1);
 
+            damaged = !ok0 && !ok1 && (raw0 != null || raw1 != null);
             if (ok0 && ok1)
             {
                 if (f1.Sequence > f0.Sequence) { winningFrame = f1; return raw1; }

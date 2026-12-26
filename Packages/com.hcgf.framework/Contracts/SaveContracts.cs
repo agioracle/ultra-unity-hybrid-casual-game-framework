@@ -80,7 +80,8 @@ namespace HCGF.Contracts.Save
     {
         Succeeded = 0,
         Failed = 1,
-        Indeterminate = 2
+        Indeterminate = 2,
+        CapacityExceeded = 3
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
