@@ -1,3 +1,4 @@
+using Game.Features.Stages;
 using Game.Features.Expedition;
 using Game.Features.SampleMenu;
 using Game.Features.Duel;
@@ -512,13 +513,19 @@ namespace Game.Bootstrap
                     () => monitor.Redacted,
                     msg => Debug.Log($"[Toast] {msg}"),
                     r.Resolve<IDebugLab>(), r.Resolve<IAdLab>(), r.Resolve<IOrderLab>(), r.Resolve<SummitPanel>(), r.Resolve<IEventLab>(), r.Resolve<ISessionLab>(), r.Resolve<IRailLab>(),
-                    () => new DuelUseCase());
+                    () => new DuelUseCase(),
+                    mode => mode switch
+                    {
+                        Game.Core.BoardMode.Prism => new PrismUseCase(r.Resolve<IHapticsService>()),
+                        Game.Core.BoardMode.Pulse => new PulseUseCase(r.Resolve<IHapticsService>()),
+                        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+                    });
             });
             registrar.RegisterFactory<OrbitMergeHudPresenter>(r =>
             {
                 var ui = r.Resolve<IUIService>();
                 return new OrbitMergeHudPresenter(r.Resolve<OrbitMergeUseCase>(),
-                    new GuideTour(r.Resolve<IPopupQueue>(), ui), new DuelPresenter(),
+                    new GuideTour(r.Resolve<IPopupQueue>(), ui), new DuelPresenter(), new StagePresenter(),
                     ct => ui.OpenAsync<SampleMenuPresenter>(ct).Forget());
             });
 

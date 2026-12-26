@@ -1,3 +1,4 @@
+using Game.Features.Stages.Contracts;
 using Game.Features.Duel.Contracts;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Analytics;
@@ -242,15 +243,15 @@ namespace Game.Features.OrbitMerge
         public BoardMode Mode { get; }
         public bool BeaconPaused { get; }
         public bool Finished { get; }
-        public bool PrismWon { get; }
-        public int PrismStage { get; }
+        public bool StageWon { get; }
+        public int StageNumber { get; }
         public string RoundStats { get; }
         public int[] Cells { get; }
 
         public OrbitMergeHudState(
             string title, int score, int targetScore, long coins, long paidGems,
             bool hasNoAds, bool consentGranted, bool canUndo, string language, string status, int[] cells,
-            BoardMode mode, bool beaconPaused, bool finished, bool prismWon, int prismStage, string roundStats,
+            BoardMode mode, bool beaconPaused, bool finished, bool stageWon, int stageNumber, string roundStats,
             bool vibrate, HapticStrength strength, int inbox, int news, int unread)
         {
             Vibrate = vibrate;
@@ -272,8 +273,8 @@ namespace Game.Features.OrbitMerge
             Mode = mode;
             BeaconPaused = beaconPaused;
             Finished = finished;
-            PrismWon = prismWon;
-            PrismStage = prismStage;
+            StageWon = stageWon;
+            StageNumber = stageNumber;
             RoundStats = roundStats;
         }
     }
@@ -349,7 +350,7 @@ namespace Game.Features.OrbitMerge
             Func<int> redacted,
             Action<string> showToast,
             IDebugLab debugLab, IAdLab adLab, IOrderLab orderLab, SummitPanel summit, IEventLab eventsLab, ISessionLab sessions, IRailLab rail,
-            Func<IDuelRound> createDuel)
+            Func<IDuelRound> createDuel, Func<BoardMode, IStageGame> createStage)
         {
             _prefs = prefs ?? throw new ArgumentNullException(nameof(prefs));
             _saveModel = saveModel ?? throw new ArgumentNullException(nameof(saveModel));
@@ -394,6 +395,7 @@ namespace Game.Features.OrbitMerge
             _orderLab = orderLab;
             _summit = summit;
             _rail = rail;
+            _createStage = createStage ?? throw new ArgumentNullException(nameof(createStage));
             _createDuel = createDuel ?? throw new ArgumentNullException(nameof(createDuel));
             _sessions = sessions;
             _eventsLab = eventsLab;
@@ -450,9 +452,8 @@ namespace Game.Features.OrbitMerge
         {
             if (_cargo != null && _moves.Redo()) PublishState(_cargo.Finished ? "Delivered!" : "Move restored.");
         }
-        private PrismRound _prism;
-        private string _buzz;
-        private PulseRound _pulse;
+        private readonly Func<BoardMode, IStageGame> _createStage;
+        private IStageGame _stageGame;
         private readonly Func<IDuelRound> _createDuel;
         private IDuelRound _duel;
         private MemoryPairs _memory;
@@ -496,8 +497,7 @@ namespace Game.Features.OrbitMerge
             StopForge();
             _beacon.Stop();
             _mode = mode == _mode ? BoardMode.Merge : mode;
-            _prism = null;
-            _pulse = null;
+            _stageGame = null;
             _duel = null;
             _memory = null;
             _lights = null;
@@ -585,13 +585,10 @@ namespace Game.Features.OrbitMerge
                     PublishState("Tap next to P. Push B onto D. # is a wall.");
                     break;
                 case BoardMode.Prism:
-                    _prism = new PrismRound(_prism?.Won == true ? _prism.Stage % 3 + 1 : _prism?.Stage ?? 1);
-                    _buzz = "Buzz -";
-                    PublishState(_prism.Stage == 3 ? "Bounce 8 times. Use one mirror twice!" : "Rotate mirrors. Fire goes right. Collect * then X.");
-                    break;
                 case BoardMode.Pulse:
-                    _pulse = new PulseRound(_pulse?.Won == true ? _pulse.Stage % 3 + 1 : _pulse?.Stage ?? 1);
-                    PublishState("Tap to subtract 1. Zero hits four neighbors.");
+                    _stageGame ??= _createStage(_mode);
+                    _stageGame.StartRound();
+                    PublishState(_stageGame.Status);
                     break;
                 case BoardMode.Duel:
                     _duel = _createDuel();
@@ -805,33 +802,10 @@ namespace Game.Features.OrbitMerge
                 if (!_beacon.Tap(index)) return;
                 message = _status;
             }
-            else if (_prism != null)
+            else if (_stageGame != null)
             {
-                if (index != 0)
-                {
-                    if (_prism.Rotate(index)) PublishState("Mirror turned. Tap Fire to launch.");
-                    return;
-                }
-                if (!_prism.Fire()) return;
-                // The most important feedback goes first. Same-frame bounces share the cooldown.
-                var diagnostics = _haptics as IHapticsDiagnostics;
-                var before = diagnostics?.PlayedCount;
-                _haptics.Play(_prism.Won ? HapticIntensity.Success :
-                    _prism.Finished ? HapticIntensity.Failure : HapticIntensity.Medium);
-                for (int i = 0; i < _prism.Bounces; i++) _haptics.Play(HapticIntensity.Light);
-                _buzz = before.HasValue ? $"Buzz {diagnostics.PlayedCount - before.Value}/{1 + _prism.Bounces}" : "Buzz N/A";
-                message = _prism.Won ? "Beam complete!" : _prism.Finished ? "Out of shots. Retry." : "Miss. Adjust mirrors and fire again.";
-            }
-            else if (_pulse != null)
-            {
-                if (!_pulse.Tap(index)) return;
-                message = _pulse.Won ? "Cleared!" : _pulse.Finished ? "Out of shots!" : "Chain " + _pulse.Chain;
-                if (_pulse.RecentCount > 0)
-                {
-                    message += " Last:";
-                    for (var i = 0; i < _pulse.RecentCount; i++) message += " " + (_pulse.Recent(i) + 1);
-                    if (_pulse.Dropped > 0) message += " (+" + _pulse.Dropped + " earlier)";
-                }
+                if (!_stageGame.Tap(index)) return;
+                message = _stageGame.Status;
             }
             else if (_snake != null && _snake.Step(index))
                 message = _snake.Won ? "Feast complete!" : _snake.Finished ? "Collision! Try again." : "Move H one step toward F.";
@@ -847,7 +821,7 @@ namespace Game.Features.OrbitMerge
             else if (_duel != null && _duel.Play(index))
                 message = _duel.Status;
             else return;
-            var won = _prism?.Won == true || _pulse?.Won == true || _beacon.Round?.Won == true || _snake?.Won == true || _meteor?.Won == true || _cargo?.Finished == true || _memory?.Finished == true ||
+            var won = _stageGame?.Won == true || _beacon.Round?.Won == true || _snake?.Won == true || _meteor?.Won == true || _cargo?.Finished == true || _memory?.Finished == true ||
                 _lights?.Finished == true || _duel?.Won == true;
             if (won && !_winRecorded)
             {
@@ -855,9 +829,7 @@ namespace Game.Features.OrbitMerge
                 _live.RecordRun();
             }
             if (_mode != BoardMode.Beacon) PublishState(message);
-            if (_prism != null) return;
-            _haptics.Play(won ? HapticIntensity.Success : _pulse?.Finished == true ? HapticIntensity.Failure :
-                _pulse?.Chain >= 4 ? HapticIntensity.Heavy : HapticIntensity.Light);
+            if (_stageGame == null) _haptics.Play(won ? HapticIntensity.Success : HapticIntensity.Light);
         }
 
         public void PrimaryAction()
@@ -1138,7 +1110,7 @@ namespace Game.Features.OrbitMerge
 
             var cellsCopy = new int[OrbitMergeBoard.CellCount];
             for (var i = 0; i < OrbitMergeBoard.CellCount; i++)
-                cellsCopy[i] = _prism != null ? _prism[i] + (_prism.Lit(i) ? 10 : 0) : _pulse != null ? _pulse[i] :
+                cellsCopy[i] = _stageGame != null ? _stageGame[i] :
                     _mode == BoardMode.Rail ? _rail.Cell(i) : _mode == BoardMode.Summit ? _summit.Cell(i) : _mode == BoardMode.Device ? _device.Cell(i) : _mode == BoardMode.Trail ? (_trail?[i] ?? -1) : _forge != null ? (i == 7 ? _forge.Attack : (int)_forge[i - 4]) : _beacon.Round?[i] ?? _snake?[i] ?? _meteor?[i] ?? _cargo?[i] ?? _memory?[i] ?? _lights?[i] ?? _duel?[i] ?? _board.GetCell(i);
 
             var title = _loc != null ? _loc.Get(LocalizationKeys.item_coins) : "Orbit Merge";
@@ -1161,10 +1133,9 @@ namespace Game.Features.OrbitMerge
                 cells: cellsCopy,
                 mode: _mode,
                 beaconPaused: _beacon.Paused,
-                prismWon: _prism?.Won == true, prismStage: _prism?.Stage ?? 0,
-                finished: _prism?.Finished ?? _pulse?.Finished ?? _trail?.Won ?? _forge?.Finished ?? _beacon.Round?.Finished ?? _snake?.Finished ?? _meteor?.Finished ?? _cargo?.Finished ?? _memory?.Finished ?? _lights?.Finished ?? _duel?.Finished ?? false,
-                roundStats: _prism != null ? $"Stage {_prism.Stage}/3   Shots {_prism.Shots}   * {_prism.Collected}/{_prism.Total}   Hits {_prism.Bounces}   {_buzz}" :
-                    _pulse != null ? $"Stage {_pulse.Stage}/3   Shots {_pulse.Shots}   Left {_pulse.Left}   Chain {_pulse.Chain}" :
+                stageWon: _stageGame?.Won == true, stageNumber: _stageGame?.Stage ?? 0,
+                finished: _stageGame?.Finished ?? _trail?.Won ?? _forge?.Finished ?? _beacon.Round?.Finished ?? _snake?.Finished ?? _meteor?.Finished ?? _cargo?.Finished ?? _memory?.Finished ?? _lights?.Finished ?? _duel?.Finished ?? false,
+                roundStats: _stageGame != null ? _stageGame.Stats :
                     _mode == BoardMode.Trail ? (_trail == null ? $"OrbitTrail   Scenes {(_trailStage.Loaded ? 1 : 0)}   {_trailStage.MarkerStats}" :
                         $"Scenes 1   Tiles {_trail.Count}/{_trail.Target}   {_trailStage.MarkerStats}") : _forge != null ? $"Boss {_forge.Stage}/3   HP {_forge.State.Boss}   You {_forge.State.Health}   Energy {_forge.State.Energy}   Block {_forge.State.Shield}" :
                     _mode == BoardMode.Rail ? _rail.Stats : _mode == BoardMode.SessionLab ? _sessions.Stats : _mode == BoardMode.EventLab ? _eventsLab.Stats : _mode == BoardMode.Summit ? _summit.Stats : _mode == BoardMode.OrderLab ? _orderLab.Stats : _mode == BoardMode.AdLab ? _adLab.Stats : _mode == BoardMode.Device ? _device.Stats : _mode == BoardMode.Vault ? _vault.Stats : _mode == BoardMode.DebugLab ? _debugLab.Stats : _mode == BoardMode.SaveLab ? _lab.Stats : _beacon.Round != null ? $"Hits {_beacon.Round.Hits}/8   Lives {_beacon.Round.Lives}   {(_beacon.Paused ? "Paused" : _beacon.Round.Finished ? "End" : _beacon.Round.Deadline.ToString("0.##") + "s / tap")}" :

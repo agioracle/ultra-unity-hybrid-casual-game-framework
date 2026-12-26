@@ -1057,6 +1057,37 @@ namespace Game.Tests.PlayMode
             StringAssert.Contains("Score:", view.RenderedStatsText);
         }
 
+        [UnityTest]
+        public IEnumerator Stages_Switch_Clears_Action_And_Resets_The_Previous_Game()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var game = services.Resolve<OrbitMergeUseCase>();
+            string ActionText() => view.MergeButton.GetComponentInChildren<TMPro.TMP_Text>().text;
+            string Cell(int i) => view.CellButton(i).GetComponent<TMPro.TMP_Text>().text;
+            game.SelectMode(Game.Core.BoardMode.Pulse);
+            Click(view.CellButton(2));
+            Click(view.CellButton(7));
+            Assert.AreEqual("Next Stage", ActionText());
+            Assert.AreEqual(".", Cell(0));
+            game.SelectMode(Game.Core.BoardMode.Prism);
+            Assert.AreEqual("Retry", ActionText());
+            Assert.AreEqual("Fire", Cell(0));
+            Assert.IsTrue(view.CellButton(0).interactable);
+            StringAssert.Contains("Buzz -", view.RenderedStatsText);
+            game.SelectMode(Game.Core.BoardMode.Pulse);
+            Assert.AreEqual("Retry", ActionText());
+            StringAssert.Contains("Stage 1/3   Shots 2   Left 16", view.RenderedStatsText);
+            Assert.AreNotEqual(".", Cell(0));
+            Assert.IsTrue(view.CellButton(0).interactable);
+            game.SelectMode(Game.Core.BoardMode.Merge);
+            Assert.AreEqual("Merge Pair", ActionText());
+        }
+
         [Test]
         public void Pulse_Exhaustive_Budget_And_Ring_History()
         {

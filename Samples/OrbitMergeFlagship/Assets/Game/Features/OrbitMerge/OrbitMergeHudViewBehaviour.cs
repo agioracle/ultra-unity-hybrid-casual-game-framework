@@ -312,6 +312,22 @@ namespace Game.Features.OrbitMerge
             });
         }
 
+        public void SetStageHeading(string title, string stats, string action)
+        {
+            if (_headerLabel != null) _headerLabel.text = title;
+            if (_statsLabel != null) _statsLabel.text = stats;
+            _primaryLabel.text = action;
+        }
+
+        public void SetStageCell(int index, string label, int size, Color color, bool enabled)
+        {
+            var text = _cellLabels[index];
+            text.fontSize = size;
+            text.text = label;
+            text.color = color;
+            _cellButtons[index].interactable = enabled;
+        }
+
         public void SetDuelHeading(string title, string players)
         {
             if (_headerLabel != null) _headerLabel.text = title;
@@ -407,14 +423,14 @@ namespace Game.Features.OrbitMerge
             _modeLabel.text = state.Mode == BoardMode.Duel ? "Merge" : "Line Duel";
             _memoryLabel.text = memory ? "Merge" : "Memory";
             _lightsLabel.text = lights ? "Merge" : "Lights Out";
-            _primaryLabel.text = prism ? (state.PrismWon ? "Next Stage" : "Retry") : pulse ? (state.Finished && Array.TrueForAll(state.Cells, x => x == 0) ? "Next Stage" : "Retry") : trail ? (_trailActive ? "Restart" : "Back to Merge") : forge ? (state.Finished ? "Continue" : "Restart") : panel ? "Back to Merge" : meteor ? (state.Finished ? "Continue" : "Restart") : merge ? "Merge Pair" : lights || cargo ? (state.Finished ? "Next Level" : "Restart") : "New Round";
+            if (!pulse && !prism) _primaryLabel.text = trail ? (_trailActive ? "Restart" : "Back to Merge") : forge ? (state.Finished ? "Continue" : "Restart") : panel ? "Back to Merge" : meteor ? (state.Finished ? "Continue" : "Restart") : merge ? "Merge Pair" : lights || cargo ? (state.Finished ? "Next Level" : "Restart") : "New Round";
             _undoButton.gameObject.SetActive(_trailActive || merge || cargo || live || beacon || saveLab);
             _cloudSyncButton.gameObject.SetActive(orderLab || eventLab || debugLab || _trailActive || merge || live || saveLab);
             if (_statusLabel != null)
                 _statusLabel.text = state.Status ?? string.Empty;
-            if (state.Mode == BoardMode.Duel) return;
+            if (state.Mode == BoardMode.Duel || pulse || prism) return;
             if (_headerLabel != null)
-                _headerLabel.text = prism ? (state.PrismStage == 3 ? "Prism   /   All * and 8 hits to X" : "Prism   /   Collect all * then reach X") : pulse ? "Pulse   /   Clear all fuses" : rail ? "Rail Yard   /   Tap top then track or Ship" : _sessionLab ? "Sessions   /   Local accounts" : eventLab ? "Events   /   Local observers only" : summit ? "Summit   /   Reach 15   /   Practice gear" : orderLab ? "Order Lab   /   Test store only" : adLab ? "Ad Lab   /   Simulation only" : device ? "Device   /   Number Rush" : trail ? "Trail   /   Load or Slide" : vault ? "Vault   /   Simulated fuel   /   Spend 2" : forge ? "Forge Duel   /   Plan three skills" : debugLab ? "Debug Lab   /   Simulated time" : saveLab ? "Save Lab   /   Slots + Cloud Race" : beacon ? "Beacon   /   Chase the signal" : config ? "Config Lab   /   Meteor" : sound ? "Sound Lab   /   Local assets" : live ? "Live Ops   /   Local demo" : snake ? "Snake   /   Step by step" : meteor ? "Meteor Defense" : cargo ? "Cargo   /   Push the box" : memory ? "Memory Pairs" : lights ? "Lights Out" :
+                _headerLabel.text = rail ? "Rail Yard   /   Tap top then track or Ship" : _sessionLab ? "Sessions   /   Local accounts" : eventLab ? "Events   /   Local observers only" : summit ? "Summit   /   Reach 15   /   Practice gear" : orderLab ? "Order Lab   /   Test store only" : adLab ? "Ad Lab   /   Simulation only" : device ? "Device   /   Number Rush" : trail ? "Trail   /   Load or Slide" : vault ? "Vault   /   Simulated fuel   /   Spend 2" : forge ? "Forge Duel   /   Plan three skills" : debugLab ? "Debug Lab   /   Simulated time" : saveLab ? "Save Lab   /   Slots + Cloud Race" : beacon ? "Beacon   /   Chase the signal" : config ? "Config Lab   /   Meteor" : sound ? "Sound Lab   /   Local assets" : live ? "Live Ops   /   Local demo" : snake ? "Snake   /   Step by step" : meteor ? "Meteor Defense" : cargo ? "Cargo   /   Push the box" : memory ? "Memory Pairs" : lights ? "Lights Out" :
                     $"{state.Title} [{state.Language}]   /   Home {state.Unread}";
             if (_statsLabel != null)
                 _statsLabel.text = !merge ? state.RoundStats : $"Score: {state.Score}/{state.TargetScore} | Coins: {state.Coins} | PaidGems: {state.PaidGems} | NoAds: {state.HasNoAds} | Consent: {state.ConsentGranted}";
@@ -427,30 +443,6 @@ namespace Game.Features.OrbitMerge
                 for (var i = 0; i < n; i++)
                 {
                     var cell = state.Cells[i];
-                    if (prism)
-                    {
-                        var tile = cell % 10;
-                        var label = _cellLabels[i];
-                        label.fontSize = tile == PrismRound.Source ? 33 : 52;
-                        label.text = tile == PrismRound.Source ? "Fire" : tile == PrismRound.Exit ? "X" :
-                            tile == PrismRound.Star ? "*" : tile == PrismRound.Slash ? "/" :
-                            tile == PrismRound.Backslash ? "\\" : tile == PrismRound.Wall ? "#" : cell >= 10 ? "+" : ".";
-                        label.color = cell >= 10 ? Color.yellow : tile == PrismRound.Star ? new Color(1,.65f,.2f) :
-                            tile == PrismRound.Source || tile == PrismRound.Exit ? Color.cyan :
-                            tile == PrismRound.Wall || tile == 0 ? Color.gray : Color.white;
-                        _cellButtons[i].interactable = !state.Finished && (tile == PrismRound.Source ||
-                            tile == PrismRound.Slash || tile == PrismRound.Backslash);
-                        continue;
-                    }
-                    if (pulse)
-                    {
-                        var label = _cellLabels[i];
-                        label.fontSize = 44;
-                        label.text = cell == 0 ? "." : cell.ToString();
-                        label.color = cell == 1 ? Color.yellow : cell == 2 ? Color.cyan : cell == 3 ? Color.white : Color.gray;
-                        _cellButtons[i].interactable = !state.Finished && cell > 0;
-                        continue;
-                    }
                     if (summit)
                     {
                         _cellLabels[i].fontSize = 33;

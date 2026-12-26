@@ -301,6 +301,17 @@ run_platform() {
     else
       echo "  Confirmed BFF board recovery and conflict protection"
     fi
+    for required_case in Duel_WinOnce_Restart_AndReturn_ThroughHud \
+      Prism_Mirrors_BurstThrottle_And_Three_Stages Prism_AllMirrorLayouts_HaveOneSolutionPerStage \
+      Pulse_Chain_Loss_Retry_And_Three_Stages Pulse_Exhaustive_Budget_And_Ring_History \
+      Stages_Switch_Clears_Action_And_Resets_The_Previous_Game; do
+      if ! grep -Eq "<test-case .* name=\"$required_case\".*result=\"Passed\"" "$results"; then
+        echo "[ERROR] Missing or unsuccessful gameplay test $required_case" >&2
+        rc=1
+      else
+        echo "  Confirmed $required_case"
+      fi
+    done
     for required_case in LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation LocalGoBff_OrderLab_ReceiptBinding_AndLostAck LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play LocalGoBff_ArchiveRace_Conflict_Union_And_Replay; do
       if ! grep -Eq "<test-case .* name=\"$required_case\".*result=\"Passed\"" "$results"; then
         echo "[ERROR] Missing or unsuccessful Go BFF integration test $required_case" >&2

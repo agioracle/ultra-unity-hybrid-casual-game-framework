@@ -535,6 +535,12 @@ Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 G
 
 未指定端口的开发包按 BFF 会提示未启用。隔离 PlayMode 脚本以 HCGF_TEST_BFF_PORT 注入临时回环服务。小游戏通过组合根中已装配的 IBffHttpClient 访问 /v1/time。该接口无需鉴权，成功不代表云存档鉴权也成功。
 
+### Prism 与 Pulse 的关卡切片
+
+两种玩法共用 16 格和关卡按钮。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 按模式创建 [PrismUseCase](Assets/Game/Features/Stages/PrismUseCase.cs) 或 [PulseUseCase](Assets/Game/Features/Stages/PulseUseCase.cs)，并注入同一个 IHapticsService。每次进入创建新实例，先调用 StartRound 初始化，再接收 Tap。重试和下一关沿用当前实例。切换玩法时释放引用，重新进入从第一关开始。
+
+[关卡契约](Assets/Game/Features/Stages/Contracts/StageContracts.cs) 将操作和展示分开。宿主通过 IStageGame 处理输入，首次胜利时给 Live Ops 记一次进度。界面只读取已发布的状态。[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 根据通关状态决定操作文字、格子和可点击范围，经 IStageView 更新共享视图。复验时先打通 Pulse 第一关，切到 Prism 确认 Fire 和 Retry，再切回 Pulse 检查 16 个引信与两次机会。
+
 ### Prism 镜面光路
 
 从 **Live Ops → Save Lab → Prism** 进入。点镜面切换 `/` 和 `\`。左上角 Fire 向右发射光束。光束必须收集所有 `*` 并到达 X，遇墙 `#` 或出界停止。黄色表示上一发经过的格子。旋转不限次数，每关只可发射两次。第三关还要至少反射 8 次，同一面镜子可以从不同方向经过。Retry 重置本关，Next Stage 进入下一关，第三关后回到第一关。点 Live Ops 再点 Merge 可返回。
@@ -549,7 +555,7 @@ Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 G
 
 第一关不转镜面连点两次 Fire，检查失败后不能继续发射。点 Retry，关闭 Buzz 后通关应为 0/4。第三关先转 4、12、14，虽集齐星星但只有 4 次反射。再转 5、10，第二发会两次经过第 10 格，完成挑战。
 
-[PrismRound](Assets/Game/Core/PrismRound.cs) 以格号和入射方向判断重复路径，按格去重星星。[PlayCell](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 先请求结果触感，再请求每次反射的轻触感。Buzz 分子是本次调用期间 [IHapticsDiagnostics](../../Packages/com.hcgf.framework/Contracts/PlatformContracts.cs) 的 PlayedCount 增量，分母是请求数。无诊断接口时显示 N/A。计数表示服务接受的次数，真机触感需单独确认。
+[PrismRound](Assets/Game/Core/PrismRound.cs) 以格号和入射方向判断重复路径，按格去重星星。[PrismUseCase.Tap](Assets/Game/Features/Stages/PrismUseCase.cs) 先请求结果触感，再请求每次反射的轻触感。Buzz 分子是本次调用期间 [IHapticsDiagnostics](../../Packages/com.hcgf.framework/Contracts/PlatformContracts.cs) 的 PlayedCount 增量，分母是请求数。无诊断接口时显示 N/A。计数表示服务接受的次数，真机触感需单独确认。
 
 ### Pulse 连锁引爆
 

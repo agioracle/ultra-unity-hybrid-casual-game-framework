@@ -1,3 +1,4 @@
+using Game.Features.Stages.Contracts;
 using Game.Features.Duel.Contracts;
 using Game.Core;
 using System;
@@ -10,7 +11,7 @@ using R3;
 
 namespace Game.Features.OrbitMerge
 {
-    public interface IOrbitMergeHudView : IWindowView, IDuelView
+    public interface IOrbitMergeHudView : IWindowView, IDuelView, IStageView
     {
         event Action<PreferenceAction> PreferenceClicked;
         event Action<BoardMode> ModeClicked;
@@ -46,13 +47,15 @@ namespace Game.Features.OrbitMerge
 
         private readonly Action<CancellationToken> _openSamples;
         private readonly GuideTour _tour;
+        private readonly IStagePresenter _stages;
         private readonly IDuelPresenter _duel;
 
-        public OrbitMergeHudPresenter(OrbitMergeUseCase useCase, GuideTour tour, IDuelPresenter duel,
+        public OrbitMergeHudPresenter(OrbitMergeUseCase useCase, GuideTour tour, IDuelPresenter duel, IStagePresenter stages,
             Action<CancellationToken> openSamples)
         {
             _tour = tour;
             _openSamples = openSamples ?? throw new ArgumentNullException(nameof(openSamples));
+            _stages = stages ?? throw new ArgumentNullException(nameof(stages));
             _duel = duel ?? throw new ArgumentNullException(nameof(duel));
             _useCase = useCase ?? throw new ArgumentNullException(nameof(useCase));
         }
@@ -68,6 +71,8 @@ namespace Game.Features.OrbitMerge
                 if (view == null) return;
                 view.Render(in state);
                 if (state.Mode == BoardMode.Duel) _duel.Render(view, state.Cells, state.Finished);
+                if (state.Mode == BoardMode.Prism || state.Mode == BoardMode.Pulse)
+                    _stages.Render(view, state.Mode, state.StageNumber, state.RoundStats, state.Cells, state.Finished, state.StageWon);
             }).AddTo(bag);
 
             if (View != null)
