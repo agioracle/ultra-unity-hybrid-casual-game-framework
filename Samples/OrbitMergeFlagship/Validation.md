@@ -4,6 +4,16 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 0e55b016
+
+2026-12-26，提交 5b00ecc。[输入清单](ValidationEvidence/0e55b016/Editor-inputs.json)相对 86a55d41 更新了 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs)、样本 PlayMode 测试及门禁重建的分析器。此版只复验 E 和 G，以下 W/T 包未包含这次异步修复。
+
+### 授权提示返回晚于拒绝或取消
+
+[.NET 复现](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)的两个测试在[修复前](ValidationEvidence/0e55b016/Before.txt)均错误开放了 SDK。运行 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 的 Privacy_LateNativeReply_CannotOverrideDenialOrCancellation，用延迟桥模拟平台提示。调用 EnsureConsentAsync 后先明确拒绝，或取消请求，然后让桥返回允许。预期旧响应不能重新开放 SDK，后续新请求仍可用。实现检查决定版本及取消令牌。此入口仅用于测试，不会在游戏内调用真实隐私 SDK。
+
+[离线门禁](ValidationEvidence/0e55b016/Gates-summary.txt)两个回归用例均通过，共 212 项 .NET、20 项 Go 通过。[Editor 结果](ValidationEvidence/0e55b016/Editor-summary.txt)主工程 12+2、[样本 48 项](ValidationEvidence/0e55b016/PlayMode-cases.txt)和三次独立进程恢复均通过，含本地 Go 存档冲突和重放。G 不参与授权判断。接入真实平台桥后仍需复验原生弹窗延迟、撤回和取消期间零 SDK 调用。
+
 ## 基线 86a55d41
 
 2026-12-26。样本提交 786b19e。[917 项输入](ValidationEvidence/86a55d41/Editor-inputs.json)包含独立样本、框架、BFF 及导出脚本。相对 c7fd8ed4 变化集中在微信校准工具、隐私选择、PlayMode 测试和门禁重建的分析器。下述点击使用样本显式决定，不经过异步平台提示桥。

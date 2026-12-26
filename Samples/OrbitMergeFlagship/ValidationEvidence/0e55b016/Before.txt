@@ -1,0 +1,3 @@
+  [FAIL] Privacy_LatePromptCannotOverrideDecision: A late prompt reopened the SDK gate after an explicit denial
+  [FAIL] Privacy_CancelledPromptCannotGrant: An uncooperative bridge granted consent after cancellation
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 58 passed, 2 failed.
