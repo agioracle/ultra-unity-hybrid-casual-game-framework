@@ -1,0 +1,2 @@
+  [FAIL] ObjectPool_CallbackFailure: failed rent leaked
+HCGF Ultra Runtime L2/L3/L6 Verification: 39 passed, 1 failed.

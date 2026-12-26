@@ -4,6 +4,16 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 fd11fbb1
+
+2026-12-26，修复提交 `10e32b5`。与 [dc50e133](#基线-dc50e133) 相比，[914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)中仅两个池实现、PlayMode 测试和门禁重建的分析器 DLL 变化。除 DLL 外均与 Git 提交相同。重点复验 Snake 数据池和 Trail 预制体池。以下区分同版实测、前版沿用和未验证项。
+
+| 路径 | 正常与异常标准 | 结果 |
+| --- | --- | --- |
+| [数据池](../../Packages/com.hcgf.framework/Runtime/Pooling/BoundedObjectPool.cs) → [回调测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首次租借、预热复用和归还时抛错。活动与空闲数均应归零，旧句柄失效。归还中嵌套租借不得取走仍在清理的对象 | [修复前](ValidationEvidence/fd11fbb1/Pool-before.txt)首次租借异常导致活动计数泄漏。[修复后](ValidationEvidence/fd11fbb1/Offline-cases.txt)通过。208 项 .NET、18 项 Go 含竞态检查通过，[模拟支付和广告警告](ValidationEvidence/fd11fbb1/Gates-summary.txt)仍在 |
+| [预制体池](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs) → [PoolCallback](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) | 在真实 GameObject 上注入 OnRent、OnReturn 异常。回调时位置已设置，坏实例下一帧销毁。再租还应有一个可用实例 | E Pool_CallbackFailure 通过，含旧句柄拒绝、复用恢复。只在测试组件中注入异常，玩家不需要手动制造异常 |
+| [Unity 与本地 Go](ValidationEvidence/fd11fbb1/Editor-summary.txt) | 关卡重启、存档、跨账号隔离、退款、重复确认、故障重试 | E 主工程 11 + 2、[Samples 46 项](ValidationEvidence/fd11fbb1/PlayMode-cases.txt)通过。跨进程三阶段账本仍为 1 次、7 颗宝石。开发身份和模拟商店不覆盖生产回调 |
+
 ## 基线 dc50e133
 
 2026-12-26，源码 `3bb570a`。逐项核对[914 个输入](ValidationEvidence/dc50e133/Editor-inputs.json)，913 个与提交一致，仅分析器 DLL 由门禁重建。**开发集成可继续，生产发布仍受阻**。详见[源码能力追踪](#源码能力追踪)和[外部条件与复验](#渠道与真机复验)。接口命中、提供者注册和测试数均不折算功能通过率。
@@ -1761,7 +1771,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [IBucketedCloudSaveTransport](../../Packages/com.hcgf.framework/Contracts/CloudSaveContracts.cs#L64) | Save Lab → Race，旧版本写入失败后合并，归档递增且不覆盖热档 | E/W+G 409 后合并，独立账号隔离见 E+G。未验跨真机 |
 | [ISyncStorageBridge](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs#L25) | 三连棋胜利后重启。Host Slots 注入丢写检查旧槽，恢复写入再读 | 本轮宿主持久化见文首，丢写仅历史，剩余空间 API 未逐端验证 |
 | [IPreloadService](../../Packages/com.hcgf.framework/Contracts/AssetContracts.cs#L69) | 可选 Trail，按标签加载，暂停后恢复，缺包重试 | E 可选装配已验缺包恢复。N TagPreloadPauseResume 用本地服务检查暂停积压两项、恢复清空，未在真实 CDN 断言暂停期间零请求 |
-| [IPoolable](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs#L11) | Trail 使用 GameObjectPool。另需带回调的组件，检查租出时父级和位置已设置，归还只清理一次 | E Pool 测试只证明池行为。无样本组件实现该接口，回调未验 |
+| [IPoolable](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs#L11) | Trail 使用 GameObjectPool。另需带回调的组件，检查租出时父级和位置已设置，归还只清理一次 | [fd11fbb1](#基线-fd11fbb1) 增加测试组件检查定位、回调失败、销毁和恢复。玩家路径展示租还，未挂载异常组件 |
 | [IWindowPresenter](../../Packages/com.hcgf.framework/Contracts/UIContracts.cs#L52)、[IFullscreenCullable](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs#L18)、[IViewAttachablePresenter](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs#L26)、[IViewTransition](../../Packages/com.hcgf.framework/Modules/UI/IViewTransition.cs#L11) | Popup Tour → Back、关闭后重开、Cancel UI。全屏关闭应恢复下层，取消不得残留视图 | E PopupTour、PopupProbe 覆盖队列与复用。未逐项断言裁剪、挂接和 PrimeTween 过渡 |
 | [IConsentChangeSource](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L15)、[IAdPolicyRule](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L155)、[IInterstitialAdService](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L217)、[IBannerAdService](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L230) | Ad Lab 撤权、重新授权，检查横幅隐藏和拒绝结果。主界面免广告权益下请求插屏 | E AdLab 模拟、N Ads_NoviceProtection。真实 SDK 与策略组合待验 |
 | [IProductCatalog](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L414)、[IStoreProductMetadataProvider](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L406)、[IStoreCheckoutPreflight](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L437)、[IPurchaseOrderQuery](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L480) | Order Lab → Catalog、Bundle，检查商品映射和 Pending。缺 SKU 应在渠道调用前拒绝，重启后只补一次 | E+G OrderLab、N ProductCatalog。原生商品信息与两端真实结账预检待验 |
