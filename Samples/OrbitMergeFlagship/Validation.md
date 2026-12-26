@@ -56,6 +56,19 @@
 
 本次 W/T 仅验证场景重建与本地资源，Low Mem 为应用内模拟。并发加载同一预制体、取消首个请求后第二个仍可用的断言来自 [E 用例](ValidationEvidence/e8264bad/PlayMode-cases.txt) Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict。真机内存压力、进程重启及 YooAsset 另验。
 
+### Pop 播放和重复持有
+
+2026-12-26，在上述场景往返后进入 Live Ops → Sound Lab，见 [SoundPanel](Assets/Game/Features/OrbitMerge/SoundPanel.cs) 和 [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs)。计数按 Cache / Refs 排列。录音采集电脑系统输出，未调整系统音量。
+
+| 操作 | 预期 | W、T 本次结果 |
+| --- | --- | --- |
+| Drop → Cancel | 加载前取消不创建引用 | Cancelled before load，0/0 |
+| Pop → Status → Pop → Status | 冷加载与缓存命中分别出声 | W 游戏音效 50%，1.32 秒内两声。T 100%，2.08 秒内两声。均为 1/1、No manual lease |
+| Hold 两次 → Status → Low Mem → Status | 同一资源只增加一个手动租约，模拟回收保留它 | 1/2 → 1/1，Holding a manual Pop lease |
+| Free 两次 → Trim → Fail → Retry → Drop | 重复释放不报错，失败可恢复 | Injected load failure 0/0 → Probe ready 1/0 → Stopped and released 0/0 |
+
+T 控制台在两次播放期间仍出现两条 `Trying to get length of sound which is not loaded.`，声音可辨，提示仍待解决。本次没有复验循环播放、静音或真机音频焦点。
+
 ## 基线 4b67f257
 
 2026-12-26，代码提交 `3f90cb7`。本轮拆分 Memory 和 Lights Out。对照 [914 项输入](ValidationEvidence/4b67f257/Editor-inputs.json)，913 项与该提交的 Git 对象逐字节一致，另一个是门禁重建的 HCGF.Codegen.dll。相对 3edecd5e，除分析器外仅 11 个样本文件有变更。下方旧矩阵仍按各列基线解读，不能将旧包的结果计入本轮。
@@ -1425,7 +1438,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | [模拟](#events-埋点、归因与追踪) | W/T 本地脱敏与撤权，W 空帧写入异常 | E EventLab，W/T [脱敏、清队列与撤权](#微信宿主队列修复回归)，本地观察器 | E EventLab 隐私、重试、回放，仅本地观察 |
 | [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | [历史](#trail-预制体与资源回归) | E 本地 Slide，W/T 低内存模拟与卸载 | E Assets 并发取消与释放，W/T [音频租约与回收](#音频首次加载与循环播放) | E 并发取消与回收，W/T Trail 模拟低内存、扩容与释放 |
 | [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [E历史](#yooasset-版-trail) | 未选用 | 未单独验证 | 未验 |
-| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | [历史](#sound-lab-解码回归) | W/T 实测 Pop 与释放，T 仍有长度提示 | W/T [首次播放和循环](#音频首次加载与循环播放)，T 长度提示仍在 | 未单验 |
+| [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | [历史](#sound-lab-解码回归) | W/T 实测 Pop 与释放，T 仍有长度提示 | W/T [首次播放和循环](#音频首次加载与循环播放)，T 长度提示仍在 | W/T [Pop 和重复持有](#pop-播放和重复持有)，T 长度提示仍在 |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) | E+G 失败重试与冻结 | E ConfigLab 冻结和回滚，E+G 失败重试 | E/W+G 重复 Fetch、503、撤销，T 本地重放与请求拒绝 |
 | [`hcgf.debug`](../../Packages/com.hcgf.framework/Modules/Debug/DebugCommandRegistry.cs) | 模块 | Live Ops → Debug Lab。非开发装配见 PlatformStudio.Tests，实际发布包待验 | [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) | [历史](#debug-lab-模块就绪与授权) | E 检查 13 个模块 | E DebugLab 注册与校时 | E DebugLab 命令与 G 校时 |
 | [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | [历史](#vault-双账本与离线恢复) | W/T 远征结算净增 100 | E Vault，W/T [双账本与恢复](#两端模拟广告与双账本) | E Vault 双账本与 Expedition 升级 |
