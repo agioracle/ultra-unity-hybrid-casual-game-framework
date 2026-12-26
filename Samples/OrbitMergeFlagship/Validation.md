@@ -68,6 +68,11 @@
 | Allow、Thaw、Undo，启用新值后回滚。再点 99、NaN、Play，实际玩法应保留有效间隔 | 两端解冻为 Drop 4 v2 Live ON，回滚后 Drop 3 v1 Live ON，进入 [Meteor](Assets/Game/Core/PuzzleRounds.cs) 每三发下落一次 |
 | 炮台从左到右 A 至 D。首关 AAB BBC CCD DDA。第二关先连点 A 九次，Continue 重试。每关将上一关成功序列循环右移一列，末关通关后再点 A，返回 Live Ops 核对四次结算 | 两端第一关前三发清除 2/8，第二关失败时 1/8，最后均为 Sector 4/4、8/8。W 任务 58→62、XP 3750→3950、活动 75→79，金币仍为 1100。T 任务 57→61、XP 3050→3250、活动 61→65，金币仍为 580 |
 
+### Forge Expedition 与 Vault 双端对照（64e36d5f）
+
+- W / T 开发者工具，Samples → [Forge Expedition](README.md#forge-expedition-综合示例)，沿用满级护甲、已领日箱的本地档。[进入战斗](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)后重复 Fight、能量不足时 Fire、两次 Shield，返回大厅再进入。两端均保留体力 2/3、HP 14、盾 10、能量 1、敌人 HP 18。连续三胜后再点 Fight、升级和日箱，均停在 Resting 0/3。W 第 5 轮进入第 6 轮，胜场 12→15，免费币 1100→1220。T 第 4 轮进入第 5 轮，9→12，580→700。Live Ops 余额一致，未授权视频不可用。首次升级、首次领奖仅引用 E 的 Expedition_Suspend_Settle_Upgrade_AndDailyChest。
+- W / T [Vault](Assets/Game/Bootstrap/VaultLab.cs) 模拟燃料发现异常。Reset → Free only → +300s → Recall → Reload → Sync，600 秒时均显示 Free 5 / Paid 0、Recovered 4。仅在 Recall 前加一次 Sync，两端均为 Free 3 / Paid 0、Recovered 0。按扣回前上限只应补 2，扣回后应从 600 秒重新计时。此版本未通过该项，未触发真实退款。
+
 ### 生产验收待办
 
 - **首触与生命周期**。微信旧版本出现丢触。保留两端原始包，分别在单工具和双工具运行下完整重载，Loaded 后首点 Live Ops。记录触摸事件、面板变化及前后台。要求每次首点即进入，短拖和 Home 恢复均计失败。再以独立鼠标和真机复验。
