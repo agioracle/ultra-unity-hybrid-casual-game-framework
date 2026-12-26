@@ -4,6 +4,30 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 0e4b1e3f
+
+2026-12-26，修复提交 `a2e327a`。[914 个输入](ValidationEvidence/0e4b1e3f/Editor-inputs.json)与 aa53ee33 相比只变更 WebGL 构建预检、EditMode 测试和门禁重建的分析器。重新解析 185 个实现与契约文件，107 个公开接口的成员名、派生匹配和样本引用与 fd11fbb1 一致。分平台证据按实际构建分开记录。
+
+### Studio 和资源预算
+
+| 验收入口 | 操作与标准 | 实测与限制 |
+| --- | --- | --- |
+| [WebGL 构建预检](../../Packages/com.hcgf.framework/Tools/Editor/HcgfBuildPreprocessor.cs) → [WebGL_ResourcesBudget](../../Packages/com.hcgf.framework/Tests/Editor/UnityEngineEditModeTests.cs) | 根 Resources 与 Game/Resources 合计 4 MiB 应允许，TextMesh Pro/Resources 再加 1 字节应报错，移除后恢复。Editor、.meta 和 ResourcesBackup 不计，超大 OTF 只警告一次 | [修复前](ValidationEvidence/0e4b1e3f/Resources-before.txt)超限未报错。[修复后](ValidationEvidence/0e4b1e3f/Editor-summary.txt) 12 项 EditMode 通过，Android 对照无该预算错误。样本两处 Resources 共 12 个非 meta 文件、2,704,994 源字节，仍要测最终首包 |
+| 独立样本 [Studio 探针](../../Tools/Verification/Studio/OrbitStudioProbe.cs) | Unity 菜单创建 Studio、建项、模块三个窗口实例并检查标题。WebGL 开发预检应警告，Release 预检应拒绝模拟广告和支付 | [批处理记录](ValidationEvidence/0e4b1e3f/Studio.txt) 13 模块、30 提供者，开发错误 0、Release 错误 2。直接调用 ValidateBuild，未生成正式发布包。无图形设备，窗口实例不证明渲染 |
+| 主工程 Unity 2022.3.62f3 图形界面，Boot → HCGF → Studio | 打开仪表盘和 Manage Modules，Create Game Wizard 查看五页并刷新预览。Doctor 勾选 Strict Release Mode 后运行检查 | Starter 仪表盘 Minimal、1/13、30。模块窗口发现 13 个。向导默认 Casual、Json、四平台，预览含 runtime.core、config、ui、audio、haptics。Doctor 0 错误 0 警告。默认宽度下部分标签截短。只预览，未执行应用、升级、自动修复或改主工程装配 |
+| 默认 E+G | 运行全量离线和隔离 Unity 门禁 | [209 项 .NET、18 项 Go](ValidationEvidence/0e4b1e3f/Gates-summary.txt)，主工程 12+2、[独立样本 46 项](ValidationEvidence/0e4b1e3f/PlayMode-cases.txt)，跨进程三阶段 1 笔、7 宝石。并发启动曾在 Unity 原生回收及 fork 等待，串行重跑通过，未判定系统根因 |
+
+复验探针时，仅在独立干净副本中将 [cs 和 asmdef](../../Tools/Verification/Studio/) 一起复制到 `Samples/OrbitMergeFlagship/Assets/Editor/`。从副本根目录执行下方命令，确保该副本未打开且无 UnityLockfile。只复制 cs 会因 Tooling.Core 不自动引用而报 CS0234。探针不随正常构建装配。
+
+```sh
+sample="$PWD/Samples/OrbitMergeFlagship"
+test ! -e "$sample/Temp/UnityLockfile" &&
+  "$UNITY_BIN" -batchmode -nographics -quit -projectPath "$sample" \
+    -executeMethod OrbitStudioProbe.Verify -logFile -
+```
+
+两份已停用 Studio 实验的 Library 经路径、日志、进程和打开文件核对后移除。可用 KiB 分别从 16,684,456 到 16,580,920、16,584,412 到 16,906,044。同期仍在构建，不能据此推算独占字节。第三份因 dotnet 仍持有 Bee 文件跳过。
+
 ## 原生收据确认回归
 
 2026-12-26，修复提交 `a04e36d`。默认 Editor 输入为 `aa53ee33`，相对 [fd11fbb1 的 914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)仅变更 NativePlatformAdapters.cs 和门禁重建的分析器 DLL。可选实验 `0c409301` 在默认输入上仅改组合根和程序集引用。[差异哈希](ValidationEvidence/aa53ee33/inputs.json)按顺序覆盖原 files 同名键后重新计算 SHA-256，两次均与记录相符。小游戏默认装配另见[运营与奖励对照](#aa53ee33-运营与奖励对照)。本次未接入真实商店、签名或原生平台登录。
@@ -1809,7 +1833,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [Codegen](../../Tools/DotNet/HCGF.Codegen)、[门禁](../../Tools/DotNet/HCGF.BaselineGate) | verify_all.sh 重建分析器，注入循环依赖、跨层引用，预期诊断，恢复后重新编译 | N Codegen、BaselineGate。E 启动读生成注册表。其他 IDE 不适用 |
 | [CLI](../../Tools/DotNet/HCGF.Cli/Program.cs)、[ToolingCore](../../Packages/com.hcgf.framework/Tools/ToolingCore) | 对副本运行 scan、modules、config check、lock --verify、ownership、doctor、platform validate。篡改锁和配置应阻断，恢复后再验 | 本轮脚本验证 Samples 锁、归属、配置、Doctor、平台。N GenericModuleEngine、LockManifest、Platforms_FourProfiles。未逐个执行 CLI 子命令 |
 | [建项与升级](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding) | create-game、create-feature 后检查模板与归属。upgrade 制造冲突应停止，回滚后检查用户文件。平台同步不得覆盖受保护内容 | N Scaffolding、Upgrade_Shadow、Platforms_FourProfiles。未验用户工程原地升级 |
-| [Studio](../../Packages/com.hcgf.framework/Tools/Editor) | 在隔离工程打开建项和模块窗口，对照 CLI 计划。验证构建预处理拒绝 Release 模拟渠道，再用正式配置复验 | 共享逻辑测试不能证明窗口和原生后处理通过。需编辑器交互、签名与平台构建环境 |
+| [Studio](../../Packages/com.hcgf.framework/Tools/Editor) | 在隔离工程打开建项和模块窗口，对照 CLI 计划。验证构建预处理拒绝 Release 模拟渠道，再用正式配置复验 | 见[Studio 和资源预算](#studio-和资源预算)。主工程可视化预览，Samples 菜单和发布预检已验，签名与平台后处理待验 |
 | [隔离脚本](../../Tools/Scripts)、[导出核验](../../Tools/Verification) | 跑 all，再按 README 导出两端，比较输入、依赖、Player 和工具副本。哈希不一致时停止验收 | 三端已比对。W/T 已核对工具副本与 Player。仍须核对平台实际首包和真机资源 |
 
 ### 间接使用和未接入的接口

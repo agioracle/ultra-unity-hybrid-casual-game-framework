@@ -1,0 +1,9 @@
+{
+  "name": "Orbit.Studio.Probe",
+  "references": [
+    "HCGF.Studio.Editor",
+    "HCGF.Tooling.Core"
+  ],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false
+}
