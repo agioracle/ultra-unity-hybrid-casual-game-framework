@@ -50,6 +50,15 @@ Video 复用主界面的激励入口和同意状态，拒绝时不增加金币�
 
 自动验证无需改动工作工程的 manifest。在仓库根目录将 HCGF_YOOASSET_SOURCE 指向已解包的 YooAsset SDK 根目录，运行 `./Tools/Scripts/run_unity_tests.sh sample`。脚本仅将 SDK 复制到隔离副本。默认验证 Editor 模拟包。若要从实体资源包加载，请使用下方离线模式。
 
+要验证可选提供者的注册，在一次性源码副本根目录执行 `git apply Samples/OrbitMergeFlagship/YooAssetProviders.patch`。设置并导出 `HCGF_YOOASSET_SOURCE` 后，分别在干净环境运行以下命令。
+
+```sh
+HCGF_YOOASSET_REMOTE=1 ./Tools/Scripts/run_unity_tests.sh sample
+HCGF_YOOASSET_OFFLINE=1 ./Tools/Scripts/run_unity_tests.sh sample
+```
+
+补丁仅用于 Editor。它用生成的两个安装器在 VContainer 注册服务，校验资源、预加载、内存压力响应与场景契约，再通过原有 Trail 和 Slide 入口使用它们。检查播放日志出现 `YooAsset manifest installers resolved both contracts and shared leases`。远端模式还应验证热缓存和断线补包。默认工程不依赖这个补丁，Player 的提供者选择和线上 CDN 需单独验收。
+
 ### Trail 离线实体包
 
 在 Unity Editor 选择与本机匹配的 Standalone 构建目标，保存场景并退出播放模式。选择 **HCGF → Orbit Merge → Build and use offline Trail bundles**。构建完成后播放样本，沿用上面的 Trail 操作。重新构建会替换 Library 下此目标的示例内置包。仅资源包的脚本编译采用 DevelopmentBuild，游戏发布配置不变。取消勾选 Use YooAsset for Trail 返回本地模式，再次勾选进入模拟模式。
