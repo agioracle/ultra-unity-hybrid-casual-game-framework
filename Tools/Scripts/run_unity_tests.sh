@@ -328,7 +328,8 @@ run_platform() {
     else
       echo "  Confirmed BFF board recovery and conflict protection"
     fi
-    for required_case in EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas \
+    for required_case in Network_StalledLoopback_Timeout_And_Cancel_While_Paused \
+      EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas \
       Duel_WinOnce_Restart_AndReturn_ThroughHud \
       Expedition_RefreshesWhileOpen_StopsWhenCached \
       Expedition_Suspend_Settle_Upgrade_AndDailyChest \

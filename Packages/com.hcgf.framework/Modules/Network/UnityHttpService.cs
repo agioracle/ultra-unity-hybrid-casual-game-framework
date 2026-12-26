@@ -250,14 +250,23 @@ namespace HCGF.Network
                         foreach (var kv in req.Headers)
                             uwr.SetRequestHeader(kv.Key, kv.Value);
                     }
+                    // Some mini game bridges ignore UnityWebRequest.timeout. Bound each attempt
+                    // independently of timeScale, including a completion first seen after the deadline.
+                    var deadline = UnityEngine.Time.realtimeSinceStartupAsDouble + req.TimeoutSeconds;
                     var op = uwr.SendWebRequest();
-                    while (!op.isDone)
+                    while (true)
                     {
                         if (ct.IsCancellationRequested)
                         {
                             uwr.Abort();
                             ct.ThrowIfCancellationRequested();
                         }
+                        if (UnityEngine.Time.realtimeSinceStartupAsDouble >= deadline)
+                        {
+                            if (!op.isDone) uwr.Abort();
+                            return new HttpResponse(0, string.Empty, "transport_timeout");
+                        }
+                        if (op.isDone) break;
                         await UniTask.Yield();
                     }
                     var code = (int)uwr.responseCode;

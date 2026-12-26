@@ -2317,6 +2317,48 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Network_StalledLoopback_Timeout_And_Cancel_While_Paused()
+        {
+            if (!Application.isEditor) Assert.Ignore("Editor-only loopback listener");
+            // The local server queues connections without responding. All client traffic uses the framework.
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            var scale = Time.timeScale;
+            try
+            {
+                listener.Start();
+                var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+                var http = new UnityHttpService(DevelopmentBff.EditorOrigin(port), timeoutSeconds: 1, maxGetRetries: 0);
+                Time.timeScale = 0;
+                var start = Time.realtimeSinceStartupAsDouble;
+                var fetch = http.GetAsync("/stall", allowRetry: false);
+                while (fetch.Status == UniTaskStatus.Pending && Time.realtimeSinceStartupAsDouble - start < 4)
+                    yield return null;
+                Assert.IsTrue(listener.Pending(), "Request never reached the loopback listener");
+                Assert.AreEqual(UniTaskStatus.Succeeded, fetch.Status);
+                var failure = fetch.GetAwaiter().GetResult();
+                Assert.AreEqual(0, failure.StatusCode);
+                Assert.IsFalse(failure.IsSuccess);
+                Assert.IsNotEmpty(failure.Error);
+                Assert.That(Time.realtimeSinceStartupAsDouble - start, Is.InRange(0.75, 3.0));
+
+                using (var cancel = new System.Threading.CancellationTokenSource())
+                {
+                    var pending = http.GetAsync("/cancel", allowRetry: false, ct: cancel.Token);
+                    Assert.AreEqual(UniTaskStatus.Pending, pending.Status);
+                    cancel.Cancel();
+                    for (var i = 0; i < 10 && pending.Status == UniTaskStatus.Pending; i++) yield return null;
+                    Assert.AreEqual(UniTaskStatus.Canceled, pending.Status);
+                    Assert.Catch<System.OperationCanceledException>(() => pending.GetAwaiter().GetResult());
+                }
+            }
+            finally
+            {
+                Time.timeScale = scale;
+                listener.Stop();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play()
         {
             if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT")))

@@ -42,6 +42,7 @@ flowchart LR
 
 ## 4. 网络与桥接编译防腐契约
 
+- **请求时限**。内置 UnityWebRequest 传输按单次尝试设置 timeout，并在 PlayerLoop 中按真实时间复核。部分小游戏桥会忽略原生超时。即使 timeScale 为 0，也会在到期后的首个运行帧拒绝迟到结果。客户端兜底返回状态 0、错误 transport_timeout，原生先失败时保留其错误。调用方取消仍抛 OperationCanceledException。挂起或同步阻塞期间无法执行检查。重试、退避、鉴权和业务请求分别计时。超时不能证明服务端未执行，非幂等操作应先按原订单或操作 ID 查证。隔离 PlayMode 的 Network_StalledLoopback 用无响应的回环服务检查超时和取消。
 - **网络层禁令**：统一使用 `HCGF.Network`（`UnityHttpService` 基于 `UnityWebRequest`），**严禁使用 `System.Net.Http.HttpClient`**（WebGL / 小游戏环境不可用）。Go BFF 的 `/v1/save` 同时提供 `POST` 别名兼容小游戏 HTTP 限制。
 - **条件编译桥接防腐**：`verify_all.sh` 使用 `Tools/DotNet/HCGF.BridgeCompileStubs/BridgeCompileStubs.cs` 对微信、抖音、YooAsset 三个 `#if HCGF_HAS_*` Bridge 程序集做离线 `-warnaserror` 编译检查，防止无真 SDK 环境下桥接代码腐烂。
 
