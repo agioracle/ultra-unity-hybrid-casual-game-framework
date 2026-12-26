@@ -1,6 +1,6 @@
 # 独立样本运行验收表
 
-[操作入口](#玩家可直接操作的入口) · [当前模块与提供者](#模块与提供者源码索引) · [历史平台记录](#模块与提供者历史记录) · [缺口](#框架能力缺口) · [渠道与真机复验](#渠道与真机复验)
+[源码能力追踪](#源码能力追踪) · [公开接口](SourceIndex.md) · [操作入口](#玩家可直接操作的入口) · [当前模块与提供者](#模块与提供者源码索引) · [历史平台记录](#模块与提供者历史记录) · [缺口](#框架能力缺口) · [渠道与真机复验](#渠道与真机复验)
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
@@ -1664,6 +1664,63 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | Bind、Run、BFF、返回 Merge | 调试服务关闭，校时锚点不变，棋盘不变 | [44 项样本测试](ValidationEvidence/051d90c4/PlayMode-cases.txt)和三阶段补发通过。停用分支断言 Debug off、时钟锚点 0、故障读取委托为空。此分支不计作联网校时成功 |
 
 该变体只在 Editor 运行。小游戏与正式渠道未验停用装配。
+
+## 源码能力追踪
+
+适用版本为 2e48612 / a2f66de6。[接口、派生类型和实现文件](SourceIndex.md)按源码反查，[注册项](#模块与提供者源码索引)按装配反查，[操作手册](README.md)按玩家路径反查。以下按机制分组。分组内只认已描述的断言，不把单条路径扩展成同组所有方法通过。可在证据中搜索列出的用例前缀。
+
+- E 指 [Editor 样本用例](ValidationEvidence/a2f66de6/PlayMode-cases.txt)，跨进程及服务端观测见 [Unity 日志](ValidationEvidence/a2f66de6/Editor-summary.txt)。W、T 指[本轮开发者工具](#a2f66de6-微信抖音与本地服务)，G 指本机 Go。N 指[离线用例](ValidationEvidence/a2f66de6/Offline-cases.txt)，只证明指定测试通过。开发登录、模拟支付和实验时钟不等于生产环境。
+- 运行期未列出的 E、W、T 均未在本轮对该项作断言。G 只适用于网络、服务端和远端数据交互，本地机制无服务调用。平台专属行只验对应宿主，原生平台须另构建。编辑器、CLI、构建门禁和服务端单测无小游戏内入口。旧记录用于复现，版本未对齐时不算本轮实测。
+
+### 启动、底层机制与可选实现
+
+| 能力与实现 | Samples 接入或缺口 | 正常、异常与恢复标准 | 本轮证据和限制 |
+| --- | --- | --- | --- |
+| [模块与提供者](SourceIndex.md#module)、生成清单、DI | [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) → Debug Lab | 查模块和启动阶段，在隔离副本停用 Debug，缺依赖时须阻断 | E ActiveModules、DebugLab 确认 13/0。N DeactivateModule、HCGF013。停用版见[历史](#停用调试模块的独立对照) |
+| [平台设置覆盖](../../Packages/com.hcgf.framework/Runtime/Settings/RuntimeSettingsRegistry.cs) | 组合根 RegisterBase 和开发广告设置。未见 RegisterOverride 操作入口 | 同一类型注册基础值、平台值与开发专用值，切换掩码验证优先级、具体范围与回退。空掩码应拒绝 | N RuntimeSettingsRegistry。未验 Profile 资产装配及平台实包覆盖 |
+| [分阶段启动](../../Packages/com.hcgf.framework/Runtime/Bootstrap/StagedBootPipeline.cs)、就绪状态 | [启动入口](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)、Debug Lab | 正常显示启动耗时。未授权不应启动三方 SDK。注入依赖环应拒绝并报告 | E DebugLab。N StagedBoot、CapabilityReadiness。无真实三方初始化证据 |
+| [会话、生命周期、事件](SourceIndex.md#lifecycle) | [Sessions](Assets/Game/Bootstrap/SessionLab.cs)、[Rail Yard](Assets/Game/Bootstrap/RailLab.cs) | Hold、Wait、切 B、完成旧回调，不能改 B。运输途中切号，旧订阅与排队任务应释放 | E SessionLab、RailYard。W 模拟 Home 恢复交互，首触失败。N MultiProviderFanout、ShutdownCoordinator，退出故障隔离仅离线 |
+| [定时器与状态机](Assets/Game/Bootstrap/BeaconSession.cs) | Live Ops → Beacon，连续点 0、1、2、3、7、11、15、14 | 暂停冻结，超时重开可胜，退出不得残留计时。回调中移除并新建定时器不得提前执行 | E Beacon。N TimerService。真机系统挂起未验 |
+| [可信时钟与调试命令](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab，Bind、Run、Swap、Run、Drop | 累计 6，释放后命令不可执行。BFF 校时不能改变独立实验时钟 | E DebugLab，E+G DebugLab_LocalGoTime。N TrustedClock、Debug_CommandRegistry。未验生产鉴权 |
+| [命令历史](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs) | Cargo → 5、Undo、Redo、Undo、0 | 还原移动，新分支使旧重做失效。事务取消须回滚 | 已展示。N Commands_Composite。当前无独立 Cargo 交互结果 |
+| [异步组合与队列](Assets/Game/Bootstrap/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | E Forge_Rollback。N Commands_LastStep、Commands_ThrowingGuard、Queue_BrokenObserver。观察器异常仅离线 |
+| [输入缓冲](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs) | 暂无样本直接调用 | 冷却中缓存输入，过期不执行，可用后只消费符合条件的命令，满队列检查淘汰 | N Commands_Composite 含缓冲，未逐项确认全部边界 |
+| [回退、确定性、饱和计数](SourceIndex.md#kernel) | [棋盘](Assets/Game/Core/OrbitMergeBoard.cs)、[关卡](Assets/Game/Core/PuzzleRounds.cs)、LimitedEvent | 合成后撤销，重复种子重开，活动计数接近上限不可翻负 | E StandaloneFlagshipScene 仅覆盖主流程，未单独验证每个纯核边界 |
+| [Utility AI](Assets/Game/Core/LineDuel.cs) | Line Duel。点 1、2、3，重复末格 | 玩家胜利只结算一次。另构造需防守的局面检查 AI，评分异常应允许重试 | E Duel 两项，W/T 终局和持久化通过。N GameplayKit_UtilityAI 检查异常重试与分配 |
+| [资源、场景和池](SourceIndex.md#asset) | [Trail](Assets/Game/Bootstrap/TrailStage.cs)、[标记池](Assets/Game/Bootstrap/TrailMarkers.cs)、Slide、Snake | 并发取同一预制体，取消一方，另一方可用。卸载再进，预热中释放后不得回填 | E Assets_Concurrent、Pool、Trail。N ObjectPool。IPoolable 自定义回调和真机压力未验 |
+| [YooAsset](Assets/Game/Optional/YooTrail/YooTrail.cs) | [可选装配](README.md#trail-离线实体包)与[本机服务](README.md#trail-本机下载与缓存) | 预载标签、暂停、恢复。使主备返回 503，再恢复服务，只补缺失包并重启复用 | 本轮默认未选。N YooAsset_InitProfileSelector。旧包见下方缺口，不代表本轮 CDN 实测 |
+| [存档、迁移、幂等](SourceIndex.md#save) | [Save Lab](Assets/Game/Bootstrap/SaveLab.cs) → Seed、Upgrade、+10、Reload、Damage、Retry，另走 Move A to B | 坏槽回退，写入不确定时只允许原事务重试，迁移不能覆盖已有目标 | E SaveLab 两项为实验存储，N Save_Indeterminate、Save_UnknownModuleKey。W/T 重编译保留三连棋，非容量耗尽测试 |
+| [配置与本地化](SourceIndex.md#config) | [Config Lab](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) → V1、BFF 503、Fetch 两次、Undo，主界面切语言 | 失败保留旧值，同版重放不挤掉回滚点。切语言后刷新文案 | E ConfigLab、E+G LocalGoBff_ConfigLab，N Config_AtomicLoad。未复测全部文案和跨表错误提示 |
+| [UI 与表现层](SourceIndex.md#ui) | [大厅](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs)、Popup Tour、Cancel UI | 缓存重开，取消异步打开后不得弹出旧窗口。调整安全区检查按钮可点 | E SamplesMenu、PopupProbe、PopupTour、Hud。N UI_Fullscreen。转场插件与物理返回键未逐一验证 |
+| [音频与触感](Assets/Game/Bootstrap/SoundBindings.cs) | Sound Lab 循环、静音、中断、释放，Line Duel 连击 | 中断配对，无重复播放。节流后仍可触发 | E 主流程和 Prism。T 三次振动回执。N Audio_DualFlag。未验证真机听感与振感 |
+| [运营模板](../../Tools/Templates/Features) | [Live Ops](Assets/Game/Bootstrap/LiveOpsBindings.cs) → Daily、Gift、Quest、Pass、VIP、Prize | 每日奖励不重领，未达标和无权益拒绝，活动从 Open 切 Grace 再 End，结算一次 | N StandaloneSample_TracksFeatureTemplates 只比对模板。W/T 仅本轮成长计数。五个领取路径未逐项复测 |
+
+### 商业、平台和服务
+
+| 能力与实现 | Samples 入口与复验步骤 | 关键判断与本轮证据 |
+| --- | --- | --- |
+| [授权、归因与追踪](SourceIndex.md#analytics) | [Events](Assets/Game/Bootstrap/EventLab.cs) → 拒绝、Queue、允许、断网、Flush、重载、撤权 | E EventLab 观察本地批次，N Analytics_Revocation、OperationTracer。应脱敏、重放不重复，撤权清队列。真实接收端与 SDK 受阻 |
+| [广告策略与报价](SourceIndex.md#monetization) | [Ad Lab](Assets/Game/Bootstrap/AdLab.cs) → 拒绝 Watch，授权后 Lost、Retry、Replay | E AdLab 模拟报价与横幅，N AdDispatch。撤权不得开始展示，重复回调只领一次。缺真实广告位 |
+| [机会编排](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | Summit → 选择补给后改选，余额不足时重试 | E Summit 验证互斥与预算，商店结算为模拟。未证明平台购买闭环 |
+| [双账本](Assets/Game/Bootstrap/VaultLab.cs) | Vault 双路径见文首，另试 Paid only 超余额、Gift 4 溢出、Key 重复和 Prune | E Vault，W/T 只验证扣回差异与剩余时间。N Regen_Clawback。真实付费余额必须经远端权威接口 |
+| [录制、侧边栏、登录与分享](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Record、Stop、Status、Discard、Sidebar，检查不支持时返回和退出清理 | E Device 为不支持路径。T 录制完成，侧边栏未确认。缺真实登录、分享与真机文件复验 |
+| [原生渠道](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) | Samples 未装配 Android/iOS 商店和平台委托。注入前查登录、分享、商品元数据、购买就绪状态，再接测试商店 | 无委托应返回 NotReady 或 NotInstalled。N Adapters_Native 只覆盖协议与能力。需原生构建、签名、授权账号、渠道 SDK 与回执验证 |
+| [HTTP 与会话](SourceIndex.md#network) | [本机 Go 联调](README.md#本机-go-联调)，检查 /healthz、/v1/time、/v1/auth/session 和 /v1/dev/meteor。切号再请求，禁用开发接口后重试 | E+G LocalGoBff_Session、ConfigLab，W+G 回环测试，T 域名受阻。N Network_SameOrigin、TestDevMeteorConfig。未单独验健康检查、生产身份和公网配置 |
+| [云存档](SourceIndex.md#cloudsave) | [Race](Assets/Game/Bootstrap/CloudRace.cs) 经 /v1/save 读写，旧版本提交后合并再读。Save Lab → Cloud Move 经 /v1/account/migrate-guest 重放 | E/W+G 冲突及隔离通过。N TestGuestMigration、TestCloudSaveCAS。当前未逐项复测迁移、PUT/POST 等价性和所有权威模式 |
+| [预下单与验单](Assets/Game/Bootstrap/OrderLab.cs) | Order Lab → Catalog、Bundle。GET /v1/monetization/catalog，/v1/iap 下 precreate、verify-receipt、webhook/push、orders/:orderId、refund。试错单回执、丢确认、退款重放 | E+G OrderLab 与隔离脚本确认推送和退款，N TestReceiptBound、TestRefund。未接商店签名、真实支付回调或预下单渠道 |
+| [履约与权益](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs) | Order Lab → Mixed、Resume Grant。核对 /v1/monetization/rewards/fulfill、/v1/wallet/:itemId、/v1/monetization/state 和 /v1/account/entitlements。远端确认后重启 | E+G GrantStart、Resume、Done 只发 1 次。N Mixed_RemoteRetry、TestMonetizationV2。两个权益别名未分别核验，真实订单来源受阻 |
+
+[Go 路由](../../Server/hcgf-bff/internal/httpapi/router.go)与[数据层](../../Server/hcgf-bff/internal/store)用相同基线构建。上述服务行列出复验路径，未逐请求捕获的接口不据此单独判为联调通过。
+
+### 开发工具
+
+| 源码与入口 | 在隔离副本操作与预期 | 证据边界 |
+| --- | --- | --- |
+| [Codegen](../../Tools/DotNet/HCGF.Codegen)、[门禁](../../Tools/DotNet/HCGF.BaselineGate) | verify_all.sh 重建分析器，注入循环依赖、跨层引用，预期诊断，恢复后重新编译 | N Codegen、BaselineGate。E 启动读生成注册表。其他 IDE 不适用 |
+| [CLI](../../Tools/DotNet/HCGF.Cli/Program.cs)、[ToolingCore](../../Packages/com.hcgf.framework/Tools/ToolingCore) | 对副本运行 scan、modules、config check、lock --verify、ownership、doctor、platform validate。篡改锁和配置应阻断，恢复后再验 | 本轮脚本验证 Samples 锁、归属、配置、Doctor、平台。N GenericModuleEngine、LockManifest、Platforms_FourProfiles。未逐个执行 CLI 子命令 |
+| [建项与升级](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding) | create-game、create-feature 后检查模板与归属。upgrade 制造冲突应停止，回滚后检查用户文件。平台同步不得覆盖受保护内容 | N Scaffolding、Upgrade_Shadow、Platforms_FourProfiles。未验用户工程原地升级 |
+| [Studio](../../Packages/com.hcgf.framework/Tools/Editor) | 在隔离工程打开建项和模块窗口，对照 CLI 计划。验证构建预处理拒绝 Release 模拟渠道，再用正式配置复验 | 共享逻辑测试不能证明窗口和原生后处理通过。需编辑器交互、签名与平台构建环境 |
+| [隔离脚本](../../Tools/Scripts)、[导出核验](../../Tools/Verification) | 跑 all，再按 README 导出两端，比较输入、依赖、Player 和工具副本。哈希不一致时停止验收 | 本轮三端已比对。W 曾加载旧缓存，完整重载后验证。仍须核对平台实际首包和真机资源 |
 
 ## 框架能力缺口
 
