@@ -196,8 +196,23 @@ func (s *SQLiteStore) IssueSession(scopeID string) (string, error) {
 	tok := "hcgf_" + randomHex(16)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`INSERT INTO sessions(token, scope_id, created_at_ms) VALUES (?, ?, ?)`, tok, scopeID, time.Now().UnixMilli())
+	tx, err := s.db.Begin()
 	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	now := time.Now().UnixMilli()
+	// Timed-out clients may never receive their token. Reclaim those rows even
+	// if they are never presented, with bounded work per successful issuance.
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE rowid IN (
+		SELECT rowid FROM sessions WHERE created_at_ms <= ? ORDER BY created_at_ms LIMIT 64
+	)`, now-SessionTTLMs); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(`INSERT INTO sessions(token, scope_id, created_at_ms) VALUES (?, ?, ?)`, tok, scopeID, now); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
 		return "", err
 	}
 	return tok, nil
@@ -212,7 +227,7 @@ func (s *SQLiteStore) ResolveSession(token string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	if time.Now().UnixMilli()-createdAt > SessionTTLMs {
+	if createdAt <= time.Now().UnixMilli()-SessionTTLMs {
 		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token = ?`, token)
 		return "", false
 	}

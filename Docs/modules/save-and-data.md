@@ -65,6 +65,7 @@ sequenceDiagram
 
 - **Go BFF 核心端点与客户端传输约定（见 `Server/hcgf-bff/api/openapi.yaml` 与 `HttpCloudSaveTransport.cs`）**：
   - `GET /healthz`、`POST /v1/auth/session`、`GET|PUT|POST /v1/save`、`GET /v1/wallet/{itemId}`、`POST /v1/account/migrate-guest`（严禁跨平台迁移，403）、`POST /v1/iap/{verify-receipt,precreate,webhook/push,refund}`、`GET /v1/iap/orders/{orderId}`。
+  - [SQLite 会话](../../Server/hcgf-bff/internal/store/sqlite_store.go) 从签发时起满 24 小时失效。每次成功签发在同一事务中回收最早的至多 64 条过期记录，包括因请求超时从未交付的会话。其他有效设备不受影响。未再次登录时没有后台清理，过期令牌仍会被拒绝。升级由 [0005](../../Server/hcgf-bff/migrations/0005_session_expiry.sql) 为创建时间增加索引。大库上线前须预留首次建索引的时间与磁盘空间。
   - [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) 在首次认证及 401 刷新时要求响应提供非空字符串 `token`，且字符串 `scopeId` 与请求按序数相等。身份映射改变时应先走显式切号流程。取消后迟到的认证响应不会填充缓存。自定义 BFF 和测试桩必须提供这两个字段。
   - [HttpCloudSaveTransport](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) 校验读取、409 冲突文档和成功回执中的作用域、桶、非负整数版本及字符串载荷。旧协议省略桶仅适用于 HotProgress。写入成功必须回显同一载荷，版本为期望值加一。回执校验失败时远端可能已提交，应重新读取并比对，禁止直接覆盖。此处不校验业务快照内容。
   - Go 的 PUT 与 POST /v1/save 共用写入约束。显式提供非负整数 `expectedVersion` 和字符串 `payloadBase64`。缺失、null 或负版本返回 400，不推进版本。首次写入显式传 0，空字符串仍可写入。省略零值的序列化器需调整。客户端遇到 400 先修正请求，只有 409 才按远端版本处理冲突。旧版误写的空档仍需从有效副本恢复。
