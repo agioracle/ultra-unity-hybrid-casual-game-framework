@@ -67,6 +67,7 @@ sequenceDiagram
   - `GET /healthz`、`POST /v1/auth/session`、`GET|PUT|POST /v1/save`、`GET /v1/wallet/{itemId}`、`POST /v1/account/migrate-guest`（严禁跨平台迁移，403）、`POST /v1/iap/{verify-receipt,precreate,webhook/push,refund}`、`GET /v1/iap/orders/{orderId}`。
   - [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) 在首次认证及 401 刷新时要求响应提供非空字符串 `token`，且字符串 `scopeId` 与请求按序数相等。身份映射改变时应先走显式切号流程。取消后迟到的认证响应不会填充缓存。自定义 BFF 和测试桩必须提供这两个字段。
   - [HttpCloudSaveTransport](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) 校验读取、409 冲突文档和成功回执中的作用域、桶、非负整数版本及字符串载荷。旧协议省略桶仅适用于 HotProgress。写入成功必须回显同一载荷，版本为期望值加一。回执校验失败时远端可能已提交，应重新读取并比对，禁止直接覆盖。此处不校验业务快照内容。
+  - Go 的 PUT 与 POST /v1/save 共用写入约束。显式提供非负整数 `expectedVersion` 和字符串 `payloadBase64`。缺失、null 或负版本返回 400，不推进版本。首次写入显式传 0，空字符串仍可写入。省略零值的序列化器需调整。客户端遇到 400 先修正请求，只有 409 才按远端版本处理冲突。旧版误写的空档仍需从有效副本恢复。
   - Go 的 `Repository.GetSave` 和 `GetSaveBucket` 返回记录、是否存在、错误三个值。自定义仓库需同步调整。仅缺记录返回版本 0，数据库读取失败返回 HTTP 503，禁止按新玩家处理。空桶写入冲突的 remote 仍携带账号和桶。
   - `HttpCloudSaveTransport` 拉取非 `HotProgress` 桶使用 `GET /v1/save?bucket=<Bucket>`，写入统一走 `POST /v1/save`（兼容小游戏 HTTP 限制，请求体含 `bucket`/`expectedVersion`/`payloadBase64`，`ModeD` 附加请求头 `X-Server-Authority-Token`）。UnityHttpService 与 Authorization 同样限制该请求头的目标来源。游客迁移时同步携带 `fromGuestToken`。
 

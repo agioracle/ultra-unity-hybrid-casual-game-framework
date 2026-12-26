@@ -799,8 +799,10 @@ components:
         expectedVersion:
           type: integer
           format: int64
+          minimum: 0
         payloadBase64:
           type: string
+          description: Required even for an explicitly empty payload. Omitted or null fields return HTTP 400.
 
     RewardGrant:
       type: object

@@ -181,14 +181,20 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20) // 2 MB cap
 		var req struct {
-			Bucket          string `json:"bucket"`
-			ExpectedVersion int64  `json:"expectedVersion"`
-			PayloadBase64   string `json:"payloadBase64"`
+			Bucket          string  `json:"bucket"`
+			ExpectedVersion *int64  `json:"expectedVersion"`
+			PayloadBase64   *string `json:"payloadBase64"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_json"})
 			return
 		}
+		// Omitted or null fields must not turn into a first write or a blank overwrite.
+		if req.ExpectedVersion == nil || *req.ExpectedVersion < 0 || req.PayloadBase64 == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_save_request"})
+			return
+		}
+		version, payload := *req.ExpectedVersion, *req.PayloadBase64
 		bucket := saveBucket(c, req.Bucket)
 		if strings.EqualFold(bucket, "CommercialLedger") {
 			c.JSON(http.StatusForbidden, gin.H{"error": "commercial_ledger_server_authoritative"})
@@ -197,12 +203,12 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		proofs := c.Request.Header.Values("X-Server-Authority-Token")
 		if verify := cfg.SaveAuthorityVerifier; verify != nil || len(proofs) != 0 {
 			if verify == nil || len(proofs) != 1 || strings.TrimSpace(proofs[0]) == "" ||
-				verify(scope, bucket, req.ExpectedVersion, req.PayloadBase64, proofs[0]) != nil {
+				verify(scope, bucket, version, payload, proofs[0]) != nil {
 				c.JSON(http.StatusForbidden, gin.H{"error": "save_authority_required"})
 				return
 			}
 		}
-		rec, err := st.PutSaveBucketCAS(scope, bucket, req.ExpectedVersion, req.PayloadBase64)
+		rec, err := st.PutSaveBucketCAS(scope, bucket, version, payload)
 		if errors.Is(err, store.ErrVersionConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": "version_conflict", "remote": rec})
 			return

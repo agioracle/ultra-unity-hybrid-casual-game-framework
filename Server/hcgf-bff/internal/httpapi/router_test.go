@@ -1120,3 +1120,35 @@ func TestPrecreateReservationRestart(t *testing.T) {
 		t.Fatalf("settled: %+v %v", settled, err)
 	}
 }
+
+func TestSaveRequiredFieldsPreserveLastGoodVersion(t *testing.T) {
+	for _, method := range []string{"PUT", "POST"} {
+		t.Run(method, func(t *testing.T) {
+			st := store.NewMemoryStore()
+			defer st.Close()
+			r := NewRouter(st, "")
+			tok := issueToken(t, r, "com.studio.ultra|app|cas")
+			write := func(body map[string]any, want int) {
+				t.Helper()
+				res := doJSON(t, r, method, "/v1/save", tok, body)
+				if res.Code != want {
+					t.Errorf("body %v: want %d, got %d %s", body, want, res.Code, res.Body.String())
+				}
+			}
+			write(map[string]any{"expectedVersion": 0, "payloadBase64": "AQID"}, 200)
+			write(map[string]any{"expectedVersion": 1}, 400)
+			write(map[string]any{"expectedVersion": 1, "payloadBase64": nil}, 400)
+			write(map[string]any{"expectedVersion": -1, "payloadBase64": "BAUG"}, 400)
+			write(map[string]any{"bucket": "ColdArchive", "payloadBase64": "BAUG"}, 400)
+			write(map[string]any{"bucket": "ColdArchive", "expectedVersion": nil, "payloadBase64": "BAUG"}, 400)
+			res := doJSON(t, r, "GET", "/v1/save", tok, nil)
+			var doc store.CloudSaveRecord
+			if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &doc) != nil || doc.Version != 1 || doc.PayloadBase64 != "AQID" {
+				t.Errorf("last good save lost: %s", res.Body.String())
+			}
+			// Empty content and version zero are valid only when explicitly provided.
+			write(map[string]any{"bucket": "ColdArchive", "expectedVersion": 0, "payloadBase64": ""}, 200)
+			write(map[string]any{"expectedVersion": 1, "payloadBase64": "BAUG"}, 200)
+		})
+	}
+}
