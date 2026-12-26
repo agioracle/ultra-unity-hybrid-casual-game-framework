@@ -1,0 +1,38 @@
+--- first-timeout ---
+sessions
+0
+--- interrupted ---
+sessions
+2
+source|operations|owners
+rewarded_ad:bonus|1|1
+item_id|balance|wallets
+vip_gems|7|1
+--- offline ---
+sessions
+2
+source|operations|owners
+rewarded_ad:bonus|1|1
+item_id|balance|wallets
+vip_gems|7|1
+--- replayed ---
+sessions
+2
+source|operations|owners
+rewarded_ad:bonus|1|1
+item_id|balance|wallets
+vip_gems|7|1
+--- second-account ---
+sessions
+3
+source|operations|owners
+rewarded_ad:bonus|2|2
+item_id|balance|wallets
+vip_gems|7|2
+--- final ---
+sessions
+3
+source|operations|owners
+rewarded_ad:bonus|2|2
+item_id|balance|wallets
+vip_gems|7|2

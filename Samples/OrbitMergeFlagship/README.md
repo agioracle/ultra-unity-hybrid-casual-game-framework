@@ -609,6 +609,8 @@ Sync Refunds 使用成交订单的 localPaid 明细。整份礼包用同一订�
 
 Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 Go 确认后、本地 HotProgress 提交前主动抛出实验异常，验证本地回滚。Reload 只重读内存桶。后续点击使用同一操作号和同一份奖励重试。退出页面或 Reset 会更换实验账户，不能用来模拟进程重启。开发 BFF 允许无平台证明的请求，生产环境必须配置服务端验奖，禁止将客户端传入的数量当作可信凭据。
 
+复验 [Mixed 停服补发](Validation.md#基线-809a35a5) 时，在 Interrupted Remote 7 Stars 0 停止本地 Go，点 Reload 和 Mixed。网络失败应保留待恢复状态。保持账户和数据库不变，重启 Go 后再点 Mixed 两次，均应显示 Applied Remote 7 Stars 4。最后用 Reset 换实验账户，核对两个账户各自只有一笔奖励。
+
 #### 原生商店确认实验
 
 在独立的干净副本根目录运行下列命令。可选的[接入补丁](NativeReceiptLab.patch)只修改 Game.Bootstrap 的引用与 CreateOrderRun，不改变默认小游戏装配。需要从编译开始观察时，在第二步之后打开 Samples 工程，按上节配置本机 BFF 并进入 Order Lab。
