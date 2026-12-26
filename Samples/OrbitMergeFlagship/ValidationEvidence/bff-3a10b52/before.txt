@@ -1,0 +1,4 @@
+router_test.go:1139: body map[expectedVersion:1]: want 400, got 200 {"scopeId":"com.studio.ultra|app|cas","bucket":"HotProgress","version":2,"payloadBase64":"","updatedAtMs":1798292557452}
+router_test.go:1142: body map[bucket:ColdArchive payloadBase64:BAUG]: want 400, got 200 {"scopeId":"com.studio.ultra|app|cas","bucket":"ColdArchive","version":1,"payloadBase64":"BAUG","updatedAtMs":1798292557454}
+router_test.go:1139: body map[expectedVersion:1]: want 400, got 200 {"scopeId":"com.studio.ultra|app|cas","bucket":"HotProgress","version":2,"payloadBase64":"","updatedAtMs":1798292557479}
+router_test.go:1142: body map[bucket:ColdArchive payloadBase64:BAUG]: want 400, got 200 {"scopeId":"com.studio.ultra|app|cas","bucket":"ColdArchive","version":1,"payloadBase64":"BAUG","updatedAtMs":1798292557481}
