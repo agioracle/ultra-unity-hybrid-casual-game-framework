@@ -1,0 +1,38 @@
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 30 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 60 passed, 0 failed.
+  [PASS] DouyinSidebar_LatestShowOnly
+  [PASS] Recorder_SessionCallbacks
+  [PASS] Recorder_DuplicateStartAndMissingBridge
+  [PASS] Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 19 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+  [PASS] MiniGameSelection_SwitchesIsolatedBridge
+HCGF Ultra ToolingCore Verification: 11 passed, 0 failed.
+=== HCGF Ultra Zero-Waiver Baseline & Anti-Drift Gate ===
+HCGF Ultra Baseline & Anti-Drift Gate: PASSED (0 violations, 0 waivers).
+--- PASS: TestBffTLS (0.03s)
+--- PASS: TestTrailFallback (0.00s)
+--- PASS: TestSaveAuthorityUnconfigured (0.03s)
+--- PASS: TestSaveAuthorityBoundWrite (0.02s)
+--- PASS: TestCloudSaveCAS_And_409Conflict (0.02s)
+--- PASS: TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected (0.03s)
+--- PASS: TestGuestMigrationDuringVerificationPreventsLateWrites (0.06s)
+--- PASS: TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush (0.03s)
+--- PASS: TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat (0.03s)
+--- PASS: TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation (0.03s)
+--- PASS: TestSQLitePersistenceAcrossRestart (0.03s)
+--- PASS: TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachine_And_MigrationGuards (0.06s)
+--- PASS: TestMonetizationV2_Catalog_MultiGrant_SkuGuard_PrecreateIdempotency_RevocationSync_And_AuthoritativeRewards (0.04s)
+--- PASS: TestReceiptBoundToFirstClientOrder (0.03s)
+--- PASS: TestDevMeteorConfig (0.02s)
+--- PASS: TestRefundIdentityAndRepurchase (0.03s)
+--- PASS: TestRefundUsesOriginalPaidLocalItems (0.02s)
+--- PASS: TestWalletOverflowRollsBackWholeRewardAndMigration (0.03s)
+--- PASS: TestEmptyBucketConflictIncludesOwner (0.02s)
+--- PASS: TestStorageErrorsNeverReportEmptyWalletOrState (0.13s)
+--- PASS: TestPrecreateReservation (0.04s)
+--- PASS: TestPrecreateReservationRestart (0.03s)
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
