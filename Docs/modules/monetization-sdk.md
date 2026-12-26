@@ -87,6 +87,7 @@ sequenceDiagram
 
 - **活代码调用样板**：见 `Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`（`GrantPrivacyConsent`、`WatchRewardedDoubleCoinsAsync`、`TryInterstitialAsync`、`BuyNoAdsPackAsync`）与 `OrbitMergeLifetimeScope.cs`（`IAdContextProvider` + `IProductCatalogSource` 注册）。
 - **隐私门控（Fail-Closed）**：`ConsentPrefsModel`（`SaveBucket.Prefs`，Key `hcgf.privacy.consent`）默认 `ConsentState.Unknown`；仅当 `GrantedPersonalized` 或 `GrantedNonPersonalized` 时 `AllowsThirdPartySdks == true`。
+- **异步授权**。在游戏主线程调用 `EnsureConsentAsync(ct)`，将窗口生命周期令牌传入，提示桥应回到主线程。取消后即使桥返回允许，也会抛出 `OperationCanceledException`，且不保存。等待期间若调用过 `ApplyDecision`（包括显式重置为 Unknown），旧答复作废，返回当前决定。未提供桥且状态为 Unknown 时，门控保持关闭。独立样本采用[显式选择弹窗](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)，返回键不写入授权。
 - **展示时复查**：激励广告和插屏通过常规策略检查后，`AdPresentationCoordinator` 在中断音频前和调用渠道前都检查授权。同步监听器撤回授权时，恢复音频并返回 `ConsentRequired`，不调用展示接口。中断音频时切号则不展示，恢复音频时切号则拦截旧结果。两种切号都返回 `PendingRecovery(OwnerChanged)`，不向新玩家写入旧奖励或展示频次。业务仍通过 `IAdService` 走完整策略。
 - **默认 12 条插屏决策规则（按 `Order` 固定顺序输出 `AdDecisionTrace`）**：
   10 `EmergencySwitch(kill_ads)` → 20 `NetworkOnline` → 30 `PrivacyConsent` → 40 `NoAdsEntitlement` → 50 `TutorialCompleted` → 60 `MinLevel` → 70 `Reentrancy` → 80 `Cooldown` → 90 `PostRewardedCooldown` → 100 `SessionCap` → 110 `DailyCap` → 120 `ProviderReadiness`。

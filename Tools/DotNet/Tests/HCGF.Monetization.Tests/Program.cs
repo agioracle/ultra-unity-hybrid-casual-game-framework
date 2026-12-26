@@ -116,6 +116,8 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Bff_CancelledLoginCannotSeedCache), Bff_CancelledLoginCannotSeedCache);
             Run(nameof(Bff_RefreshRejectsForeignOwner), Bff_RefreshRejectsForeignOwner);
             Run(nameof(Bff_ParallelSessionMisses_ShareOneReservationPerScope), Bff_ParallelSessionMisses_ShareOneReservationPerScope);
+            Run(nameof(Privacy_LatePromptCannotOverrideDecision), Privacy_LatePromptCannotOverrideDecision);
+            Run(nameof(Privacy_CancelledPromptCannotGrant), Privacy_CancelledPromptCannotGrant);
             Run(nameof(Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush), Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush);
             Run(nameof(BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape), BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape);
             Run(nameof(PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency), PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency);
@@ -1584,6 +1586,49 @@ namespace HCGF.Monetization.Tests
             transport.ConfirmOrder(pre.Value);
             var pollPaid = iapGateway.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
             Assert(pollPaid.Succeeded && !pollPaid.Value.IsPendingServerPush && pollPaid.Value.Rewards.Items[0].Amount == 500, "Expected PAID 500 gems after push");
+        }
+
+        private static void Privacy_LatePromptCannotOverrideDecision()
+        {
+            var reply = new UniTaskCompletionSource<ConsentState>();
+            var consent = new LocalConsentService(new ConsentPrefsModel(), promptBridge: _ => reply.Task);
+            int changes = 0;
+            consent.ConsentChanged += () => changes++;
+            var pending = consent.EnsureConsentAsync();
+            consent.ApplyDecision(ConsentState.Denied);
+            reply.TrySetResult(ConsentState.GrantedPersonalized);
+            Assert(pending.GetAwaiter().GetResult() == ConsentState.Denied && !consent.AllowsThirdPartySdks && changes == 1,
+                "A late prompt reopened the SDK gate after an explicit denial");
+
+            var next = new UniTaskCompletionSource<ConsentState>();
+            var reset = new LocalConsentService(new ConsentPrefsModel(), promptBridge: _ => next.Task);
+            var stale = reset.EnsureConsentAsync();
+            reset.ApplyDecision(ConsentState.Unknown);
+            next.TrySetResult(ConsentState.GrantedNonPersonalized);
+            Assert(stale.GetAwaiter().GetResult() == ConsentState.Unknown && !reset.AllowsThirdPartySdks,
+                "Resetting consent must invalidate any previously displayed prompt");
+
+        }
+
+        private static void Privacy_CancelledPromptCannotGrant()
+        {
+            var reply = new UniTaskCompletionSource<ConsentState>();
+            int prompts = 0;
+            var consent = new LocalConsentService(new ConsentPrefsModel(), promptBridge: _ => { prompts++; return reply.Task; });
+            using var source = new CancellationTokenSource();
+            var pending = consent.EnsureConsentAsync(source.Token);
+            source.Cancel();
+            reply.TrySetResult(ConsentState.GrantedNonPersonalized);
+            bool canceled = false;
+            try { pending.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { canceled = true; }
+            Assert(canceled && consent.CurrentState == ConsentState.Unknown && !consent.AllowsThirdPartySdks,
+                "An uncooperative bridge granted consent after cancellation");
+            try { consent.EnsureConsentAsync(source.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { }
+            Assert(prompts == 1, "An already canceled call opened a prompt");
+            Assert(consent.EnsureConsentAsync().GetAwaiter().GetResult() == ConsentState.GrantedNonPersonalized &&
+                consent.AllowsThirdPartySdks && prompts == 2, "Fresh prompt was blocked after cancellation");
         }
 
         private static void Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush()

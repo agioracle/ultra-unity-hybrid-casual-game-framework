@@ -55,6 +55,9 @@ namespace HCGF.Runtime.Privacy
         private readonly ISaveService _save;
         private readonly Func<CancellationToken, UniTask<ConsentState>> _promptBridge;
 
+        // A decision (including resetting Unknown to Unknown) supersedes outstanding prompts.
+        private int _decisionVersion;
+
         public event Action ConsentChanged;
 
         public ConsentState CurrentState => _model.State;
@@ -75,6 +78,7 @@ namespace HCGF.Runtime.Privacy
 
         public void ApplyDecision(ConsentState state)
         {
+            unchecked { _decisionVersion++; }
             var before = CurrentState;
             if (_save != null && _save.IsLoaded)
             {
@@ -92,13 +96,16 @@ namespace HCGF.Runtime.Privacy
 
         public async UniTask<ConsentState> EnsureConsentAsync(CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             if (CurrentState != ConsentState.Unknown)
                 return CurrentState;
             if (_promptBridge == null)
                 return ConsentState.Unknown;
 
+            var version = _decisionVersion;
             var chosen = await _promptBridge(ct);
-            if (chosen != ConsentState.Unknown)
+            ct.ThrowIfCancellationRequested();
+            if (version == _decisionVersion && CurrentState == ConsentState.Unknown && chosen != ConsentState.Unknown)
                 ApplyDecision(chosen);
             return CurrentState;
         }

@@ -12,6 +12,7 @@ using HCGF.Network;
 using HCGF.Online.Bff;
 using HCGF.Online.CloudSave;
 using HCGF.Runtime.Save;
+using HCGF.Runtime.Privacy;
 using VContainer.Unity;
 using Game.Bootstrap;
 using Game.Features.OrbitMerge;
@@ -2424,6 +2425,38 @@ namespace Game.Tests.PlayMode
                 bytes[offset] ^= 127;
                 Assert.IsFalse(OrbitBoardCheckpoint.TryRead(System.Convert.ToBase64String(bytes), out _));
             }
+        }
+
+        [UnityTest]
+        public IEnumerator Privacy_LateNativeReply_CannotOverrideDenialOrCancellation()
+        {
+            var response = new UniTaskCompletionSource<ConsentState>();
+            var consent = new LocalConsentService(new ConsentPrefsModel(), promptBridge: _ => response.Task);
+            var pending = consent.EnsureConsentAsync();
+            yield return null;
+            consent.ApplyDecision(ConsentState.Denied);
+            response.TrySetResult(ConsentState.GrantedPersonalized);
+            yield return null;
+            Assert.AreEqual(ConsentState.Denied, pending.GetAwaiter().GetResult());
+            Assert.IsFalse(consent.AllowsThirdPartySdks);
+
+            consent.ApplyDecision(ConsentState.Unknown);
+            response = new UniTaskCompletionSource<ConsentState>();
+            using var window = new System.Threading.CancellationTokenSource();
+            var canceled = consent.EnsureConsentAsync(window.Token);
+            window.Cancel();
+            response.TrySetResult(ConsentState.GrantedNonPersonalized);
+            yield return null;
+            Assert.Catch<System.OperationCanceledException>(() => canceled.GetAwaiter().GetResult());
+            Assert.AreEqual(ConsentState.Unknown, consent.CurrentState);
+            Assert.IsFalse(consent.AllowsThirdPartySdks);
+
+            response = new UniTaskCompletionSource<ConsentState>();
+            var retry = consent.EnsureConsentAsync();
+            response.TrySetResult(ConsentState.GrantedNonPersonalized);
+            yield return null;
+            Assert.AreEqual(ConsentState.GrantedNonPersonalized, retry.GetAwaiter().GetResult());
+            Assert.IsTrue(consent.AllowsThirdPartySdks);
         }
 
         [UnityTest]
