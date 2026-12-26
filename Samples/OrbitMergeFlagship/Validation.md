@@ -33,6 +33,19 @@
 
 [Editor 结果](ValidationEvidence/86a55d41/Editor-summary.txt)主工程 12+2、[独立样本 47 项](ValidationEvidence/86a55d41/PlayMode-cases.txt)、三次独立进程恢复通过。[离线门禁](ValidationEvidence/86a55d41/Gates-summary.txt) 210 项 .NET 和 20 项 Go 通过。
 
+### 双端授权弹窗
+
+同一 86a55d41 输入，分别在开发者工具运行开发包，已核对测试 AppID。广告和统计为样本模拟。重新加载后等 Platform ready，再点 Privacy，重复点击原位置应保持弹窗，Decline 后点 Watch Rewarded Ad 应拒绝且不得到账。再从 Privacy 选 Allow，应显示 Non-Personalized 和 Consent True。点 Withdraw Consent 后应立即变为 False。
+
+| 环境及导出证据 | 首次点击 | 遮罩、拒绝、允许、撤回实测 |
+| --- | --- | --- |
+| [W 65 个文件](ValidationEvidence/86a55d41/WeChat-runtime.json)，Stable 2.01.2510280，iPhone 12/13 Pro 75%，[下载数据 8002500 字节](ValidationEvidence/86a55d41/WeChat-summary.txt) | **失败**。冷启动点窗口 (111,549) 无反应。Home 返回后中心仍未打开，改用校准位置 (100,611) 打开 | 重复点 (100,611) 仍显示两项选择。Decline 后 consent_required，金币 1255 不变。明确允许才变 True，撤回后 False。只确认校准后的流程 |
+| [T 12 个文件](ValidationEvidence/86a55d41/Douyin-runtime.json)，基础库 4.27.0.1，iPhone 15 Pro 67%，[导出摘要](ValidationEvidence/86a55d41/Douyin-summary.txt) | Compile 加载 d7f7bcc2700958c5 数据包，首次点 (138,577) 打开，未切后台 | 重复点原位未授权。Decline 后 consent_required，金币 805 不变。Allow 后 True，撤回后 False。域名校验开启 |
+
+[微信清单](ValidationEvidence/86a55d41/WeChat.json)与[抖音清单](ValidationEvidence/86a55d41/Douyin.json)记录分包。两次导出均有 websockify 端口 54998 占用，未验证调试连接。微信启动控制台有一条错误未归因。以上不涵盖真实 SDK、真机、平台网络或发布包体。
+
+核对导出日志、物理路径、Unity 锁、进程和打开文件后，只移除本次 orbit-wechat.GJFtI0Pr 与 orbit-douyin.XtP85gOa 隔离工程的样本 Library。磁盘可用 10.26 → 15.10 GiB，净增 4.84 GiB。保留导出包、工具项目与日志，清理前后两端运行文件校验一致。
+
 ## 基线 c7fd8ed4
 
 2026-12-26。交易与存档修复 `8e4342a`。[共同输入](ValidationEvidence/c7fd8ed4/Editor-inputs.json) · [迁移规则](../../Docs/modules/save-and-data.md#游客迁移的顺序与恢复) · [交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复) · [Go 契约](../../Server/hcgf-bff/api/openapi.yaml)
