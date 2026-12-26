@@ -45,6 +45,19 @@
 
 清理前确认本次隔离工程退出、无锁、路径与打开文件。仅删除 T、W 的 Library 构建缓存及冻结副本主工程、样本、可选变体的 PackageCache。卷可用 KiB 分别从 5,106,972 到 7,709,652、5,007,396 到 7,195,460、7,202,920 到 7,221,960。三次窗口净增合计约 4.59 GiB，最后约 6.89 GiB 可用。卷同时有其他写入，未按目录大小推算。保留导出、开发者工具工程、日志、源码和失败复现。
 
+### Forge 逐招回滚
+
+按[连招回滚与重试](README.md#连招回滚与重试)复验。W 和 T 沿用 6d64a876，操作后重跑 orbit-runtime.cjs，两份报告均与归档逐字节一致。E 的增量仅更改 PlayMode 测试及重建分析器，未更改玩家运行代码。战斗为本地逻辑，G 不适用。
+
+| 复验 | W 和 T 现场观察 |
+| --- | --- |
+| Samples → Arcade → Forge Duel。能量不足分别发生在首招、第二招、末招 | 三次均显示 Low energy 和 Turn undone，计划顺序保留，Boss 18、You 8、Energy 1、Block 0、Hit 4。第二招失败前可见 Block 5，结算后归零 |
+| Back → Shield → Fight → Stop，再点 Fight | 取消时计划 Charge、Fire、Shield 保留。重放后 Boss 8、You 8、Energy 0、Block 0、Hit 7，槽位清空。只核对了一次停止，未精确定位停止帧 |
+| 第二回合 Cut、Shield、Shield 失败，Clear 后 Charge、Charge、Fire | 回退到第二回合的 8、8、0 与 Hit 7，未重置关卡。重试击败首领 |
+| 从 Live Ops 再开一局，按两回合通关顺序获胜，连点两次 Fight，返回 Live Ops | W 任务 83 → 84、经验 5000 → 5050、活动 100 → 101，金币 1735。T 任务 81 → 82、经验 4250 → 4300、活动 85 → 86，金币 1285。各只结算一次 |
+
+E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1984)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见[结果和变更输入](ValidationEvidence/163af9a9/Forge.txt)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
+
 ### 历史证据复用
 
 对比 [a2966ca3 输入](ValidationEvidence/a2966ca3/Editor-inputs.json) 与 [7f0c7b45](ValidationEvidence/7f0c7b45/Editor-inputs.json) 有 5 个变动，涉及抖音桥、Device、HUD、测试及分析器。故采用本次回流、录制、降级和首触结果。对比 [7c62098f](ValidationEvidence/7c62098f/Editor-inputs.json) 有 11 个变动，还包括组合根、网络、云档和 Go 路由等。Cargo 核心与命令历史未变，可参考双端玩法结果，界面和网络不外推。[fd11fbb1](ValidationEvidence/fd11fbb1/Editor-inputs.json) 相差 40 项，YooAsset 仅保留专项记录。
@@ -2155,7 +2168,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | Live Ops → Save Lab → Rail Yard | Core/RailYard.cs、Bootstrap/RailLab.cs | 四轨移箱，按 ABCD、ACBDABCD 分别通关并清空任务 | 见 Rail Yard 回归 |
 | Live Ops → Save Lab → Sessions | Bootstrap/SessionLab.cs、Runtime/Lifecycle/PlayerSessionService.cs | Hold → Wait → B → Finish → Deliver 两次均拒绝，Check 检查 Watch 后取消的作用域 | 见 Sessions 回归 |
 | Live Ops → Save Lab | Bootstrap/SaveLab.cs、Bootstrap/OrbitMergeLifetimeScope.cs | Seed、Upgrade、+10、Reload、Damage 应从 20 回到 10，Stars 1 | E/W/T 见 Save Lab 回归 |
-| Live Ops → Forge Duel | Core/ForgeRound.cs、Bootstrap/ForgeTurn.cs | Charge、Fire、Fire 撤销，改为 Shield 后重试。按 README 挑战三关 | E/W/T，见 Forge Duel 回归 |
+| Live Ops → Forge Duel | Core/ForgeRound.cs、Bootstrap/ForgeTurn.cs | Charge、Fire、Fire 撤销，改为 Shield 后重试。按 README 挑战三关 | [E/W/T 本轮回滚](#forge-逐招回滚)与[历史三关](#forge-duel-三步连招) |
 | Live Ops → Beacon | Core/BeaconRound.cs、Bootstrap/BeaconSession.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 0、1、2、3、7、11、15、14 命中获胜，暂停禁用棋盘，三次超时或误点失败 | E/W/T，见 Beacon 回归 |
 | Live Ops → Snake | Core/PuzzleRounds.cs 的 SnakeRound、Bootstrap/OrbitMergeLifetimeScope.cs 的 SnakeBody | 2、1 撞身，New Round 显示 Reused 2。2、3 后点 4 不跨行，再点 7、6、5、9、8、12、13、14。预期 Fruit 5/5、Length 7、Reused 7，完成后停止移动 | E/W/T 撞身后显示 Collision，重开复用 2 节，通关显示 Feast complete!。W/T 实测 5/5、长度 7、复用 7 |
 | Live Ops 入场与玩法 | Bootstrap/LiveOpsBindings.cs、Features/OrbitMerge/LiveOpsPanel.cs、OrbitMergeUseCase.PlayCell | 选 Live Ops 看进度，通关后返回看 Quest、XP 和 Event。+Run 模拟一次进度 | E/W/T。两端均实玩 Lights Out，按 0、10 通关。W 另用一次 +Run，T 另用两次（其中一次 Early） |
@@ -2208,7 +2221,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [定时器与状态机](Assets/Game/Bootstrap/BeaconSession.cs) | Live Ops → Beacon，连续点 0、1、2、3、7、11、15、14 | 暂停冻结，超时重开可胜，退出不得残留计时。回调中移除并新建定时器不得提前执行 | E Beacon。N TimerService。真机系统挂起未验 |
 | [可信时钟与调试命令](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab，Bind、Run、Swap、Run、Drop | 累计 6，释放后命令不可执行。BFF 校时不能改变独立实验时钟 | E DebugLab，E+G DebugLab_LocalGoTime。N TrustedClock、Debug_CommandRegistry。未验生产鉴权 |
 | [命令历史](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs) | Cargo → 5、Undo、Redo、Undo、0 | 还原移动，新分支使旧重做失效。事务取消须回滚 | [a2966ca3 E 旗舰用例](ValidationEvidence/a2966ca3/PlayMode-cases.txt) 断言越行无效、改走后 Redo no、重复交付不增进度、两关 Delivered。[W/T 同一玩法基线两关](#微信重载与三端玩法对照)，[W/T 7c62098f](#基线-7c62098f) 首关两步交付，改走后旧分支失效。N Commands_Composite |
-| [异步组合与队列](Assets/Game/Bootstrap/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | E Forge_Rollback。N Commands_LastStep、Commands_ThrowingGuard。Queue_BrokenObserver 仅覆盖 SerialAsyncQueue，CommandQueue 故障另见 [7c62098f](#命令结果与恢复) |
+| [异步组合与队列](Assets/Game/Bootstrap/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | [E/W/T 逐招回滚与重试](#forge-逐招回滚)。N Commands_LastStep、Commands_ThrowingGuard。Queue_BrokenObserver 仅覆盖 SerialAsyncQueue，CommandQueue 故障另见 [7c62098f](#命令结果与恢复) |
 | [命令结果与监听器](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs) | 正常入口为 Forge Duel、Cargo、Debug Lab → Buffer。异常注入见 [Commands_FailingListenersCannotChangeOutcome](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首个监听器抛错，次个仍收到实际结果。失败命令原异常不变，续跑仅执行剩余命令。历史可撤销和重做，过期通知中退订后不再收到执行通知 | 7c62098f 离线回归。E/W/T 玩家入口未注入监听器故障，无 Go 依赖 |
 | [输入缓冲](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs) | [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Buffer 三次 | 满队列 A/B，短期 B 到期，加入 C 仍应执行 A。C 到期后只执行 D，待处理数依次 2、1、0。换 Profile 或 Reset 清空 | E DebugLab，N Commands_MixedExpiry 修复前错误淘汰 A，修复后通过。使用可控时钟 |
 | [回退、确定性、饱和计数](SourceIndex.md#kernel) | [棋盘](Assets/Game/Core/OrbitMergeBoard.cs)、[关卡](Assets/Game/Core/PuzzleRounds.cs)、LimitedEvent | 合成后撤销，重复种子重开，活动计数接近上限不可翻负 | E StandaloneFlagshipScene 仅覆盖主流程，未单独验证每个纯核边界 |
@@ -2258,7 +2271,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [IModuleInstallContext](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L88)、[IHcgfModuleInstaller](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L95)、[IHcgfProviderInstaller](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L100)、[IHcgfAssemblyManifest](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L109) | Debug Lab → Modules，核对生成清单与启动服务。隔离副本停用被依赖模块，重新生成时应报告 HCGF006 | E ActiveModules 及 N StageAB、DeactivateModule。未逐项替换每个提供者 |
 | [IBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L23)、[IDependentBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L36) | Debug Lab → Boot 核对启动阶段。为带依赖步骤构造环并拒绝未授权启动 | N StagedBoot。E 只看启动结果，未在小游戏注入依赖环 |
 | [ICapabilityReadiness](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L84)、[IDebugCommandRegistry](../../Packages/com.hcgf.framework/Contracts/DebugContracts.cs#L24) | Debug Lab 查询广告就绪状态。Bind、Swap、Drop 后旧命令不可执行，发布版不允许开发绑定 | E DebugLab、N Debug_ReleaseInstaller。渠道就绪未验 |
-| [IAsyncCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L26) | Forge Duel 通过 ForgeTurn.Step 实现 IAsyncUndoableCommand。执行中停止再重开，撤销后状态一致 | E Forge。异常中断的逐个命令分支未全验 |
+| [IAsyncCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L26) | Forge Duel 通过 ForgeTurn.Step 实现 IAsyncUndoableCommand。执行中停止再重开，撤销后状态一致 | [E 逐招失败和停止、W/T 回滚与重试](#forge-逐招回滚)。未注入撤销自身异常 |
 | [IHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L25)、[IPerRequestHeaderHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L36)、[IHttpTransport](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs#L33)、[IServerTimeSyncSink](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L15) | Debug Lab → BFF，校时不改变实验时钟。错误来源不应带出凭据，断网再恢复 | E+G DebugLab_LocalGoTime，N Network_SameOrigin。未验公网 |
 | [IBucketedCloudSaveTransport](../../Packages/com.hcgf.framework/Contracts/CloudSaveContracts.cs#L64) | Save Lab → Race，旧版本写入失败后合并，归档递增且不覆盖热档 | [E/W+G 409 后合并，403 后复读](#基线-7f0c7b45)，独立账号隔离见 E+G。未验跨真机 |
 | [ISyncStorageBridge](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs#L25) | 三连棋胜利后重启。Host Slots 注入丢写检查旧槽，恢复写入再读 | 本轮宿主持久化见文首，丢写仅历史，剩余空间 API 未逐端验证 |

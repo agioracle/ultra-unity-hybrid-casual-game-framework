@@ -2011,20 +2011,45 @@ namespace Game.Tests.PlayMode
             }
 
             const string initial = "Boss 1/3   HP 18   You 8   Energy 1";
+            string Label(int index) => view.CellButton(index).GetComponentInChildren<TMPro.TMP_Text>().text;
+            void CheckRollback(string message, string first, string second, string third)
+            {
+                StringAssert.Contains(message, view.RenderedStatusText);
+                Stats(initial + "   Block 0");
+                Assert.AreEqual("Hit 4", Label(7));
+                CollectionAssert.AreEqual(new[] { first, second, third }, new[] { Label(4), Label(5), Label(6) });
+            }
+
+            // Fail in each slot. No partial attack, shield or queued counter may survive.
             Stats(initial);
+            StartTurn(fire, charge, shield);
+            yield return FinishTurn();
+            CheckRollback("Turn undone", "Fire", "Charge", "Shield");
+            Tap(13);
+            StartTurn(shield, fire, charge);
+            yield return FinishTurn();
+            CheckRollback("Turn undone", "Shield", "Fire", "Charge");
+            Tap(13);
             StartTurn(charge, fire, fire);
             yield return FinishTurn();
-            StringAssert.Contains("Turn undone", view.RenderedStatusText);
-            Stats(initial);
-            Tap(12); Tap(shield); Tap(14);
-            float deadline = Time.realtimeSinceStartup + 4;
-            while (!view.RenderedStatusText.StartsWith("Casting Fire") && Time.realtimeSinceStartup < deadline)
-                yield return null;
-            Stats("Energy 3");
-            Tap(15);
-            yield return FinishTurn();
-            StringAssert.Contains("cancelled", view.RenderedStatusText);
-            Stats(initial);
+            CheckRollback("Turn undone", "Charge", "Fire", "Fire");
+            Tap(12); Tap(shield);
+
+            // Replay the retained plan. Busy inputs must not enqueue a second turn.
+            foreach (var move in new[] { "Charge", "Fire", "Shield" })
+            {
+                Tap(14);
+                float deadline = Time.realtimeSinceStartup + 4;
+                string casting = "Casting " + move;
+                while (!view.RenderedStatusText.StartsWith(casting) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                StringAssert.StartsWith(casting, view.RenderedStatusText);
+                if (move == "Fire") Stats("Energy 3");
+                if (move == "Shield") Stats("HP 8   You 8   Energy 0");
+                Tap(13); Tap(14); Tap(15);
+                yield return FinishTurn();
+                CheckRollback("cancelled", "Charge", "Fire", "Shield");
+            }
             Tap(13);
             for (int i = 0; i < 2; i++)
             {

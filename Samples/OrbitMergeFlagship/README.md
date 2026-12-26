@@ -766,6 +766,20 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 先试 Charge、Fire、Fire。第三招能量不足，检查双方生命和能量恢复到 18、8、1，计划保留。点 Back 改用 Shield，再点 Fight，在第二招施放中点 Stop，结果应相同。连续两回合只充能会战败。点主按钮重试，胜利后点主按钮进入下一关。
 
+#### 连招回滚与重试
+
+每行从第一关初始状态开始，点 Clear 清空上次保留的计划。失败后检查 Boss 18、You 8、Energy 1、Block 0、Hit 4，三个计划槽应保留原来的招式。
+
+| 依次选择后点 Fight | 要观察的变化 |
+| --- | --- |
+| Fire、Charge、Shield | 首招能量不足，后两招不会执行 |
+| Shield、Fire、Charge | 第二招失败，上一招增加的 5 点护盾撤销 |
+| Charge、Fire、Fire | 第三招失败，已造成的 10 点伤害与能量变化一起撤销 |
+
+第三行失败后点 Back，再选 Shield。点 Fight，在任意一招施放时点 Stop。取消后直接点 Fight，计划应能重新执行一次。完成后 Boss 8、You 8、Energy 0、Block 0、Hit 7，三个槽清空。此时选 Cut、Shield、Shield 再点 Fight，失败应恢复到本回合起点，不能重置整场战斗。
+
+点 Clear，执行 Charge、Charge、Fire 击败首领。重复点 Fight，再回 Live Ops 核对 Quest 和 Event 各增加 1，XP 增加 50。参见[回合编排](Assets/Game/Bootstrap/ForgeTurn.cs)、[战斗快照](Assets/Game/Core/ForgeRound.cs)与[异步组合命令](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)。单招只在校验成功后提交状态，组合命令按相反顺序撤销已完成的招式。队列在故障时停止，并在退出回合时移除未执行的反击。
+
 | 首领 | 第 1 回合 | 第 2 回合 | 第 3 回合 |
 | --- | --- | --- | --- |
 | 18 HP | Charge、Fire、Shield | Charge、Charge、Fire | 已胜 |
