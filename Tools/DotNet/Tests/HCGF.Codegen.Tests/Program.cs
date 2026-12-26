@@ -495,6 +495,8 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 ", new[] { multiAsm }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(diags);
+            Assert(genSrc.Contains("GetSelectedProviders()") && genSrc.Contains("\"sink.a\"") && genSrc.Contains("\"sink.b\""),
+                "Diagnostics must expose both selected multi providers");
             Assert(genSrc.Contains("InstallProvider_sink_a("), "Expected sink.a");
             Assert(genSrc.Contains("InstallProvider_sink_b("), "Expected sink.b");
         }
@@ -633,6 +635,8 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 ", allRefs, new[] { "UNITY_EDITOR" });
             AssertNoErrors(edDiags);
+            Assert(edSrc.Contains("(\"HCGF.Contracts.Monetization.IAdMediationProvider\", \"hcgf.monetization.ads.sim\", (ProviderKind)1)"),
+                "Diagnostics must distinguish simulated advertising");
             Assert(edSrc.Contains("InstallProvider_hcgf_monetization_ads_sim("), "Editor missing hcgf.monetization.ads.sim");
             Assert(edSrc.Contains("InstallProvider_hcgf_monetization_iap_channel_sim("), "Editor missing hcgf.monetization.iap.channel.sim");
             Assert(edSrc.Contains("InstallProvider_hcgf_monetization_iap_gateway_sim("), "Editor missing hcgf.monetization.iap.gateway.sim");
@@ -687,6 +691,8 @@ using HCGF.Contracts.Platform;
 [assembly: HcgfSelectProvider(typeof(IPlatformService), ""plat.override"", -10)]
 ", new[] { provAsm }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(diags);
+            Assert(src.Contains("(\"HCGF.Contracts.Platform.IPlatformService\", \"plat.override\", (ProviderKind)0)") && !src.Contains("\"plat.default\""),
+                "Diagnostics must include only the selected production provider");
             Assert(src.Contains("InstallProvider_plat_override(") && !src.Contains("InstallProvider_plat_default("),
                 "Priority -10 switch-provider must beat priority 0 default selection:\n" + src);
         }
