@@ -114,6 +114,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion), Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion);
             Run(nameof(Bff_RejectsUnboundSessionBeforeDataAccess), Bff_RejectsUnboundSessionBeforeDataAccess);
             Run(nameof(Bff_CancelledLoginCannotSeedCache), Bff_CancelledLoginCannotSeedCache);
+            Run(nameof(Bff_PostHeadersBoundBeforeAuthentication), Bff_PostHeadersBoundBeforeAuthentication);
             Run(nameof(Bff_RefreshRejectsForeignOwner), Bff_RefreshRejectsForeignOwner);
             Run(nameof(Bff_ParallelSessionMisses_ShareOneReservationPerScope), Bff_ParallelSessionMisses_ShareOneReservationPerScope);
             Run(nameof(Privacy_LatePromptCannotOverrideDecision), Privacy_LatePromptCannotOverrideDecision);
@@ -1414,6 +1415,41 @@ namespace HCGF.Monetization.Tests
                 "Cancelled session was reused");
             try { client.EnsureScopeTokenAsync("owner", cancel.Token).GetAwaiter().GetResult(); Assert(false, "Cancelled cache hit"); }
             catch (OperationCanceledException) { }
+        }
+
+        private static void Bff_PostHeadersBoundBeforeAuthentication()
+        {
+            var auth = new UniTaskCompletionSource<HttpResponse>();
+            var refresh = new UniTaskCompletionSource<HttpResponse>();
+            using var refreshing = new ManualResetEventSlim();
+            var seen = new List<string>();
+            int calls = 0;
+            var transport = new AsyncStubHttpTransport(async (req, ct) =>
+            {
+                if (req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal))
+                {
+                    if (++calls == 1) return await auth.Task;
+                    refreshing.Set();
+                    return await refresh.Task;
+                }
+                seen.Add(req.Headers["Authorization"] + "/" + req.Headers["X-Server-Authority-Token"]);
+                return new HttpResponse(seen.Count == 1 ? 401 : 200, "{}");
+            });
+            var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+            var headers = new Dictionary<string, string> { ["X-Server-Authority-Token"] = "first" };
+            var pending = client.PostAuthenticatedAsync("owner", "/v1/save", "{}", extraHeaders: headers);
+            headers["X-Server-Authority-Token"] = "second";
+            auth.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"old\"}"));
+            Assert(refreshing.Wait(5000) && calls == 2 && seen.Count == 1, "Expected a single refresh in flight");
+            headers["X-Server-Authority-Token"] = "third";
+            refresh.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"new\"}"));
+            Assert(pending.GetAwaiter().GetResult().IsSuccess &&
+                seen.SequenceEqual(new[] { "Bearer old/first", "Bearer new/first" }),
+                "Caller changed the proof during authentication or retry");
+            headers["aUtHoRiZaTiOn"] = "Bearer stale";
+            var invalid = client.PostAuthenticatedAsync("other", "/v1/save", "{}", extraHeaders: headers).GetAwaiter().GetResult();
+            Assert(invalid.StatusCode == 0 && invalid.Error == "reserved_authorization_header" &&
+                calls == 2 && seen.Count == 2, "Reserved header must fail before authentication or upload");
         }
 
         private static void Bff_RefreshRejectsForeignOwner()

@@ -2463,6 +2463,15 @@ namespace Game.Tests.PlayMode
                 Assert.IsTrue(first.Succeeded);
                 Assert.AreEqual(0, first.Value.Version);
                 const string payload = "b3JiaXQ=";
+                // A reused header map must never change the account selected by the session.
+                var otherToken = await session.EnsureScopeTokenAsync(scope + "-other");
+                Assert.IsFalse(string.IsNullOrEmpty(otherToken));
+                var staleHeaders = new System.Collections.Generic.Dictionary<string, string>
+                    { ["aUtHoRiZaTiOn"] = "Bearer " + otherToken };
+                var blocked = await session.PostAuthenticatedAsync(scope, "/v1/save",
+                    "{\"expectedVersion\":0,\"payloadBase64\":\"b3JiaXQ=\"}", extraHeaders: staleHeaders);
+                Assert.AreEqual(0, blocked.StatusCode);
+                Assert.AreEqual("reserved_authorization_header", blocked.Error);
                 // An expected version from another device can outlive a cleared bucket.
                 // The 409 must still identify the current account and the empty ColdArchive.
                 var missing = await cloud.PutBucketCasAsync(scope, SaveBucket.ColdArchive, 2, payload, null, default);

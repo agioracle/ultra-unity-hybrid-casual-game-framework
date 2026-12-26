@@ -186,18 +186,37 @@ namespace HCGF.Online.Bff
             IReadOnlyDictionary<string, string> extraHeaders = null,
             CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
+            // Bind caller metadata before authentication can suspend. A retry changes only the bearer.
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (extraHeaders != null)
+            {
+                foreach (var pair in extraHeaders)
+                {
+                    if (string.Equals(pair.Key.Trim(), "Authorization", StringComparison.OrdinalIgnoreCase))
+                        return new HttpResponse(0, string.Empty, "reserved_authorization_header");
+                    headers[pair.Key] = pair.Value;
+                }
+            }
             var tok = await EnsureScopeTokenAsync(scopeId, ct);
             if (string.IsNullOrEmpty(tok))
                 return new HttpResponse(0, string.Empty, "auth_unavailable");
 
-            var resp = await _http.PostJsonAsync(path, jsonBody, BuildAuthHeaders(tok, extraHeaders), allowRetry: allowRetry, ct: ct);
+            headers["Authorization"] = "Bearer " + tok;
+            var resp = await _http.PostJsonAsync(path, jsonBody, headers, allowRetry: allowRetry, ct: ct);
             // A rejected secondary proof cannot be repaired by rotating the bearer.
             if (resp.StatusCode == 401 && !(path == "/v1/account/migrate-guest" &&
                 MiniJsonReader.ParseObject(resp.Body).GetString("error") == "guest_session_proof_required"))
             {
                 tok = await RefreshTokenIfStaleAsync(scopeId, tok, ct);
                 if (!string.IsNullOrEmpty(tok))
-                    resp = await _http.PostJsonAsync(path, jsonBody, BuildAuthHeaders(tok, extraHeaders), allowRetry: allowRetry, ct: ct);
+                {
+                    var retry = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["Authorization"] = "Bearer " + tok
+                    };
+                    resp = await _http.PostJsonAsync(path, jsonBody, retry, allowRetry: allowRetry, ct: ct);
+                }
             }
             return resp;
         }
@@ -211,24 +230,10 @@ namespace HCGF.Online.Bff
         private UniTask<HttpResponse> SendAuthenticatedGetAsync(string path, string token, bool allowRetry, CancellationToken ct)
         {
             if (_http is IPerRequestHeaderHttpService ext)
-                return ext.GetAsync(path, BuildAuthHeaders(token), allowRetry, ct);
+                return ext.GetAsync(path, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Authorization"] = "Bearer " + token }, allowRetry, ct);
             _http.SetDefaultHeader("Authorization", "Bearer " + token);
             try { return _http.GetAsync(path, allowRetry, ct); }
             finally { _http.RemoveDefaultHeader("Authorization"); }
-        }
-
-        private static Dictionary<string, string> BuildAuthHeaders(string token, IReadOnlyDictionary<string, string> extra = null)
-        {
-            var hdrs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Authorization"] = "Bearer " + token
-            };
-            if (extra != null)
-            {
-                foreach (var kv in extra)
-                    hdrs[kv.Key] = kv.Value;
-            }
-            return hdrs;
         }
     }
 
