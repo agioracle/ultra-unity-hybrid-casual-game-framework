@@ -1739,6 +1739,28 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [Studio](../../Packages/com.hcgf.framework/Tools/Editor) | 在隔离工程打开建项和模块窗口，对照 CLI 计划。验证构建预处理拒绝 Release 模拟渠道，再用正式配置复验 | 共享逻辑测试不能证明窗口和原生后处理通过。需编辑器交互、签名与平台构建环境 |
 | [隔离脚本](../../Tools/Scripts)、[导出核验](../../Tools/Verification) | 跑 all，再按 README 导出两端，比较输入、依赖、Player 和工具副本。哈希不一致时停止验收 | W 已比对工具副本与 Player。T 待核对。仍须核对平台实际首包和真机资源 |
 
+### 间接使用和未接入的接口
+
+[源码反查](SourceIndex.md)中样本非测试代码未直接命名的 35 个接口按路径归组。第一列链接到契约，具体实现见反查表第三列。第二列含待执行步骤，第三列限定已取得的证据。需要注入故障或替换实现的步骤只在隔离测试中执行。
+
+| 契约 | 入口、验证与失败恢复 | 已验证范围和缺口 |
+| --- | --- | --- |
+| [IModuleInstallContext](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L88)、[IHcgfModuleInstaller](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L95)、[IHcgfProviderInstaller](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L100)、[IHcgfAssemblyManifest](../../Packages/com.hcgf.framework/Contracts/ModuleContracts.cs#L109) | Debug Lab → Modules，核对生成清单与启动服务。隔离副本停用被依赖模块，重新生成时应报告 HCGF006 | E ActiveModules 及 N StageAB、DeactivateModule。未逐项替换每个提供者 |
+| [IBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L23)、[IDependentBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L36) | Debug Lab → Boot 核对启动阶段。为带依赖步骤构造环并拒绝未授权启动 | N StagedBoot。E 只看启动结果，未在小游戏注入依赖环 |
+| [ICapabilityReadiness](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L84)、[IDebugCommandRegistry](../../Packages/com.hcgf.framework/Contracts/DebugContracts.cs#L24) | Debug Lab 查询广告就绪状态。Bind、Swap、Drop 后旧命令不可执行，发布版不允许开发绑定 | E DebugLab、N Debug_ReleaseInstaller。渠道就绪未验 |
+| [IAsyncCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L26) | Forge Duel 通过 ForgeTurn.Step 实现 IAsyncUndoableCommand。执行中停止再重开，撤销后状态一致 | E Forge。异常中断的逐个命令分支未全验 |
+| [IConfigReferenceValidator](../../Packages/com.hcgf.framework/Contracts/ConfigContracts.cs#L8) | 隔离配置表故意引用不存在的行，再修正引用重新加载。失败不得部分替换 | N Config_AtomicLoad。Config Lab 演示远程配置，没有表引用注入入口 |
+| [IHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L25)、[IPerRequestHeaderHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L36)、[IHttpTransport](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs#L33)、[IServerTimeSyncSink](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L15) | Debug Lab → BFF，校时不改变实验时钟。错误来源不应带出凭据，断网再恢复 | E+G DebugLab_LocalGoTime，N Network_SameOrigin。未验公网 |
+| [IBucketedCloudSaveTransport](../../Packages/com.hcgf.framework/Contracts/CloudSaveContracts.cs#L64) | Save Lab → Race，旧版本写入失败后合并，归档递增且不覆盖热档 | E/W+G 409 后合并，独立账号隔离见 E+G。未验跨真机 |
+| [ISyncStorageBridge](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs#L25) | 三连棋胜利后重启。Host Slots 注入丢写检查旧槽，恢复写入再读 | 本轮宿主持久化见文首，丢写仅历史，剩余空间 API 未逐端验证 |
+| [IPreloadService](../../Packages/com.hcgf.framework/Contracts/AssetContracts.cs#L69) | 可选 Trail，按标签加载，暂停后恢复，缺包重试 | E 可选装配已验缺包恢复。N TagPreloadPauseResume 用本地服务检查暂停积压两项、恢复清空，未在真实 CDN 断言暂停期间零请求 |
+| [IPoolable](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs#L11) | Trail 使用 GameObjectPool。另需带回调的组件，检查租出时父级和位置已设置，归还只清理一次 | E Pool 测试只证明池行为。无样本组件实现该接口，回调未验 |
+| [IWindowPresenter](../../Packages/com.hcgf.framework/Contracts/UIContracts.cs#L52)、[IFullscreenCullable](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs#L18)、[IViewAttachablePresenter](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs#L26)、[IViewTransition](../../Packages/com.hcgf.framework/Modules/UI/IViewTransition.cs#L11) | Popup Tour → Back、关闭后重开、Cancel UI。全屏关闭应恢复下层，取消不得残留视图 | E PopupTour、PopupProbe 覆盖队列与复用。未逐项断言裁剪、挂接和 PrimeTween 过渡 |
+| [IConsentChangeSource](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L15)、[IAdPolicyRule](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L155)、[IInterstitialAdService](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L217)、[IBannerAdService](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L230) | Ad Lab 撤权、重新授权，检查横幅隐藏和拒绝结果。主界面免广告权益下请求插屏 | E AdLab 模拟、N Ads_NoviceProtection。真实 SDK 与策略组合待验 |
+| [IProductCatalog](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L414)、[IStoreProductMetadataProvider](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L406)、[IStoreCheckoutPreflight](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L437)、[IPurchaseOrderQuery](../../Packages/com.hcgf.framework/Contracts/MonetizationContracts.cs#L480) | Order Lab → Catalog、Bundle，检查商品映射和 Pending。缺 SKU 应在渠道调用前拒绝，重启后只补一次 | E+G OrderLab、N ProductCatalog。原生商品信息与两端真实结账预检待验 |
+| [ILocalRefundPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L122)、[IEconomyClawbackPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L128)、[IRemoteRewardFulfillmentPort](../../Packages/com.hcgf.framework/Contracts/EconomyContracts.cs#L136) | Order Lab 重放退款，复购权益保留。权威奖励重复请求只入账一次 | E+G 退款回放，G TestMonetizationV2。远端奖励仅服务端测试，不证明渠道验真 |
+| [IHapticsDriver](../../Packages/com.hcgf.framework/Contracts/PlatformContracts.cs#L52)、[IDouyinRecorderBridge](../../Packages/com.hcgf.adapter.douyin/Runtime/DouyinMiniGameAdapters.cs#L191) | Prism 连续落子检查节流，Device 开始录制再停止或放弃。无能力时应拒绝 | E Prism、Device 降级。开发工具回执不代表真机振感和可播放文件 |
+
 ## 框架能力缺口
 
 每次增加入口时把步骤、预期、结果移入上表。检查来源为 `Packages/com.hcgf.framework/Contracts`、八个包的 Runtime、模块属性以及 Tools/Templates/Features。模块能编译或已注册不能作为交互通过的证据。
@@ -1784,6 +1806,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | W/T 测试广告位与授权 | 拒绝同意 → Watch Rewarded Ad，再授权并分别中断、看完、重复回调，最后 Show Interstitial | 拒绝时零 SDK 初始化与上报，中断不发奖，完整播放仅一份奖励，免广告用户不弹插屏。须核对平台日志与账本 |
 | W/T 测试商品、支付沙箱、服务端凭证和回调地址 | Buy No-Ads Pack，依次覆盖取消、待确认、重启补单、重复通知、退款 | 取消零发奖，平台验签后仅一次到账，退款后权益与钱包一致。开发收据不能证明防重放或真实退款 |
 | 平台登录凭据、受信域名、两个测试账号 | 接入平台 LoginAsync 换取服务端会话，A 上传后切 B，清空隔离测试目录再登录 A 恢复 | B 不能读写 A 的档，过期写入拒绝，A 的棋盘与版本匹配。现有 [Sessions](#sessions-切号与延迟写入) 和 [云档](#合成棋盘云端恢复) 仅作分段证据 |
+| [REQ-20.1 与 REQ-22.3](../../Docs/RTM_IDEAL_FRAMEWORK.md) 的设备与首次使用者 | 固定版本、设备和网络，记录四端冷启动、首包、峰值内存与存档延迟。另请首次接触框架的开发者完成七项任务，逐项记录时间、求助与失败 | 对照[发布清单](../../Docs/runbooks/release-checklist.md)核验预算与原始测量记录。缺真机或真人计时仍保持 In Progress |
 | 原生与小游戏真机 | Boot → Device → Trail → Beacon，首次点击、旋转或切安全区、后台恢复、内存告警后重进 | 检查首触、遮挡、震动、音频、计时、资源释放与内存峰值。对照 [Low Mem](#low-mem-跨模块内存回收) 与 [前后台](#beacon-前后台回切与音频)，人工核对 Prefab 绑定、首包和存储上限 |
 
 ## 模块与提供者源码索引
