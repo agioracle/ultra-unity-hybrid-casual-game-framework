@@ -67,16 +67,17 @@ namespace Game.Bootstrap
         }
 
         private long Seconds => (_clock.UtcNowMilliseconds - Epoch) / 1000;
-        public string Stats => _commands == null ? "Disabled" : _diagnosticStats ??
-            $"Points {_points}   Claims {_claims}   T {Seconds}s   {_clock.TrustState}";
+        private string Unavailable => _modules == null ? "Development only" : "Debug off. Inspect Modules or Providers.";
+        public string Stats => _diagnosticStats ?? (_commands == null ? "Disabled" :
+            $"Points {_points}   Claims {_claims}   T {Seconds}s   {_clock.TrustState}");
 
         public string Open()
         {
             Dispose();
-            if (_commands == null) return "Development only";
             _points = _claims = 0;
             _page = _providerPage = 0;
             _diagnosticStats = null;
+            if (_commands == null) return Unavailable;
             _lastDay = -1;
             _wall = new ManualClock(Epoch);
             _clock = _factory(_wall, _faults);
@@ -85,9 +86,11 @@ namespace Game.Bootstrap
 
         public string Tap(int index)
         {
-            if (_commands == null) return "Development only";
             _diagnosticStats = null;
-            if (index == 16) return NextProvider();
+            if (index == 15) return Open();
+            if (index == 13 && _modules != null) return NextModule();
+            if (index == 16 && _boot != null) return NextProvider();
+            if (_commands == null) return Unavailable;
             switch (index)
             {
                 case 0:
@@ -118,8 +121,6 @@ namespace Game.Bootstrap
                     _claims++;
                     return "Lab claim accepted";
                 case 12: return $"Wall {(_wall.UtcNowMilliseconds - Epoch) / 1000}s   Elapsed {_wall.MonotonicMilliseconds / 1000}s   Fault {_faults.Current.ClockOffsetMs / 1000}s";
-                case 13: return NextModule();
-                case 15: return Open();
                 default: return "Unknown command";
             }
         }
@@ -164,6 +165,7 @@ namespace Game.Bootstrap
         public async UniTask<string> SyncAsync(CancellationToken ct)
         {
             _diagnosticStats = null;
+            if (_commands == null) return Unavailable;
             if (_bff == null) return "BFF off. Set ORBIT_BFF_PORT for export.";
             if (_pending != null) return "BFF time pending";
             using var pending = CancellationTokenSource.CreateLinkedTokenSource(ct);

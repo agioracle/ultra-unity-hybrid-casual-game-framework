@@ -469,8 +469,9 @@ namespace Game.Bootstrap
             registrar.RegisterFactory<BootTimings>(r => new BootTimings(r.Resolve<HCGF.Kernel.Time.IClock>()));
             registrar.RegisterFactory<IDebugLab>(r =>
             {
-                if (!ctx.IsDevelopmentBuild || !r.TryResolve<HCGF.Debug.DebugCommandRegistry>(out var commands))
-                    return new DebugLab(null, null, null);
+                if (!ctx.IsDevelopmentBuild) return new DebugLab(null, null, null);
+                if (!r.TryResolve<HCGF.Debug.DebugCommandRegistry>(out var commands))
+                    return new DebugLab(null, null, null, modules: r.Resolve<IModuleReadinessRegistry>(), boot: r.Resolve<BootTimings>());
                 var gameClock = r.Resolve<ITrustedClock>();
                 var bff = DevelopmentClient(r);
                 return new DebugLab(commands, new HCGF.Debug.RuntimeSimulationFaultSource(),

@@ -1500,13 +1500,25 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | 本地 HTTP 开发包 | Editor/OrbitMergeSceneBuilder.ConfigureDevelopmentPlayer，Bootstrap/OrbitMergeLifetimeScope，Tools/ToolingCore/Modules/TransactionalPlanExecutor | 按 README 指定回环端口并点 Cloud Sync CAS，核对数据库版本和内容 | W+G 成功，空库写入 HotProgress v1，score=60 和 merges=2。W 重启后再合成，提交旧版本收到 HTTP 409，PreferLocalOverwrite 重试成功，界面显示 Cloud synced v2，SQLite 读回 score=105 和 merges=3。T 首次鉴权被工具拒绝，21100 仅允许 HTTPS，未写入 |
 | 冷启动恢复 | Bootstrap/OrbitMergeLifetimeScope.cs，Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs | 合成后重启，验证钱包、棋盘、隐私和已领取状态 | E 场景重载通过。T 旧 FileBucketStore 刷新丢档，切换抖音 KV 后刷新恢复 60 分、260 金币、授权和模拟权益。W 切换模拟机型重启后同样为 60 分、260 金币、100 付费钻石，授权和免广告均为 True |
 
+## 停用调试模块的独立对照
+
+2026-12-26，独立副本，实验后采集的输入指纹为 `051d90c4`。与默认 `d827c633` 的[输入差异](ValidationEvidence/051d90c4/Input-delta.txt)为分析器构建、装配选择、生成测试、档案和依赖锁。未更改默认样本装配。[预览与操作步骤](README.md#复验停用调试模块) · [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs)
+
+| 检查 | 预期 | 实测 |
+| --- | --- | --- |
+| CLI 预览停用 runtime.core 和 monetization.core | 拒绝停用核心和破坏广告依赖的变更 | 两者均 BLOCK，后者点名 ads 所需的 MonetizationFulfillmentService。仅预览 |
+| CLI 应用停用 hcgf.debug，Unity 进入 Debug Lab → Modules | 停用项只在末尾显示，Boot 仍能翻页 | [PlayMode 日志](ValidationEvidence/051d90c4/Editor-summary.txt) 为 12 registered、1 disabled。逐项核查 Enabled 和 Deactivated，Boot 显示编译选择 |
+| Bind、Run、BFF、返回 Merge | 调试服务关闭，校时锚点不变，棋盘不变 | [44 项样本测试](ValidationEvidence/051d90c4/PlayMode-cases.txt)和三阶段补发通过。停用分支断言 Debug off、时钟锚点 0、故障读取委托为空。此分支不计作联网校时成功 |
+
+该变体只在 Editor 运行。小游戏与正式渠道未验停用装配。
+
 ## 框架能力缺口
 
 每次增加入口时把步骤、预期、结果移入上表。检查来源为 `Packages/com.hcgf.framework/Contracts`、八个包的 Runtime、模块属性以及 Tools/Templates/Features。模块能编译或已注册不能作为交互通过的证据。
 
 | 模块或能力 | 接入位置 | 还需补齐的入口和验收 |
 | --- | --- | --- |
-| hcgf.runtime.core / 模块装配 | Bootstrap/OrbitMergeLifetimeScope.cs，Runtime/DI、Bootstrap、Settings | Debug Lab 已展示模块、广告能力、编译选择和启动时间。待验证非空禁用列表、依赖失败和配置覆盖 |
+| hcgf.runtime.core / 模块装配 | Bootstrap/OrbitMergeLifetimeScope.cs，Runtime/DI、Bootstrap、Settings | Debug Lab 已展示模块、广告能力、编译选择和启动时间。[停用对照](#停用调试模块的独立对照)覆盖非空列表和依赖阻断。待验证配置覆盖 |
 | 会话和生命周期 | Runtime/Lifecycle、Events | Sessions 覆盖本地切号、重登、七级作用域和旧回调。Rail Yard 覆盖释放旧订阅和排队任务。Low Mem 已验模拟告警。Beacon 已验 W/T 开发者工具前后台。待测真实平台切号、真机前后台与系统告警 |
 | 时间与命令 | Runtime/Time、Commands、StateMachine | Cargo 已覆盖同步命令撤销重做。Beacon 已接定时器和状态机。Debug Lab 已接模拟校时和 E/W 本机校时。Forge Duel 已接命令队列和异步组合撤销。待测断网重校时并防重复领取 |
 | 资源与对象池 | Runtime/Assets、Pooling，com.hcgf.adapter.yooasset | Snake 演示数据池，Trail 接入预制体池。Editor 模拟包及离线实体包已验标签、附加场景、复用与取消。已验离线缺包恢复、本机 HTTP 主地址故障切换与重启缓存。已验主备 503 后重试只补缺失包。待验真机压力、公网 CDN 与设备断网恢复 |

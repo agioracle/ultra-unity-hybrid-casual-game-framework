@@ -434,6 +434,23 @@ dbdir=$(mktemp -d)
 
 在主界面同意隐私授权前，商业阶段已完成时，广告能力应为 Ready。同意后回到此页查验 Enabled，撤回后恢复 Ready。这只表示样本允许调用广告能力。实际广告库存和第三方 SDK 初始化仍需单独验证。查看此页不会请求广告。接入见[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)和[只读查询](Assets/Game/Bootstrap/DebugLab.cs)。
 
+#### 复验停用调试模块
+
+在独立的仓库副本根目录执行，避免改变日常开发用的装配。先跑 `./Tools/Scripts/verify_all.sh` 生成分析器。以下三次预览均不会写入项目。
+
+```sh
+orbit_modules() {
+  dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- modules deactivate "$1" --project Samples/OrbitMergeFlagship "${@:2}"
+}
+orbit_modules hcgf.runtime.core
+orbit_modules hcgf.monetization.core
+orbit_modules hcgf.debug
+```
+
+前两次应被阻止。运行核心不可停用，商业履约是广告模块的独占依赖。第三次应只列出 `DEACT=hcgf.debug`。核对后将第三次预览的令牌赋给 `preview_token`，执行 `orbit_modules hcgf.debug --apply-token "$preview_token"`，再跑 `./Tools/Scripts/run_unity_tests.sh sample`。不要编辑生成文件。完成后回原仓库使用默认装配。
+
+在开发版进入 Live Ops → Debug Lab。Modules 应从 13 个注册、0 个停用变为 12 个注册、1 个停用。继续翻到末页可见 `hcgf.debug   Deactivated`。Boot 可查看提供者，Reset 重置翻页。Bind、Run 和 BFF 均应提示 Debug off，校时不会发出请求。这里显示的是[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)提供的只读信息，停用模块后不会另建命令服务。非开发模式不注入这些只读信息，操作返回 Development only。
+
 #### Boot 启动时间与提供者
 
 进入 **Live Ops → Debug Lab**，点底部 **Boot**。第一屏的 Platform、Config、HUD、Commercial 是自 BootAsync 开始的累计毫秒数。相邻时间相减可以估算阶段耗时。0 表示小于计时分辨率或发生在同一毫秒，-1 表示尚未到达。点实验时钟 +Day 后重看，启动时间应保持不变。

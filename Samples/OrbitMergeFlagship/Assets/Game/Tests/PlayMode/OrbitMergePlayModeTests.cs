@@ -447,6 +447,14 @@ namespace Game.Tests.PlayMode
             yield return null;
             Click(view.CellButton(8));
             Assert.AreEqual(0L, clock.LastServerAnchorUtcMs);
+            if (DebugDeactivated)
+            {
+                Click(view.CellButton(14));
+                yield return null;
+                StringAssert.Contains("Debug off", view.RenderedStatusText);
+                Assert.AreEqual(0L, clock.LastServerAnchorUtcMs);
+                yield break;
+            }
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 var start = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -858,8 +866,13 @@ namespace Game.Tests.PlayMode
             yield return new WaitForSecondsRealtime(0.6f);
             Assert.AreEqual(baseline, view.RenderedStatsText);
             Assert.AreEqual(consent, services.Resolve<IConsentService>().CurrentState);
-            Assert.IsFalse(HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.ReadFaultSnapshot().HasAnyActiveFault);
+            var read = HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.ReadFaultSnapshot;
+            if (DebugDeactivated) Assert.IsNull(read);
+            else Assert.IsFalse(read().HasAnyActiveFault);
         }
+
+        private static bool DebugDeactivated =>
+            System.Array.IndexOf(HCGF.Generated.HcgfGeneratedBootstrap.DeactivatedModuleIds, "hcgf.debug") >= 0;
 
         [UnityTest]
         public IEnumerator DebugLab_CommandOwnership_AnchoredTime_AndIsolation()
@@ -873,7 +886,8 @@ namespace Game.Tests.PlayMode
             yield return null;
             var baseline = view.RenderedStatsText;
             var liveRead = HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.ReadFaultSnapshot;
-            Assert.IsNotNull(liveRead);
+            if (DebugDeactivated) Assert.IsNull(liveRead);
+            else Assert.IsNotNull(liveRead);
             Click(view.LiveButton);
             Click(view.ToggleLangButton);
             yield return null;
@@ -913,6 +927,17 @@ namespace Game.Tests.PlayMode
             foreach (var id in off) { Tap(13); Message(id + "   Deactivated"); }
             Tap(13); Message("Ad gate");
             Debug.Log($"[OrbitMerge] Debug Lab inspected {ids.Count} registered and {off.Count} disabled modules");
+            if (DebugDeactivated)
+            {
+                CollectionAssert.Contains(off, "hcgf.debug");
+                CollectionAssert.DoesNotContain(ids, "hcgf.debug");
+                Tap(0); Message("Debug off");
+                Tap(1); Message("Debug off");
+                Stats("Disabled");
+                Click(view.MergeButton);
+                Assert.AreEqual(baseline, view.RenderedStatsText);
+                yield break;
+            }
             Tap(1); Message("not bound");
             Tap(0); Tap(1); Stats("Points 1 ");
             Tap(2); Tap(1); Stats("Points 6 ");
