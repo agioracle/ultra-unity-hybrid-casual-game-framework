@@ -44,7 +44,9 @@ namespace Game.Bootstrap
             if (!_session.IsCurrent(player)) throw new InvalidOperationException("Session changed");
             if (!response.IsSuccess)
             {
-                if (response.StatusCode > 0) Status = $"HTTP {response.StatusCode}";
+                // Mini game bridges can synthesize 500 on connection failure. Only report errors defined by the Meteor endpoint.
+                if (response.StatusCode == 401 || response.StatusCode == 404 || response.StatusCode == 503)
+                    Status = $"HTTP {response.StatusCode}";
                 throw new InvalidOperationException(Status);
             }
             Status = "Invalid payload";

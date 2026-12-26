@@ -834,6 +834,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 3. 保持服务端配置不变，再按 Fetch 并等到 BFF applied。按 BFF 503，随后 Undo 应回到 v1、Drop 3。再按 Undo 应提示 No previous version。再次 Fetch 成功后点 Play，Meteor 显示 Drop in 6。点击底行发射一次，剩余次数变为 5。
 4. 无后端时可点 V1 → V2 → V2 → Undo，检查 Drop 3、v1。再按 Undo 应提示 No previous version。重复应用同一份配置不能占用唯一的回滚位置。
 5. 在请求未完成时退出面板或点击本地载荷，迟到结果不应覆盖新状态。隔离测试脚本固定下发 4，运行同一路径并检查 4 → 3。
+6. Fetch 成功后停止本机服务，再按 Fetch。预期 BFF unavailable. Kept previous values.，版本与 Drop 不变。同库重启并更换间隔，重试后应显示新版本。小游戏桥接层可能在断连时合成 500，[MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs) 仅显示[接口约定](../../Server/hcgf-bff/api/openapi.yaml)的 401、404、503。其余错误不能仅凭界面区分网络故障与服务端异常，排查时对照开发工具网络记录和服务日志。
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 只在开发环境装配 [MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs)。它用 IBffHttpClient 访问[开发接口](../../Server/hcgf-bff/api/openapi.yaml)，检查返回账号、请求发起时的会话以及发射间隔范围。版本名 go-N 根据下发的间隔生成。正式 BFF 不注册此测试路由。完整的线上版本发布、灰度和平台登录仍需项目接入。
 

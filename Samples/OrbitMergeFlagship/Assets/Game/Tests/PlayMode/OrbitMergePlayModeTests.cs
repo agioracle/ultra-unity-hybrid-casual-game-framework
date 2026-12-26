@@ -2336,7 +2336,7 @@ namespace Game.Tests.PlayMode
                 var limit = Time.realtimeSinceStartup + 12;
                 while (view.RenderedStatusText.StartsWith("Fetching") && Time.realtimeSinceStartup < limit)
                     yield return null;
-                StringAssert.Contains(fail ? "HTTP 503" : "BFF applied", view.RenderedStatusText);
+                StringAssert.Contains(fail ? "HTTP 503. Kept previous values." : "BFF applied", view.RenderedStatusText);
             }
             Tap(1);
             yield return Fetch(true);
