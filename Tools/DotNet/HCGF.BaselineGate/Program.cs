@@ -114,6 +114,7 @@ namespace HCGF.BaselineGate
             CheckPackageTopology(errors);
             CheckAssemblyBoundaries(errors);
             CheckAntiStubAndBypass(errors);
+            CheckInjectionRoots(errors);
             CheckMetaGuids(guidBaselinePath, errors);
             CheckPublicApiSurface(apiDir, apiBaselinePath, errors);
             CheckRtmIntegrity(errors);
@@ -182,6 +183,14 @@ namespace HCGF.BaselineGate
                 var refs = root.TryGetProperty("references", out var rEl) && rEl.ValueKind == JsonValueKind.Array
                     ? rEl.EnumerateArray().Select(e => e.GetString() ?? string.Empty).ToList()
                     : new List<string>();
+
+                if (name == "HCGF.Adapter.Douyin.Bridge" &&
+                    (!refs.Contains("com.bytedance.ttsdk.ref", StringComparer.Ordinal) ||
+                     !refs.Contains("TTLitJson", StringComparer.Ordinal)))
+                    errors.Add($"{rel} must reference com.bytedance.ttsdk.ref and TTLitJson (TTSDK 6.9.4).");
+
+                if (name == "HCGF.Adapter.WeChat.Bridge" && !refs.Contains("Wx", StringComparer.Ordinal))
+                    errors.Add($"{rel} must reference Wx (WX-WASM-SDK-V2 Runtime/WxWasmSDKRuntime.asmdef).");
 
                 if (name == "HCGF.Kernel")
                 {
@@ -259,6 +268,45 @@ namespace HCGF.BaselineGate
             }
 
             Console.WriteLine($"  [OK] Assembly boundaries audited: {asmdefs.Count} asmdef(s) (Game.Features refs={featuresRefCount}, kits={kitCount}).");
+        }
+
+        // Guard the concrete DI registration forms used by the framework and the starter.
+        // IL2CPP can strip an otherwise unused constructor even when typeof(T) survives.
+        private static void CheckInjectionRoots(List<string> errors)
+        {
+            var roots = ExpectedPackages.Select(p => Path.Combine(RepoRoot, "Packages", p))
+                .Concat(new[] { "Assets/Game", "Samples/OrbitMergeFlagship/Assets/Game", "Tools/Templates/Features" }
+                    .Select(p => Path.Combine(RepoRoot, p)));
+            var registration = new Regex(@"\b(?:registrar\s*\.\s*Register(?:Singleton(?:AsSelfAnd)?|Transient)|builder\s*\.\s*Register(?:EntryPoint)?)\s*<\s*(\w+)\s*[,>]");
+            var preserve = new Regex(@"\[HCGF\.Contracts\.Modules\.Preserve\]\s*(?:public|internal)\s+(?:sealed\s+class\s+)?(\w+)\s*(?:\(|:|\{)");
+            var protectedTypes = new HashSet<string>(StringComparer.Ordinal);
+            var registrations = new List<(string Type, string File)>();
+            foreach (var root in roots.Where(Directory.Exists))
+            foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+            {
+                var path = ToRepoRelative(file);
+                if (path.Contains("/Tests/") || path.Contains("/Editor/")) continue;
+                var source = File.ReadAllText(file);
+                foreach (Match match in preserve.Matches(source)) protectedTypes.Add(match.Groups[1].Value);
+                foreach (Match match in registration.Matches(source))
+                {
+                    var type = match.Groups[1].Value;
+                    if (type != "object") registrations.Add((type, path));
+                }
+            }
+            foreach (var entry in registrations)
+                if (!protectedTypes.Contains(entry.Type))
+                    errors.Add($"Missing [HCGF.Contracts.Modules.Preserve] for DI type {entry.Type} in {entry.File}. Mark its constructor or register a factory.");
+            var bridge = File.ReadAllText(Path.Combine(RepoRoot, "Packages/com.hcgf.framework/Runtime/DI/VContainerRegistrar.cs"));
+            if (!Regex.IsMatch(bridge, @"\[UnityEngine\.Scripting\.Preserve\]\s+private static void PreserveRegistrarMethods"))
+                errors.Add("Missing IL2CPP registrar preservation method.");
+            var contracts = File.ReadAllText(Path.Combine(RepoRoot, "Packages/com.hcgf.framework/Contracts/ModuleContracts.cs"));
+            foreach (Match method in Regex.Matches(contracts, @"\bvoid (Register\w+)<([^>]+)>\("))
+            {
+                var args = string.Join(", ", method.Groups[2].Value.Split(',').Select(_ => "object"));
+                var call = $"registrar.{method.Groups[1].Value}<{args}>(";
+                if (!bridge.Contains(call)) errors.Add($"Missing IL2CPP generic registrar call: {call}");
+            }
         }
 
         private static void CheckAntiStubAndBypass(List<string> errors)

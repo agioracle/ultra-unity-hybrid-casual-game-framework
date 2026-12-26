@@ -1,14 +1,31 @@
+using Game.Features.Expedition;
+using HCGF.Kernel.Identity;
+using HCGF.Economy;
 using System.Collections;
 using System.IO;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Save;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.CloudSave;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Network;
+using HCGF.Online.Bff;
+using HCGF.Online.CloudSave;
+using HCGF.Runtime.Save;
+using VContainer.Unity;
 using Game.Bootstrap;
 using Game.Features.OrbitMerge;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Privacy;
+using HCGF.Contracts.Platform;
+using HCGF.Contracts.UI;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using UnityEngine.TestTools;
 using VContainer;
 
@@ -22,12 +39,2095 @@ namespace Game.Tests.PlayMode
     /// </summary>
     public sealed class OrbitMergePlayModeTests
     {
-        [SetUp]
-        public void CleanSaveDirectoryBeforeTest()
+        [Test]
+        public void BffDevelopmentOrigin_RestrictsLoopback_AndRejectsMalformedFlags()
         {
-            var saveDir = Path.Combine(Application.persistentDataPath, "hcgf_saves");
-            if (Directory.Exists(saveDir))
-                Directory.Delete(saveDir, recursive: true);
+            Assert.AreEqual("http://127.0.0.1:80", DevelopmentBff.Origin(80, DevelopmentBff.UseHttps(null)));
+            Assert.AreEqual("https://127.0.0.1:65535", DevelopmentBff.Origin(65535, DevelopmentBff.UseHttps("1")));
+            Assert.IsFalse(DevelopmentBff.UseHttps("0"));
+            Assert.Throws<System.ArgumentException>(() => DevelopmentBff.UseHttps("yes"));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => DevelopmentBff.Origin(0, true));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => DevelopmentBff.Origin(65536, false));
+        }
+
+        private string _saveDir;
+        private System.IDisposable _override;
+
+        // Resolve the topmost hit so hidden, off-screen or obstructed controls fail the test.
+        private static void Click(Button button)
+        {
+            Canvas.ForceUpdateCanvases();
+            Assert.IsTrue(button.isActiveAndEnabled && button.IsInteractable(), button.name);
+            var rect = (RectTransform)button.transform;
+            var center = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+            Assert.IsTrue(new Rect(0, 0, Screen.width, Screen.height).Contains(center),
+                $"{button.name} off screen at {center} in {Screen.width}x{Screen.height}");
+            var pointer = new PointerEventData(EventSystem.current) { position = center };
+            var hits = new System.Collections.Generic.List<RaycastResult>();
+            EventSystem.current.RaycastAll(pointer, hits);
+            Assert.IsNotEmpty(hits, button.name);
+            var target = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hits[0].gameObject);
+            Assert.AreEqual(button.gameObject, target, button.name);
+            ExecuteEvents.Execute(target, pointer, ExecuteEvents.pointerClickHandler);
+        }
+
+        [SetUp]
+        public void IsolateSaveDirectory()
+        {
+            _saveDir = Path.Combine(Application.temporaryCachePath, "orbit-" + System.Guid.NewGuid().ToString("N"));
+            InstallDevice(_saveDir);
+        }
+
+        private void InstallDevice(string path)
+        {
+            var store = new FileBucketStore(path);
+            _override = LifetimeScope.Enqueue(builder =>
+            {
+                builder.Register<ISaveBucketStore>(_ => store, Lifetime.Transient);
+                var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");
+                if (!ushort.TryParse(port, out var number) || number == 0) return;
+                var session = new BffSessionClient(new UnityHttpService(DevelopmentBff.EditorOrigin(number)));
+                builder.RegisterInstance<ICloudSaveTransport>(new HttpCloudSaveTransport(session));
+            });
+        }
+
+        [TearDown]
+        public void ReleaseTestStore()
+        {
+            _override?.Dispose();
+            if (Directory.Exists(_saveDir)) Directory.Delete(_saveDir, true);
+        }
+
+        [Test]
+        public void Expedition_Reload_Rollback_AndOfflineStamina()
+        {
+            using var owner = new HCGF.Runtime.Lifecycle.PlayerSessionService();
+            owner.SignIn(new PlatformScope("com.sample.forge", "memory", PlayerId.Parse("smith")), true);
+            var store = new InMemoryBucketStore();
+            var clock = new HCGF.Kernel.Time.ManualClock();
+            void Boot(System.Action<ExpeditionUseCase> act)
+            {
+                var items = new DualLedgerInventoryModel();
+                var claims = new LocalClaimLedgerModel();
+                var progress = new ExpeditionProgress();
+                var save = new ShardedSaveService(store, owner, new ISaveableModel[] { items, claims, progress });
+                save.LoadForCurrentSession();
+                using var economy = new EconomyService(save, items, claims, clock);
+                act(new ExpeditionUseCase(progress, clock, save, new EconomyFulfillmentPort(items, clock), economy, economy));
+            }
+            Boot(game =>
+            {
+                game.Start();
+                game.Move(Game.Core.ForgeMove.Charge);
+                game.Move(Game.Core.ForgeMove.Fire);
+                game.Move(Game.Core.ForgeMove.Charge);
+                game.Move(Game.Core.ForgeMove.Charge);
+            });
+            Boot(game =>
+            {
+                Assert.AreEqual("Battle in progress", game.Start());
+                store.NextWriteOutcome = BucketWriteOutcome.CapacityExceeded;
+                StringAssert.Contains("Save failed", game.Move(Game.Core.ForgeMove.Fire));
+                Assert.AreEqual(0, game.Coins);
+                store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+                game.Move(Game.Core.ForgeMove.Fire);
+                Assert.AreEqual(20, game.Coins);
+            });
+            Boot(game =>
+            {
+                Assert.AreEqual(20, game.Coins);
+                for (int i = 0; i < 2; i++)
+                {
+                    game.Start();
+                    for (int j = 0; j < 6; j++) game.Move(Game.Core.ForgeMove.Charge);
+                }
+                clock.AdvanceMilliseconds(59999);
+                StringAssert.Contains("Resting", game.Start());
+            });
+            clock.AdvanceMilliseconds(1);
+            Boot(game => StringAssert.Contains("Choose", game.Start()));
+        }
+
+        [UnityTest]
+        public IEnumerator Expedition_Suspend_Settle_Upgrade_AndDailyChest()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            yield return null;
+            var game = services.Resolve<Game.Features.Expedition.ExpeditionUseCase>();
+            var initial = game.Coins;
+            void Tap(string name) => Click(GameObject.Find(name).GetComponent<Button>());
+            void Play(params int[] keys)
+            {
+                foreach (var key in keys) Tap("Expedition" + key);
+            }
+            Tap("OpenSamples");
+            yield return null;
+            Tap("PlayExpedition");
+            yield return null;
+            Play(4, 0, 3);
+            Assert.AreEqual("Battle in progress", game.Start());
+            Play(8);
+            yield return null;
+            Tap("PlayExpedition");
+            yield return null;
+            Play(0, 0, 3);
+            Assert.AreEqual(initial + 20, game.Coins);
+            Assert.AreEqual("Start a battle first", game.Move(Game.Core.ForgeMove.Fire));
+            Play(5);
+            Assert.AreEqual(1, game.Armor);
+            Assert.AreEqual(initial, game.Coins);
+            Play(4, 0, 3, 0, 0, 3, 1);
+            Assert.AreEqual(initial + 40, game.Coins);
+            Play(6);
+            Assert.AreEqual("No chest available", game.Claim());
+            Assert.AreEqual(initial + 90, game.Coins);
+            Play(4, 0, 3, 2, 0, 0, 2, 3, 0, 3);
+            Assert.AreEqual(initial + 150, game.Coins);
+            Assert.IsTrue(game.Start().StartsWith("Resting"));
+            Play(8);
+            yield return null;
+            Tap("SamplesClose");
+            Assert.IsNull(GameObject.Find("ForgeMask"));
+            var hud = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            StringAssert.Contains($"Coins: {initial + 150} |", hud.RenderedStatsText);
+            Tap("OpenSamples");
+            yield return null;
+            Tap("PlayExpedition");
+            yield return null;
+            Play(5);
+            Assert.IsTrue(services.Resolve<IUIService>().HandleBackPressed());
+            Assert.IsNull(GameObject.Find("ForgeMask"));
+            StringAssert.Contains($"Coins: {initial + 130} |", hud.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator SamplesMenu_CachedPopup_AllRoutes_AndPausedRound()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            yield return null;
+            var ui = services.Resolve<IUIService>();
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var game = services.Resolve<OrbitMergeUseCase>();
+            var before = view.RenderedStatsText;
+            void Tap(string name)
+            {
+                var target = GameObject.Find(name);
+                Assert.IsNotNull(target, name);
+                Click(target.GetComponent<Button>());
+            }
+            Tap("OpenSamples");
+            yield return null; // The popup layer needs a rendered frame to establish raycast depth.
+            var popup = GameObject.Find("SamplesMask");
+            Assert.IsNotNull(popup);
+            Assert.IsTrue(ui.HandleBackPressed());
+            Assert.IsNull(GameObject.Find("SamplesMask"));
+            Assert.IsFalse(ui.HandleBackPressed());
+
+            IEnumerator Open(int page)
+            {
+                Tap("OpenSamples");
+                yield return null;
+                Assert.AreSame(popup, GameObject.Find("SamplesMask"));
+                Tap("SamplesTab" + page);
+                yield return null; // A tab switch may reactivate the seventh row.
+            }
+            var visited = new System.Collections.Generic.HashSet<Game.Core.BoardMode>();
+            var routes = 0;
+            for (var page = 0; page < 5; page++)
+            {
+                for (var row = 0; row < 7; row++)
+                {
+                    yield return Open(page);
+                    var item = GameObject.Find("SamplesItem" + row);
+                    if (item == null) { Tap("SamplesClose"); break; }
+                    var source = GameObject.Find("SamplesSource" + row).GetComponent<TMPro.TMP_Text>();
+                    StringAssert.EndsWith(".cs", source.text);
+                    if (Application.isEditor)
+                        Assert.IsTrue(File.Exists(Path.Combine(Application.dataPath, "Game", source.text)), source.text);
+                    var title = GameObject.Find("SamplesTitle" + row).GetComponent<TMPro.TMP_Text>();
+                    Assert.IsNotEmpty(title.text);
+                    Canvas.ForceUpdateCanvases();
+                    Assert.IsFalse(source.isTextOverflowing, source.text);
+                    Assert.IsFalse(title.isTextOverflowing, title.text);
+                    Click(item.GetComponent<Button>());
+                    Assert.IsNull(GameObject.Find("SamplesMask"));
+                    routes++;
+                    visited.Add(game.CurrentMode);
+                }
+            }
+            Assert.AreEqual(33, routes);
+            CollectionAssert.AreEquivalent(System.Enum.GetValues(typeof(Game.Core.BoardMode)), visited);
+            yield return Open(0);
+            Tap("SamplesItem0");
+            Assert.AreEqual(before, view.RenderedStatsText);
+            yield return Open(0);
+            Tap("SamplesItem1");
+            Click(view.CellButton(1));
+            yield return Open(0);
+            Tap("SamplesItem1");
+            Assert.AreEqual("X", view.CellButton(1).GetComponent<TMPro.TMP_Text>().text);
+            yield return Open(1);
+            Tap("SamplesItem2");
+            Assert.AreEqual(Game.Core.BoardMode.Beacon, game.CurrentMode);
+            yield return Open(2);
+            Tap("SamplesClose");
+            StringAssert.Contains("Paused", view.RenderedStatusText);
+            Click(view.UndoButton);
+            StringAssert.Contains("Back in play", view.RenderedStatusText);
+            yield return Open(0);
+            Tap("SamplesItem0");
+            Assert.AreEqual(before, view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator Duel_WinOnce_Restart_AndReturn_ThroughHud()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var scope = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = scope.Container.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            yield return null;
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            string Mark(int index) => view.CellButton(index).GetComponent<TMPro.TMP_Text>().text;
+            var before = view.RenderedStatsText;
+            Click(view.ModeButton);
+            StringAssert.Contains("You play X", view.RenderedStatusText);
+            Assert.AreEqual("+", Mark(1));
+            Click(view.CellButton(1));
+            Assert.AreEqual("X", Mark(1));
+            Assert.AreEqual("O", Mark(5));
+            Click(view.CellButton(2));
+            Assert.AreEqual("O", Mark(0));
+            Click(view.CellButton(3));
+            StringAssert.Contains("You win", view.RenderedStatusText);
+            for (var i = 0; i < 16; i++) Assert.IsFalse(view.CellButton(i).interactable);
+            Click(view.MergeButton);
+            Assert.AreEqual("+", Mark(3));
+            Assert.IsTrue(view.CellButton(3).interactable);
+            Click(view.ModeButton);
+            Assert.AreEqual(before, view.RenderedStatsText);
+            Click(view.LiveButton);
+            StringAssert.Contains("Quest 1/2", view.RenderedStatsText);
+            StringAssert.Contains("XP 50 ", view.RenderedStatsText);
+            Click(view.LiveButton);
+            Click(view.ModeButton);
+            Assert.AreEqual("+", Mark(5));
+            Click(view.ModeButton);
+            Click(view.LiveButton);
+            StringAssert.Contains("Quest 1/2", view.RenderedStatsText);
+        }
+
+        [Test]
+        public void Duel_BlocksLine_ThenWinsAcrossDiagonal()
+        {
+            var board = new Game.Core.LineDuel();
+            Assert.IsFalse(board.Play(-1));
+            Assert.IsTrue(board.Play(0));
+            Assert.AreEqual(2, board[5]);
+            Assert.IsFalse(board.Play(5));
+            Assert.AreEqual(2, board.Moves);
+            Assert.IsTrue(board.Play(1));
+            Assert.AreEqual(2, board[2], "AI must block the top row");
+            Assert.IsTrue(board.Play(3));
+            Assert.AreEqual(2, board[8]);
+            Assert.AreEqual(2, board.Winner);
+            Assert.IsFalse(board.Play(9));
+            Assert.AreEqual(6, board.Moves);
+        }
+
+        [Test]
+        public void Meteor_AllSectors_RequireTwelveHitsAndLockAtCompletion()
+        {
+            for (var sector = 1; sector <= 4; sector++)
+            {
+                var defense = new Game.Core.MeteorDefense(sector);
+                Assert.IsFalse(defense.Fire(0));
+                Assert.IsFalse(defense.Fire(16));
+                foreach (var lane in new[] { 0,0,1, 1,1,2, 2,2,3, 3,3,0 })
+                    Assert.IsTrue(defense.Fire(12 + (lane + sector - 1) % 4));
+                Assert.AreEqual(12, defense.Shots);
+                Assert.IsTrue(defense.Won && defense.Finished);
+                Assert.IsFalse(defense.Fire(12));
+            }
+        }
+
+        [Test]
+        public void Meteor_EachConfiguredIntervalIsPlayable()
+        {
+            for (var interval = 2; interval <= 6; interval++)
+            {
+                var board = new Game.Core.MeteorDefense(1, interval);
+                for (var shot = 0; shot < 24 && !board.Finished; shot++)
+                {
+                    Assert.AreEqual(interval - shot % interval, board.UntilDrop);
+                    var lane = 0;
+                    for (int i = 11; i >= 0; i--)
+                    {
+                        if (board[i] == 0) continue;
+                        lane = i % 4;
+                        break;
+                    }
+                    Assert.IsTrue(board.Fire(12 + lane));
+                }
+                Assert.IsTrue(board.Won, "Interval " + interval);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DebugLab_LocalGoTime_AnchorsGameWithoutMutatingLab()
+        {
+            if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT")))
+                Assert.Ignore("Run Tools/Scripts/run_unity_tests.sh sample");
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            yield return null;
+            var clock = services.Resolve<HCGF.Contracts.Time.ITrustedClock>();
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            yield return null;
+            Click(view.CellButton(8));
+            Assert.AreEqual(0L, clock.LastServerAnchorUtcMs);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var start = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                Click(view.CellButton(14));
+                float deadline = Time.realtimeSinceStartup + 8f;
+                while (view.RenderedStatusText.Contains("Requesting") && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.GreaterOrEqual(clock.LastServerAnchorUtcMs, start, view.RenderedStatusText);
+                Assert.LessOrEqual(clock.LastServerAnchorUtcMs, System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                StringAssert.Contains("Game: ServerAnchored " + clock.LastServerAnchorUtcMs, view.RenderedStatusText);
+                StringAssert.Contains("T 86400s   LocalUnverified", view.RenderedStatsText);
+                yield return null;
+            }
+            var anchor = clock.LastServerAnchorUtcMs;
+            Click(view.CellButton(7));
+            Click(view.CellButton(15));
+            Click(view.MergeButton);
+            Assert.AreEqual(anchor, clock.LastServerAnchorUtcMs);
+        }
+
+        [UnityTest]
+        public IEnumerator EventLab_Privacy_Retry_Reload_AndBatch()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var baseline = services.Resolve<IConsentService>().CurrentState;
+            void Tap(int index) => Click(view.CellButton(index));
+            void Message(string text) => StringAssert.Contains(text, view.RenderedStatusText);
+            void Stats(string text) => StringAssert.Contains(text, view.RenderedStatsText);
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            Click(view.FlushButton);
+            Click(view.QueueButton); Message("Trace 2 stages. Masked");
+            Click(view.FlushButton); Message("Revenue B: Ads 0   IAP 0");
+            Tap(0); Click(view.FlushButton); Message("Revenue B: Ads 1   IAP 1");
+            Tap(12); Click(view.FlushButton); Message("Revenue B: Ads 0   IAP 0"); Stats("Consent Off");
+            Tap(0); Tap(12); Click(view.FlushButton); Message("Revenue B: Ads 1   IAP 0"); Stats("Consent Off");
+            Tap(15);
+            Tap(2); Message("Track blocked"); Stats("Consent Off   Queue 0   A 0   B 0");
+            Tap(0); Tap(4); Message("Schema rejected 1");
+            Tap(5); Message("Filtered 1");
+            Tap(6); Tap(10); Message("Stored 0 B   Write errors 1");
+            Tap(11); StringAssert.DoesNotContain("Stored 0 B", view.RenderedStatusText);
+            Tap(9); Stats("Queue 0");
+            Tap(13); Message("Flushed 1   Batches 1");
+            Tap(3); Message("both masked, mode preserved");
+            Tap(12); Tap(2); Stats("Queue 0   A 2   B 2");
+            Tap(12); Tap(2); Stats("Queue 1   A 3   B 2");
+            Tap(12); Tap(13); Stats("Queue 0   A 4   B 3");
+            Tap(7); Message("Dropped 2"); Stats("Queue 8");
+            Tap(8); Tap(9); Tap(13); Message("Flushed 8   Batches 3");
+            Tap(6); Tap(8); Tap(1); Message("Stored 0 B"); Stats("Consent Off   Queue 0");
+            Tap(0); Tap(9); Tap(13); Message("Flushed 0");
+            Tap(6); Tap(6); Tap(14); Message("A revoked consent. B received 0");
+            Stats("Consent Off   Queue 0   A 13   B 11");
+            Tap(15); Stats("Consent Off   Queue 0   A 0   B 0");
+            Click(view.CloudSyncButton); Message("FileBucketStore");
+            Tap(1); Message("Stored 0 B");
+            Tap(0); Tap(6); Tap(8); Message("Masked   Errors 0");
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, services.Resolve<IConsentService>().CurrentState);
+
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var next = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !next.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(next.CommercialReadyReached);
+            view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            Click(view.LiveButton); Click(view.ToggleLangButton); Click(view.FlushButton);
+            Click(view.CloudSyncButton); Stats("Host Consent Off");
+            Tap(2); Message("Track blocked");
+            Click(view.ToggleLangButton); Message("Masked   Errors 0");
+            Tap(0); Tap(13); Message("Flushed 1   Batches 1");
+            Tap(3); Message("both masked, mode preserved");
+            Click(view.ToggleLangButton); Message("Stored 0 B");
+            Tap(7); Tap(11); Message("Masked   Errors 0");
+            Click(view.CloudSyncButton); Click(view.CloudSyncButton);
+            Tap(1); Message("Stored 0 B");
+            Tap(0); Tap(13); Message("Flushed 0");
+            Tap(6); Tap(8); Tap(15); Message("Stored 0 B");
+            Click(view.MergeButton);
+        }
+
+        [UnityTest]
+        public IEnumerator Summit_Routes_Exclusion_Fog_Budget_AndRetry()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var baseline = view.RenderedStatsText;
+            var ledger = HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.QueryEconomyLedger;
+            Assert.NotNull(ledger);
+            void Tap(int i) => Click(view.CellButton(i));
+            void Stats(string text) => StringAssert.Contains(text, view.RenderedStatsText);
+            void Message(string text) => StringAssert.Contains(text, view.RenderedStatusText);
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            Click(view.QueueButton);
+            Stats("Height 0/15   Rope 3   Flare 1");
+            Tap(8); Message("Fog:flare locked");
+            Assert.IsFalse(view.CellButton(13).interactable);
+            Tap(4); Tap(0); Tap(13);
+            Stats("Height 1/15   Rope 3   Flare 1");
+            foreach (int old in new[] { 0, 4, 8, 13 }) Assert.IsFalse(view.CellButton(old).interactable);
+            Tap(9); Tap(13); Tap(10); Message("insufficient_balance");
+            Stats("Height 4/15   Rope 3   Flare 0");
+            Tap(2); Tap(13); Tap(3); Tap(13);
+            Message("Short of summit");
+            Tap(15);
+            for (int camp = 0; camp < 4; camp++)
+            {
+                if (camp == 3) { Tap(7); Message("insufficient_balance"); }
+                Tap(12); Message("best possible 15");
+                Tap(13);
+            }
+            Stats("Height 15/15   Rope 0   Flare 0   Camps 4/4");
+            Message("Summit reached");
+
+            // Exercise all 3^4 routes through the HUD, including the first blocked step.
+            int wins = 0, complete = 0;
+            int[] gains = { 1, 1, 1, 1, 2, 4, 3, 5, 5, 3, 6, 7 };
+            int[] ropeCosts = { 1, 2, 1, 2 };
+            for (int route = 0; route < 81; route++)
+            {
+                Tap(15);
+                int height = 0, rope = 3, flare = 1, digits = route;
+                for (int camp = 0; camp < 4; camp++, digits /= 3)
+                {
+                    int row = digits % 3;
+                    Tap(camp + row * 4);
+                    if ((row == 2 && (camp == 0 || flare == 0)) || (row == 1 && rope < ropeCosts[camp]))
+                    {
+                        Assert.IsFalse(view.CellButton(13).interactable);
+                        Stats($"Height {height}/15   Rope {rope}   Flare {flare}   Camps {camp}/4");
+                        break;
+                    }
+                    if (row == 1) rope -= ropeCosts[camp];
+                    if (row == 2) flare--;
+                    height += gains[camp + row * 4];
+                    Tap(13);
+                    Stats($"Height {height}/15   Rope {rope}   Flare {flare}   Camps {camp + 1}/4");
+                    if (camp != 3) continue;
+                    complete++;
+                    if (height >= 15) wins++;
+                    Message(height >= 15 ? "Summit reached" : "Short of summit");
+                }
+                if (route % 9 == 8) yield return null;
+            }
+            Assert.AreEqual(1, wins);
+            Assert.AreEqual(30, complete);
+            void Mode() => Click(view.ConsentButton);
+            void Free() => Click(view.InterstitialButton);
+            void Video() => Click(view.RewardedAdButton);
+            void Shop() => Click(view.BuyNoAdsButton);
+            Tap(15);
+            Video(); Message("ad_not_ready");
+            Shop(); Message("iap_not_ready");
+            Mode(); Message("ad cancels");
+            Video(); Video(); Message("Sim: Cancelled");
+            Shop(); Shop(); Message("Sim: Rejected");
+            Stats("Rope 3");
+            Mode(); Message("store ready");
+            Shop(); Message("500 gems");
+            Mode(); Shop(); Message("iap_not_ready");
+            Free(); Free(); Message("Supply +1");
+            Shop(); Message("already taken");
+            Stats("Rope 4");
+            Tap(15);
+            Mode(); Mode();
+            Free(); Video(); Message("Tap Sim Ad again");
+            Stats("Rope 3");
+            Video(); Message("Supply +2");
+            Free(); Message("already taken");
+            Stats("Rope 5");
+            Tap(15);
+            Mode(); Mode();
+            Shop(); Shop(); Message("Supply +3");
+            Shop(); Message("already taken");
+            Video(); Message("already taken");
+            Stats("Rope 6");
+            Tap(12); Message("best possible 17");
+            foreach (int index in new[] { 4, 5, 10, 7 }) { Tap(index); Tap(13); }
+            Stats("Height 17/15   Rope 1   Flare 0   Camps 4/4");
+            Message("Summit reached");
+            Debug.Log("[OrbitMerge] Summit supply denied, cancelled, declined, +1/+2/+3, exclusive and 17 high");
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+            Assert.AreSame(ledger, HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.QueryEconomyLedger,
+                "Closing a private expedition must not disconnect the main economy inspector");
+        }
+
+        [UnityTest]
+        public IEnumerator LocalGoBff_GrantIntent_SurvivesPlayerRestart()
+        {
+            if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_REFUND_MARKER")))
+                Assert.Ignore("Run run_unity_tests.sh sample for cross-process recovery");
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var boot = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container.Resolve<OrbitMergeBootEntry>();
+            var deadline = UnityEngine.Time.realtimeSinceStartup + 12;
+            while (!boot.GrantCheckFinished && UnityEngine.Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.IsTrue(boot.FirstInteractiveReached && boot.CommercialReadyReached && boot.GrantCheckFinished);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            Click(view.CloudSyncButton);
+            var phase = System.Environment.GetEnvironmentVariable("HCGF_TEST_RESUME_GRANT");
+            if (phase == "GrantResume")
+            {
+                StringAssert.Contains("Auto: Recovered   Remote 7   Stars 4", view.RenderedStatusText);
+                UnityEngine.Debug.Log("[OrbitMerge] Grant recovered before any player retry");
+            }
+            else if (phase == "GrantDone")
+            {
+                StringAssert.Contains("Auto: Already applied   Stars 4", view.RenderedStatusText);
+                UnityEngine.Debug.Log("[OrbitMerge] Completed grant loaded locally");
+            }
+            else
+            {
+                StringAssert.Contains("Test store", view.RenderedStatusText);
+                if (phase == "GrantStart")
+                {
+                    Click(view.InterstitialButton);
+                    deadline = UnityEngine.Time.realtimeSinceStartup + 12;
+                    while (view.RenderedStatusText == "Checking order..." && UnityEngine.Time.realtimeSinceStartup < deadline)
+                        yield return null;
+                    StringAssert.Contains("Restart now   Remote 7   Stars 0", view.RenderedStatusText);
+                    UnityEngine.Debug.Log("[OrbitMerge] Grant intent persisted before local staging");
+                }
+            }
+            StringAssert.Contains("Coins 0   Gems 0   Pending 0   Ack 0", view.RenderedStatsText);
+            Click(view.MergeButton);
+        }
+
+        [UnityTest]
+        public IEnumerator LocalGoBff_OrderLab_ReceiptBinding_AndLostAck()
+        {
+            if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT")))
+                Assert.Ignore("Run the sample with run_unity_tests.sh for local BFF integration");
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var baseline = view.RenderedStatsText;
+            IEnumerator Step(int index, string expected)
+            {
+                Click(index == 19 ? view.BuyNoAdsButton : index == 17 ? view.CloudSyncButton : index == 16 ? view.ToggleLangButton : view.CellButton(index));
+                var until = UnityEngine.Time.realtimeSinceStartup + 12;
+                while (view.RenderedStatusText == "Checking order..." && UnityEngine.Time.realtimeSinceStartup < until)
+                    yield return null;
+                if (expected != null) StringAssert.Contains(expected, view.RenderedStatusText, "Order action " + index);
+            }
+            void Stats(string expected) => StringAssert.Contains(expected, view.RenderedStatsText);
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            Click(view.CloudSyncButton);
+            Stats("Coins 0   Gems 0");
+            yield return Step(0, "com.studio.orbitmerge.starter.ios");
+            yield return Step(1, "Checkout Completed");
+            yield return Step(6, "Completed   Bundle True");
+            yield return Step(2, "Verify Completed");
+            yield return Step(3, "Checkout Rejected");
+            foreach (var invalid in new[] { 8, 9, 10 }) yield return Step(invalid, "Verify Rejected");
+            yield return Step(11, "Checkout Cancelled");
+            Stats("Coins 2000   Gems 50   Pending 0   Ack 1");
+            yield return Step(4, "PendingRecovery");
+            yield return Step(6, "Fulfilled   Bundle True");
+            Stats("Coins 2000   Gems 550   Pending 1   Ack 2");
+            yield return Step(5, "Recover Completed");
+            yield return Step(5, "Recover Completed");
+            foreach (var channel in new[] { 12, 13 })
+            {
+                yield return Step(channel, "created");
+                yield return Step(channel, "same order");
+                yield return Step(14, "Waiting for push. No grant.");
+            }
+            Stats("Coins 2000   Gems 550   Pending 0   Ack 3");
+            yield return Step(19, "WX retry same. TT blocked: order_pending");
+            yield return Step(19, "WX retry same. TT blocked: order_pending");
+            yield return Step(14, "Waiting for push. No grant.");
+            Stats("Coins 2000   Gems 550   Pending 0   Ack 3");
+            yield return Step(7, "Interrupted   Remote 7   Stars 0");
+            yield return Step(6, "Bundle True");
+            yield return Step(7, "Applied   Remote 7   Stars 4");
+            yield return Step(7, "Applied   Remote 7   Stars 4");
+            Stats("Coins 2000   Gems 550   Pending 0   Ack 3");
+            yield return Step(15, "Test store");
+            Stats("Coins 0   Gems 0");
+            var fixture = System.Environment.GetEnvironmentVariable("HCGF_TEST_REFUND_MARKER");
+            if (!string.IsNullOrEmpty(fixture))
+            {
+                yield return Step(0, "Catalog");
+                yield return Step(1, "Checkout Completed");
+                yield return Step(16, "Rows 0   Handled 0   Bundle True");
+                yield return Step(17, "Server 2000/50   Match");
+                // The test runner alone sends the authenticated webhook to its disposable BFF.
+                System.IO.File.WriteAllText(fixture, "ready");
+                var deadline = UnityEngine.Time.realtimeSinceStartup + 20;
+                while (!System.IO.File.Exists(fixture + ".done") && UnityEngine.Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.IsTrue(System.IO.File.Exists(fixture + ".done"), "Missing refund fixture response");
+                // Unity may abandon nested enumerators on an assertion failure. Restore
+                // the shared fixture before asserting so later cases cannot inherit the outage.
+                yield return Step(17, null);
+                var walletFailure = view.RenderedStatusText;
+                yield return Step(16, null);
+                var refundFailure = view.RenderedStatusText;
+                yield return Step(6, null);
+                var localReload = view.RenderedStatusText;
+                System.IO.File.WriteAllText(fixture + ".restore", "ready");
+                deadline = UnityEngine.Time.realtimeSinceStartup + 20;
+                while (!System.IO.File.Exists(fixture + ".online") && UnityEngine.Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.IsTrue(System.IO.File.Exists(fixture + ".online"), "Missing storage recovery");
+                StringAssert.Contains("Wallet unavailable", walletFailure);
+                StringAssert.Contains("Refunds Unavailable network_unavailable", refundFailure);
+                StringAssert.Contains("Completed   Bundle True", localReload);
+                Stats("Coins 2000   Gems 50   Pending 0   Ack 1");
+                UnityEngine.Debug.Log("[OrbitMerge] Storage outage preserved paid balance and rights");
+                yield return Step(17, "Server 0/0   Mismatch");
+                Stats("Coins 2000   Gems 50");
+                yield return Step(16, "Rows 1   Handled 1   Bundle False");
+                yield return Step(6, "Refunded   Bundle False");
+                Stats("Coins 0   Gems 0   Pending 0   Ack 1");
+                yield return Step(17, "Server 0/0   Match");
+                yield return Step(16, "Rows 1   Handled 1   Bundle False");
+                yield return Step(1, "Checkout Completed");
+                yield return Step(16, "Rows 1   Handled 1   Bundle True");
+                yield return Step(6, "Completed   Bundle True");
+                Stats("Coins 2000   Gems 50   Pending 0   Ack 2");
+                yield return Step(17, "Server 2000/50   Match");
+                UnityEngine.Debug.Log("[OrbitMerge] Refund replay retained repurchase and wallet matched");
+
+            }
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator AdLab_Consent_Banner_FrozenRetry_AndReplay()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var baseline = view.RenderedStatsText;
+            var consent = services.Resolve<IConsentService>().CurrentState;
+            void Tap(int cell) => Click(view.CellButton(cell));
+            void Stats(string value) => StringAssert.Contains(value, view.RenderedStatsText);
+            void Message(string value) => StringAssert.Contains(value, view.RenderedStatusText);
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            Click(view.ToggleLangButton);
+            Stats("Coins 0   Banner Off   Events 0   Consent Off");
+            Tap(2); Message("Banner blocked");
+            Tap(8); Message("consent_required");
+            Tap(0); Tap(2); Stats("Banner On");
+            Tap(1); Stats("Banner Off");
+            Tap(0); Tap(2); Tap(3); Stats("Banner Off");
+            Tap(4); Message("Cancelled"); Tap(11); Message("Frozen 20   Cancelled");
+            Tap(5); Message("sim_ad_failed");
+            Tap(6); Message("sim_ad_no_fill"); Tap(11); Message("No frozen quote");
+            Tap(14); Message("Unavailable");
+            Tap(7);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Message("ad_unconfirmed"); Message("Ignored 3"); Tap(11); Message("Frozen 20   Unconfirmed");
+            Stats("Coins 0   Banner Off   Events 0");
+            Tap(13); Message("Paid +20"); Message("Ignored 4"); Tap(11); Message("Frozen 20   Fulfilled");
+            Tap(10); Message("Paid +0"); Stats("Coins 20   Banner Off   Events 1");
+            Tap(9); Stats("Coins 40   Banner Off   Events 3");
+            Tap(10); Message("Paid +0"); Stats("Events 3");
+            Tap(2); Stats("Banner On");
+            Tap(12); Stats("Banner Off"); Tap(2); Message("Banner blocked");
+            Tap(15); Stats("Coins 0   Banner Off   Events 0   Consent Off");
+            // Retire a run before the lost callback times out, by reset and by navigation.
+            Tap(0); Tap(2); Tap(7); Message("Waiting for ad close");
+            Tap(15);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Message("Private wallet"); Stats("Coins 0   Banner Off   Events 0   Consent Off");
+            Tap(11); Message("No frozen quote");
+            Tap(0); Tap(7); Message("Waiting for ad close");
+            Click(view.MergeButton);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+            Assert.AreEqual(consent, services.Resolve<IConsentService>().CurrentState);
+            Assert.IsFalse(HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.ReadFaultSnapshot().HasAnyActiveFault);
+        }
+
+        [UnityTest]
+        public IEnumerator DebugLab_CommandOwnership_AnchoredTime_AndIsolation()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            var baseline = view.RenderedStatsText;
+            var liveRead = HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.ReadFaultSnapshot;
+            Assert.IsNotNull(liveRead);
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            yield return null;
+            void Tap(int cell) => Click(view.CellButton(cell));
+            void Stats(string value) => StringAssert.Contains(value, view.RenderedStatsText);
+            void Message(string value) => StringAssert.Contains(value, view.RenderedStatusText);
+            var timings = services.Resolve<BootTimings>();
+            Assert.That(timings.PlatformMs, Is.GreaterThanOrEqualTo(0L));
+            Assert.That(timings.ConfigMs, Is.GreaterThanOrEqualTo(timings.PlatformMs));
+            Assert.That(timings.HudMs, Is.GreaterThanOrEqualTo(timings.ConfigMs));
+            Assert.That(timings.CommercialMs, Is.GreaterThanOrEqualTo(timings.HudMs));
+            Click(view.InboxButton);
+            Stats($"Boot ms   Platform {timings.PlatformMs}   Config {timings.ConfigMs}");
+            string summary = view.RenderedStatusText;
+            Message($"HUD {timings.HudMs} ms   Commercial {timings.CommercialMs} ms   Providers ");
+            int count = int.Parse(summary.Substring(summary.LastIndexOf(' ') + 1));
+            Assert.That(count, Is.InRange(1, 128));
+            var rows = new System.Collections.Generic.HashSet<string>();
+            for (int i = 1; i <= count; i++)
+            {
+                Click(view.InboxButton);
+                Stats($"{i}/{count}   I");
+                Assert.IsTrue(rows.Add(view.RenderedStatusText), view.RenderedStatusText);
+            }
+            CollectionAssert.Contains(rows, "Sim   hcgf.monetization.ads.sim");
+            CollectionAssert.Contains(rows, "Prod   hcgf.save.file");
+            Click(view.InboxButton);
+            Assert.AreEqual(summary, view.RenderedStatusText);
+            Debug.Log($"[OrbitMerge] {summary}   Platform {timings.PlatformMs}   Config {timings.ConfigMs}");
+            var modules = services.Resolve<IModuleReadinessRegistry>();
+            Assert.IsTrue(modules.QueryCapability<IConfigService>().IsOperational);
+            Assert.IsTrue(modules.IsModuleOperational("hcgf.runtime.core"));
+            var ids = modules.GetRegisteredModuleIds();
+            var off = modules.GetDeactivatedModuleIds();
+            Tap(13); Message($"Modules {ids.Count}   Off {off.Count}");
+            foreach (var id in ids) { Tap(13); Message(id + "   Enabled"); }
+            foreach (var id in off) { Tap(13); Message(id + "   Deactivated"); }
+            Tap(13); Message("Ad gate");
+            Debug.Log($"[OrbitMerge] Debug Lab inspected {ids.Count} registered and {off.Count} disabled modules");
+            Tap(1); Message("not bound");
+            Tap(0); Tap(1); Stats("Points 1 ");
+            Tap(2); Tap(1); Stats("Points 6 ");
+            Tap(3); Tap(1); Message("not bound");
+            Tap(4); Tap(5); Stats("T 10s   RollbackDetected");
+            Tap(11); Message("Anchor required");
+            Tap(7); Tap(6); Stats("T 10s   ServerAnchored");
+            Tap(11); Stats("Claims 1 ");
+            Tap(11); Message("Already claimed");
+            Tap(8); Stats("T 86410s");
+            Tap(12); Message("Fault 86400s");
+            Assert.IsFalse(liveRead().HasAnyActiveFault);
+            Tap(11); Stats("Claims 2 ");
+            Tap(9); Tap(11); Message("Already claimed");
+            Tap(10); Tap(11); Stats("Claims 2   T 10s");
+            Tap(0); Tap(15); Tap(1); Message("not bound");
+            Stats("Points 0   Claims 0   T 0s");
+            Tap(2); Tap(8); Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+            Assert.AreSame(liveRead, HCGF.Contracts.Debug.HcgfLiveDiagnosticsBridge.ReadFaultSnapshot);
+            Assert.IsFalse(liveRead().HasAnyActiveFault);
+        }
+
+        [UnityTest]
+        public IEnumerator LocalGoBff_ArchiveRace_Conflict_Union_And_Replay()
+        {
+            if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT")))
+                Assert.Ignore("Run Tools/Scripts/run_unity_tests.sh sample");
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var owner = services.Resolve<IPlayerSession>().Current;
+            var save = services.Resolve<ISaveService>();
+            var before = save.GetSequence(SaveBucket.HotProgress);
+            yield return null;
+            Click(view.LiveButton);
+            Click(view.BuyNoAdsButton);
+            var local = view.RenderedStatsText;
+            IEnumerator Race(string expected)
+            {
+                Click(view.FlushButton);
+                float limit = Time.realtimeSinceStartup + 14;
+                while (view.RenderedStatusText.StartsWith("Checking archive") && Time.realtimeSinceStartup < limit)
+                    yield return null;
+                StringAssert.Contains("BFF " + expected, view.RenderedStatusText);
+                Assert.AreEqual(local, view.RenderedStatsText);
+            }
+            yield return Race("A v1 Red+Gold");
+            yield return Race("B conflict. Retry blocked");
+            yield return Race("v2 Red+Gold+Blue");
+            yield return Race("Verified v2. 3 badges. Hot v0.");
+            yield return Race("Verified v2. 3 badges. Hot v0.");
+            Assert.AreEqual(before, save.GetSequence(SaveBucket.HotProgress));
+            Assert.IsTrue(services.Resolve<IPlayerSession>().IsCurrent(owner));
+        }
+
+        [UnityTest]
+        public IEnumerator SaveLab_MoveGuest_KeepExisting_RejectCorruption_AndReplay()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            var baseline = view.RenderedStatsText;
+            Click(view.LiveButton);
+            Click(view.BuyNoAdsButton);
+            yield return null;
+            void Tap(int i) => Click(view.CellButton(i));
+            void Move() => Click(view.UndoButton);
+            void Stats(string value) => StringAssert.Contains(value, view.RenderedStatsText);
+            void Message(string value) => StringAssert.Contains(value, view.RenderedStatusText);
+            Tap(0); Tap(9); Tap(10); Tap(11); Move();
+            Stats("B v2   Seq 1   Score 10   Stars 1");
+            Message("Device 1   Archive 1   Ledger 1");
+            Move(); Stats("B v2   Seq 1   Score 10");
+            Tap(12); Stats("A v2   Seq 0   Score 0");
+            Message("Device 1   Archive 0   Ledger 0");
+            Tap(0); Tap(1); Tap(2); Tap(13); Tap(2); Move();
+            Stats("B v2   Seq 1   Score 10");
+            Tap(0); Tap(4); Move(); Message("Kept A");
+            Stats("B v2   Seq 0   Score 0");
+            Tap(0); Tap(11); Tap(13); Tap(11); Tap(11); Move(); Message("Kept A");
+            Tap(12); Stats("Score 10"); Message("Ledger 1");
+            Tap(13); Stats("Score 0"); Message("Ledger 2");
+            var source = string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT"))
+                ? "Sim" : "BFF";
+            for (int i = 0; i < 2; i++)
+            {
+                Click(view.CloudSyncButton);
+                float deadline = Time.realtimeSinceStartup + 15f;
+                while (view.RenderedStatusText.StartsWith("Checking") && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Message(source + " guest v0, member v1, replay OK, stale blocked");
+            }
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator Prism_Mirrors_BurstThrottle_And_Three_Stages()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var buzz = services.Resolve<IHapticsService>();
+            var baseline = view.RenderedStatsText;
+            void Tap(params int[] cells) { foreach (var i in cells) Click(view.CellButton(i)); }
+            Click(view.LiveButton); Click(view.BuyNoAdsButton); Click(view.NewsButton);
+            StringAssert.Contains("Stage 1/3", view.RenderedStatsText);
+            Assert.IsFalse(view.CellButton(1).interactable);
+            Tap(0,0);
+            StringAssert.Contains("Out of shots", view.RenderedStatusText);
+            Assert.IsFalse(view.CellButton(0).interactable);
+            Click(view.MergeButton);
+            var enabled = buzz.Enabled;
+            if (enabled) Click(view.VibrationButton);
+            Tap(2,11,0);
+            StringAssert.Contains("Hits 3   Buzz 0/4", view.RenderedStatsText);
+            StringAssert.Contains("Beam complete", view.RenderedStatusText);
+            Click(view.MergeButton);
+            Click(view.VibrationButton);
+            yield return new WaitForSecondsRealtime(0.1f);
+            Tap(1,9,10,0);
+            StringAssert.Contains("Hits 5   Buzz 1/6", view.RenderedStatsText);
+            Click(view.MergeButton);
+            Tap(3,11,13,0);
+            StringAssert.Contains("Miss", view.RenderedStatusText);
+            yield return new WaitForSecondsRealtime(0.1f);
+            Tap(4,9,0);
+            StringAssert.Contains("Hits 8   Buzz 1/9", view.RenderedStatsText);
+            StringAssert.Contains("Beam complete", view.RenderedStatusText);
+            Click(view.MergeButton);
+            StringAssert.Contains("Stage 1/3", view.RenderedStatsText);
+            if (!enabled) Click(view.VibrationButton);
+            Click(view.LiveButton); Click(view.LiveButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+        }
+
+        [Test]
+        public void Prism_AllMirrorLayouts_HaveOneSolutionPerStage()
+        {
+            for (int stage = 1; stage <= 3; stage++)
+            {
+                int solutions = 0, count = 1 << (stage * 2 + 1);
+                for (int mask = 0; mask < count; mask++)
+                {
+                    var board = new Game.Core.PrismRound(stage);
+                    int bit = 1;
+                    for (int i = 0; i < 16; i++)
+                    {
+                        if (board[i] != Game.Core.PrismRound.Slash && board[i] != Game.Core.PrismRound.Backslash) continue;
+                        if ((mask & bit) != 0) Assert.IsTrue(board.Rotate(i));
+                        bit <<= 1;
+                    }
+                    Assert.AreEqual(count, bit);
+                    Assert.IsTrue(board.Fire());
+                    Assert.LessOrEqual(board.Collected, board.Total);
+                    if (board.Won) solutions++;
+                    else Assert.IsTrue(board.Fire());
+                    Assert.IsTrue(board.Finished);
+                    Assert.IsFalse(board.Fire());
+                    Assert.IsFalse(board.Rotate(3));
+                }
+                Assert.AreEqual(1, solutions);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Pulse_Chain_Loss_Retry_And_Three_Stages()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            void Tap(params int[] cells) { foreach (var i in cells) Click(view.CellButton(i)); }
+            Click(view.LiveButton); Click(view.BuyNoAdsButton); Click(view.InboxButton);
+            StringAssert.Contains("Stage 1/3   Shots 2", view.RenderedStatsText);
+            Tap(0,1);
+            StringAssert.Contains("Out of shots", view.RenderedStatusText);
+            Click(view.MergeButton);
+            Tap(2);
+            Assert.IsFalse(view.CellButton(2).interactable);
+            Tap(7);
+            StringAssert.Contains("Cleared!", view.RenderedStatusText);
+            StringAssert.Contains("earlier", view.RenderedStatusText);
+            Click(view.MergeButton);
+            Tap(0,0,2);
+            StringAssert.Contains("Stage 2/3   Shots 0   Left 0", view.RenderedStatsText);
+            Click(view.MergeButton);
+            Tap(0,0,1,12);
+            StringAssert.Contains("Stage 3/3   Shots 0   Left 0", view.RenderedStatsText);
+            Click(view.MergeButton);
+            StringAssert.Contains("Stage 1/3   Shots 2   Left 16", view.RenderedStatsText);
+            Click(view.LiveButton); Click(view.LiveButton);
+            StringAssert.Contains("Score:", view.RenderedStatsText);
+        }
+
+        [Test]
+        public void Pulse_Exhaustive_Budget_And_Ring_History()
+        {
+            for (int stage = 1; stage <= 3; stage++)
+            {
+                int wins = 0;
+                for (int path = 0; path < (1 << (4 * (stage + 1))); path++)
+                {
+                    var round = new Game.Core.PulseRound(stage);
+                    int before = 16;
+                    for (int step = 0; step <= stage; step++)
+                    {
+                        int cell = (path >> (4 * step)) & 15;
+                        if (!round.Tap(cell)) break;
+                        if (round.Left + round.Chain != before || round.RecentCount + round.Dropped != round.Chain ||
+                            round.RecentCount > 4 || round.Shots != stage - step)
+                            Assert.Fail($"Pulse stage {stage} path {path} step {step}");
+                        for (int i = 0; i < round.RecentCount; i++)
+                            if (round[round.Recent(i)] != 0) Assert.Fail("Unspent fuse in burst history");
+                        before = round.Left;
+                        if (!round.Won) continue;
+                        if (round.Shots > 0) Assert.Fail("Unexpected shortcut");
+                        wins++;
+                    }
+                }
+                Assert.Greater(wins, 0);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RailYard_QueuedShipments_AndOwnerSwitch()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var session = services.Resolve<IPlayerSession>();
+            var owner = session.Current;
+            void Tap(params int[] cells) { foreach (int index in cells) Click(view.CellButton(index)); }
+            void Status(string expected) => StringAssert.Contains(expected, view.RenderedStatusText);
+            void Stats(string expected) => StringAssert.Contains(expected, view.RenderedStatsText);
+            Click(view.LiveButton); Click(view.BuyNoAdsButton); Click(view.QueueButton);
+            Stats("A L1   Orders ABCD   Moves 2"); Status("Listeners 1   Canceled 0   Pending 7");
+            Tap(4,12); Status("Select the first order");
+            Tap(4,9,11,11,9); Status("Blocked");
+            Tap(15); Status("Listeners 1   Canceled 1   Pending 7");
+            Tap(4,11,14,8,12); Status("Sent 1   Listeners 1   Errors 2   Pending 5");
+            Tap(13); Stats("B L1   Orders ABCD"); Status("Listeners 1   Canceled 1   Pending 7");
+            for (int i = 0; i < 9; i++)
+            {
+                Tap(13);
+                Status("Listeners 1   Canceled 1   Pending 7");
+            }
+            yield return null;
+            Stats("A L1   Orders ABCD");
+            Tap(4,11,8,12,11,12,9,12,10,12); Status("Delivered! Tap Next   Pending 0");
+            Tap(15); Stats("A L2   Orders ACBDABCD   Moves 3");
+            Tap(0,11,4,7,8,12,3,12,7,12,11,12,5,12,6,8);
+            Stats("Orders BCD   Moves 0");
+            Tap(10,12,8,12,9,12); Status("All eight delivered!   Pending 0");
+            Tap(15); Click(view.MergeButton);
+            yield return null;
+            Assert.IsTrue(session.IsCurrent(owner));
+        }
+
+        [UnityTest]
+        public IEnumerator SessionLab_DelayedResults_Scopes_AndOwnerFences()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var session = services.Resolve<IPlayerSession>();
+            var owner = session.Current;
+            void Tap(int index) => Click(view.CellButton(index));
+            void Status(string expected) => StringAssert.Contains(expected, view.RenderedStatusText);
+            void Stats(string expected) => StringAssert.Contains(expected, view.RenderedStatsText);
+            Click(view.LiveButton); Click(view.BuyNoAdsButton); Click(view.ToggleLangButton);
+            Stats("A   Epoch 1");
+            Tap(12); Status("All live");
+            Tap(4); Tap(6); yield return null;
+            Tap(1); Tap(13); Status("Stopped: Player Game Run");
+            Tap(5); Status("owner_changed");
+            Tap(7); Status("Stale callback blocked"); Stats("Points 0");
+            Tap(0); Stats("Points 0");
+            Tap(6); Tap(0); Tap(7); Status("Stale callback blocked");
+            Tap(4); Tap(5); Status("Saved 10");
+            Tap(6); Tap(7); Status("Callback saved 1"); Stats("Saved 2   Points 11");
+            Tap(12); Tap(8); Status("Stopped: Run");
+            Tap(9); Tap(10); Tap(11); Status("Stopped: Game Run Scene UI");
+            Click(view.ToggleLangButton); Status("Nested sign-in blocked"); Stats("B   Epoch");
+            Tap(0); Stats("Points 11");
+            Tap(6); Tap(2); Tap(7); Status("Stale callback blocked");
+            Tap(0); Tap(12); Tap(4); Tap(6); Tap(3);
+            Tap(5); Status("owner_changed");
+            Tap(7); Status("Stale callback blocked");
+            Tap(13); Status("Stopped: Player Game Run");
+            Tap(14); Status("Stopped: Player Game Run Scene UI Tx App");
+            Tap(15); Stats("A   Epoch 1   Saved 0   Points 0");
+            Tap(4); Tap(6); Click(view.MergeButton);
+            yield return null;
+            Assert.IsTrue(session.IsCurrent(owner));
+        }
+
+        [UnityTest]
+        public IEnumerator SaveLab_Migration_Crc_Rollback_Retry_Reset_AndOwnerIsolation()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var owner = services.Resolve<IPlayerSession>().Current;
+            var save = services.Resolve<ISaveService>();
+            long sequence = save.GetSequence(SaveBucket.HotProgress);
+            yield return null;
+            var baseline = view.RenderedStatsText;
+            Click(view.LiveButton);
+            Click(view.BuyNoAdsButton);
+            yield return null;
+            void Tap(int cell) => Click(view.CellButton(cell));
+            void Stats(string value) => StringAssert.Contains(value, view.RenderedStatsText);
+            void Message(string value) => StringAssert.Contains(value, view.RenderedStatusText);
+            Click(view.RewardedAdButton); Message("Host 0 -> 1 verified");
+            Click(view.RewardedAdButton); Message("Host 1 -> 2 verified");
+            Click(view.RewardedAdButton); Message("Host 2 -> 3 verified");
+            Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
+            Debug.Log("[OrbitMerge] Host slots reloaded 0 -> 1 -> 2 -> 3 without changing player");
+            Tap(0); Stats("A v1   Seq 1   Score 10   Stars 0");
+            Tap(1); Stats("A v2   Seq 1   Score 10   Stars 1");
+            Tap(2); Tap(3); Stats("Seq 2   Score 20   Stars 1");
+            Tap(4); Message("Older slot restored"); Stats("Seq 1   Score 10   Stars 1");
+            Tap(5); Message("storage_capacity_exceeded"); Stats("Seq 1   Score 10");
+            Tap(6); Message("NotCommitted"); Stats("Seq 1   Score 10");
+            Tap(7); Stats("LOCK"); Message("Indeterminate");
+            Tap(2); Message("Write uncertain");
+            Tap(8); Message("Replay Committed"); Stats("Seq 2   Score 20");
+            Tap(8); Message("Nothing pending");
+            Tap(3); Message("Reloaded"); Stats("Seq 2   Score 20");
+            Tap(9); Tap(10); Tap(11); Message("Device 1   Archive 1   Ledger 1");
+            Tap(13); Stats("B v2   Seq 0   Score 0"); Message("Device 1   Archive 0   Ledger 0");
+            Tap(2); Tap(12); Stats("A v2   Seq 2   Score 20");
+            Tap(14); Tap(3); Tap(15); Stats("Score 0"); Message("Device 1   Archive 0   Ledger 1");
+            Tap(13); Stats("B v2   Seq 1   Score 10");
+            Tap(4); Message("No valid slot"); Stats("Seq 0   Score 0");
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+            Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
+            Assert.IsTrue(services.Resolve<IPlayerSession>().IsCurrent(owner));
+        }
+
+        private sealed class AbortLoad : System.IProgress<float>
+        {
+            public readonly System.Threading.CancellationTokenSource Source = new System.Threading.CancellationTokenSource();
+            public void Report(float progress) => Source.Cancel();
+        }
+
+        [UnityTest]
+        public IEnumerator Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict()
+        {
+            var assets = new HCGF.Runtime.Assets.LocalAssetService();
+            int loads = 0;
+            int evictions = 0;
+            assets.RegisterLogicalAddress<GameObject>("marker", async ct =>
+            {
+                loads++;
+                var op = Resources.LoadAsync<GameObject>("OrbitTrailMarker");
+                do { await UniTask.Yield(); } while (!op.isDone);
+                return op.asset as GameObject;
+            }, _ => evictions++);
+
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                using var owner = new System.Threading.CancellationTokenSource();
+                var a = assets.LoadAsync<GameObject>("marker", "first", owner.Token);
+                var b = assets.LoadAsync<GameObject>("marker", "second");
+                owner.Cancel();
+                var cancelled = await a.SuppressCancellationThrow();
+                Assert.IsTrue(cancelled.IsCanceled);
+                using (var survivor = await b)
+                {
+                    Assert.AreEqual("OrbitTrailMarker", survivor.Asset.name);
+                    Assert.AreEqual(1, loads);
+                    var active = assets.GetActiveLeaseDiagnostics();
+                    Assert.AreEqual(1, active.Count);
+                    Assert.AreEqual(1, active[0].RefCount);
+                    Assert.AreEqual("second", active[0].Owners[0]);
+                    await assets.UnloadUnusedAsync();
+                    Assert.AreEqual(0, evictions);
+                }
+                await assets.UnloadUnusedAsync();
+                Assert.AreEqual(1, evictions);
+                Assert.AreEqual(0, assets.CachedCount);
+                using var retry = await assets.LoadAsync<GameObject>("marker");
+                Assert.AreEqual(2, loads);
+            });
+        }
+
+        [UnityTest]
+        public IEnumerator Pool_ParentlessRent_EscapesInactiveRoot_AndDoesNotReusePreviousParent()
+        {
+            var stash = new GameObject("Inactive");
+            var model = new GameObject("Template");
+            var previous = new GameObject("Previous");
+            stash.SetActive(false);
+            using var pool = new HCGF.Runtime.Pooling.GameObjectPool(model, 2, stash.transform);
+            try
+            {
+                var first = pool.Rent(Vector3.zero, Quaternion.identity, previous.transform);
+                Assert.IsTrue(pool.Return(first));
+                var second = pool.Rent(Vector3.one, Quaternion.identity);
+                Assert.AreSame(first.Item, second.Item);
+                Assert.IsNull(second.Item.transform.parent);
+                Assert.IsTrue(second.Item.activeInHierarchy);
+                Assert.IsFalse(pool.Return(first));
+                Assert.IsTrue(pool.Return(second));
+            }
+            finally
+            {
+                Object.Destroy(stash);
+                Object.Destroy(previous);
+                Object.Destroy(model);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Pool_DisposeDuringPrewarm_DoesNotRepopulateIdle()
+        {
+            var model = new GameObject("Template");
+            using var pool = new HCGF.Runtime.Pooling.GameObjectPool(model, 4);
+            try
+            {
+                yield return UniTask.ToCoroutine(async () =>
+                {
+                    await pool.PrewarmAsync(4, double.Epsilon, default, token =>
+                    {
+                        pool.Dispose();
+                        return UniTask.CompletedTask;
+                    });
+                });
+                Assert.AreEqual(0, pool.IdleCount);
+            }
+            finally
+            {
+                pool.TrimInactive();
+                Object.Destroy(model);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Trail_Buttons_Restart_Win_Unload_Reenter_AndExit()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            bool yoo = TrailContent.Create != null;
+            if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_YOOASSET_SOURCE")))
+                Assert.IsTrue(yoo, "Optional YooAsset bridge was not loaded");
+            int initial = SceneManager.sceneCount;
+            void Tap(int i) => Click(view.CellButton(i));
+            IEnumerator WaitStatus(string expected)
+            {
+                float deadline = Time.realtimeSinceStartup + 8;
+                while (!view.RenderedStatusText.Contains(expected) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                StringAssert.Contains(expected, view.RenderedStatusText);
+            }
+            Click(view.LiveButton);
+            Click(view.FlushButton);
+            yield return null;
+            if (System.Environment.GetEnvironmentVariable("HCGF_YOOASSET_OFFLINE") == "1")
+            {
+                // Only the disposable SDK test project gets this environment variable.
+                var bundles = Directory.GetFiles("Library/OrbitTrailBundles", "*.bundle", SearchOption.AllDirectories);
+                var file = System.Array.Find(bundles, path => path.Replace('\\', '/').Contains("/BuiltIn/OrbitTrailDemo/") &&
+                    path.IndexOf("orbittrailmarker", System.StringComparison.OrdinalIgnoreCase) >= 0);
+                Assert.IsNotNull(file, "No offline marker file");
+                string hidden = file + ".missing";
+                File.Move(file, hidden);
+                try
+                {
+                    Tap(0);
+                    yield return WaitStatus("Trail bundle missing");
+                    Assert.AreEqual(initial, SceneManager.sceneCount);
+                    StringAssert.Contains("Yoo 0", view.RenderedStatsText);
+                    Debug.Log("[OrbitMerge] Missing Trail bundle rejected before opening scene");
+                }
+                finally { File.Move(hidden, file); }
+            }
+            if (System.Environment.GetEnvironmentVariable("HCGF_TRAIL_REPAIR") == "1")
+            {
+                const string outage = "../../trail-origin/backup.offline";
+                Assert.IsTrue(File.Exists(outage));
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex(
+                    @"URL : http://127\.0\.0\.1:\d+/primary/assets_game_resources_orbittrailmarker_[a-f0-9]+\.bundle Error : .*503"));
+                Tap(0);
+                yield return WaitStatus("Trail download failed. Tap Load to retry.");
+                StringAssert.DoesNotContain("http", view.RenderedStatusText);
+                StringAssert.Contains("Pool 0/0   Refs 0", view.RenderedStatsText);
+                Assert.AreEqual(initial, SceneManager.sceneCount);
+                Assert.IsNull(Object.FindObjectOfType<TrailMap>());
+                StringAssert.Contains("Yoo 0", view.RenderedStatsText);
+                Debug.Log("[OrbitMerge] Remote Trail outage rejected before opening scene");
+                File.Move(outage, outage + ".resolved");
+            }
+            else
+            {
+                Tap(1);
+                yield return WaitStatus("Cancelled");
+                Assert.AreEqual(initial, SceneManager.sceneCount);
+            }
+            Tap(0);
+            yield return WaitStatus("Cover");
+            Assert.AreEqual(initial + 1, SceneManager.sceneCount);
+            Assert.IsNotNull(Object.FindObjectOfType<TrailMap>());
+            bool remoteTrail = !string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TRAIL_PORT"));
+            if (remoteTrail || System.Environment.GetEnvironmentVariable("HCGF_YOOASSET_OFFLINE") == "1")
+            {
+                bool sceneBundle = false, markerBundle = false;
+                foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
+                {
+                    if (bundle.isStreamedSceneAssetBundle)
+                        sceneBundle |= System.Array.Exists(bundle.GetAllScenePaths(), p => p.EndsWith("/OrbitTrail.unity", System.StringComparison.OrdinalIgnoreCase));
+                    else
+                        markerBundle |= System.Array.Exists(bundle.GetAllAssetNames(), p => p.EndsWith("/OrbitTrailMarker.prefab", System.StringComparison.OrdinalIgnoreCase));
+                }
+                Assert.IsTrue(sceneBundle && markerBundle, "Expected both loaded Trail AssetBundles");
+                Debug.Log(remoteTrail ? "[OrbitMerge] Remote Trail scene and marker bundles loaded" : "[OrbitMerge] Offline Trail scene and marker bundles loaded");
+            }
+            var assets = root.Container.Resolve<HCGF.Runtime.Assets.LocalAssetService>();
+            int MarkerRefs()
+            {
+                if (yoo)
+                {
+                    StringAssert.Contains("Yoo", view.RenderedStatsText);
+                    var expected = view.RenderedStatsText.Contains("Refs 1") ? 1 : 0;
+                    StringAssert.Contains("Yoo " + expected, view.RenderedStatsText);
+                    return expected;
+                }
+                foreach (var item in assets.GetActiveLeaseDiagnostics())
+                    if (item.Address == "trail/marker") return item.RefCount;
+                return 0;
+            }
+            Transform Marker(int tile) => view.CellAnchor(tile).Find("OrbitTrailMarker(Clone)");
+            Assert.AreEqual(1, MarkerRefs());
+            StringAssert.Contains("Pool 0/4", view.RenderedStatsText);
+            Tap(2);
+            StringAssert.Contains("Move one tile", view.RenderedStatusText);
+            Tap(1);
+            var marker = Marker(0);
+            Assert.IsNotNull(marker);
+            Assert.IsTrue(marker.gameObject.activeInHierarchy);
+            Assert.IsFalse(marker.GetComponent<Image>().raycastTarget);
+            StringAssert.Contains("Pool 1/3", view.RenderedStatsText);
+            Click(view.CloudSyncButton);
+            StringAssert.Contains("Pool 1/0", view.RenderedStatsText);
+            Assert.IsTrue(marker.gameObject.activeInHierarchy);
+            Click(view.MergeButton);
+            StringAssert.Contains("Pool 0/1", view.RenderedStatsText);
+            Assert.IsFalse(marker.gameObject.activeInHierarchy);
+            Tap(1);
+            Assert.AreSame(marker, Marker(0));
+            Tap(2); Tap(3); Tap(7); Tap(11);
+            StringAssert.Contains("last", view.RenderedStatusText);
+            Click(view.MergeButton);
+            foreach (int i in new[] { 1, 2, 3, 7, 6, 10, 9, 8, 12, 13, 14, 15, 11 }) Tap(i);
+            StringAssert.Contains("Win! Quest +1", view.RenderedStatusText);
+            StringAssert.Contains("Tiles 14/14", view.RenderedStatsText);
+            StringAssert.Contains("Pool 13/0", view.RenderedStatsText);
+            Click(view.MergeButton);
+            StringAssert.Contains("Pool 0/6", view.RenderedStatsText);
+            Tap(1);
+            StringAssert.Contains("Pool 1/5", view.RenderedStatsText);
+            var retained = Marker(0);
+            Click(view.ToggleLangButton);
+            StringAssert.Contains("Low memory simulated", view.RenderedStatusText);
+            StringAssert.Contains("Pool 1/0", view.RenderedStatsText);
+            Assert.AreSame(retained, Marker(0));
+            Assert.IsTrue(retained.gameObject.activeInHierarchy);
+            Assert.AreEqual(1, MarkerRefs());
+            Tap(2);
+            StringAssert.Contains("Pool 2/0", view.RenderedStatsText);
+            Click(view.UndoButton);
+            yield return WaitStatus("Unloaded");
+            Assert.AreEqual(0, MarkerRefs());
+            Assert.IsNull(Marker(0));
+            StringAssert.Contains("Pool 0/0   Refs 0", view.RenderedStatsText);
+            Assert.AreEqual(initial, SceneManager.sceneCount);
+            Assert.IsNull(Object.FindObjectOfType<TrailMap>());
+            Tap(0);
+            yield return WaitStatus("Cover");
+            StringAssert.Contains("Tiles 1/14", view.RenderedStatsText);
+            Assert.AreEqual(1, MarkerRefs());
+            Tap(1);
+            Click(view.LiveButton);
+            if (!yoo) Assert.AreEqual(0, MarkerRefs());
+            for (int i = 0; i < 120 && SceneManager.sceneCount != initial; i++) yield return null;
+            Assert.AreEqual(initial, SceneManager.sceneCount);
+            StringAssert.Contains("Quest 1/2", view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator Trail_Slide_Single_RoundTrip()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 240 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            yield return null;
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var scopes = root.Container.Resolve<HCGF.Runtime.Lifecycle.LifecycleScopeRegistry>();
+            var oldScene = scopes.SceneScope.Token;
+            Click(view.LiveButton);
+            Click(view.FlushButton);
+            Assert.IsFalse(oldScene.IsCancellationRequested);
+            Click(view.CellButton(2));
+            float deadline = Time.realtimeSinceStartup + 12;
+            while (!GameObject.Find("SlideBoard") && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.IsNotNull(GameObject.Find("SlideBoard"), view ? view.RenderedStatusText : "No Slide HUD");
+            yield return null;
+            Assert.IsTrue(view == null && root == null);
+            Assert.IsTrue(oldScene.IsCancellationRequested);
+            Assert.AreEqual("OrbitTrail", SceneManager.GetActiveScene().name);
+            Assert.AreEqual(1, SceneManager.sceneCount);
+            Assert.AreEqual(1, Object.FindObjectsOfType<EventSystem>().Length);
+            Button Control(string id) => GameObject.Find("Slide" + id).GetComponent<Button>();
+            string Status() => GameObject.Find("SlideStatus").GetComponent<TMPro.TMP_Text>().text;
+            void Tap(int i) => Click(Control(i.ToString()));
+            Assert.IsFalse(Control("2").interactable);
+            Tap(1); Tap(0); Tap(1); Tap(0);
+            StringAssert.Contains("Out of moves", Status());
+            Click(Control("Undo"));
+            StringAssert.Contains("1 move left", Status());
+            Click(Control("Next"));
+            StringAssert.Contains("4 moves left", Status());
+            foreach (var steps in new[] { new[] { 3, 4, 7, 8 }, new[] { 5, 2, 1, 0, 3, 4, 7, 8 },
+                new[] { 6, 7, 8, 5, 2, 1, 0, 3, 4, 7, 8 } })
+            {
+                foreach (var tile in steps) Tap(tile);
+                StringAssert.Contains(steps.Length == 11 ? "All three solved" : "Solved!", Status());
+                Assert.IsFalse(Control("Undo").interactable);
+                Click(Control("Next"));
+            }
+            StringAssert.Contains("4 moves left", Status());
+            Click(Control("Home"));
+            deadline = Time.realtimeSinceStartup + 12;
+            while (!Object.FindObjectOfType<OrbitMergeLifetimeScope>() && Time.realtimeSinceStartup < deadline) yield return null;
+            var next = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            Assert.IsNotNull(next);
+            var restarted = next.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 240 && !restarted.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(restarted.CommercialReadyReached);
+            yield return null;
+            Assert.AreEqual(1, SceneManager.sceneCount);
+            Assert.AreEqual(1, Object.FindObjectsOfType<EventSystem>().Length);
+            Assert.IsNull(GameObject.Find("SlideBoard"));
+            var hud = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            Click(hud.LiveButton);
+            Click(hud.FlushButton);
+            Click(hud.CellButton(0));
+            deadline = Time.realtimeSinceStartup + 8;
+            while (!hud.RenderedStatsText.Contains("Tiles 1/14") && Time.realtimeSinceStartup < deadline) yield return null;
+            StringAssert.Contains("Tiles 1/14", hud.RenderedStatsText);
+            Click(hud.LiveButton);
+            while (SceneManager.sceneCount > 1 && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.AreEqual(1, SceneManager.sceneCount);
+            Debug.Log("[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: " +
+                (TrailContent.Create == null ? "Local" : "YooAsset"));
+        }
+
+        [UnityTest]
+        public IEnumerator Trail_PathCancellation_Retry_Duplicate_Unload()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var scenes = root.Container.Resolve<HCGF.Contracts.Assets.ISceneService>();
+            const string path = "Assets/Game/Scenes/OrbitTrail.unity";
+            const HCGF.Contracts.Assets.SceneLoadMode mode = HCGF.Contracts.Assets.SceneLoadMode.Additive;
+            int initial = SceneManager.sceneCount;
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                var content = TrailContent.Create?.Invoke(root.Container.Resolve<HCGF.Runtime.Lifecycle.LifecycleScopeRegistry>());
+                if (content != null)
+                {
+                    await content.Prepare(default);
+                    scenes = content.Scenes;
+                    var cancelledToken = new System.Threading.CancellationToken(true);
+                    Assert.IsTrue(await content.Assets.PreloadGroupAsync("trail", cancelledToken).SuppressCancellationThrow());
+                    var cancelledAsset = await content.Assets.LoadAsync<GameObject>(content.Marker, cancelledToken).SuppressCancellationThrow();
+                    Assert.IsTrue(cancelledAsset.IsCanceled);
+                    Assert.AreEqual(0, content.LeaseCount());
+                    var lease = await content.Assets.LoadAsync<GameObject>(content.Marker);
+                    var copy = lease;
+                    Assert.AreEqual(1, content.LeaseCount());
+                    Assert.AreEqual("OrbitTrailMarker", lease.Asset.name);
+                    lease.Dispose();
+                    copy.Dispose();
+                    Assert.IsFalse(copy.IsValid);
+                    Assert.AreEqual(0, content.LeaseCount());
+                    await content.Assets.UnloadUnusedAsync();
+                }
+                var abort = new AbortLoad();
+                using var source = abort.Source;
+                bool cancelled = await scenes.LoadSceneAsync(path, mode, abort, source.Token).SuppressCancellationThrow();
+                Assert.IsTrue(cancelled);
+                Assert.AreEqual(initial, SceneManager.sceneCount, "Cancelled scene still present");
+                await scenes.LoadSceneAsync(path, mode);
+                Assert.AreEqual(initial + 1, SceneManager.sceneCount);
+                Assert.IsTrue(SceneManager.GetSceneByPath(path).isLoaded);
+                bool duplicate = false;
+                try { await scenes.LoadSceneAsync(content == null ? "OrbitTrail" : "Assets/Game/Scenes/OrbitTrail", mode); }
+                catch (System.InvalidOperationException) { duplicate = true; }
+                Assert.IsTrue(duplicate, "Scene alias bypassed duplicate guard");
+                Assert.IsTrue(await scenes.UnloadSceneAsync(path, source.Token).SuppressCancellationThrow());
+                Assert.IsTrue(SceneManager.GetSceneByPath(path).isLoaded);
+                await scenes.UnloadSceneAsync(content == null ? path : "Assets/Game/Scenes/OrbitTrail");
+                Assert.AreEqual(initial, SceneManager.sceneCount);
+                Assert.IsFalse(SceneManager.GetSceneByPath(path).isLoaded);
+            });
+        }
+
+        [UnityTest]
+        public IEnumerator Device_UnsupportedRecording_AndNumberRush()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            var baseline = view.RenderedStatsText;
+            Click(view.LiveButton);
+            Click(view.InboxButton);
+            yield return null;
+            StringAssert.Contains("Rec N/A", view.RenderedStatsText);
+            Assert.IsFalse(view.CellButton(4).interactable);
+            Click(view.CellButton(1));
+            StringAssert.Contains("Sidebar unavailable", view.RenderedStatusText);
+            Click(view.CellButton(0));
+            StringAssert.Contains("Area ", view.RenderedStatusText);
+            Click(view.CellButton(8));
+            StringAssert.Contains("Wrong order", view.RenderedStatusText);
+            foreach (int index in new[] { 9, 14, 11, 8, 13, 10, 15, 12 }) Click(view.CellButton(index));
+            StringAssert.Contains("Win", view.RenderedStatsText);
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator Vault_Rollback_Recall_DualSpend_AndExpiry()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            var baseline = view.RenderedStatsText;
+            Click(view.LiveButton);
+            Click(view.QueueButton);
+            yield return null;
+            void Tap(params int[] cells)
+            {
+                foreach (var cell in cells) Click(view.CellButton(cell));
+            }
+            void Stats(string text) => StringAssert.Contains(text, view.RenderedStatsText);
+            void Status(string text) => StringAssert.Contains(text, view.RenderedStatusText);
+
+            Stats("300s   Free 3   Paid 2   Keys 0   Seq 1");
+            Tap(4, 10, 1, 6, 5, 3);
+            Stats("300s   Free 1   Paid 2");
+            Status("Recovered 0");
+            Tap(6, 3, 1, 2);
+            Stats("360s   Free 2   Paid 2");
+            Status("offline_regen   Free 1   Paid 0");
+            Tap(0, 7, 13, 1, 3);
+            Stats("600s   Free 3   Paid 0");
+            Status("Recovered 0");
+            Tap(5, 3);
+            Status("Recovered 0");
+            Tap(5, 3);
+            Status("Recovered 1");
+            Tap(12);
+            Status("Overflow 3");
+            Stats("Free 5   Paid 0");
+            Tap(0, 8);
+            Stats("Free 1   Paid 2");
+            string before = view.RenderedStatsText;
+            Tap(10);
+            Status("Insufficient");
+            Assert.AreEqual(before, view.RenderedStatsText);
+            Tap(8);
+            Stats("Free 0   Paid 1");
+            Tap(0, 11, 1);
+            Stats("Free 3   Paid 0");
+            Tap(0, 9, 2);
+            Status("spend   Free 0   Paid -2");
+            Tap(14, 14);
+            Status("Duplicate key");
+            Tap(5, 15);
+            Stats("Keys 1");
+            Tap(5, 1, 15);
+            Status("Expired keys 1");
+            Stats("Keys 0");
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator Forge_Rollback_Stop_Defeat_ThreeWins_AndExit()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            Click(view.LiveButton);
+            Click(view.ConsentButton);
+            yield return null;
+
+            const int charge = 8, cut = 9, shield = 10, fire = 11;
+            void Tap(int i) => Click(view.CellButton(i));
+            void Stats(string value) => StringAssert.Contains(value, view.RenderedStatsText);
+            void StartTurn(int a, int b, int c)
+            {
+                Tap(a); Tap(b); Tap(c); Tap(14);
+                StringAssert.StartsWith("Casting", view.RenderedStatusText);
+            }
+            IEnumerator FinishTurn()
+            {
+                float until = Time.realtimeSinceStartup + 6;
+                while (view.RenderedStatusText.StartsWith("Casting") && Time.realtimeSinceStartup < until)
+                    yield return null;
+                StringAssert.DoesNotContain("Casting", view.RenderedStatusText);
+            }
+
+            const string initial = "Boss 1/3   HP 18   You 8   Energy 1";
+            Stats(initial);
+            StartTurn(charge, fire, fire);
+            yield return FinishTurn();
+            StringAssert.Contains("Turn undone", view.RenderedStatusText);
+            Stats(initial);
+            Tap(12); Tap(shield); Tap(14);
+            float deadline = Time.realtimeSinceStartup + 4;
+            while (!view.RenderedStatusText.StartsWith("Casting Fire") && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Stats("Energy 3");
+            Tap(15);
+            yield return FinishTurn();
+            StringAssert.Contains("cancelled", view.RenderedStatusText);
+            Stats(initial);
+            Tap(13);
+            for (int i = 0; i < 2; i++)
+            {
+                StartTurn(charge, charge, charge);
+                yield return FinishTurn();
+            }
+            StringAssert.Contains("Defeat", view.RenderedStatusText);
+            Click(view.MergeButton);
+            Stats(initial);
+            for (int stage = 1; stage <= 3; stage++)
+            {
+                StartTurn(charge, fire, shield);
+                yield return FinishTurn();
+                Stats($"Boss {stage}/3   HP {2 + stage * 6}   You {(stage == 3 ? 7 : 8)}   Energy 0");
+                if (stage == 1) StartTurn(charge, charge, fire);
+                else
+                {
+                    if (stage == 2) StartTurn(charge, shield, cut);
+                    else StartTurn(charge, charge, shield);
+                    yield return FinishTurn();
+                    Stats(stage == 2 ? "HP 10   You 5   Energy 1" : "HP 20   You 3   Energy 4");
+                    if (stage == 2) StartTurn(charge, fire, shield);
+                    else StartTurn(fire, charge, fire);
+                }
+                yield return FinishTurn();
+                StringAssert.Contains("Win! Quest +1", view.RenderedStatusText);
+                Assert.IsFalse(view.CellButton(14).IsInteractable());
+                Click(view.MergeButton);
+            }
+            Stats(initial);
+            StartTurn(charge, fire, shield);
+            Click(view.LiveButton);
+            yield return new WaitForSecondsRealtime(1.3f);
+            Stats("Quest 3/2   XP 150   Event 3");
+        }
+
+        [UnityTest]
+        public IEnumerator Beacon_RealFrameTimeout_Pause_Restart_Win_AndExit()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var bridge = root.GetComponent<HCGF.Runtime.Lifecycle.ApplicationLifecycleBridge>();
+            var clock = root.Container.Resolve<HCGF.Contracts.Time.ITimerService>();
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            int baseline = clock.ActiveCount;
+            Click(view.LiveButton);
+            Click(view.InterstitialButton);
+            yield return null;
+            StringAssert.Contains("Lives 3", view.RenderedStatsText);
+            Assert.AreEqual(baseline + 1, clock.ActiveCount);
+            var events = root.Container.Resolve<IEventBus>();
+            bridge.TreatFocusLossAsPause = true;
+            events.Publish(new PlatformVisibilityEvent(true));
+            bridge.TriggerPause(true);
+            bridge.SendMessage("OnApplicationFocus", false);
+            bridge.TriggerPause(false);
+            events.Publish(new PlatformVisibilityEvent(false));
+            Assert.IsTrue(bridge.IsPaused, "Focus has not returned");
+            bridge.SendMessage("OnApplicationFocus", true);
+            Assert.IsFalse(bridge.IsPaused);
+            events.Publish(new PlatformVisibilityEvent(true));
+            bridge.SendMessage("OnApplicationFocus", false);
+            bridge.SendMessage("OnApplicationFocus", true);
+            Assert.IsTrue(bridge.IsPaused, "SDK still reports hidden");
+            events.Publish(new PlatformVisibilityEvent(false));
+            Assert.IsFalse(bridge.IsPaused);
+            bridge.TreatFocusLossAsPause = false;
+            clock.Tick(5, 5);
+            StringAssert.Contains("Paused", view.RenderedStatsText);
+            Assert.IsFalse(view.CellButton(0).IsInteractable());
+            Click(view.UndoButton);
+            yield return new WaitForSeconds(4.1f);
+            StringAssert.Contains("Lives 2", view.RenderedStatsText);
+            StringAssert.Contains("Timeout", view.RenderedStatusText);
+            Click(view.CellButton(15));
+            Click(view.CellButton(15));
+            StringAssert.Contains("Signal lost", view.RenderedStatusText);
+            Assert.AreEqual(baseline, clock.ActiveCount);
+            Click(view.MergeButton);
+            Click(view.UndoButton);
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline + 1, clock.ActiveCount);
+            foreach (int cell in new[] {0, 1, 2, 3, 7, 11, 15, 14}) Click(view.CellButton(cell));
+            StringAssert.Contains("Signal locked", view.RenderedStatusText);
+            StringAssert.Contains("Hits 8/8", view.RenderedStatsText);
+            Assert.IsFalse(view.CellButton(14).IsInteractable());
+            Assert.AreEqual(baseline, clock.ActiveCount);
+            Click(view.MergeButton);
+            Click(view.LiveButton);
+            Assert.AreEqual(baseline, clock.ActiveCount);
+            clock.Tick(10, 10);
+            StringAssert.Contains("Quest 1/2", view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator PopupProbe_Back_Close_DelayedCompletion_AndReuse()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var ui = services.Resolve<IUIService>();
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            Click(view.LiveButton);
+            Click(view.ToggleLangButton);
+            var baseline = view.RenderedStatsText;
+            GameObject cached = null;
+            for (int i = 0; i < 4; i++)
+            {
+                Click(view.NewsButton);
+                yield return null;
+                var pendingMask = GameObject.Find("GuideMask");
+                Assert.IsNotNull(pendingMask);
+                if (i > 0) Assert.AreSame(cached, pendingMask);
+                StringAssert.Contains("Opening...", GameObject.Find("GuideText").GetComponent<TMPro.TMP_Text>().text);
+                Assert.AreEqual(2, ui.OpenCount);
+                Click(GameObject.Find(i % 2 == 0 ? "GuideNext" : "GuideSkip").GetComponent<Button>());
+                yield return null;
+                yield return null;
+                yield return null;
+                if (i == 0) Assert.IsTrue(pendingMask == null, "First incomplete view was not destroyed");
+                else Assert.AreSame(cached, GameObject.Find("GuideMask"));
+                cached = GameObject.Find("GuideMask");
+                StringAssert.Contains("Duplicate blocked. Open canceled.", GameObject.Find("GuideText").GetComponent<TMPro.TMP_Text>().text);
+                Assert.AreEqual(2, ui.OpenCount);
+                Click(GameObject.Find("GuideNext").GetComponent<Button>());
+                yield return null;
+                yield return null;
+                Assert.AreEqual(1, ui.OpenCount);
+                Assert.IsNull(GameObject.Find("GuideMask"));
+                Assert.AreEqual(baseline, view.RenderedStatsText);
+            }
+            Click(view.LiveButton);
+            Click(view.RewardedAdButton);
+            yield return null;
+            Assert.AreSame(cached, GameObject.Find("GuideMask"));
+            StringAssert.Contains("01   /   Live Ops", GameObject.Find("GuideText").GetComponent<TMPro.TMP_Text>().text);
+            Click(GameObject.Find("GuideSkip").GetComponent<Button>());
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, ui.OpenCount);
+        }
+
+        [UnityTest]
+        public IEnumerator PopupTour_Priority_Mask_Back_Skip_AndReopen()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var ui = services.Resolve<IUIService>();
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            Click(view.LiveButton);
+            Click(view.RewardedAdButton);
+            yield return null;
+            string Text() => GameObject.Find("GuideText").GetComponent<TMPro.TMP_Text>().text;
+            var next = GameObject.Find("GuideNext").GetComponent<Button>();
+            StringAssert.Contains("01   /   Live Ops", Text());
+            Assert.AreEqual(2, ui.OpenCount);
+            var hits = new System.Collections.Generic.List<RaycastResult>();
+            var pointer = new PointerEventData(EventSystem.current) {
+                position = RectTransformUtility.WorldToScreenPoint(null, view.LiveButton.transform.position)
+            };
+            EventSystem.current.RaycastAll(pointer, hits);
+            Assert.AreEqual("GuideMask", hits[0].gameObject.name);
+            Click(next);
+            yield return null;
+            yield return null;
+            StringAssert.Contains("02   /   Config Lab", Text());
+            Assert.IsTrue(ui.HandleBackPressed());
+            yield return null;
+            yield return null;
+            StringAssert.Contains("03   /   Sound Lab", Text());
+            Click(next);
+            yield return null;
+            Assert.AreEqual(1, ui.OpenCount);
+            Assert.IsFalse(ui.HandleBackPressed());
+            Click(view.RewardedAdButton);
+            yield return null;
+            Assert.AreSame(next, GameObject.Find("GuideNext").GetComponent<Button>());
+            Click(GameObject.Find("GuideSkip").GetComponent<Button>());
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, ui.OpenCount);
+            Assert.IsNull(GameObject.Find("GuideMask"));
+            Click(view.LiveButton);
+        }
+
+        [UnityTest]
+        public IEnumerator ConfigLab_RealInputs_Freeze_Stop_Rollback_AndStickyExposure()
+        {
+            OrbitMergeHudViewBehaviour view = null;
+            IEnumerator LoadPanel()
+            {
+                yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+                var boot = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container.Resolve<OrbitMergeBootEntry>();
+                for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+                Assert.IsTrue(boot.CommercialReadyReached);
+                view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+                yield return null;
+                Click(view.LiveButton);
+                Click(view.UndoButton);
+                StringAssert.Contains("Drop 2", view.RenderedStatsText);
+            }
+            void Tap(int index) => Click(view.CellButton(index));
+            void Stats(string expected) => StringAssert.Contains(expected, view.RenderedStatsText);
+            void Status(string expected) => StringAssert.Contains(expected, view.RenderedStatusText);
+
+            yield return LoadPanel();
+            Tap(0); Status("Reward 50 coins");
+            Tap(0); Status("Reward 80 coins");
+            Tap(0); Status("Reward 5 gems");
+            Tap(1); Stats("Drop 3   v1");
+            Tap(4); Stats("Drop 3   bad");
+            Tap(5); Stats("Drop 3   bad");
+            Tap(6); Stats("Drop 2   empty");
+            Tap(1);
+            Tap(10);
+            Tap(2); Stats("Drop 3   v2");
+            Tap(10); Status("Already frozen");
+            Tap(12);
+            Tap(15); Status("Meteor disabled");
+            Click(view.MeteorButton); Status("Meteor disabled");
+            Tap(13);
+            Tap(11); Stats("Drop 4   v2");
+            Tap(3); Stats("Drop 3   v1");
+            Tap(8);
+            var interval = view.RenderedStatsText.Contains("AB A") ? 5 : 6;
+            Stats("Drop " + interval);
+            Tap(14); Status("No exposure recorded");
+            Tap(15); Stats("Drop in " + interval);
+            Tap(12); Stats("Drop in " + (interval - 1));
+            Click(view.LiveButton);
+            yield return null;
+            Click(view.UndoButton);
+            Tap(14); Status("Sector 1");
+            var first = view.RenderedStatusText;
+            Tap(9); Stats("Drop 3   v1");
+            yield return LoadPanel();
+            Tap(8); Stats("Drop " + interval);
+            Tap(15);
+            Click(view.LiveButton);
+            yield return null;
+            Click(view.UndoButton);
+            Tap(14);
+            Assert.AreEqual(first, view.RenderedStatusText, "Replaying must not rewrite the first exposure");
+        }
+
+        [UnityTest]
+        public IEnumerator LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play()
+        {
+            if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT")))
+                Assert.Ignore("Run Tools/Scripts/run_unity_tests.sh sample");
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var boot = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            Click(view.LiveButton);
+            Click(view.UndoButton);
+            void Tap(int i) => Click(view.CellButton(i));
+            IEnumerator Fetch(bool fail)
+            {
+                Click(fail ? view.FlushButton : view.QueueButton);
+                var limit = Time.realtimeSinceStartup + 12;
+                while (view.RenderedStatusText.StartsWith("Fetching") && Time.realtimeSinceStartup < limit)
+                    yield return null;
+                StringAssert.Contains(fail ? "HTTP 503" : "BFF applied", view.RenderedStatusText);
+            }
+            Tap(1);
+            yield return Fetch(true);
+            StringAssert.Contains("Drop 3   v1", view.RenderedStatsText);
+            Tap(10);
+            yield return Fetch(false);
+            StringAssert.Contains("Drop 3   go-4", view.RenderedStatsText);
+            Tap(11);
+            StringAssert.Contains("Drop 4   go-4", view.RenderedStatsText);
+            yield return Fetch(true);
+            Tap(3);
+            StringAssert.Contains("Drop 3   v1", view.RenderedStatsText);
+            Click(view.QueueButton);
+            Tap(1);
+            yield return new WaitForSeconds(.2f);
+            StringAssert.Contains("Drop 3   v1", view.RenderedStatsText);
+            yield return Fetch(false);
+            Tap(15);
+            StringAssert.Contains("Drop in 4", view.RenderedStatsText);
+            Tap(12);
+            StringAssert.Contains("Drop in 3", view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation()
+        {
+            var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");
+            if (string.IsNullOrEmpty(port)) Assert.Ignore("Run Tools/Scripts/run_unity_tests.sh sample");
+            Assert.IsTrue(ushort.TryParse(port, out var number) && number > 0);
+            return UniTask.ToCoroutine(async () =>
+            {
+                var session = new BffSessionClient(new UnityHttpService(DevelopmentBff.EditorOrigin(number)));
+                var cloud = new HttpCloudSaveTransport(session);
+                var scope = "orbit-" + System.Guid.NewGuid().ToString("N");
+                Assert.IsTrue((await session.AuthenticateScopeAsync(scope)).Succeeded, "session");
+                Assert.IsTrue((await session.FetchServerTimeUtcMsAsync()) > 0, "server time");
+                var first = await cloud.GetLatestAsync(scope, default);
+                Assert.IsTrue(first.Succeeded);
+                Assert.AreEqual(0, first.Value.Version);
+                const string payload = "b3JiaXQ=";
+                // An expected version from another device can outlive a cleared bucket.
+                // The 409 must still identify the current account and the empty ColdArchive.
+                var missing = await cloud.PutBucketCasAsync(scope, SaveBucket.ColdArchive, 2, payload, null, default);
+                Assert.IsTrue(missing.Succeeded && missing.Value.Conflict, "Missing bucket conflict");
+                Assert.AreEqual(0L, missing.Value.RemoteDocument.Version);
+                Assert.IsEmpty(missing.Value.RemoteDocument.PayloadBase64);
+                var retried = await cloud.PutBucketCasAsync(scope, SaveBucket.ColdArchive, 0, payload, null, default);
+                Assert.IsTrue(retried.Succeeded && retried.Value.Succeeded);
+                var archive = await cloud.GetLatestBucketAsync(scope, SaveBucket.ColdArchive, default);
+                Assert.IsTrue(archive.Succeeded && archive.Value.Version == 1);
+                Assert.AreEqual(payload, archive.Value.PayloadBase64);
+                var write = await cloud.PutCasAsync(scope, 0, payload, default);
+                Assert.IsTrue(write.Succeeded && write.Value.Succeeded, "CAS");
+                Assert.AreEqual(1, write.Value.NewVersion);
+                var stale = await cloud.PutCasAsync(scope, 0, "c3RhbGU=", default);
+                Assert.IsTrue(stale.Succeeded && stale.Value.Conflict, "expected HTTP 409");
+                Assert.AreEqual(payload, stale.Value.RemoteDocument.PayloadBase64);
+                var other = await cloud.GetLatestAsync(scope + "-other", default);
+                Assert.IsTrue(other.Succeeded);
+                Assert.AreEqual(0, other.Value.Version);
+                Assert.IsEmpty(other.Value.PayloadBase64);
+                var restored = await cloud.GetLatestAsync(scope, default);
+                Assert.IsTrue(restored.Succeeded);
+                Assert.AreEqual(payload, restored.Value.PayloadBase64);
+                Assert.AreEqual(1, restored.Value.Version);
+
+                var prefix = "com.studio.savelab__memory__";
+                var guest = prefix + "guest_" + scope;
+                var member = prefix + "member_" + scope;
+                var moveId = "move-" + scope;
+                Assert.IsTrue((await cloud.PutCasAsync(guest, 0, payload, default)).Value.Succeeded);
+                Assert.IsTrue((await cloud.MigrateGuestAsync(guest, member, moveId, default)).Succeeded);
+                Assert.IsTrue((await cloud.MigrateGuestAsync(guest, member, moveId, default)).Succeeded);
+                Assert.IsFalse((await cloud.MigrateGuestAsync(guest, member + "_other", moveId, default)).Succeeded);
+                var memberData = await cloud.GetLatestAsync(member, default);
+                var guestData = await cloud.GetLatestAsync(guest, default);
+                Assert.IsTrue(memberData.Succeeded && guestData.Succeeded);
+                Assert.AreEqual(1L, memberData.Value.Version);
+                Assert.AreEqual(payload, memberData.Value.PayloadBase64);
+                Assert.AreEqual(0L, guestData.Value.Version);
+
+                // Development BFF only. No store SDK, money or webhook is involved.
+                var gateway = new HCGF.Monetization.Purchases.Gateways.HttpPurchaseVerificationGateway(session);
+                foreach (var store in new[] { "wechat_midas", "douyin_pay" })
+                {
+                    var key = scope + "-" + store;
+                    var order = await gateway.PrecreateOrderAsync(scope, "gems_500", store, key, default);
+                    Assert.IsTrue(order.Succeeded, store);
+                    var replay = await gateway.PrecreateOrderAsync(scope, "gems_500", store, key, default);
+                    Assert.IsTrue(replay.Succeeded);
+                    Assert.AreEqual(order.Value, replay.Value);
+                    var mismatch = await gateway.PrecreateOrderAsync(scope, "no_ads_pack", store, key, default);
+                    Assert.AreEqual(HCGF.Kernel.Results.OperationStatus.Rejected, mismatch.Status);
+                    var wrongProduct = await gateway.PollOrderStatusAsync(scope, order.Value, "no_ads_pack", store, default);
+                    Assert.IsTrue(wrongProduct.IsPendingRecovery && wrongProduct.Value == null);
+                    var otherStore = store == "wechat_midas" ? "douyin_pay" : "wechat_midas";
+                    var wrongChannel = await gateway.PollOrderStatusAsync(scope, order.Value, "gems_500", otherStore, default);
+                    Assert.IsTrue(wrongChannel.IsPendingRecovery && wrongChannel.Value == null);
+                    var pending = await gateway.PollOrderStatusAsync(scope, order.Value, "gems_500", store, default);
+                    Assert.IsTrue(pending.Succeeded && pending.Value.IsPendingServerPush);
+                    Assert.IsNull(pending.Value.Rewards);
+                    var foreign = await gateway.PollOrderStatusAsync(scope + "-other", order.Value, default);
+                    Assert.AreEqual(HCGF.Kernel.Results.OperationStatus.Rejected, foreign.Status);
+                }
+                var empty = await gateway.VerifyReceiptAsync(scope, "empty", "gems_500", "apple", "", default);
+                Assert.AreEqual(HCGF.Kernel.Results.OperationStatus.Rejected, empty.Status);
+            });
+        }
+
+        [Test]
+        public void CloudBoard_RejectsLegacyTruncatedTamperedAndOversizedPayloads()
+        {
+            var board = new Game.Core.OrbitMergeBoard();
+            for (int i = 0; i < 100; i++) board.TryMergeFirstMatchingPair(out _, out _);
+            var payload = OrbitBoardCheckpoint.Encode(board);
+            Assert.IsTrue(OrbitBoardCheckpoint.TryRead(payload, out var restored));
+            for (int i = 0; i < 16; i++) Assert.AreEqual(board.GetCell(i), restored.GetCell(i));
+            foreach (var invalid in new[] { null, "", payload.Substring(4), payload + "AAAA", new string('!', payload.Length),
+                System.Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("score=30;merges=1")) })
+                Assert.IsFalse(OrbitBoardCheckpoint.TryRead(invalid, out _));
+            foreach (int offset in new[] { 0, 2, 4, 11, 12, 75 })
+            {
+                var bytes = System.Convert.FromBase64String(payload);
+                bytes[offset] ^= 127;
+                Assert.IsFalse(OrbitBoardCheckpoint.TryRead(System.Convert.ToBase64String(bytes), out _));
+            }
         }
 
         [UnityTest]
@@ -46,6 +2146,7 @@ namespace Game.Tests.PlayMode
             while ((!boot.FirstInteractiveReached || !boot.CommercialReadyReached) && frames++ < 120) yield return null;
             Assert.IsTrue(boot.FirstInteractiveReached, "Boot did not reach FirstInteractive");
             Assert.IsTrue(boot.CommercialReadyReached, "Boot did not reach CommercialReady");
+            yield return null; // The newly attached HUD needs a rendered frame for GraphicRaycaster.
 
             var inv = scope.Container.Resolve<IEconomyQueryPort>();
             var ents = scope.Container.Resolve<IEntitlementQuery>();
@@ -63,50 +2164,483 @@ namespace Game.Tests.PlayMode
             var unknownBuy = purchases.PurchaseAsync("unregistered_typo_sku").GetAwaiter().GetResult();
             Assert.AreEqual("unknown_product", unknownBuy.Reason.ToString(), "Strict catalog must reject unknown product");
 
+            Click(view.LiveButton);
+            Click(view.CellButton(1));
+            StringAssert.Contains("quest_incomplete", view.RenderedStatusText);
+            Click(view.CellButton(2));
+            StringAssert.Contains("tier_locked", view.RenderedStatusText);
+            Click(view.CellButton(13));
+            StringAssert.Contains("insufficient_balance", view.RenderedStatusText);
+            Click(view.CellButton(8));
+            Click(view.CellButton(4));
+            StringAssert.Contains("event_not_active", view.RenderedStatusText);
+            Click(view.CellButton(9));
+            Click(view.LiveButton);
+
+            var dots = scope.Container.Resolve<IRedDotService>();
+            Assert.AreEqual(3, dots.GetCount("home"));
+            Click(view.InboxButton);
+            Click(view.NewsButton);
+            Assert.AreEqual(1, dots.GetCount("home"));
+            Click(view.InboxButton);
+            Assert.AreEqual(0, dots.GetCount("home"));
+            Click(view.NewsButton);
+            Assert.AreEqual(1, dots.GetCount("home"));
+            var haptics = scope.Container.Resolve<IHapticsService>();
+            Click(view.StrengthButton);
+            Assert.AreEqual(HapticStrength.Strong, haptics.Strength);
+            Click(view.VibrationButton);
+            Assert.IsFalse(haptics.Enabled);
+            Click(view.VibrationButton);
+            Assert.IsTrue(haptics.Enabled);
+
             // 1. Fail-Closed Consent: before clicking Grant Consent, Rewarded Ad is blocked!
             Assert.IsFalse(consent.AllowsThirdPartySdks, "Consent must default Fail-Closed (Unknown)");
+            var registry = scope.Container.Resolve<IModuleReadinessRegistry>();
+            Assert.AreEqual("runtime_gate_closed", registry.QueryCapability<IRewardedAdService>().Reason);
+            Click(view.QueueButton);
+            StringAssert.Contains("Event rejected", view.RenderedStatusText);
+            Click(view.FlushButton);
+            StringAssert.Contains("Local batch: 0", view.RenderedStatusText);
             var coinsBeforeBlockedAd = inv.GetTotal("coins");
-            view.RewardedAdButton.onClick.Invoke();
+            Click(view.RewardedAdButton);
             for (var i = 0; i < 5; i++) yield return null;
             Assert.AreEqual(coinsBeforeBlockedAd, inv.GetTotal("coins"), "Rewarded Ad must be blocked before consent!");
 
             // 2. Click Merge & Undo via real uGUI buttons (R3 Passive MVP updates TMP_Text!)
             var coinsBeforeMerge = inv.GetTotal("coins");
-            view.MergeButton.onClick.Invoke();
+            Click(view.MergeButton);
             yield return null;
             Assert.Greater(inv.GetTotal("coins"), coinsBeforeMerge, "Merge button did not grant coins");
             StringAssert.Contains("Score:", view.RenderedStatsText);
 
-            view.UndoButton.onClick.Invoke();
+            Click(view.UndoButton);
             yield return null;
             StringAssert.Contains("Undid", view.RenderedStatusText);
 
+            var alreadyEarned = inv.GetTotal("coins");
+            Click(view.MergeButton);
+            yield return null;
+            Assert.AreEqual(alreadyEarned, inv.GetTotal("coins"), "Undo replay must not mint coins");
+            StringAssert.Contains("already rewarded", view.RenderedStatusText);
+
+            var mergeStats = view.RenderedStatsText;
+            Click(view.ModeButton);
+            yield return null;
+            Click(view.CellButton(0));
+            Assert.IsFalse(view.CellButton(5).interactable);
+            Click(view.CellButton(1));
+            Assert.IsFalse(view.CellButton(2).interactable);
+            Click(view.CellButton(3));
+            StringAssert.Contains("AI wins", view.RenderedStatusText);
+            Assert.IsFalse(view.CellButton(9).interactable);
+            Click(view.MergeButton);
+            Assert.IsTrue(view.CellButton(5).interactable, "New round");
+            Click(view.ModeButton);
+            Assert.AreEqual(mergeStats, view.RenderedStatsText);
+            Assert.AreEqual(alreadyEarned, inv.GetTotal("coins"));
+
+            Click(view.LightsButton);
+            Click(view.CellButton(0));
+            Click(view.CellButton(10));
+            StringAssert.Contains("All lights off", view.RenderedStatusText);
+            Assert.IsFalse(view.CellButton(0).interactable);
+            Click(view.MergeButton);
+            StringAssert.Contains("Level 2", view.RenderedStatsText);
+            Click(view.CellButton(1));
+            Click(view.MergeButton);
+            StringAssert.Contains("Moves: 0", view.RenderedStatsText);
+
+            // Discover the deck through the visible labels, then replay matching pairs.
+            Click(view.MemoryButton);
+            var positions = new System.Collections.Generic.Dictionary<string, int>();
+            var letters = new string[16];
+            string Card(int index) => view.CellButton(index).GetComponent<TMPro.TMP_Text>().text;
+            for (int i = 0; i < 16; i++)
+            {
+                Click(view.CellButton(i));
+                letters[i] = Card(i);
+                Assert.AreNotEqual("?", letters[i]);
+                if (!positions.ContainsKey(letters[i])) positions.Add(letters[i], i);
+            }
+            Assert.AreEqual(8, positions.Count);
+            for (int i = 0; i < 16; i++)
+            {
+                var mate = positions[letters[i]];
+                if (mate == i || mate / 2 == i / 2) continue;
+                Click(view.CellButton(mate));
+                Click(view.CellButton(i));
+            }
+            StringAssert.Contains("All pairs found", view.RenderedStatusText);
+            Click(view.MemoryButton);
+            Assert.AreEqual(mergeStats, view.RenderedStatsText);
+            Assert.AreEqual(alreadyEarned, inv.GetTotal("coins"));
+
+            Click(view.LiveButton);
+            Click(view.CellButton(15));
+            Click(view.CellButton(2));
+            Click(view.CellButton(1));
+            StringAssert.Contains("Collision!", view.RenderedStatusText);
+            Click(view.MergeButton);
+            StringAssert.Contains("Reused 2", view.RenderedStatsText);
+            foreach (int cell in new[] { 2, 3, 4 }) Click(view.CellButton(cell));
+            StringAssert.Contains("Fruit 1/5", view.RenderedStatsText);
+            StringAssert.Contains("Reused 3", view.RenderedStatsText);
+            foreach (int cell in new[] { 7, 6, 5, 9, 8, 12, 13, 14 }) Click(view.CellButton(cell));
+            StringAssert.Contains("Feast complete!", view.RenderedStatusText);
+            StringAssert.Contains("Length 7", view.RenderedStatsText);
+            Click(view.LiveButton);
+            Click(view.LiveButton);
+            Assert.AreEqual(mergeStats, view.RenderedStatsText);
+
+            Click(view.CargoButton);
+            yield return null; // Redo replaces Rewarded on the next canvas render.
+            Click(view.CellButton(3)); // No row wrap from 4.
+            StringAssert.Contains("Steps: 0", view.RenderedStatsText);
+            Click(view.CellButton(5));
+            Click(view.UndoButton);
+            StringAssert.Contains("Redo: yes", view.RenderedStatsText);
+            Click(view.CellButton(0));
+            StringAssert.Contains("Redo: no", view.RenderedStatsText);
+            Click(view.RedoButton);
+            StringAssert.Contains("Steps: 1", view.RenderedStatsText);
+            Click(view.UndoButton);
+            Click(view.CellButton(5));
+            Click(view.CellButton(6));
+            StringAssert.Contains("Delivered!", view.RenderedStatusText);
+            Click(view.UndoButton);
+            var afterWin = scope.Container.Resolve<ILiveOps>().Progress;
+            Click(view.CellButton(6));
+            Assert.AreEqual(afterWin, scope.Container.Resolve<ILiveOps>().Progress);
+            Click(view.UndoButton);
+            Click(view.RedoButton);
+            StringAssert.Contains("Delivered!", view.RenderedStatusText);
+            Click(view.MergeButton);
+            StringAssert.Contains("Dock 2/2", view.RenderedStatsText);
+            Assert.IsFalse(view.UndoButton.interactable);
+            foreach (int cell in new[] { 9, 13, 14, 10, 6 }) Click(view.CellButton(cell));
+            StringAssert.Contains("Delivered!", view.RenderedStatusText);
+            Click(view.CargoButton);
+            Assert.AreEqual(mergeStats, view.RenderedStatsText);
+
+            Click(view.MeteorButton);
+            for (var i = 0; i < 6; i++) Click(view.CellButton(15));
+            StringAssert.Contains("Impact!", view.RenderedStatusText);
+            Assert.IsFalse(view.CellButton(12).interactable);
+            Click(view.MergeButton);
+            foreach (var lane in new[] { 0,0,1, 1,1,2, 2,2,3, 3,3,0 }) Click(view.CellButton(12 + lane));
+            StringAssert.Contains("Sector clear!", view.RenderedStatusText);
+            Click(view.MergeButton);
+            StringAssert.Contains("Sector 2/4", view.RenderedStatsText);
+            Click(view.MeteorButton);
+            Assert.AreEqual(mergeStats, view.RenderedStatsText);
+
+            yield return null; // Rewarded has been reactivated after Cargo.
             // 3. Click Grant Consent -> Click Rewarded Ad -> +200 Coins!
-            view.ConsentButton.onClick.Invoke();
+            Click(view.ConsentButton);
             yield return null;
             Assert.IsTrue(consent.AllowsThirdPartySdks, "Grant Consent button failed");
+            Assert.IsTrue(registry.QueryCapability<IRewardedAdService>().IsOperational);
 
+            Click(view.ConsentButton);
+            Assert.AreEqual(ConsentState.Denied, consent.CurrentState);
+            Assert.AreEqual("runtime_gate_closed", registry.QueryCapability<IRewardedAdService>().Reason);
+            var revokedBalance = inv.GetTotal("coins");
+            Click(view.RewardedAdButton);
+            yield return null;
+            Assert.AreEqual(revokedBalance, inv.GetTotal("coins"));
+            Click(view.ConsentButton);
+            Assert.IsTrue(consent.AllowsThirdPartySdks);
+            Click(view.QueueButton);
+            Click(view.QueueButton);
+            StringAssert.Contains("Queued offline", view.RenderedStatusText);
+            Click(view.FlushButton);
+            StringAssert.Contains("Local batch: 2   Redacted: 2", view.RenderedStatusText);
+            Click(view.FlushButton);
+            StringAssert.Contains("Local batch: 0   Redacted: 0", view.RenderedStatusText);
             var coinsBeforeRv = inv.GetTotal("coins");
-            view.RewardedAdButton.onClick.Invoke();
+            Click(view.RewardedAdButton);
             for (var i = 0; i < 10; i++) yield return null;
             Assert.AreEqual(coinsBeforeRv + 200, inv.GetTotal("coins"), "Rewarded Ad after consent did not grant +200 coins");
 
             // 4. Click Buy No-Ads Pack -> grants no_ads entitlement + 100 paid gems!
             var paidBefore = inv.GetBalance("gems").Paid;
-            view.BuyNoAdsButton.onClick.Invoke();
+            Click(view.BuyNoAdsButton);
             for (var i = 0; i < 10; i++) yield return null;
             Assert.IsTrue(ents.HasEntitlement("no_ads"), "No-Ads entitlement missing after IAP");
             Assert.AreEqual(paidBefore + 100, inv.GetBalance("gems").Paid, "Paid gems missing after IAP");
 
+            var shop = scope.Container.Resolve<OrbitMergeUseCase>();
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                var duplicate = await shop.BuyNoAdsPackAsync();
+                Assert.AreEqual("already_owned", duplicate.Reason.ToString());
+            });
+            Assert.AreEqual(paidBefore + 100, inv.GetBalance("gems").Paid);
+            Assert.IsFalse(view.BuyNoAdsButton.interactable);
+            Assert.IsTrue(view.RewardedAdButton.interactable);
+
             // 5. Click Cloud Sync & Language Toggle
-            view.CloudSyncButton.onClick.Invoke();
-            for (var i = 0; i < 5; i++) yield return null;
+            Click(view.CloudSyncButton);
+            var deadline = Time.realtimeSinceStartup + 15f;
+            while (!view.RenderedStatusText.StartsWith("Cloud sync") && Time.realtimeSinceStartup < deadline)
+                yield return null;
             StringAssert.Contains("Cloud synced", view.RenderedStatusText);
+            if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT")))
+            {
+                var transport = scope.Container.Resolve<ICloudSaveTransport>();
+                Assert.IsInstanceOf<HttpCloudSaveTransport>(transport);
+                var id = scope.Container.Resolve<IPlayerSession>().Current.Scope.StorageId;
+                yield return UniTask.ToCoroutine(async () =>
+                {
+                    var result = await transport.GetLatestAsync(id, default);
+                    Assert.IsTrue(result.Succeeded);
+                    Assert.IsTrue(OrbitBoardCheckpoint.TryRead(result.Value.PayloadBase64, out var remote));
+                    Assert.AreEqual(30, remote.Score);
+                    Assert.AreEqual(1, remote.TotalMerges);
+                });
+            }
 
             var langBefore = loc.CurrentLanguage;
-            view.ToggleLangButton.onClick.Invoke();
+            Click(view.ToggleLangButton);
             yield return null;
             Assert.AreNotEqual(langBefore, loc.CurrentLanguage, "Language toggle failed");
+            var header = view.transform.Find("HeaderLabel").GetComponent<TMPro.TMP_Text>();
+            StringAssert.Contains("金币", header.text);
+            foreach (var glyph in "中文金币") Assert.IsTrue(header.font.HasCharacter(glyph), glyph.ToString());
+
+            Assert.IsTrue(Directory.Exists(_saveDir), "Save override was not used");
+            // Hit the offline persistence threshold, then replace the entire composition root.
+            for (var queued = 0; queued < 16; queued++) Click(view.QueueButton);
+            StringAssert.Contains("Queued offline", view.RenderedStatusText);
+            var reload = SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            while (!reload.isDone) yield return null;
+            var next = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var restarted = next.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !restarted.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(restarted.CommercialReadyReached);
+            Assert.AreEqual(HapticStrength.Strong, next.Resolve<IHapticsService>().Strength);
+            Assert.AreEqual("zh-CN", next.Resolve<ILocalizationService>().CurrentLanguage);
+            var restoredView = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            StringAssert.Contains("金币", restoredView.transform.Find("HeaderLabel").GetComponent<TMPro.TMP_Text>().text);
+            // Wait for the reloaded canvas to render before asking its GraphicRaycaster for hits.
+            yield return null;
+            Click(restoredView.FlushButton);
+            StringAssert.Contains("Local batch: 16   Redacted: 16", restoredView.RenderedStatusText);
+            Click(restoredView.FlushButton);
+            StringAssert.Contains("Local batch: 0   Redacted: 0", restoredView.RenderedStatusText);
+            Click(restoredView.ToggleLangButton);
+            Assert.AreEqual("en", next.Resolve<ILocalizationService>().CurrentLanguage);
+            Assert.IsTrue(next.Resolve<IConsentService>().AllowsThirdPartySdks);
+            Assert.IsTrue(next.Resolve<IEntitlementQuery>().HasEntitlement("no_ads"));
+            var wallet = next.Resolve<IEconomyQueryPort>();
+            Assert.AreEqual(paidBefore + 100, wallet.GetBalance("gems").Paid);
+            Assert.AreEqual(coinsBeforeRv + 200, wallet.GetTotal("coins"));
+
+            Assert.IsFalse(restoredView.BuyNoAdsButton.interactable);
+            Click(restoredView.LiveButton);
+            Assert.IsTrue(restoredView.BuyNoAdsButton.interactable, "Save Lab must remain accessible");
+            var live = next.Resolve<ILiveOps>();
+            Assert.GreaterOrEqual(live.Score, 2, "Puzzle wins must advance the event");
+            Assert.AreEqual(live.Score + 1, live.Progress, "Upcoming run should only count for the quest and pass");
+            Assert.AreEqual(50 * live.Progress, live.Points);
+            Click(restoredView.CellButton(6));
+            StringAssert.Contains("premium_required", restoredView.RenderedStatusText);
+            Click(restoredView.CellButton(11));
+            Click(restoredView.CellButton(5));
+            StringAssert.Contains("event_closed", restoredView.RenderedStatusText);
+            Click(restoredView.CellButton(10));
+            var start = wallet.GetTotal("coins");
+            var energy = wallet.GetTotal("energy");
+            var claimsToTest = new[] { 0, 1, 2, 3, 5, 12, 13 };
+            foreach (var index in claimsToTest)
+            {
+                Click(restoredView.CellButton(index));
+                StringAssert.Contains(" claimed", restoredView.RenderedStatusText);
+            }
+            Assert.AreEqual(start + 95, wallet.GetTotal("coins"), "10+20+30+5+40-10");
+            Assert.AreEqual(energy + 3, wallet.GetTotal("energy"));
+            Assert.AreEqual(1, live.Gifts);
+            Assert.AreEqual(1, live.Days);
+            Click(restoredView.CloudSyncButton); // Live Ops reuses this slot for Sound Lab.
+            void Sound(int cell) => Click(restoredView.CellButton(cell));
+            void Counts(int cached, int refs) => StringAssert.Contains($"Cache {cached}   Refs {refs}", restoredView.RenderedStatsText);
+            IEnumerator WaitForStatus(OrbitMergeHudViewBehaviour hud, string expected)
+            {
+                var soundDeadline = Time.realtimeSinceStartupAsDouble + 12;
+                while (!hud.RenderedStatusText.Contains(expected) && Time.realtimeSinceStartupAsDouble < soundDeadline)
+                {
+                    Assert.IsFalse(hud.RenderedStatusText.StartsWith("Sound error"), hud.RenderedStatusText);
+                    yield return null;
+                }
+                StringAssert.Contains(expected, hud.RenderedStatusText);
+            }
+            Sound(0);
+            yield return WaitForStatus(restoredView, "cached without leases");
+            Counts(2, 0);
+            Sound(8);
+            Click(restoredView.ToggleLangButton);
+            StringAssert.Contains("Low memory simulated", restoredView.RenderedStatusText);
+            Counts(1, 1);
+            Sound(9);
+            Sound(10);
+            Counts(0, 0);
+            Sound(12);
+            StringAssert.Contains("Injected load failure", restoredView.RenderedStatusText);
+            Sound(13);
+            StringAssert.Contains("Probe ready", restoredView.RenderedStatusText);
+            Sound(14);
+            StringAssert.Contains("Cancelled before load", restoredView.RenderedStatusText);
+            Sound(10);
+            Counts(0, 0);
+            Sound(1);
+            yield return WaitForStatus(restoredView, "Loop requested");
+            Sound(2);
+            yield return WaitForStatus(restoredView, "Pop requested");
+            Counts(2, 2);
+            var audioHost = GameObject.Find("[HCGF.AudioHost]");
+            Assert.IsNotNull(audioHost);
+            var loop = System.Array.Find(audioHost.GetComponents<AudioSource>(), source => source.loop && source.clip != null);
+            Assert.IsNotNull(loop);
+            Assert.AreEqual("OrbitLoop", loop.clip.name);
+            Assert.AreEqual(AudioDataLoadState.Loaded, loop.clip.loadState);
+            var bus = next.Resolve<IEventBus>();
+            bus.Publish(new AudioInterruptEvent(true));
+            Assert.IsTrue(loop.mute);
+            Click(restoredView.ToggleLangButton);
+            Counts(2, 2);
+            bus.Publish(new PlatformVisibilityEvent(true));
+            bus.Publish(new AudioInterruptEvent(false));
+            Assert.IsTrue(loop.mute, "App is still hidden after the interruption ends");
+            bus.Publish(new PlatformVisibilityEvent(false));
+            Assert.IsFalse(loop.mute);
+            Sound(6);
+            Sound(7);
+            Assert.AreEqual(.5f, loop.volume);
+            Sound(4);
+            Sound(5);
+            Assert.IsTrue(loop.mute);
+            // End the transient sound deterministically before testing idle SFX eviction.
+            foreach (var source in audioHost.GetComponents<AudioSource>()) if (!source.loop) source.Stop();
+            Click(restoredView.ToggleLangButton);
+            Counts(1, 1);
+            Assert.AreEqual("OrbitLoop", loop.clip.name);
+            Sound(3);
+            Counts(1, 0);
+            Sound(11);
+            Counts(0, 0);
+            Assert.IsNull(loop.clip);
+            var thirdLoad = SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            while (!thirdLoad.isDone) yield return null;
+            var third = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot3 = third.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !boot3.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot3.CommercialReadyReached);
+            yield return null;
+            var view3 = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            Click(view3.LiveButton);
+            foreach (var index in claimsToTest)
+            {
+                Click(view3.CellButton(index));
+                StringAssert.Contains("already claimed", view3.RenderedStatusText);
+            }
+            Assert.AreEqual(start + 95, third.Resolve<IEconomyQueryPort>().GetTotal("coins"));
+            Assert.AreEqual(energy + 3, third.Resolve<IEconomyQueryPort>().GetTotal("energy"));
+            Assert.AreEqual(1, third.Resolve<ILiveOps>().Days);
+            Assert.AreEqual(1, third.Resolve<ILiveOps>().Gifts);
+            Click(view3.CloudSyncButton);
+            StringAssert.Contains("Music off   SFX off", view3.RenderedStatsText);
+            Click(view3.CellButton(4));
+            Click(view3.CellButton(5));
+            StringAssert.Contains("Music 50%   SFX 50%", view3.RenderedStatsText);
+            Click(view3.CellButton(2));
+            yield return WaitForStatus(view3, "Pop requested");
+            StringAssert.Contains("Cache 1   Refs 1", view3.RenderedStatsText);
+            Click(view3.CellButton(11));
+            if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT"))) yield break;
+            // A second device has its own disk and session client, but the same BFF player identity.
+            _override.Dispose();
+            _override = null;
+            InstallDevice(Path.Combine(_saveDir, "device-b"));
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var fresh = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot4 = fresh.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !boot4.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot4.CommercialReadyReached);
+            yield return null;
+            var device = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var game = fresh.Resolve<OrbitMergeUseCase>();
+            var emptyWallet = fresh.Resolve<IEconomyQueryPort>();
+            var initialCoins = emptyWallet.GetTotal("coins");
+            Assert.AreEqual(0, game.Board.Score);
+            void Restore()
+            {
+                Click(device.LiveButton);
+                Click(device.BuyNoAdsButton);
+                Click(device.BuyNoAdsButton);
+            }
+            Restore();
+            yield return WaitForStatus(device, "Restored board v1. Score 30.");
+            Assert.IsFalse(game.Board.CanUndo);
+            Assert.AreEqual(1, game.Board.TotalMerges);
+            var expectedBoard = new Game.Core.OrbitMergeBoard();
+            expectedBoard.TryMergeFirstMatchingPair(out _, out _);
+            for (int i = 0; i < 16; i++) Assert.AreEqual(expectedBoard.GetCell(i), game.Board.GetCell(i));
+            Assert.AreEqual(initialCoins, emptyWallet.GetTotal("coins"));
+            Assert.AreEqual(0, emptyWallet.GetBalance("gems").Paid);
+            Assert.IsFalse(fresh.Resolve<IEntitlementQuery>().HasEntitlement("no_ads"));
+            Assert.IsFalse(fresh.Resolve<IConsentService>().AllowsThirdPartySdks);
+            Click(device.BuyNoAdsButton);
+            yield return WaitForStatus(device, "Board matches v1.");
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var reloaded = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot5 = reloaded.Resolve<OrbitMergeBootEntry>();
+            for (var i = 0; i < 120 && !boot5.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot5.CommercialReadyReached);
+            yield return null;
+            device = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            game = reloaded.Resolve<OrbitMergeUseCase>();
+            Assert.AreEqual(OrbitBoardCheckpoint.Encode(expectedBoard), OrbitBoardCheckpoint.Encode(game.Board));
+            Click(device.MergeButton);
+            Assert.AreEqual(60, game.Board.Score);
+            Restore();
+            yield return WaitForStatus(device, "Local board differs");
+            Assert.AreEqual(60, game.Board.Score);
+            Click(device.MergeButton);
+            Click(device.CloudSyncButton);
+            StringAssert.Contains("restore_required", device.RenderedStatusText);
+            var readback = reloaded.Resolve<ICloudSaveTransport>();
+            var owner = reloaded.Resolve<IPlayerSession>().Current.Scope.StorageId;
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                var current = await readback.GetLatestAsync(owner, default);
+                Assert.IsTrue(current.Succeeded);
+                Assert.AreEqual(1, current.Value.Version);
+                Assert.AreEqual(OrbitBoardCheckpoint.Encode(expectedBoard), current.Value.PayloadBase64);
+            });
+            // A matching server version may be adopted, but malformed future data must not be.
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                var writer = new CloudSaveSyncService(readback, reloaded.Resolve<IPlayerSession>());
+                Assert.IsTrue((await writer.PullAsync()).Succeeded);
+                var bad = await writer.PushWithCasAsync("AQID");
+                Assert.IsTrue(bad.Succeeded);
+                Assert.AreEqual(2, bad.Value);
+            });
+            Restore();
+            yield return WaitForStatus(device, "Invalid or legacy board");
+            Assert.AreEqual(60, game.Board.Score);
+            Click(device.MergeButton);
+            Click(device.CloudSyncButton);
+            StringAssert.Contains("restore_required", device.RenderedStatusText);
+            yield return UniTask.ToCoroutine(async () =>
+            {
+                var current = await readback.GetLatestAsync(owner, default);
+                Assert.IsTrue(current.Succeeded);
+                Assert.AreEqual(2, current.Value.Version);
+                Assert.AreEqual("AQID", current.Value.PayloadBase64);
+            });
+            Debug.Log("[OrbitMerge] BFF board restored on fresh disk, reloaded and protected");
         }
     }
 }
