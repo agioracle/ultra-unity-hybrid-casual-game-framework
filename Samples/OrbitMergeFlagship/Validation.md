@@ -2,6 +2,35 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 基线 4b67f257
+
+2026-12-26，代码提交 `3f90cb7`。本轮拆分 Memory 和 Lights Out。对照 [914 项输入](ValidationEvidence/4b67f257/Editor-inputs.json)，913 项与该提交的 Git 对象逐字节一致，另一个是门禁重建的 HCGF.Codegen.dll。相对 3edecd5e，除分析器外仅 11 个样本文件有变更。下方旧矩阵仍按各列基线解读，不能将旧包的结果计入本轮。
+
+- [离线门禁](ValidationEvidence/4b67f257/Gates-summary.txt) 通过 202 项 .NET、BaselineGate、CLI 与 Go -race。广告、支付仍有两个模拟渠道警告。
+- [Unity 2022.3.62f3](ValidationEvidence/4b67f257/Editor-summary.txt) 主工程 EditMode 11/11、PlayMode 2/2，独立工程 43/43，跨进程发奖三段均通过。[XML 用例摘要](ValidationEvidence/4b67f257/PlayMode-cases.txt) 中 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence 增加胜利后直接退出不跳关、重新发牌、关卡保留、步数清零和钱包不变断言。独立工程真实连接临时 G 的会话、配置、订单和云档冲突用例通过。
+- [Editor](ValidationEvidence/4b67f257/Editor.json)、[微信](ValidationEvidence/4b67f257/WeChat.json)、[抖音](ValidationEvidence/4b67f257/Douyin.json) 在隔离源码目录执行 compare 通过。两端均为开发包、模拟商业渠道、HTTPS 回环 49690。保留开发者工具原有的项目配置，分别核对测试 AppID 与 [W 运行文件](ValidationEvidence/4b67f257/WeChat-runtime.json)、[T 运行文件](ValidationEvidence/4b67f257/Douyin-runtime.json)。[微信导出检查](ValidationEvidence/4b67f257/WeChat-summary.txt) 18/18，主包 1,247,930 字节。[抖音导出检查](ValidationEvidence/4b67f257/Douyin-summary.txt) 主包 854,672 字节。除项目配置外，W 65 个文件、T 12 个文件与各自原包一致。
+
+### 双端切换与发牌
+
+从合成棋盘上方按钮进入。格号从 0 起，按行递增。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注入触感契约，玩法通过 [IStageGame](Assets/Game/Features/Stages/Contracts/StageContracts.cs) 接收开局和点击，[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 渲染。纯核规则见 [PuzzleRounds](Assets/Game/Core/PuzzleRounds.cs)。
+
+**微信首触未通过。** 重新加载项目后出现 Platform ready 与 Loaded。窗口取得焦点时画面位置变化，随后按前台按钮中心和缩放映射分别点 Lights Out 都未进入。Home → 1001 恢复后才完成下表 W 项。控制台另见 GL_INVALID_ENUM、worker reportRealtimeAction 不支持，未确认与首触相关。
+
+| 入口与接入 | 步骤和预期 | 运行观察 |
+|---|---|---|
+| [Lights Out](Assets/Game/Features/Stages/LightsUseCase.cs) | 0,10 全灭后直接退出再进，重复 0,10 后选 Next Level。点 3，切 Memory 通关再回来。应停在第二关 0 步。13,12,1 过关，Next 后 0,13,15,8 | W、T 第一关 Moves 2，重进第二关 Moves 0，第三关 Moves 4、全灭、Next Level |
+| [Memory](Assets/Game/Features/Stages/MemoryUseCase.cs) | 0,1 错配后点 8,13,10,14,1,7,0,9,5,11,6,12,2,15,3,4，追加 0 应锁盘。切回 Lights 后再进 Memory，点 7,9,0,5,11,12,1,8,10,14,3,4,6,13,2,15 应换牌并通关 | W、T 两局均 8/8，牌序 DCGHHEFCADBEFABG 和 BDHFFBGADAECCGEH。返回合成 W 仍为 105 分、980 金币、200 付费币，T 仍为 30 分、480 金币、100 付费币 |
+| Samples → Puzzles → [Pulse](Assets/Game/Features/Stages/PulseUseCase.cs) | 0,1 耗尽后重试。各关 2,7 和 0,0,2 和 0,0,1,12，通关后 Next | W、T 末关 Shots 0、Left 0、Chain 2，Cleared |
+| 同页 [Prism](Assets/Game/Features/Stages/PrismUseCase.cs) | 0,0 耗尽后重试。各关 2,11,0 和 1,9,10,0 和 3,4,9,11,13,0，应收齐且末关反射 8 次 | W、T 末关 4/4、Hits 8、Beam complete，W 关闭触感时 Buzz 0/9，T 开启时 1/9，vibrateShort:ok。未验证真机触感 |
+
+### 微信 HTTPS 会话恢复
+
+用此次构建对应源码启动独立 G，临时 SQLite 初始 0 会话、无云档。W 原有调试配置不校验域名和证书。完成两个玩法后点 Cloud Sync CAS，界面显示 Cloud synced v1。数据库出现 1 个会话和 HotProgress v1。将这条临时会话创建时间调早 25 小时，单击同步，控制台可见 save 返回 401，界面随后显示 Cloud synced v2。数据库只有 1 条新鲜会话，HotProgress v2，前后载荷一致。[SQLite 抽取结果](ValidationEvidence/4b67f257/WeChat-cloud.json) 的 76 字节解码为 OM 版本 1、105 分、3 次合成、棋盘 1/1/3/2 后跟 12 个零。未改变系统信任。此项只验证开发鉴权与真实回环请求。
+
+### 抖音 HTTPS 域名拦截
+
+T 重新编译，首触 Lights Out 有效。两副牌结束后回合成，点 Cloud Sync CAS。会话请求 https://127.0.0.1:49690/v1/auth/session 被开发者工具拒绝，错误 21100、url not in domain list。界面显示 network_unavailable，仍能进大厅通关 Pulse 和 Prism。T 保留 urlCheck=true。G 仍为 1 个会话、v2，无新增写入。已关闭临时 G 并删除私钥。允许的 HTTPS 域名及受信证书就绪后，复验登录、读写、重启读回和过期续期。本轮仅失败保护通过，历史临时关闭校验的结果不计入本轮。
+
 ## 基线 3edecd5e
 
 2026-12-26，微信零字节帧修复 0360bf8。[输入清单](ValidationEvidence/3edecd5e/Editor-inputs.json) 910 项中 909 项与该提交相同，分析器由源码重建。相对 fa0df684 只变更微信桥、桥接回归测试和重建的分析器。[覆盖矩阵](#模块与提供者源码索引)末列单列本批，上一批结果保留在相邻列。
@@ -1233,8 +1262,8 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | --- | --- | --- | --- |
 | 合成与回退 | Core/OrbitMergeBoard.cs，Features/OrbitMerge/OrbitMergeUseCase.cs | 新档合成、撤回、再合成。分数 30，金币只发一次，领用记录随 HotProgress 提交 | E 通过。T 从已有 30 分档继续合成、撤销重放后为 60 分、60 金币。W 在 12/13 mini 模拟器合成两次，60 分、60 金币。Pro 机型从 260 金币合成后撤回，60 分、305 金币，重放为 105 分、305 金币，未重复发奖 |
 | Line Duel | [Duel-1](#duel-1-三连棋拆分回归)、Core/LineDuel.cs，HCGF.Algorithms.UtilityAI | 按行从零编号，下 0、1、3。AI 下 5、2、8 后胜出，禁止再落子。New Round 重开 | [8f797c45 双端玩家胜与 AI 胜](#微信切窗与原生触摸对照)，E 见 Duel-1 |
-| Memory | Core/PuzzleRounds.cs 的 MemoryPairs | 翻开 16 张牌，按相同字母配对。错配留到下一次点击，八对后锁盘，重开重新洗牌 | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 通过。T 首局错配 1 次后 9 次尝试配齐 8 对，显示 All pairs found。W 8 次配齐 8 对 |
-| Lights Out | Core/PuzzleRounds.cs 的 SwitchGrid | 点击左上及第三行第三列，全灭后进第二关。重试重置步数，边缘不跨行 | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E、T 两步通过首关，第二关重置后为 0 步。W 2 步显示 All lights off |
+| Memory | [MemoryUseCase](Assets/Game/Features/Stages/MemoryUseCase.cs) 和 MemoryPairs | 翻开 16 张牌，按相同字母配对。错配留到下一次点击，八对后锁盘，重开重新洗牌 | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 通过。T 首局错配 1 次后 9 次尝试配齐 8 对，显示 All pairs found。W 8 次配齐 8 对 |
+| Lights Out | [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs) 和 SwitchGrid | 点击左上及第三行第三列，全灭后进第二关。重试重置步数，边缘不跨行 | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E、T 两步通过首关，第二关重置后为 0 步。W 2 步显示 All lights off |
 | Cargo 推箱子 | Core/PuzzleRounds.cs 的 CargoRound，Bootstrap/OrbitMergeLifetimeScope.cs 的 MoveHistory，Runtime/Commands/CommandHistory.cs | 首关点 5、Undo、Redo、6，Next Level 后点 9、13、14、10、6。两次显示 Delivered!。撤销后改走应清除 Redo | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 覆盖跨行、分支、换关及两次交付。T 实测 2 步和 5 步，vibrateShort:ok。W 在 mini 上两关 2 步和 5 步，Pro 首关 2 步，均在初始化时先点过画布 |
 | Meteor 陨石防线 | Core/PuzzleRounds.cs 的 MeteorDefense，OrbitMergeUseCase.PlayCell | 首关点最右炮台 6 次应失败。Continue 后从左到右 A 至 D，点 AAB、BBC、CCD、DDA，清场后进入第 2 关，回到 Merge 分数不变 | E 四关各 12 发通过，终局拒绝输入。E、W、T 实测首关失败、重试、8/8、进入第 2 关，返回后 W 保留 105 分、305 金币，T 保留 60 分、260 金币 |
 | Live Ops → Popup Tour | Features/OrbitMerge/GuideView.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 点击遮罩外层的 Merge 不穿透，Got it 依次显示 01、02、03，重开后 Skip tour 直接返回 | E/W/T，见 Popup Tour 回归 |
