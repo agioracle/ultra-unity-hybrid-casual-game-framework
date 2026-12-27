@@ -251,7 +251,15 @@ run_platform() {
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.relink" && ! -f "$HCGF_TEST_REFUND_MARKER.relinked" ]]; then
       sqlite3 -bail "$ISO_DIR/test.db" 'BEGIN IMMEDIATE;
         UPDATE iap_orders SET order_id=(SELECT order_id FROM fixture_bundle) WHERE order_id=(SELECT order_id||1 FROM fixture_bundle);
+        CREATE TABLE fixture_events AS SELECT rowid AS original_row,* FROM revocations WHERE order_id=(SELECT order_id FROM fixture_bundle);
+        DELETE FROM revocations WHERE order_id=(SELECT order_id FROM fixture_bundle);
         DROP TABLE fixture_bundle; COMMIT;' && touch "$HCGF_TEST_REFUND_MARKER.relinked"
+    fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.events" && ! -f "$HCGF_TEST_REFUND_MARKER.events.done" ]]; then
+      sqlite3 -bail "$ISO_DIR/test.db" 'BEGIN IMMEDIATE;
+        INSERT INTO revocations(rowid,revocation_id,scope_id,order_id,created_at_ms,entitlement_id)
+          SELECT original_row,revocation_id,scope_id,order_id,created_at_ms,entitlement_id FROM fixture_events;
+        DROP TABLE fixture_events; COMMIT;' && touch "$HCGF_TEST_REFUND_MARKER.events.done"
     fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.restore" && ! -f "$HCGF_TEST_REFUND_MARKER.online" ]]; then
       sqlite3 -bail "$ISO_DIR/test.db" "BEGIN IMMEDIATE; ALTER TABLE offline_wallets RENAME TO wallets; ALTER TABLE offline_revocations RENAME TO revocations;
@@ -356,6 +364,10 @@ run_platform() {
     fi
     if ! grep -F '[OrbitMerge] Detached refund retained both items and entitlement' "$logfile"; then
       echo "[ERROR] Missing detached refund recovery" >&2
+      rc=1
+    fi
+    if ! grep -F '[OrbitMerge] Missing reversal retained both items and entitlement' "$logfile"; then
+      echo "[ERROR] Missing reversal recovery was not exercised" >&2
       rc=1
     fi
     if ! grep -F '[OrbitMerge] Refund replay retained repurchase and wallet matched' "$logfile"; then
