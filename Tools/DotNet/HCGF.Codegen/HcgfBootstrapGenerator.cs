@@ -536,7 +536,7 @@ namespace HCGF.Codegen
         {
             var isEditor = defines.Contains("UNITY_EDITOR");
             var isDev = defines.Contains("DEVELOPMENT_BUILD");
-            isReleaseBuild = !isEditor && !isDev && !defines.Contains("HCGF_DEV_TEST");
+            isReleaseBuild = !isEditor && !isDev;
 
             var devBit = isDev ? (1 << 1) : 0;
             if (isEditor) { name = "Editor"; return (1 << 0) | devBit; }

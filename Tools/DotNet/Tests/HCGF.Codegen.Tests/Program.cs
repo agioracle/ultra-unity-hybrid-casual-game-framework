@@ -178,8 +178,19 @@ namespace Test.Sim
     [HcgfProvider(Contract = typeof(IAssetService), Id = ""sim.assets"", Kind = ProviderKind.DevelopmentSimulation)]
     internal sealed class SimProv : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }");
-            var (_, diags) = RunStageB("Game.Bootstrap", "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]", new[] { simAsm }, new[] { "UNITY_ANDROID" });
-            AssertHasDiag(diags, "HCGF003");
+            const string bootstrap = "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]";
+            foreach (var platform in new[] { "UNITY_ANDROID", "UNITY_IOS", "WECHAT_MINIGAME", "DOUYIN_MINIGAME" })
+            {
+                foreach (var symbols in new[] { new[] { platform }, new[] { platform, "HCGF_DEV_TEST" } })
+                {
+                    var (_, release) = RunStageB("Game.Bootstrap", bootstrap, new[] { simAsm }, symbols);
+                    AssertHasDiag(release, "HCGF003");
+                }
+                var (_, dev) = RunStageB("Game.Bootstrap", bootstrap, new[] { simAsm }, new[] { platform, "DEVELOPMENT_BUILD" });
+                AssertNoErrors(dev);
+            }
+            var (_, editor) = RunStageB("Game.Bootstrap", bootstrap, new[] { simAsm }, new[] { "UNITY_EDITOR" });
+            AssertNoErrors(editor);
         }
 
         private static void HCGF004_AmbiguousSingleProviderRejected()

@@ -124,7 +124,8 @@ sequenceDiagram
 - ❌ 在业务层 `using` Max/TopOn/WeChatWASM/TTSDK 或直接依赖 `HCGF.Monetization.*` 具体类 → ✅ 业务层仅注入 `HCGF.Contracts.Monetization` 中的 `IAdService`、`IPurchaseService`、`IEntitlementQuery`。
 - ❌ 在同意隐私前初始化广告/归因 SDK，或绕开 `IAdPolicyRule` 强弹插屏 → ✅ 始终先检查 `IConsentService`，插屏必走 `IAdService.Interstitial.TryShowAsync`。
 - ❌ 在一次存档事务中同时提交本地软货币与远端付费货币 → ✅ 统一走 `MonetizationFulfillmentService.FulfillRewardAsync` 两阶段收敛。
-- ❌ Release 构建保留 `hcgf.monetization.*.sim` → ✅ 编译期被 `HCGF003` + `ProjectDoctorEngine`（`doctor --release`）拦截。
+- 非 Editor 且未定义 `DEVELOPMENT_BUILD` 时，Roslyn 对选中的模拟提供者报 `HCGF003`。自定义符号 `HCGF_DEV_TEST` 不能跳过检查。测试模拟渠道请使用 Editor 或 Development Build。
+- `doctor --release` 预检源码目录中的显式选择与可用候选。平台桥与模拟实现同时存在时，预检通过仍须核验目标平台的非开发编译、实际渠道配置及回调。
 
 ## 6. 排错速查
 
