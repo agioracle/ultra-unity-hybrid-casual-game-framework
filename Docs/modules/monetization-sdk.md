@@ -44,6 +44,14 @@ stateDiagram-v2
 
 收到 order_pending 后先查原单。网络超时、关窗或设备离线不能证明支付失败。待支付记录不会自动过期，需在服务端核实渠道终态后通过可信回调确认或取消。取消未付款订单不扣款，撤销最后一笔已付款权益后才允许新购。没有渠道对账或取消回调时可能长期阻塞新购，发布前须接入。演示见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
+#### 礼包清单与旧订单升级
+
+[Go 商品配置](../../Server/hcgf-bff/internal/store/store.go)会拒绝字段类型错误和包含无效奖励项的礼包。每项需要非空 itemId、正整数 amount。origin 可为 Paid 或 Free，authority 可为 Local 或 Authoritative，省略时分别使用 Paid、Local。更新失败时保留原目录。仅发权益的商品可以不填奖励。上线前用实际配置跑一遍导入，排除曾经被静默跳过的条目。
+
+[迁移 0006](../../Server/hcgf-bff/migrations/0006_frozen_grants.sql) 在 iap_orders 增加 grant_count。升级前备份并核对历史订单，停用仍会写入旧格式的进程。已有清单从原 JSON 回填项数。旧单无清单且项数为 NULL 时兼容历史单项字段。新单在写入清单时同时写项数。读取时核对首项、项数和逐项字段。[订单服务](../../Server/hcgf-bff/internal/store/sqlite_store.go)遇到异常会停止本次发放、扣回或撤销同步，HTTP 503 storage_unavailable。客户端保留待处理订单与权益，服务端核对原交易快照后再用同一订单、收据或撤销编号重试。
+
+项数检查无法识别同项数且字段仍合法的所有内容变化，也无法补回升级前已丢失的奖励。历史空串可能与早期单项格式相同。迁移时已损坏的文档可能留下无效计数。恢复须从可信历史记录同时核实原清单、首项及项数，对照钱包、权益和交易流水核查是否已部分结算。禁止用今天的商品配置推算旧单。见[故障与升级用例](../../Server/hcgf-bff/internal/httpapi/frozen_grants_test.go)。
+
 #### 余额与权益的读取失败
 
 Go BFF 在同一个 SQLite 读事务中加载权益和撤销记录。查询、扫描或迭代失败时，`/v1/account/entitlements` 和 `/v1/monetization/state` 返回 503 `storage_unavailable`，不返回部分结果。`/v1/wallet/{itemId}` 对不存在的货币返回 0，对存储读取失败返回 503。客户端保留本地订单、权益和余额，恢复后重新同步。每次请求只读一种货币，两次请求之间可能发生交易。

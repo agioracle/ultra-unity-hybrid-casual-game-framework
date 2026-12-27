@@ -100,30 +100,35 @@ type ClientProductCatalogItem struct {
 	Currency         string            `json:"currency"`
 }
 
-func (p ProductCatalogItem) EffectiveGrants() []RewardGrant {
-	if len(p.Grants) > 0 {
-		out := make([]RewardGrant, 0, len(p.Grants))
-		for _, g := range p.Grants {
-			if strings.TrimSpace(g.ItemID) == "" || g.Amount <= 0 {
-				continue
-			}
-			origin := g.Origin
-			if origin == "" {
-				origin = "Paid"
-			}
-			auth := g.Authority
-			if auth == "" {
-				auth = "Local"
-			}
-			out = append(out, RewardGrant{ItemID: g.ItemID, Amount: g.Amount, Origin: origin, Authority: auth})
+func validGrant(g RewardGrant) bool {
+	return strings.TrimSpace(g.ItemID) != "" && g.Amount > 0 &&
+		(g.Origin == "Paid" || g.Origin == "Free") &&
+		(g.Authority == "Local" || g.Authority == "Authoritative")
+}
+
+// Normalize only at catalog ingestion. Never silently discard one line of a bundle.
+func (p *ProductCatalogItem) normalizeGrants() error {
+	if len(p.Grants) == 0 {
+		if p.GrantItemID == "" && p.GrantAmount == 0 {
+			return nil
 		}
-		if len(out) > 0 {
-			return out
+		p.Grants = []RewardGrant{{ItemID: p.GrantItemID, Amount: p.GrantAmount}}
+	}
+	grants := make([]RewardGrant, len(p.Grants))
+	for i, g := range p.Grants {
+		if g.Origin == "" {
+			g.Origin = "Paid"
 		}
+		if g.Authority == "" {
+			g.Authority = "Local"
+		}
+		if !validGrant(g) {
+			return ErrInvalidArgument
+		}
+		grants[i] = g
 	}
-	if strings.TrimSpace(p.GrantItemID) != "" && p.GrantAmount > 0 {
-		return []RewardGrant{{ItemID: p.GrantItemID, Amount: p.GrantAmount, Origin: "Paid", Authority: "Local"}}
-	}
+	p.Grants = grants
+	p.GrantItemID, p.GrantAmount = grants[0].ItemID, grants[0].Amount
 	return nil
 }
 
@@ -236,7 +241,9 @@ func ParseCatalogJSON(raw []byte) ([]ProductCatalogItem, error) {
 	for _, entry := range rawEntries {
 		var rich ProductCatalogItem
 		blob, _ := json.Marshal(entry)
-		_ = json.Unmarshal(blob, &rich)
+		if err := json.Unmarshal(blob, &rich); err != nil {
+			return nil, err
+		}
 
 		// Support single-source ConfigPipeline PascalCase table columns (ProductConfig.json)
 		var flat struct {
@@ -252,7 +259,9 @@ func ParseCatalogJSON(raw []byte) ([]ProductCatalogItem, error) {
 			ServerGrantAmount   int64   `json:"ServerGrantAmount"`
 			ServerEntitlementID string  `json:"ServerEntitlementId"`
 		}
-		_ = json.Unmarshal(blob, &flat)
+		if err := json.Unmarshal(blob, &flat); err != nil {
+			return nil, err
+		}
 
 		if rich.ProductID == "" {
 			rich.ProductID = flat.ProductID
@@ -301,11 +310,8 @@ func ParseCatalogJSON(raw []byte) ([]ProductCatalogItem, error) {
 		if rich.GrantAmount == 0 {
 			rich.GrantAmount = flat.ServerGrantAmount
 		}
-		eff := rich.EffectiveGrants()
-		if len(eff) > 0 {
-			rich.Grants = eff
-			rich.GrantItemID = eff[0].ItemID
-			rich.GrantAmount = eff[0].Amount
+		if err := rich.normalizeGrants(); err != nil {
+			return nil, err
 		}
 		items = append(items, rich)
 	}

@@ -653,6 +653,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/orders/{orderId}:
     get:

@@ -150,11 +150,8 @@ func (s *SQLiteStore) SetCatalog(items []ProductCatalogItem) error {
 		if it.Currency == "" {
 			it.Currency = "USD"
 		}
-		eff := it.EffectiveGrants()
-		if len(eff) > 0 {
-			it.Grants = eff
-			it.GrantItemID = eff[0].ItemID
-			it.GrantAmount = eff[0].Amount
+		if err := it.normalizeGrants(); err != nil {
+			return err
 		}
 		next[id] = it
 	}
@@ -557,17 +554,30 @@ func marshalGrants(grants []RewardGrant) string {
 	return string(b)
 }
 
-func decodeOrderGrants(grantsJSON, legacyItem string, legacyAmt int64) []RewardGrant {
-	if strings.TrimSpace(grantsJSON) != "" {
-		var parsed []RewardGrant
-		if err := json.Unmarshal([]byte(grantsJSON), &parsed); err == nil && len(parsed) > 0 {
-			return parsed
+var errFrozenGrants = errors.New("invalid frozen order grants")
+
+func decodeOrderGrants(raw, item string, amount int64, count sql.NullInt64) ([]RewardGrant, error) {
+	if raw == "" {
+		if !count.Valid && strings.TrimSpace(item) != "" && amount > 0 {
+			return []RewardGrant{{ItemID: item, Amount: amount, Origin: "Paid", Authority: "Local"}}, nil
+		}
+		if count.Int64 == 0 && item == "" && amount == 0 {
+			return nil, nil
+		}
+		return nil, errFrozenGrants
+	}
+	var grants []RewardGrant
+	if json.Unmarshal([]byte(raw), &grants) != nil || len(grants) == 0 ||
+		(count.Valid && count.Int64 != int64(len(grants))) ||
+		grants[0].ItemID != item || grants[0].Amount != amount {
+		return nil, errFrozenGrants
+	}
+	for _, g := range grants {
+		if !validGrant(g) {
+			return nil, errFrozenGrants
 		}
 	}
-	if strings.TrimSpace(legacyItem) != "" && legacyAmt > 0 {
-		return []RewardGrant{{ItemID: legacyItem, Amount: legacyAmt, Origin: "Paid", Authority: "Local"}}
-	}
-	return nil
+	return grants, nil
 }
 
 func scanOrderRow(row interface {
@@ -575,19 +585,23 @@ func scanOrderRow(row interface {
 }) (*OrderRecord, error) {
 	var rec OrderRecord
 	var grantsJSON string
+	var count sql.NullInt64
 	err := row.Scan(
 		&rec.OrderID, &rec.ClientOrderID, &rec.ScopeID, &rec.ProductID, &rec.StoreID, &rec.ProtocolFamily,
 		&rec.ReceiptToken, &rec.Status, &rec.EntitlementID, &rec.GrantItemID, &rec.GrantAmount,
-		&grantsJSON, &rec.PriceUsd, &rec.Currency, &rec.UpdatedAtMs,
+		&grantsJSON, &count, &rec.PriceUsd, &rec.Currency, &rec.UpdatedAtMs,
 	)
 	if err != nil {
 		return nil, err
 	}
-	rec.Grants = decodeOrderGrants(grantsJSON, rec.GrantItemID, rec.GrantAmount)
+	rec.Grants, err = decodeOrderGrants(grantsJSON, rec.GrantItemID, rec.GrantAmount, count)
+	if err != nil {
+		return nil, err
+	}
 	return &rec, nil
 }
 
-const orderSelectColumns = `order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, price_usd, currency, updated_at_ms`
+const orderSelectColumns = `order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count, price_usd, currency, updated_at_ms`
 
 // beginOrderWrite takes SQLite's writer lock before checking order state.
 // A deferred read followed by a write can fail with SQLITE_BUSY_SNAPSHOT
@@ -691,7 +705,7 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		return nil, ErrVerifierNotConfigured
 	}
 
-	grants := item.EffectiveGrants()
+	grants := slices.Clone(item.Grants)
 	primaryItem := item.GrantItemID
 	primaryAmt := item.GrantAmount
 	if len(grants) > 0 {
@@ -745,10 +759,10 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 	}
 
 	_, err = tx.Exec(
-		`INSERT INTO iap_orders(order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, idempotency_key, price_usd, currency, updated_at_ms)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
+		`INSERT INTO iap_orders(order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count, idempotency_key, price_usd, currency, updated_at_ms)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
 		rec.OrderID, rec.ClientOrderID, rec.ScopeID, rec.ProductID, rec.StoreID, rec.ProtocolFamily, rec.ReceiptToken,
-		rec.Status, rec.EntitlementID, rec.GrantItemID, rec.GrantAmount, marshalGrants(grants), rec.PriceUsd, rec.Currency, rec.UpdatedAtMs,
+		rec.Status, rec.EntitlementID, rec.GrantItemID, rec.GrantAmount, marshalGrants(grants), len(grants), rec.PriceUsd, rec.Currency, rec.UpdatedAtMs,
 	)
 	if err != nil {
 		return nil, err
@@ -832,7 +846,7 @@ func (s *SQLiteStore) PrecreateOrderFamilyB(scopeID, storeID, productID, idempot
 		}
 	}
 
-	grants := item.EffectiveGrants()
+	grants := slices.Clone(item.Grants)
 	primaryItem := item.GrantItemID
 	primaryAmt := item.GrantAmount
 	if len(grants) > 0 {
@@ -860,10 +874,10 @@ func (s *SQLiteStore) PrecreateOrderFamilyB(scopeID, storeID, productID, idempot
 		UpdatedAtMs:    time.Now().UnixMilli(),
 	}
 	_, err = tx.Exec(
-		`INSERT INTO iap_orders(order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, idempotency_key, price_usd, currency, updated_at_ms)
-		 VALUES (?, '', ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO iap_orders(order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count, idempotency_key, price_usd, currency, updated_at_ms)
+		 VALUES (?, '', ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.OrderID, rec.ScopeID, rec.ProductID, rec.StoreID, rec.ProtocolFamily,
-		rec.Status, rec.EntitlementID, rec.GrantItemID, rec.GrantAmount, marshalGrants(grants), idempotencyKey, rec.PriceUsd, rec.Currency, rec.UpdatedAtMs,
+		rec.Status, rec.EntitlementID, rec.GrantItemID, rec.GrantAmount, marshalGrants(grants), len(grants), idempotencyKey, rec.PriceUsd, rec.Currency, rec.UpdatedAtMs,
 	)
 	if err != nil {
 		return nil, err
@@ -961,12 +975,13 @@ func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool
 
 	var status, targetScope, entID, grantItem, grantsJSON string
 	var grantAmt int64
+	var count sql.NullInt64
 	if scopeID != "" {
-		err = tx.QueryRow(`SELECT status, scope_id, entitlement_id, grant_item_id, grant_amount, grants_json FROM iap_orders WHERE order_id = ? AND scope_id = ?`, orderID, scopeID).
-			Scan(&status, &targetScope, &entID, &grantItem, &grantAmt, &grantsJSON)
+		err = tx.QueryRow(`SELECT status, scope_id, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count FROM iap_orders WHERE order_id = ? AND scope_id = ?`, orderID, scopeID).
+			Scan(&status, &targetScope, &entID, &grantItem, &grantAmt, &grantsJSON, &count)
 	} else {
-		err = tx.QueryRow(`SELECT status, scope_id, entitlement_id, grant_item_id, grant_amount, grants_json FROM iap_orders WHERE order_id = ?`, orderID).
-			Scan(&status, &targetScope, &entID, &grantItem, &grantAmt, &grantsJSON)
+		err = tx.QueryRow(`SELECT status, scope_id, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count FROM iap_orders WHERE order_id = ?`, orderID).
+			Scan(&status, &targetScope, &entID, &grantItem, &grantAmt, &grantsJSON, &count)
 	}
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1018,7 +1033,10 @@ func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool
 		}
 	}
 
-	grants := decodeOrderGrants(grantsJSON, grantItem, grantAmt)
+	grants, err := decodeOrderGrants(grantsJSON, grantItem, grantAmt, count)
+	if err != nil {
+		return false, err
+	}
 	for _, g := range grants {
 		if g.ItemID != "" && g.Amount > 0 && !strings.EqualFold(g.Origin, "Free") {
 			if err := adjustWalletTx(tx, targetScope, g.ItemID, -g.Amount); err != nil {
@@ -1200,7 +1218,7 @@ func listRevocations(tx *sql.Tx, scopeID string) ([]RevocationRecord, error) {
 		// A provider may retry a refund with another event ID. Only the original
 		// event records whether this was the last paid grant of the entitlement.
 		`SELECT r.revocation_id, r.order_id, r.entitlement_id, r.created_at_ms, COALESCE(o.client_order_id, ''),
-		        COALESCE(o.status, ''), COALESCE(o.grants_json, ''), COALESCE(o.grant_item_id, ''), COALESCE(o.grant_amount, 0)
+		        COALESCE(o.status, ''), COALESCE(o.grants_json, ''), COALESCE(o.grant_item_id, ''), COALESCE(o.grant_amount, 0), o.grant_count
 		 FROM revocations r LEFT JOIN iap_orders o ON r.order_id=o.order_id AND r.scope_id=o.scope_id
 		 WHERE r.rowid IN (SELECT MIN(rowid) FROM revocations WHERE scope_id = ? GROUP BY order_id)
 		 ORDER BY r.created_at_ms, r.rowid`,
@@ -1215,14 +1233,19 @@ func listRevocations(tx *sql.Tx, scopeID string) ([]RevocationRecord, error) {
 		var r RevocationRecord
 		var status, frozen, legacyItem string
 		var legacyAmount int64
+		var count sql.NullInt64
 		if err := rows.Scan(&r.RevocationID, &r.OrderID, &r.EntitlementID, &r.CreatedAtMs, &r.ClientOrderID,
-			&status, &frozen, &legacyItem, &legacyAmount); err != nil {
+			&status, &frozen, &legacyItem, &legacyAmount, &count); err != nil {
 			return nil, err
 		}
 		// Only reverse paid grants that the original order could have delivered locally.
 		// A cancelled push order never granted anything. Never consult the current catalog.
 		if status == "REFUNDED" {
-			for _, g := range decodeOrderGrants(frozen, legacyItem, legacyAmount) {
+			grants, err := decodeOrderGrants(frozen, legacyItem, legacyAmount, count)
+			if err != nil {
+				return nil, err
+			}
+			for _, g := range grants {
 				if strings.EqualFold(g.Origin, "Paid") && strings.EqualFold(g.Authority, "Local") {
 					r.LocalPaid = append(r.LocalPaid, g)
 				}

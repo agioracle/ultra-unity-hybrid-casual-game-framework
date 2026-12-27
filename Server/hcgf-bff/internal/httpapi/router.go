@@ -38,21 +38,30 @@ func verifySecret(provided, expected string) bool {
 	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
-func mapStoreErr(err error) int {
-	switch {
-	case errors.Is(err, store.ErrInvalidArgument):
-		return http.StatusBadRequest
-	case errors.Is(err, store.ErrNotFound):
-		return http.StatusNotFound
-	case errors.Is(err, store.ErrWalletOverflow), errors.Is(err, store.ErrDuplicateReceipt), errors.Is(err, store.ErrGuestMigrated), errors.Is(err, store.ErrVersionConflict), errors.Is(err, store.ErrAlreadyOwned), errors.Is(err, store.ErrOrderPending), errors.Is(err, store.ErrOperationConflict):
-		return http.StatusConflict
-	case errors.Is(err, store.ErrCrossPlatform), errors.Is(err, store.ErrVerificationFailed), errors.Is(err, store.ErrSkuMismatch):
-		return http.StatusForbidden
-	case errors.Is(err, store.ErrVerifierNotConfigured):
-		return http.StatusNotImplemented
-	default:
-		return http.StatusInternalServerError
+// Send only stable public codes. A persistence failure must keep the order recoverable.
+func writeStoreError(c *gin.Context, err error) {
+	for _, group := range []struct {
+		status int
+		codes  []error
+	}{
+		{http.StatusBadRequest, []error{store.ErrInvalidArgument}},
+		{http.StatusNotFound, []error{store.ErrNotFound}},
+		{http.StatusConflict, []error{store.ErrWalletOverflow, store.ErrDuplicateReceipt, store.ErrGuestMigrated, store.ErrVersionConflict, store.ErrAlreadyOwned, store.ErrOrderPending, store.ErrOperationConflict}},
+		{http.StatusForbidden, []error{store.ErrCrossPlatform, store.ErrVerificationFailed, store.ErrSkuMismatch}},
+		{http.StatusNotImplemented, []error{store.ErrVerifierNotConfigured}},
+	} {
+		for _, code := range group.codes {
+			if errors.Is(err, code) {
+				c.JSON(group.status, gin.H{"error": code.Error()})
+				return
+			}
+		}
 	}
+	storageFailure(c)
+}
+
+func storageFailure(c *gin.Context) {
+	c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_unavailable"})
 }
 
 // NewRouter is for isolated development fixtures only.
@@ -78,7 +87,6 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"serverUtcMs": time.Now().UnixMilli()})
 	})
 
-	storageFailure := func(c *gin.Context) { c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_unavailable"}) }
 	r.POST("/v1/auth/session", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
@@ -220,7 +228,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			return
 		}
 		if err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			writeStoreError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, rec)
@@ -265,7 +273,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		rec, newlyGranted, err := st.FulfillAuthoritativeReward(scope, req.OperationID, req.Source, req.VerificationProof, req.Grants)
 		if err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			writeStoreError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
@@ -318,7 +326,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			return
 		}
 		if err := st.MigrateGuest(req.FromGuestScopeID, toScope, req.MigrationID); err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			writeStoreError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "migrated", "migrationId": strings.TrimSpace(req.MigrationID),
@@ -344,7 +352,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		ord, err := st.VerifyReceiptFamilyA(scope, req.StoreID, req.ClientOrderID, req.ProductID, req.ReceiptToken)
 		if err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			writeStoreError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, ord)
@@ -372,7 +380,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		ord, err := st.PrecreateOrderFamilyB(scope, req.StoreID, req.ProductID, idemKey)
 		if err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			writeStoreError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, ord)
@@ -393,7 +401,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		ord, err := st.ConfirmOrderPushFamilyB(req.OrderID)
 		if err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			writeStoreError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, ord)
@@ -410,7 +418,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			case errors.Is(err, store.ErrNotFound):
 				c.JSON(http.StatusNotFound, gin.H{"error": "order_not_found"})
 			case errors.Is(err, store.ErrGuestMigrated):
-				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+				writeStoreError(c, err)
 			default:
 				storageFailure(c)
 			}
@@ -450,7 +458,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		newlyRevoked, err := st.ProcessRefund(scope, req.OrderID, req.RevocationID)
 		if err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			writeStoreError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "refunded", "newlyRevoked": newlyRevoked})
