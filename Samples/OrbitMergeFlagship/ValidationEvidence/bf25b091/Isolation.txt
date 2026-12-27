@@ -1,0 +1,19 @@
+Before (792bda6 plus wrong-mode restart check)
+    wrong-mode BFF started listening
+After (node --test Tools/Verification/orbit-bff.test.cjs)
+# Both PUT/POST orders: 401, v1, 400/403 preserved v1, 409 with remote, v2, hot v0
+# Wrong-mode reuse refused before listen in both directions. Separate production DB without verifier returned 501
+# Both views: 401, empty, dev grant, restart, denied refund, refund x2, one revocation, B isolated
+# 16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# 64 PUT/POST races, one commit and one matching remote conflict each. Restart v64, other bucket and owner unchanged
+# Two processes, 16 HTTP grants, one commit. Restart replay unchanged. Owner/source/order/amount 409. Wallets A 7/4, B 0/0
+# pass 1
+# fail 0
+go test -race -v -count=20 -run '^TestSQLiteEnvironment' ./internal/store
+  20 TestSQLiteEnvironmentConcurrentFirstOpen
+  20 TestSQLiteEnvironmentLegacyAdoption
+  20 TestSQLiteEnvironmentRejectsUnrelatedFile
+PASS
+ok  	github.com/hcgf/hcgf-bff/internal/store	4.023s

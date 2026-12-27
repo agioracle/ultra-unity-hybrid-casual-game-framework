@@ -1,0 +1,15 @@
+Upgrade rehearsal: offline SQLite backup from 8ca6888f Douyin development orders
+Digest over SQLite CLI output ordered by rowid: iap_orders, wallets, revocations, sessions, entitlements
+before 0 d7142d2f74bdf081741209efd62ca2fc62106931d5d183d8237ff3598db3f28f
+development adopt=none unmarked SQLite, exit 1
+development adopt=production unmarked SQLite, exit 1
+development adopt=development listened, stopped
+production adopt=production SQLite environment mismatch, exit 1
+development adopt=none listened, stopped
+after 48434744 d7142d2f74bdf081741209efd62ca2fc62106931d5d183d8237ff3598db3f28f
+apple|PAID|1
+douyin_pay|REFUNDED|1
+gems|500
+1
+ok
+PASS

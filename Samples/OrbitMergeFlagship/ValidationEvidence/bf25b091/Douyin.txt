@@ -1,0 +1,40 @@
+Douyin f0e2ad0c + persistent BFF bf25b091, private HTTPS 127.0.0.1:49690
+Digest: SHA-256 of sqlite3 output (bucket,version,payload_base64,updated_at_ms ordered by rowid)
+Development save
+mode
+48434744
+sessions
+2
+bucket|version|chars
+HotProgress|1|104
+orders
+0
+integrity_check
+ok
+ce2a37d3f29d2034371cf33c3af5b86e722cb35334a29c7d35cb848c5d9947f8  -
+SQLite environment mismatch: use a separate database for production
+After production start refused
+mode
+48434744
+sessions
+2
+bucket|version|chars
+HotProgress|1|104
+orders
+0
+integrity_check
+ok
+ce2a37d3f29d2034371cf33c3af5b86e722cb35334a29c7d35cb848c5d9947f8  -
+After development restart, restore, save and restore
+mode
+48434744
+sessions
+2
+bucket|version|chars
+HotProgress|2|104
+orders
+0
+integrity_check
+ok
+01924ba1b5264642dddf9fcc826a512bac7f5ebe5d21191138b4d8f254321c9f  -
+project.config.json byte-identical after restoration, urlCheck=true
