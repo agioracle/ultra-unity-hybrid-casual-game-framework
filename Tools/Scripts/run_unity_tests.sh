@@ -53,6 +53,21 @@ confirm_test_push_orders() {
   touch "$HCGF_TEST_REFUND_MARKER.push.done"
 }
 
+# Cancel the second lab account's unpaid order without providing the game any webhook credentials.
+cancel_test_push_order() {
+  local order
+  order=$(sqlite3 -readonly "$ISO_DIR/test.db" "SELECT order_id FROM iap_orders
+    WHERE scope_id GLOB 'com.studio.orders__memory__lab_*' AND status='PENDING'
+      AND store_id='douyin_pay' AND product_id='gems_500'") || return 1
+  [[ "$order" =~ ^ordB_[a-f0-9]+$ ]] || return 1
+  printf 'header = "X-Webhook-Secret: %s"\n' "$refund_secret" |
+    curl -q -fsS --noproxy '*' --max-time 3 -K - -H 'Content-Type: application/json' \
+      --data "{\"orderId\":\"$order\",\"revocationId\":\"lab_unpaid\"}" -o /dev/null \
+      "http://127.0.0.1:$HCGF_TEST_BFF_PORT/v1/iap/refund" || return 1
+  [[ "$(sqlite3 -readonly "$ISO_DIR/test.db" "SELECT status FROM iap_orders WHERE order_id='$order'")" == CANCELLED ]] || return 1
+  touch "$HCGF_TEST_REFUND_MARKER.cancel.done"
+}
+
 # The game only signals readiness. Resolve the synthetic order in the private test DB.
 refund_test_bundle() {
   local order event reply
@@ -237,6 +252,9 @@ run_platform() {
       sqlite3 -bail "$ISO_DIR/test.db" 'ALTER TABLE offline_sessions RENAME TO sessions;' &&
         touch "$HCGF_TEST_SESSION_MARKER.restore.done"
     fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.cancel" && ! -f "$HCGF_TEST_REFUND_MARKER.cancel.done" && ! -f "$ISO_DIR/cancel.failed" ]]; then
+      cancel_test_push_order || { echo "[ERROR] Isolated cancellation failed"; touch "$ISO_DIR/cancel.failed"; }
+    fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.poll" && ! -f "$HCGF_TEST_REFUND_MARKER.poll.done" ]]; then
       # Leave the other channels pending. Only this test order should fail to poll.
       sqlite3 -bail "$ISO_DIR/test.db" "UPDATE iap_orders SET status='FIXTURE_UNAVAILABLE'
@@ -359,6 +377,10 @@ run_platform() {
     rc=1
   fi
   if [[ "$label" == SampleFlagship ]]; then
+    if ! grep -F '[OrbitMerge] Unpaid cancellation preserved repurchase without refund callback' "$logfile"; then
+      echo "[ERROR] Missing cancellation replay assertions."
+      rc=1
+    fi
     if ! grep -F '[OrbitMerge] Push replay settled three orders once' "$logfile"; then
       echo "[ERROR] Missing push settlement assertions."
       rc=1

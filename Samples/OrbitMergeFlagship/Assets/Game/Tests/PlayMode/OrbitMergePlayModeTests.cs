@@ -1011,6 +1011,23 @@ namespace Game.Tests.PlayMode
                 yield return Step(17, "Server 2000/50   Match");
                 UnityEngine.Debug.Log("[OrbitMerge] Refund replay retained repurchase and wallet matched");
 
+                yield return Step(13, "created");
+                Stats("Coins 2000   Gems 50   Pending 1   Ack 2");
+                System.IO.File.WriteAllText(fixture + ".cancel", "ready");
+                deadline = Time.realtimeSinceStartup + 20;
+                while (!System.IO.File.Exists(fixture + ".cancel.done") && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.IsTrue(System.IO.File.Exists(fixture + ".cancel.done"), "No isolated cancellation");
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    yield return Step(16, "Rows 2   Handled 1   Bundle True");
+                    yield return Step(6, "Cancelled   Bundle True");
+                    yield return Step(14, "Poll Cancelled");
+                    Stats("Coins 2000   Gems 50   Pending 0   Ack 2");
+                    yield return Step(17, "Server 2000/50   Match");
+                }
+                Debug.Log("[OrbitMerge] Unpaid cancellation preserved repurchase without refund callback");
+
             }
             Click(view.MergeButton);
             Assert.AreEqual(baseline, view.RenderedStatsText);

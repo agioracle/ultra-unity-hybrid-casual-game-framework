@@ -711,6 +711,7 @@ orbit_modules hcgf.debug
 | Reserve Pack 连点两次 → Poll → Check Wallet | [OrderLab.Run](Assets/Game/Bootstrap/OrderLab.cs) → [HTTP 网关](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) → [预下单](../../Server/hcgf-bff/internal/store/sqlite_store.go) | 每次显示 WX retry same. TT blocked: order_pending。轮询等待推送，余额不变。用一个测试账户模拟两个渠道的独立请求，不唤起支付。Reset 换新测试账户，原预订单仍在本地测试库中 |
 | WX 连点两次 → Poll，TT 重复此流程 | PrecreateOrderAsync、PollOrderStatusAsync | 每个渠道第二次显示 same order，等待推送期间无奖励 |
 | Catalog → Bundle → Sync Refunds → Reload | [BffRevocationSyncService](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs) → PurchaseService.ProcessRefundAsync → OrderLab.RefundObserver | 新账户未退款时显示 Rows 0、Handled 0、Bundle True。发出测试退款后同步显示 1、1、False，Reload 查看 Refunded。再同步回调数仍为 1 |
+| TT → Sync Refunds → Reload → Poll | [撤销同步](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs) → [订单账本](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs) | 测试后端取消未付款订单后应显示 Cancelled，Pending 归零。重复同步不增加 Handled，不扣回其他订单的商品 |
 | Check Wallet → Sync Refunds → Reload → Check Wallet | [OrderLab.ReadWalletAsync](Assets/Game/Bootstrap/OrderLab.cs) → GET /v1/wallet/{itemId} | 新账户购买一个 Bundle 显示 Server 2000/50 Match。服务端退款后同步前为 Server 0/0 Mismatch，同步并重载后为 Server 0/0 Match。重新购买后再同步为 Server 2000/50 Match |
 | Resume Grant → 重启游戏 → 查看 Order Lab → 再次重启查看 | [GrantIntent 和 ResumeAsync](Assets/Game/Bootstrap/OrderLab.cs) → [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) → 宿主存储与本机 Go | 首次 Restart now Remote 7 Stars 0，重启后 Auto: Recovered Remote 7 Stars 4，再次重启 Auto: Already applied Stars 4 |
 | Mixed → Reload → Mixed → Mixed | [OrderLab.Run.MixedAsync](Assets/Game/Bootstrap/OrderLab.cs) → [履约服务](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs) → 本机 Go 钱包 | 每次读服务端余额与重新加载后的本地余额。依次应见 Interrupted Remote 7 Stars 0、订单状态、Applied Remote 7 Stars 4、再次 7/4 |
@@ -719,6 +720,8 @@ orbit_modules hcgf.debug
 **验证推送发奖**　运行 `./Tools/Scripts/run_unity_tests.sh sample`。场景测试先完成礼包和丢确认补单，余额为 2000 金币、550 钻石。WX、TT 各重复申请一笔 500 钻石订单，再重复点 Reserve Pack，待处理订单应为 3。脚本将其中一笔 TT 测试单暂时置为异常状态。此时 Poll 应显示 PendingRecovery network_unavailable，Reload 后仍有三笔待处理，余额不变。正常等待推送时才显示 Waiting for push。脚本恢复原状态后，只向自己的临时 Go 服务给每笔订单发送两次测试通知。Reload → Poll 后两笔钻石订单和免广告礼包的 100 钻石各发一次，共 1650 钻石，Pending 回到 0。再 Reload → Poll → Recover → Check Wallet，仍为 Server 2000/1650 Match。手动运行时没有推送就会继续等待。Ack 只统计模拟收据渠道的商店确认，推送订单没有收据令牌。
 
 本页为了测试幂等键与跨渠道冲突，显式预下单后登记订单。账本仅支持本次实验内 Reload，Reset 或离开页面会结束该账号的实验。正式接入请通过组合根绑定持久化商业账本与实际渠道，使用 [PurchaseAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs) 购买并在恢复时调用 RecoverPendingAsync。禁止把测试推送密钥或服务端确认逻辑放进客户端。
+
+**取消未付款订单**　运行 `./Tools/Scripts/run_unity_tests.sh sample`。隔离测试先买礼包、退款、再买礼包，然后用 TT 新建一笔未付款钻石订单。运行器通过本地 Go 回调取消这一单并核对数据库为 CANCELLED。游戏先点 Sync Refunds 再 Reload、Poll、Check Wallet，重复两轮。两次都应显示 Rows 2、Handled 1、Bundle True，最后一单 Cancelled，钱包 2000/50 Match。两条事件中只有第一笔已付款礼包的退款触发回调。手动复验请使用独立测试账号和已升级的 Go，旧版接口缺少 orderStatus，无法区分两种终态。
 
 **如何复现存储中断**　运行下方隔离脚本。测试运行器在临时库中模拟钱包和退款表不可读，依次点击 Check Wallet、Sync Refunds、Reload。应显示 Wallet unavailable、Refunds Unavailable network_unavailable 和 Last Completed Bundle True，余额仍为 2000/50。表恢复后再同步，才能应用服务器已登记的退款。请勿在真实业务库上执行故障注入。
 
