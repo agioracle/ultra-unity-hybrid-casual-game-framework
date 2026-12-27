@@ -1,0 +1,546 @@
+0cecc25 · 验证记录索引，序号为本文件行号（从 1 起）。N 和 G 来自 verify_all.sh，E 取 Unity XML，C 取 CLI 退出码。
+N HCGF.Codegen.Tests StageAB_UnifiedProviderAndModuleCapabilities_AndGranularTopoOrder
+N HCGF.Codegen.Tests StageAB_ThirdPartyInternalModule_And_RegisteredWindowsMetadata
+N HCGF.Codegen.Tests StageAB_InactiveManifestNotInstantiated
+N HCGF.Codegen.Tests HCGF003_ReleaseBuildRejectsSimulationProvider
+N HCGF.Codegen.Tests HCGF004_AmbiguousSingleProviderRejected
+N HCGF.Codegen.Tests HCGF005_InvalidProviderSelectionRejected
+N HCGF.Codegen.Tests HCGF006_MissingRequiredCapabilityRejected
+N HCGF.Codegen.Tests HCGF013_CircularModuleDependencyRejected
+N HCGF.Codegen.Tests HCGF001_PureGameCoreForbidsUnityEngine
+N HCGF.Codegen.Tests HCGF002_KitForbidsVContainer
+N HCGF.Codegen.Tests HCGF007_CrossFeatureInternalAccessForbidden
+N HCGF.Codegen.Tests HCGF008_PlatformDirectiveInFeaturesWarned
+N HCGF.Codegen.Tests HCGF009_RuntimeReflectionForbidden_And_ToolingCoreAllowed
+N HCGF.Codegen.Tests HCGF010_WallClockInPureCoreForbidden
+N HCGF.Codegen.Tests HCGF011_SystemRandomInPureCoreForbidden
+N HCGF.Codegen.Tests HCGF012_ModuleMissingParameterlessCtorForbidden
+N HCGF.Codegen.Tests Benchmark_1001Files_IncrementalStageA_Under150ms
+N HCGF.Codegen.Tests L4_MinimalOfflineZeroTax_RealRuntimeStageAB_And_ZeroOptionalLeaks
+N HCGF.Codegen.Tests DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006
+N HCGF.Codegen.Tests MultipleCardinalityProvider_InstallsAllWithoutHCGF004
+N HCGF.Codegen.Tests ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling
+N HCGF.Codegen.Tests ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges
+N HCGF.Codegen.Tests DevSimulationProviders_EditorReady_And_ReleaseBlocked
+N HCGF.Codegen.Tests AndroidDevelopmentBuild_MatchesDevSimProvider
+N HCGF.Codegen.Tests SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection
+N HCGF.Codegen.Tests GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught
+N HCGF.Codegen.Tests HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures
+N HCGF.Codegen.Tests ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses
+N HCGF.Engine.Tests Config_CanceledReloadPreservesSnapshot
+N HCGF.Engine.Tests Config_AtomicLoadAndCrossTableRefValidation
+N HCGF.Engine.Tests Localization_FallbackChainAndChangeEvent
+N HCGF.Engine.Tests RemoteConfig_InvalidValuesAndEligibilityChanges
+N HCGF.Engine.Tests RemoteConfig_ReplayKeepsLastDistinctSnapshot
+N HCGF.Engine.Tests ConfigFetch_MissingSource
+N HCGF.Engine.Tests ConfigFetch_Cancel
+N HCGF.Engine.Tests ConfigFetch_NewerWins
+N HCGF.Engine.Tests ConfigFetch_PlayerReset
+N HCGF.Engine.Tests RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments
+N HCGF.Engine.Tests RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure
+N HCGF.Engine.Tests Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry
+N HCGF.Engine.Tests Network_UnityHttpService_HonorsLiveSimulationFaultSource
+N HCGF.Engine.Tests Platform_MiniGame_EncodedQuotaAndSilentLoss
+N HCGF.Engine.Tests Platform_MiniGameSyncBucketStore_RoundTripAndHostError
+N HCGF.Engine.Tests Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation
+N HCGF.Engine.Tests UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue
+N HCGF.Engine.Tests UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration
+N HCGF.Engine.Tests Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose
+N HCGF.Engine.Tests Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory
+N HCGF.Engine.Tests Haptics_PrefsBucket_Throttle_And_StrengthMapping
+N HCGF.Engine.Tests YooAsset_InitProfileSelector_And_TagPreloadPauseResume
+N HCGF.Engine.Tests ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck
+N HCGF.Engine.Tests ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation
+N HCGF.Engine.Tests Scaffolding_RejectsExistingGameAndIncompleteTemplatesBeforeWrites
+N HCGF.Engine.Tests Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice
+N HCGF.Engine.Tests RejectDuplicatePopupWhileOpening
+N HCGF.Engine.Tests BackCancelsPendingPopupAndReleasesFirstView
+N HCGF.Engine.Tests RefreshPopupResetsScopeAndCanBeCanceled
+N HCGF.Engine.Tests DisposeDuringPopupOpenRejectsLateCallback
+N HCGF.Engine.Tests Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute
+N HCGF.FitnessAndConsumers.Tests GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks
+N HCGF.FitnessAndConsumers.Tests GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles
+N HCGF.FitnessAndConsumers.Tests GameplayKit_RewindSeekBranch_And_UndoRedoHistory
+N HCGF.FitnessAndConsumers.Tests Kernel_SnapshotReplay_And_Saturation
+N HCGF.FitnessAndConsumers.Tests LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay
+N HCGF.FitnessAndConsumers.Tests ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime
+N HCGF.FitnessAndConsumers.Tests ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges
+N HCGF.FitnessAndConsumers.Tests StandaloneSample_OrbitMergeBoard_RewindAndScoringInvariants
+N HCGF.FitnessAndConsumers.Tests Performance_ShardedSaveP95P99_RealDiskFileBucketStore
+N HCGF.FitnessAndConsumers.Tests WindowCloseDoesNotCancelCommercialTransaction
+N HCGF.FitnessAndConsumers.Tests PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants
+N HCGF.FitnessAndConsumers.Tests CloudSyncAuthorityModes_And_LocalGuestMigration
+N HCGF.FitnessAndConsumers.Tests ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults
+N HCGF.FitnessAndConsumers.Tests ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade
+N HCGF.FitnessAndConsumers.Tests ReconcilerOver64_RestartCooldown_OwnerFence_PoisonPill_And_ToolingJsonBraces
+N HCGF.Kernel.Tests OperationResult_FiveStatesAndEquality
+N HCGF.Kernel.Tests IdentityTypes_ValidationAndPlatformIsolation
+N HCGF.Kernel.Tests TimeRange_HalfOpenSemantics
+N HCGF.Kernel.Tests OfflineRegenClock_AllBoundaryCases
+N HCGF.Kernel.Tests SafeMath_OverflowAndSaturating
+N HCGF.Kernel.Tests DeterministicRng_SeedAndSnapshotReplay
+N HCGF.Kernel.Tests BoundedRingBuffer_WrapAroundAndDrops
+N HCGF.Kernel.Tests AssetLease_IdempotentDisposeAndGuard
+N HCGF.Kernel.Tests SaveBinaryIO_RoundTripAndTruncationGuard
+N HCGF.Kernel.Tests MiniJsonReader_NestedObjects_Escapes_Numbers_And_Malformed
+N HCGF.Kernel.Tests Contracts_CapabilityCardinalityAndMetadata
+N HCGF.Kernel.Tests Contracts_ZeroUnityEngineAndZeroVContainerReferences
+N HCGF.Monetization.Tests RefundSync_PaidBundle
+N HCGF.Monetization.Tests RefundSync_PendingGrant
+N HCGF.Monetization.Tests Order_FinalWriteFailure
+N HCGF.Monetization.Tests Order_CancelWriteFailure
+N HCGF.Monetization.Tests RefundSync_Cancelled
+N HCGF.Monetization.Tests RefundSync_MatchesLocalOrder
+N HCGF.Monetization.Tests RefundSync_StopsOnSwitch
+N HCGF.Monetization.Tests RefundSync_RejectsForeignState
+N HCGF.Monetization.Tests Mixed_HttpReceiptMustMatchBeforeLocalCommit
+N HCGF.Monetization.Tests Mixed_AccountSwitch
+N HCGF.Monetization.Tests Mixed_MissingPort
+N HCGF.Monetization.Tests Mixed_RemoteRetry
+N HCGF.Monetization.Tests Mixed_IsolateCallbacks
+N HCGF.Monetization.Tests Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate
+N HCGF.Monetization.Tests Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange
+N HCGF.Monetization.Tests AdDispatch_ConsentAndOwnerAtAudioBoundary
+N HCGF.Monetization.Tests Banner_Unsupported_Withdrawal_And_Disposal
+N HCGF.Monetization.Tests Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt
+N HCGF.Monetization.Tests Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed
+N HCGF.Monetization.Tests IAP_CatalogSku_DualProtocol_FamilyA_FamilyB_OwnerFence_And_RefundRevocation
+N HCGF.Monetization.Tests CloudFence_BusyCancellation
+N HCGF.Monetization.Tests CloudFence_Repeat
+N HCGF.Monetization.Tests CloudFence_Owner
+N HCGF.Monetization.Tests CloudFence_PullSwitch
+N HCGF.Monetization.Tests CloudOffline_ReportsOnlyTheRequestedBucketVersion
+N HCGF.Monetization.Tests CloudFence_LegacyBucket
+N HCGF.Monetization.Tests CloudFence_Retry409
+N HCGF.Monetization.Tests Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration
+N HCGF.Monetization.Tests Attribution_WithdrawalStopsSiblingProviders
+N HCGF.Monetization.Tests Trace_HeadersAndReceiptsAreRedacted
+N HCGF.Monetization.Tests Analytics_RevocationDuringDispatchStopsFanout
+N HCGF.Monetization.Tests Analytics_RevocationPurgesPersistedQueue
+N HCGF.Monetization.Tests Analytics_RestoreRechecksPrivacyAndFilter
+N HCGF.Monetization.Tests Analytics_RetryStorageFailureOnQuit
+N HCGF.Monetization.Tests Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation
+N HCGF.Monetization.Tests Regen_RollbackSpend
+N HCGF.Monetization.Tests Regen_ClawbackFromFull
+N HCGF.Monetization.Tests Regen_ClawbackAfterIdle
+N HCGF.Monetization.Tests Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen
+N HCGF.Monetization.Tests LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy
+N HCGF.Monetization.Tests TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset
+N HCGF.Monetization.Tests LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset
+N HCGF.Monetization.Tests Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults
+N HCGF.Monetization.Tests FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce
+N HCGF.Monetization.Tests Iap_PrecreateRequiresBinding
+N HCGF.Monetization.Tests Iap_ReceiptRequiresBinding
+N HCGF.Monetization.Tests Iap_PollRejectsPartialGrants
+N HCGF.Monetization.Tests BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService
+N HCGF.Monetization.Tests Bff_UnconfiguredOriginFailsWithoutTransport
+N HCGF.Monetization.Tests Bff_LateTimeResponseDoesNotRewindClock
+N HCGF.Monetization.Tests Bff_MigrationProof
+N HCGF.Monetization.Tests Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion
+N HCGF.Monetization.Tests Bff_RejectsUnboundSessionBeforeDataAccess
+N HCGF.Monetization.Tests Bff_CancelledLoginCannotSeedCache
+N HCGF.Monetization.Tests Bff_PostHeadersBoundBeforeAuthentication
+N HCGF.Monetization.Tests Bff_RefreshRejectsForeignOwner
+N HCGF.Monetization.Tests Bff_ParallelSessionMisses_ShareOneReservationPerScope
+N HCGF.Monetization.Tests Privacy_LatePromptCannotOverrideDecision
+N HCGF.Monetization.Tests Privacy_CancelledPromptCannotGrant
+N HCGF.Monetization.Tests Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush
+N HCGF.Monetization.Tests BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape
+N HCGF.Monetization.Tests PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency
+N HCGF.Monetization.Tests ReviewFixes_P0_P1_P2_Regressions
+N HCGF.Monetization.Tests ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep
+N HCGF.Monetization.Tests RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration
+N HCGF.PlatformStudio.Tests WeChatHostStorage
+N HCGF.PlatformStudio.Tests NativeReceiptConfirmation
+N HCGF.PlatformStudio.Tests WeChatPaymentBinding
+N HCGF.PlatformStudio.Tests DouyinSidebar_LatestShowOnly
+N HCGF.PlatformStudio.Tests DouyinPaymentBinding
+N HCGF.PlatformStudio.Tests PlatformAdReadiness
+N HCGF.PlatformStudio.Tests WeChatRewarded
+N HCGF.PlatformStudio.Tests WeChatInterstitial
+N HCGF.PlatformStudio.Tests DouyinRewarded
+N HCGF.PlatformStudio.Tests DouyinInterstitial
+N HCGF.PlatformStudio.Tests AdCallbacks_FirstSignalAndTimeout
+N HCGF.PlatformStudio.Tests Recorder_SessionCallbacks
+N HCGF.PlatformStudio.Tests Recorder_DuplicateStartAndMissingBridge
+N HCGF.PlatformStudio.Tests Debug_ReleaseInstallerRejectsLiveBindings
+N HCGF.PlatformStudio.Tests Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook
+N HCGF.PlatformStudio.Tests Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities
+N HCGF.PlatformStudio.Tests Platforms_RebaseExternalPackagesAndPreserveTargetLock
+N HCGF.PlatformStudio.Tests Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles
+N HCGF.PlatformStudio.Tests Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects
+N HCGF.PlatformStudio.Tests Upgrade_LocalPackageVersionAndShadowCatalog
+N HCGF.PlatformStudio.Tests Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback
+N HCGF.Runtime.Tests Save_DualSlotCorruptionSelfHeals
+N HCGF.Runtime.Tests Save_UnknownModuleKeyPreservedVerbatim
+N HCGF.Runtime.Tests Save_FailedAccountLoadBlocksWrites
+N HCGF.Runtime.Tests Save_MigrationBeyondTargetRejected
+N HCGF.Runtime.Tests Save_SchemaMigrationChainV1ToV3
+N HCGF.Runtime.Tests Save_BatchRollbackOnDisposeAndCapacityExceeded
+N HCGF.Runtime.Tests Assets_TrimPreservesReacquiredEntry
+N HCGF.Runtime.Tests Pressure_FaultIsolation
+N HCGF.Runtime.Tests Pressure_TeardownStopsFanout
+N HCGF.Runtime.Tests Bus_DuplicateHandlersKeepOrder
+N HCGF.Runtime.Tests Bus_BrokenDiagnosticsDoNotBreakPublish
+N HCGF.Runtime.Tests Queue_DisposeSuppressesLateFailure
+N HCGF.Runtime.Tests Queue_BrokenObserverDoesNotHideFailure
+N HCGF.Runtime.Tests Session_DisposeFencesPendingSave
+N HCGF.Runtime.Tests Session_RejectReentrantSignIn
+N HCGF.Runtime.Tests Save_OwnerSwitchFencesStaleBatch
+N HCGF.Runtime.Tests Save_IndeterminateLockAndExactRetryRecovery
+N HCGF.Runtime.Tests Save_FileBucketStoreRoundTripOnDisk
+N HCGF.Runtime.Tests StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate
+N HCGF.Runtime.Tests WindowScope_100CyclesZeroSubscriptionLeak
+N HCGF.Runtime.Tests ObjectPool_GenerationFencingAndLowMemoryTrim
+N HCGF.Runtime.Tests ObjectPool_CallbackFailure
+N HCGF.Runtime.Tests LocalAssets_CancellationAndRecovery
+N HCGF.Runtime.Tests LocalAssetService_CoalescingLeaseAndEviction
+N HCGF.Runtime.Tests OperationTracer_CorrelatesByIdAndBoundsCapacity
+N HCGF.Runtime.Tests SteadyState_ZeroGcAllocationAcross1000Frames
+N HCGF.Runtime.Tests CapabilityReadiness_FivePlusOneStates_And_Gate
+N HCGF.Runtime.Tests MultiProviderFanout_FaultIsolationSyncAndAsync
+N HCGF.Runtime.Tests L3_BehavioralContracts_BucketStores_AssetAndScene
+N HCGF.Runtime.Tests ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve
+N HCGF.Runtime.Tests ShutdownCoordinator_PriorityOrder_FaultIsolation_And_Idempotence
+N HCGF.Runtime.Tests SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel
+N HCGF.Runtime.Tests TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc
+N HCGF.Runtime.Tests BootProgressEvent_MainThreadGuard_And_HcgfLog
+N HCGF.Runtime.Tests RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag
+N HCGF.Runtime.Tests Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue
+N HCGF.Runtime.Tests Commands_LastStepCancellationRollsBack
+N HCGF.Runtime.Tests Commands_ThrowingGuardIsIsolated
+N HCGF.Runtime.Tests Commands_FailingListenersCannotChangeOutcome
+N HCGF.Runtime.Tests Commands_Composite_HistoryTransactions_Queue_And_Buffer
+N HCGF.Runtime.Tests Commands_MixedExpiry
+N HCGF.Tooling.Tests Ownership_EightClassesClassifiedDeterministically
+N HCGF.Tooling.Tests Ownership_CurrentRepoGeneratedFilesPassAudit
+N HCGF.Tooling.Tests Scanner_FindsCoreRuntimeModuleAndDefaultProviders
+N HCGF.Tooling.Tests Doctor_RejectsUnresolvedPackagesAndStaleCatalog
+N HCGF.Tooling.Tests LockManifest_GenerateVerifyAndDetectManualTampering
+N HCGF.Tooling.Tests GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover
+N HCGF.Tooling.Tests GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection
+N HCGF.Tooling.Tests ToolingJson_RejectsMalformedInputsWithoutInfiniteLoop
+N HCGF.Tooling.Tests StandaloneSample_ResolvesLocalUpmSources
+N HCGF.Tooling.Tests StandaloneSample_TracksFeatureTemplates
+N HCGF.Tooling.Tests SampleIndex_TracksModuleAndProviderSources
+N HCGF.Tooling.Tests MiniGameSelection_SwitchesIsolatedBridge
+N HCGF.Tooling.Tests SwitchProvider_ScopesMiniGameBridgesToPlayer
+G --- PASS: TestBffTLS (0.03s)
+G --- PASS: TestTrailFallback (0.00s)
+G --- PASS: TestFrozenBundleStorageRecovery (0.10s)
+G --- PASS: TestInvalidCatalogGrantDoesNotDropPartOfBundle (0.03s)
+G --- PASS: TestFrozenOrderUpgradeAndReceiptReplay (0.07s)
+G --- PASS: TestRefundRequiresConsistentOrder (0.07s)
+G --- PASS: TestCancelledOrderCannotBeReactivatedByPush (0.07s)
+G --- PASS: TestMigrationOrderKeys (0.24s)
+G --- PASS: TestRefundOperationKeys (0.04s)
+G --- PASS: TestRewardEligibilityOverTLS (0.09s)
+G --- PASS: TestRouterModeIsolation (0.13s)
+G --- PASS: TestSaveAuthorityUnconfigured (0.03s)
+G --- PASS: TestSaveAuthorityBoundWrite (0.03s)
+G --- PASS: TestCloudSaveCAS_And_409Conflict (0.03s)
+G --- PASS: TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected (0.04s)
+G --- PASS: TestGuestMigrationDuringVerificationPreventsLateWrites (0.08s)
+G --- PASS: TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush (0.04s)
+G --- PASS: TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat (0.04s)
+G --- PASS: TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation (0.04s)
+G --- PASS: TestSQLitePersistenceAcrossRestart (0.04s)
+G --- PASS: TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachine_And_MigrationGuards (0.10s)
+G --- PASS: TestMonetizationV2_Catalog_MultiGrant_SkuGuard_PrecreateIdempotency_RevocationSync_And_AuthoritativeRewards (0.05s)
+G --- PASS: TestReceiptBoundToFirstClientOrder (0.04s)
+G --- PASS: TestDevMeteorConfig (0.05s)
+G --- PASS: TestRefundIdentityAndRepurchase (0.04s)
+G --- PASS: TestRefundUsesOriginalPaidLocalItems (0.03s)
+G --- PASS: TestWalletOverflowRollsBackWholeRewardAndMigration (0.04s)
+G --- PASS: TestEmptyBucketConflictIncludesOwner (0.03s)
+G --- PASS: TestStorageErrorsNeverReportEmptyWalletOrState (0.14s)
+G --- PASS: TestPrecreateReservation (0.05s)
+G --- PASS: TestPrecreateReservationRestart (0.04s)
+G --- PASS: TestSaveRequiredFieldsPreserveLastGoodVersion (0.06s)
+G --- PASS: TestSessionStorageOutage (0.06s)
+G --- PASS: TestSQLiteEnvironmentLegacyAdoption (0.11s)
+G --- PASS: TestSQLiteEnvironmentRejectsUnrelatedFile (0.00s)
+G --- PASS: TestSQLiteEnvironmentConcurrentFirstOpen (0.03s)
+G --- PASS: TestRewardCommittedDuringVerification (0.04s)
+G --- PASS: TestIssueSessionPrunesAbandonedSessionsAcrossRestart (0.04s)
+G --- PASS: TestIssueSessionBoundedExpiryAndRollback (0.03s)
+E host RebuildTwice
+E host ApplicationLifecycleBridge_And_PrefabPoolRegistry_WorkInUnityRuntime
+E host AudioService_DualFlagSuspension_WorksInUnityRuntime
+E host BuildProcessors_ValidateBuild_And_IosInfoPlistPatch_WorkCleanly
+E host CloudSave_AuthorityHeaderStaysOnTrustedOrigin
+E host GameObjectPool_PrewarmAsync_And_AssetReleaseOnDestroy_WorkInUnityRuntime
+E host RedDotBadgeView_And_UIBackButtonHandler_WorkInUnityRuntime
+E host RuntimeProfileAsset_DecentralizedSettings_And_PlatformOverrides_WorkInUnityRuntime
+E host UIRoot_InputBlocker_And_LocalizedTextView_WorkInRealUnityScene
+E host ViewBase_TogglesCanvasAndCanvasGroupWithoutDeactivatingGameObject
+E host WebGL_ResourcesBudget_CombinesRuntimeFoldersAndRecovers
+E menus RebuildTwice
+E bindings Bindings_Language_Badge_SafeArea_And_Debug
+E bindings Composition_Transition_Cancellation_Culling_Attachment
+E bindings Profile_ReloadExternalAssets_OverrideAndFallback
+E prime-final Bindings_Language_Badge_SafeArea_And_Debug
+E prime-final Composition_Transition_Cancellation_Culling_Attachment
+E prime-final Profile_ReloadExternalAssets_OverrideAndFallback
+E r3-final BadgeStopsAfterClose
+C cli scan exit=0
+C cli modules list exit=0
+C cli create-game com.example.integration Orbit --preset Hybrid --config Json exit=1
+C cli create-feature ExampleRound --with-ui exit=0
+C cli create-feature ExampleRound --with-ui exit=0
+C cli config check exit=0
+C cli config generate --target server exit=0
+C cli modules recover exit=1
+C cli upgrade plan 1.1.0 exit=1
+C cli upgrade apply 1.1.0 exit=1
+C cli platform sync orbit WeChatMiniGame exit=0
+C cli platform sync orbit DouyinMiniGame exit=0
+C cli doctor --fix exit=0
+C cli lock --generate exit=0
+C cli lock --verify exit=0
+C cli doctor --release exit=0
+C more upgrade plan 1.0.0 exit=1
+C more upgrade apply 1.0.0 exit=1
+C more modules deactivate hcgf.debug exit=0
+C more modules deactivate hcgf.debug --apply-token invalid exit=1
+C more modules deactivate hcgf.debug --apply-token plan-4c5ec31b8310818c exit=0
+C more modules recover exit=0
+C more create-game com.example.integration Orbit --preset Minimal --config Json exit=0
+C more modules install hcgf.audio exit=0
+C more modules install hcgf.audio --apply-token invalid exit=1
+C more modules install hcgf.audio --apply-token plan-dc762c6257056072 exit=0
+C more modules upgrade hcgf.audio 1.0.0 exit=0
+C more modules upgrade hcgf.audio 1.0.0 --apply-token invalid exit=1
+C more modules upgrade hcgf.audio 1.0.0 --apply-token plan-5747989c9b5f7744 exit=0
+C more modules switch-provider ISaveBucketStore hcgf.save.file exit=0
+C more modules switch-provider ISaveBucketStore hcgf.save.file --apply-token invalid exit=1
+C more modules switch-provider ISaveBucketStore hcgf.save.file --apply-token plan-f119c1721398d06b exit=0
+C more modules remove hcgf.audio --confirm-data-impact exit=0
+C more modules remove hcgf.audio --confirm-data-impact --apply-token invalid exit=1
+C more modules remove hcgf.audio --confirm-data-impact --apply-token plan-e8e6e9ffcecb33ec exit=0
+C more doctor exit=1
+C restore config export exit=0
+C restore config check exit=0
+C restore platform validate exit=0
+C restore doctor exit=0
+C config config export --target server exit=0
+C config config check --target server exit=0
+C config config check exit=0
+C config ownership exit=0
+C config lock --verify exit=0
+
+949b2d7 + 12e43a0 修复及首批 .NET 断言，verify_all.sh 节选
+  [OK] Unity netstandard2.1 + SDK Bridge assemblies compiled with 0 warnings.
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 65 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 21 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 13 passed, 0 failed.
+  [OK] Public API verified: HCGF.Contracts=790, HCGF.Kernel=170 (breaking=0, additive=29).
+  [OK] RTM Scorecard (62 requirements): Verified=60, In Progress=2, Not Started=0
+HCGF Ultra Baseline & Anti-Drift Gate: PASSED (0 violations, 0 waivers).
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+
+1f358c9 · 五个受影响套件 Release 复验（新增断言，不叠加测试数）
+  [PASS] Save_DualSlotCorruptionSelfHeals
+  [PASS] Save_UnknownModuleKeyPreservedVerbatim
+  [PASS] Save_FailedAccountLoadBlocksWrites
+  [PASS] Save_MigrationBeyondTargetRejected
+  [PASS] Save_SchemaMigrationChainV1ToV3
+  [PASS] Save_BatchRollbackOnDisposeAndCapacityExceeded
+  [PASS] Assets_TrimPreservesReacquiredEntry
+  [PASS] Pressure_FaultIsolation
+  [PASS] Pressure_TeardownStopsFanout
+  [PASS] Bus_DuplicateHandlersKeepOrder
+  [PASS] Bus_BrokenDiagnosticsDoNotBreakPublish
+  [PASS] Queue_DisposeSuppressesLateFailure
+  [PASS] Queue_BrokenObserverDoesNotHideFailure
+  [PASS] Session_DisposeFencesPendingSave
+  [PASS] Session_RejectReentrantSignIn
+  [PASS] Save_OwnerSwitchFencesStaleBatch
+  [PASS] Save_IndeterminateLockAndExactRetryRecovery
+  [PASS] Save_FileBucketStoreRoundTripOnDisk
+  [PASS] StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate
+  [PASS] WindowScope_100CyclesZeroSubscriptionLeak
+  [PASS] ObjectPool_GenerationFencingAndLowMemoryTrim
+  [PASS] ObjectPool_CallbackFailure
+  [PASS] LocalAssets_CancellationAndRecovery
+  [PASS] LocalAssetService_CoalescingLeaseAndEviction
+  [PASS] OperationTracer_CorrelatesByIdAndBoundsCapacity
+  [PASS] SteadyState_ZeroGcAllocationAcross1000Frames
+  [PASS] CapabilityReadiness_FivePlusOneStates_And_Gate
+  [PASS] MultiProviderFanout_FaultIsolationSyncAndAsync
+  [PASS] L3_BehavioralContracts_BucketStores_AssetAndScene
+  [PASS] ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve
+  [PASS] ShutdownCoordinator_PriorityOrder_FaultIsolation_And_Idempotence
+  [PASS] SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel
+  [PASS] TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc
+  [PASS] BootProgressEvent_MainThreadGuard_And_HcgfLog
+  [PASS] RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag
+  [PASS] Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue
+  [PASS] Commands_LastStepCancellationRollsBack
+  [PASS] Commands_ThrowingGuardIsIsolated
+  [PASS] Commands_FailingListenersCannotChangeOutcome
+  [PASS] Commands_Composite_HistoryTransactions_Queue_And_Buffer
+  [PASS] Commands_MixedExpiry
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+  [PASS] Config_CanceledReloadPreservesSnapshot
+  [PASS] Config_AtomicLoadAndCrossTableRefValidation
+  [PASS] Localization_FallbackChainAndChangeEvent
+  [PASS] RemoteConfig_InvalidValuesAndEligibilityChanges
+  [PASS] RemoteConfig_ReplayKeepsLastDistinctSnapshot
+  [PASS] ConfigFetch_MissingSource
+  [PASS] ConfigFetch_Cancel
+  [PASS] ConfigFetch_NewerWins
+  [PASS] ConfigFetch_PlayerReset
+  [PASS] RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments
+  [PASS] RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure
+  [PASS] Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry
+  [PASS] Network_UnityHttpService_HonorsLiveSimulationFaultSource
+  [PASS] Platform_MiniGame_EncodedQuotaAndSilentLoss
+  [PASS] Platform_MiniGameSyncBucketStore_RoundTripAndHostError
+  [PASS] Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation
+  [PASS] UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue
+  [PASS] UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration
+  [PASS] Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose
+  [PASS] Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory
+  [PASS] Haptics_PrefsBucket_Throttle_And_StrengthMapping
+  [PASS] YooAsset_InitProfileSelector_And_TagPreloadPauseResume
+  [PASS] ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck
+  [PASS] ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation
+  [PASS] Scaffolding_RejectsExistingGameAndIncompleteTemplatesBeforeWrites
+  [PASS] Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice
+  [PASS] RejectDuplicatePopupWhileOpening
+  [PASS] BackCancelsPendingPopupAndReleasesFirstView
+  [PASS] RefreshPopupResetsScopeAndCanBeCanceled
+  [PASS] DisposeDuringPopupOpenRejectsLateCallback
+  [PASS] Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+  [PASS] GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks
+  [PASS] GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles
+  [PASS] GameplayKit_RewindSeekBranch_And_UndoRedoHistory
+  [PASS] Kernel_SnapshotReplay_And_Saturation
+  [PASS] LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay
+  [PASS] ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime
+  [PASS] ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges
+  [PASS] StandaloneSample_OrbitMergeBoard_RewindAndScoringInvariants
+  [PASS] Performance_ShardedSaveP95P99_RealDiskFileBucketStore
+  [PASS] WindowCloseDoesNotCancelCommercialTransaction
+  [PASS] PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants
+  [PASS] CloudSyncAuthorityModes_And_LocalGuestMigration
+  [PASS] ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults
+  [PASS] ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade
+  [PASS] ReconcilerOver64_RestartCooldown_OwnerFence_PoisonPill_And_ToolingJsonBraces
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+  [PASS] WeChatHostStorage
+  [PASS] NativeReceiptConfirmation
+  [PASS] WeChatPaymentBinding
+  [PASS] DouyinSidebar_LatestShowOnly
+  [PASS] DouyinPaymentBinding
+  [PASS] PlatformAdReadiness
+  [PASS] WeChatRewarded
+  [PASS] WeChatInterstitial
+  [PASS] DouyinRewarded
+  [PASS] DouyinInterstitial
+  [PASS] AdCallbacks_FirstSignalAndTimeout
+  [PASS] Recorder_SessionCallbacks
+  [PASS] Recorder_DuplicateStartAndMissingBridge
+  [PASS] Debug_ReleaseInstallerRejectsLiveBindings
+  [PASS] Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook
+  [PASS] Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities
+  [PASS] Platforms_RebaseExternalPackagesAndPreserveTargetLock
+  [PASS] Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles
+  [PASS] Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects
+  [PASS] Upgrade_LocalPackageVersionAndShadowCatalog
+  [PASS] Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 21 passed, 0 failed.
+  [PASS] RefundSync_PaidBundle
+  [PASS] RefundSync_PendingGrant
+  [PASS] Order_FinalWriteFailure
+  [PASS] Order_CancelWriteFailure
+  [PASS] RefundSync_Cancelled
+  [PASS] RefundSync_MatchesLocalOrder
+  [PASS] RefundSync_StopsOnSwitch
+  [PASS] RefundSync_RejectsForeignState
+  [PASS] Mixed_HttpReceiptMustMatchBeforeLocalCommit
+  [PASS] Mixed_AccountSwitch
+  [PASS] Mixed_MissingPort
+  [PASS] Mixed_RemoteRetry
+  [PASS] Mixed_IsolateCallbacks
+  [PASS] Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate
+  [PASS] Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange
+  [PASS] AdDispatch_ConsentAndOwnerAtAudioBoundary
+  [PASS] Banner_Unsupported_Withdrawal_And_Disposal
+  [PASS] Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt
+  [PASS] Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed
+  [PASS] IAP_CatalogSku_DualProtocol_FamilyA_FamilyB_OwnerFence_And_RefundRevocation
+  [PASS] CloudFence_BusyCancellation
+  [PASS] CloudFence_Repeat
+  [PASS] CloudFence_Owner
+  [PASS] CloudFence_PullSwitch
+  [PASS] CloudOffline_ReportsOnlyTheRequestedBucketVersion
+  [PASS] CloudFence_LegacyBucket
+  [PASS] CloudFence_Retry409
+  [PASS] Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration
+  [PASS] Attribution_WithdrawalStopsSiblingProviders
+  [PASS] Trace_HeadersAndReceiptsAreRedacted
+  [PASS] Analytics_RevocationDuringDispatchStopsFanout
+  [PASS] Analytics_RevocationPurgesPersistedQueue
+  [PASS] Analytics_RestoreRechecksPrivacyAndFilter
+  [PASS] Analytics_RetryStorageFailureOnQuit
+  [PASS] Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation
+  [PASS] Regen_RollbackSpend
+  [PASS] Regen_ClawbackFromFull
+  [PASS] Regen_ClawbackAfterIdle
+  [PASS] Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen
+  [PASS] LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy
+  [PASS] TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset
+  [PASS] LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset
+  [PASS] Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults
+  [PASS] FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce
+  [PASS] Iap_PrecreateRequiresBinding
+  [PASS] Iap_ReceiptRequiresBinding
+  [PASS] Iap_PollRejectsPartialGrants
+  [PASS] BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService
+  [PASS] Bff_UnconfiguredOriginFailsWithoutTransport
+  [PASS] Bff_LateTimeResponseDoesNotRewindClock
+  [PASS] Bff_MigrationProof
+  [PASS] Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion
+  [PASS] Bff_RejectsUnboundSessionBeforeDataAccess
+  [PASS] Bff_CancelledLoginCannotSeedCache
+  [PASS] Bff_PostHeadersBoundBeforeAuthentication
+  [PASS] Bff_RefreshRejectsForeignOwner
+  [PASS] Bff_ParallelSessionMisses_ShareOneReservationPerScope
+  [PASS] Privacy_LatePromptCannotOverrideDecision
+  [PASS] Privacy_CancelledPromptCannotGrant
+  [PASS] Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush
+  [PASS] BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape
+  [PASS] PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency
+  [PASS] ReviewFixes_P0_P1_P2_Regressions
+  [PASS] ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep
+  [PASS] RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 65 passed, 0 failed.
+
+Unity 2022.3.62f3 · 949b2d7 安装 PrimeTween 1.5.3 时复现，12e43a0 修改后复验。
+Packages/com.hcgf.framework/Modules/UI/PrimeTweenViewTransition.cs(5,7): error CS0246: The type or namespace name 'PrimeTween' could not be found (are you missing a using directive or an assembly reference?)
+host
+<test-run id="2" testcasecount="11" result="Passed" total="11" passed="11" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:25:33Z" end-time="2026-12-27 16:25:35Z" duration="1.3650604">
+menus
+<test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:30:26Z" end-time="2026-12-27 16:30:27Z" duration="0.8917706">
+bindings
+<test-run id="2" testcasecount="3" result="Passed" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:23:51Z" end-time="2026-12-27 16:23:51Z" duration="0.8124565">
+[Integration] Transition HCGF.UI.FadeScaleViewTransition
+prime-final
+<test-run id="2" testcasecount="3" result="Passed" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:24:34Z" end-time="2026-12-27 16:24:35Z" duration="0.8502726">
+[Integration] Transition HCGF.UI.PrimeTweenViewTransition
+r3-final
+<test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:28:19Z" end-time="2026-12-27 16:28:19Z" duration="0.0191945">
+[HCGF] Config export succeeded (None, files=0).
+[HCGF Studio] Regenerated ProjectSettings/HCGF/hcgf-lock.json (1 module(s), 2 managed file(s)).
+
+0cecc25 · 同步和异步撤销异常追加后 Runtime 复验
+  [PASS] Commands_LastStepCancellationRollsBack
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.

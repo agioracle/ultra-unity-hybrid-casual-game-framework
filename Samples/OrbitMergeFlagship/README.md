@@ -1,6 +1,6 @@
 # OrbitMergeFlagship — HCGF Ultra 权威黄金样板工程
 
-[冻结验收报告](Acceptance.md) · [生产发布待办](ReleaseGates.md) · [能力矩阵](Validation.md)
+[137 项开发用法与实测](DevelopmentCoverage.md) · [验收报告](Acceptance.md) · [生产发布待办](ReleaseGates.md) · [能力矩阵](Validation.md)
 
 > 本工程是 `ultra-unity-hybrid-casual-game-framework` 的**独立可运行旗舰样本与权威活代码样板（Canonical Reference Implementation）**。
 > AI Agent 与开发者新增 UI 功能、存档模型、配置表或商业接入前，应优先阅读本工程源码，而非凭空猜测框架用法。

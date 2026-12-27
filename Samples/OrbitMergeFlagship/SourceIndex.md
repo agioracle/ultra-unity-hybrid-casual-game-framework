@@ -1,6 +1,6 @@
 # 公开接口与实现反查
 
-[验收矩阵](Validation.md#源码能力追踪) · [注册项](Validation.md#模块与提供者源码索引) · [下方实现文件](#实现文件)
+[类与公开方法反查](CapabilitySources.md) · [验收矩阵](Validation.md#源码能力追踪) · [注册项](Validation.md#模块与提供者源码索引) · [下方实现文件](#实现文件)
 
 2026-12-27 按 86e11f4 的[隔离输入](Validation.md#基线-bf25b091)重新核对声明、成员、派生实现与引用位置。用 Roslyn 读取八包、五个运营模板、CLI、BaselineGate 和 Codegen 的手写 C# 语法树，合并条件编译分支，排除 Tests、Generated、bin、obj、*.g.cs。按声明统计 107 个公开接口，含 Contracts 下 90 个。链接行号以该基线为准，MonetizationContracts 的接口行号已按未付款取消修复后的源码更新。成员仅列本接口声明名，重载以源码为准。
 

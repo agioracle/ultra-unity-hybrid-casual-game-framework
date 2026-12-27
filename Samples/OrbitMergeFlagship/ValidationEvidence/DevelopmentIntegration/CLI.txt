@@ -1,0 +1,333 @@
+1f358c9 · .NET 9 · CLI 代码与 949b2d7 一致，按执行顺序节选，保留退出码。
+cli 及 more 的前半部分使用同一份根工程副本。more 从 create-game 起使用仅含 Packages 和 Tools/Templates 的新目录。
+restore 前复制根工程 Assets/Settings/Platforms 到新目录，随后 config 仍使用新目录。
+错误令牌、缺备份、拒绝覆盖和版本冲突是负例，正式发布 Doctor 仅检查 Starter。
+
+## cli
+$ hcgf scan --project .
+Discovered 13 module(s), 30 provider(s):
+[Module] hcgf.analytics (HCGF Analytics Pipeline) requires=[] provides=[IAnalyticsService,AnalyticsPipelineService]
+[Module] hcgf.audio (HCGF Audio Service) requires=[] provides=[IAudioService]
+[Module] hcgf.config (HCGF Config & Localization) requires=[] provides=[IConfigService,ILocalizationService,IRemoteConfigService,IExperimentService]
+[Module] hcgf.debug (HCGF Debug & Simulation Center) requires=[] provides=[IDebugCommandRegistry,ISimulationFaultSource]
+[Module] hcgf.economy (HCGF Dual-Ledger Economy) requires=[ISaveService] provides=[IRewardFulfillmentPort,IEconomyQueryPort,IEconomyExchangePort,IEconomyClawbackPort,DualLedgerInventoryModel,EconomyService]
+[Module] hcgf.haptics (HCGF Haptics Service) requires=[] provides=[IHapticsService]
+[Module] hcgf.monetization.ads (HCGF Advertising (IAA)) requires=[ISaveService,ILocalClaimLedger,IAdMediationProvider,MonetizationFulfillmentService] provides=[IInterstitialAdService,IRewardedAdService,IBannerAdService,IAdService]
+[Module] hcgf.monetization.core (HCGF Monetization Core) requires=[ISaveService,ILocalClaimLedger] provides=[IEntitlementQuery,EntitlementService,MonetizationFulfillmentService,RevenueAttributionBridge,MonetizationTransactionGuard]
+[Module] hcgf.monetization.iap (HCGF Dual-Protocol IAP) requires=[ISaveService,IPlayerSession,IPurchaseChannel,IPurchaseVerificationGateway,EntitlementService,MonetizationFulfillmentService] provides=[IProductCatalog,IPurchaseOrderQuery,IPurchaseService]
+[Module] hcgf.monetization.opportunities (HCGF Monetization Opportunities) requires=[ISaveService,ILocalClaimLedger] provides=[IMonetizationOpportunityService]
+[Module] hcgf.online.cloud (HCGF Cloud Save & Guest Migration) requires=[IPlayerSession,ICloudSaveTransport] provides=[ICloudSaveService,IGuestAccountMigrationService]
+[Module] hcgf.runtime.core (HCGF Core Runtime) requires=[ISaveBucketStore] provides=[IClock,IEventBus,IPlayerSession,ISaveService,ILocalClaimLedger,IConsentService,IMemoryPressureService,IOperationTracer,IModuleReadinessRegistry,ITrustedClock,ITimerService,IShutdownCoordinator,LifecycleScopeRegistry]
+[Module] hcgf.ui (HCGF Passive MVP UI) requires=[] provides=[IUIService,IRedDotService,IPopupQueue]
+[Provider] IAdMediationProvider -> hcgf.ads.douyin (Production)
+[Provider] IAdMediationProvider -> hcgf.ads.wechat (Production)
+[Provider] IAdMediationProvider -> hcgf.monetization.ads.sim (DevelopmentSimulation)
+[Provider] IAssetService -> hcgf.assets.local (Production)
+[Provider] IAssetService -> hcgf.assets.yooasset (Production)
+[Provider] IBffHttpClient -> hcgf.online.bff.http (Production)
+[Provider] ICloudSaveTransport -> hcgf.online.cloud.http (Production)
+[Provider] ICloudSaveTransport -> hcgf.online.cloud.sim (DevelopmentSimulation)
+[Provider] IGameRecorderService -> hcgf.recorder.douyin (Production)
+[Provider] IGameRecorderService -> hcgf.recorder.null (Production)
+[Provider] IHapticsDriver -> hcgf.haptics.driver.default (Production)
+[Provider] IHapticsDriver -> hcgf.haptics.driver.douyin (Production)
+[Provider] IHapticsDriver -> hcgf.haptics.driver.wechat (Production)
+[Provider] IHttpService -> hcgf.network.unity (Production)
+[Provider] IPlatformService -> hcgf.platform.default (Production)
+[Provider] IPlatformService -> hcgf.platform.douyin (Production)
+[Provider] IPlatformService -> hcgf.platform.native (Production)
+[Provider] IPlatformService -> hcgf.platform.wechat (Production)
+[Provider] IPurchaseChannel -> hcgf.iap.douyin (Production)
+[Provider] IPurchaseChannel -> hcgf.iap.wechat (Production)
+[Provider] IPurchaseChannel -> hcgf.monetization.iap.channel.sim (DevelopmentSimulation)
+[Provider] IPurchaseVerificationGateway -> hcgf.monetization.iap.gateway.sim (DevelopmentSimulation)
+[Provider] IPurchaseVerificationGateway -> hcgf.monetization.iap.http (Production)
+[Provider] ISaveBucketStore -> hcgf.save.douyin (Production)
+[Provider] ISaveBucketStore -> hcgf.save.file (Production)
+[Provider] ISaveBucketStore -> hcgf.save.wechat (Production)
+[Provider] ISceneService -> hcgf.scenes.local (Production)
+[Provider] ISceneService -> hcgf.scenes.yooasset (Production)
+[Provider] ISidebarService -> hcgf.sidebar.douyin (Production)
+[Provider] ISidebarService -> hcgf.sidebar.null (Production)
+exit=0
+$ hcgf modules list --project .
+Discovered 13 module(s), 30 provider(s):
+[Installed  ] hcgf.analytics (HCGF.Analytics) pkg=com.hcgf.framework@1.0.0
+[Installed  ] hcgf.audio (HCGF.Audio) pkg=com.hcgf.framework@1.0.0
+[Installed  ] hcgf.config (HCGF.Config) pkg=com.hcgf.framework@1.0.0
+[Installed  ] hcgf.debug (HCGF.Debug) pkg=com.hcgf.framework@1.0.0
+[Installed  ] hcgf.economy (HCGF.Economy) pkg=com.hcgf.framework@1.0.0
+[Installed  ] hcgf.haptics (HCGF.Platform) pkg=com.hcgf.framework@1.0.0
+[Installed  ] hcgf.monetization.ads (HCGF.Monetization.Ads) pkg=com.hcgf.monetization@1.0.0
+[Installed  ] hcgf.monetization.core (HCGF.Monetization.Core) pkg=com.hcgf.monetization@1.0.0
+[Installed  ] hcgf.monetization.iap (HCGF.Monetization.Purchases) pkg=com.hcgf.monetization@1.0.0
+[Installed  ] hcgf.monetization.opportunities (HCGF.Monetization.Opportunities) pkg=com.hcgf.monetization@1.0.0
+[Installed  ] hcgf.online.cloud (HCGF.Online) pkg=com.hcgf.online@1.0.0
+[Registered ] hcgf.runtime.core (HCGF.Runtime) pkg=com.hcgf.framework@1.0.0
+[Installed  ] hcgf.ui (HCGF.UI) pkg=com.hcgf.framework@1.0.0
+[Provider   ] IAdMediationProvider -> hcgf.ads.douyin (Production, asm=HCGF.Adapter.Douyin.Bridge)
+[Provider   ] IAdMediationProvider -> hcgf.ads.wechat (Production, asm=HCGF.Adapter.WeChat.Bridge)
+[Provider   ] IAdMediationProvider -> hcgf.monetization.ads.sim (DevelopmentSimulation, asm=HCGF.Monetization.Simulation)
+[Provider   ] IAssetService -> hcgf.assets.local (Production, asm=HCGF.Runtime)
+[Provider   ] IAssetService -> hcgf.assets.yooasset (Production, asm=HCGF.Adapter.YooAsset.Bridge)
+[Provider   ] IBffHttpClient -> hcgf.online.bff.http (Production, asm=HCGF.Online)
+[Provider   ] ICloudSaveTransport -> hcgf.online.cloud.http (Production, asm=HCGF.Online)
+[Provider   ] ICloudSaveTransport -> hcgf.online.cloud.sim (DevelopmentSimulation, asm=HCGF.Online.Simulation)
+[Provider   ] IGameRecorderService -> hcgf.recorder.douyin (Production, asm=HCGF.Adapter.Douyin.Bridge)
+[Provider   ] IGameRecorderService -> hcgf.recorder.null (Production, asm=HCGF.Platform)
+[Provider   ] IHapticsDriver -> hcgf.haptics.driver.default (Production, asm=HCGF.Platform)
+[Provider   ] IHapticsDriver -> hcgf.haptics.driver.douyin (Production, asm=HCGF.Adapter.Douyin.Bridge)
+[Provider   ] IHapticsDriver -> hcgf.haptics.driver.wechat (Production, asm=HCGF.Adapter.WeChat.Bridge)
+[Provider   ] IHttpService -> hcgf.network.unity (Production, asm=HCGF.Network)
+[Provider   ] IPlatformService -> hcgf.platform.default (Production, asm=HCGF.Platform)
+[Provider   ] IPlatformService -> hcgf.platform.douyin (Production, asm=HCGF.Adapter.Douyin.Bridge)
+[Provider   ] IPlatformService -> hcgf.platform.native (Production, asm=HCGF.Adapter.Native)
+[Provider   ] IPlatformService -> hcgf.platform.wechat (Production, asm=HCGF.Adapter.WeChat.Bridge)
+[Provider   ] IPurchaseChannel -> hcgf.iap.douyin (Production, asm=HCGF.Adapter.Douyin.Bridge)
+[Provider   ] IPurchaseChannel -> hcgf.iap.wechat (Production, asm=HCGF.Adapter.WeChat.Bridge)
+[Provider   ] IPurchaseChannel -> hcgf.monetization.iap.channel.sim (DevelopmentSimulation, asm=HCGF.Monetization.Simulation)
+[Provider   ] IPurchaseVerificationGateway -> hcgf.monetization.iap.gateway.sim (DevelopmentSimulation, asm=HCGF.Monetization.Simulation)
+[Provider   ] IPurchaseVerificationGateway -> hcgf.monetization.iap.http (Production, asm=HCGF.Monetization.Purchases)
+[Provider   ] ISaveBucketStore -> hcgf.save.douyin (Production, asm=HCGF.Adapter.Douyin.Bridge)
+[Provider   ] ISaveBucketStore -> hcgf.save.file (Production, asm=HCGF.Runtime)
+[Provider   ] ISaveBucketStore -> hcgf.save.wechat (Production, asm=HCGF.Adapter.WeChat.Bridge)
+[Provider   ] ISceneService -> hcgf.scenes.local (Production, asm=HCGF.Runtime)
+[Provider   ] ISceneService -> hcgf.scenes.yooasset (Production, asm=HCGF.Adapter.YooAsset.Bridge)
+[Provider   ] ISidebarService -> hcgf.sidebar.douyin (Production, asm=HCGF.Adapter.Douyin.Bridge)
+[Provider   ] ISidebarService -> hcgf.sidebar.null (Production, asm=HCGF.Platform)
+exit=0
+$ hcgf create-game com.example.integration Orbit --preset Hybrid --config Json --project .
+[FAIL] Cannot initialize over existing ProjectSettings/HCGF/game-profile.json. Use upgrade for existing projects.
+[FAIL] Cannot initialize over existing ProjectSettings/HCGF/game-platforms.json. Use upgrade for existing projects.
+[FAIL] Cannot initialize over existing ProjectSettings/HCGF/hcgf-lock.json. Use upgrade for existing projects.
+[FAIL] Cannot initialize over existing Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs. Use upgrade for existing projects.
+exit=1
+$ hcgf create-feature ExampleRound --with-ui --project .
+[OK] Created feature 'ExampleRound' (5 files).
+exit=0
+$ hcgf create-feature ExampleRound --with-ui --project .
+[OK] Created feature 'ExampleRound' (0 files).
+exit=0
+$ hcgf config check --project .
+[OK] ConfigPipeline (None, checkOnly=True): 0 file(s).
+exit=0
+$ hcgf config generate --target server --project .
+[OK] ConfigPipeline (None, checkOnly=False): 0 file(s).
+exit=0
+$ hcgf modules recover --project .
+[FAIL] No .hcgf/backups directory found.
+exit=1
+$ hcgf upgrade plan 1.1.0 --project .
+Upgrade Plan: 1.0.0 -> 1.1.0 (canApply=False)
+[CONFLICT] Install com.hcgf.framework 1.1.0 locally before upgrading its lock.
+exit=1
+$ hcgf upgrade apply 1.1.0 --project .
+Upgrade blocked: Install com.hcgf.framework 1.1.0 locally before upgrading its lock.
+[FAIL] Install com.hcgf.framework 1.1.0 locally before upgrading its lock.
+exit=1
+$ hcgf platform sync orbit WeChatMiniGame --project .
+[OK] Synced 574 files to <tmp>/cli/TargetPlatforms/orbit_WeChatMiniGame (preserved 0 protected items).
+exit=0
+$ hcgf platform sync orbit DouyinMiniGame --project .
+[OK] Synced 574 files to <tmp>/cli/TargetPlatforms/orbit_DouyinMiniGame (preserved 0 protected items).
+exit=0
+$ hcgf doctor --fix --project .
+[AUTO-FIX] Applied 0 fix(es):
+[Ok     ] [Architecture] Assets/Game/Core/Game.Core.asmdef: Pure Game.Core, kit isolation (autoReferenced=false, noEngineReferences=true), and 0 kit-to-kit coupling verified.
+[Ok     ] [ModuleDeps] Packages/: All 1 active module(s) have satisfied dependencies.
+[Ok     ] [DI] Assets/Game/Bootstrap/: Single LifetimeScope composition root and Roslyn bootstrap marker verified.
+[Ok     ] [SaveSchema] ProjectSettings/HCGF/hcgf-lock.json: Managed file digests and ownership verified. Catalog and save schemas checked under ModuleDeps.
+[Ok     ] [ConfigRef] Sources/ConfigSource/: Config source 'None' verified with 0 drift.
+[Ok     ] [AssetAddress] Packages/com.hcgf.adapter.yooasset: YooAsset adapter assembly definition found; 1 [HcgfWindow] address(es) & 0 runtime table JSON(s) verified.
+[Ok     ] [Platform] Assets/Settings/Platforms/: 4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.
+[Ok     ] [CommercialReadiness] Assets/Game/Bootstrap/: Zero DevelopmentSimulation providers active without Production replacement.
+[Ok     ] [UIRegistration] Assets/Game/Features/: UI window registrations verified (1 window(s), 0 duplicate addresses).
+[Ok     ] [MemoryBudget] Assets/Settings/Platforms/: All 4 platform memory budgets within safe limits (Assets/Art=0.00 MB).
+exit=0
+$ hcgf lock --generate --project .
+[OK] Generated ProjectSettings/HCGF manifests (modules=1, managed=2, saveSchemas=2).
+exit=0
+$ hcgf lock --verify --project .
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+exit=0
+$ hcgf doctor --release --project .
+[Ok     ] [Architecture] Assets/Game/Core/Game.Core.asmdef: Pure Game.Core, kit isolation (autoReferenced=false, noEngineReferences=true), and 0 kit-to-kit coupling verified.
+[Ok     ] [ModuleDeps] Packages/: All 1 active module(s) have satisfied dependencies.
+[Ok     ] [DI] Assets/Game/Bootstrap/: Single LifetimeScope composition root and Roslyn bootstrap marker verified.
+[Ok     ] [SaveSchema] ProjectSettings/HCGF/hcgf-lock.json: Managed file digests and ownership verified. Catalog and save schemas checked under ModuleDeps.
+[Ok     ] [ConfigRef] Sources/ConfigSource/: Config source 'None' verified with 0 drift.
+[Ok     ] [AssetAddress] Packages/com.hcgf.adapter.yooasset: YooAsset adapter assembly definition found; 1 [HcgfWindow] address(es) & 0 runtime table JSON(s) verified.
+[Ok     ] [Platform] Assets/Settings/Platforms/: 4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.
+[Ok     ] [CommercialReadiness] Assets/Game/Bootstrap/: Zero DevelopmentSimulation providers active without Production replacement.
+[Ok     ] [UIRegistration] Assets/Game/Features/: UI window registrations verified (1 window(s), 0 duplicate addresses).
+[Ok     ] [MemoryBudget] Assets/Settings/Platforms/: All 4 platform memory budgets within safe limits (Assets/Art=0.00 MB).
+exit=0
+
+## more
+$ hcgf upgrade plan 1.0.0 --project .
+Upgrade Plan: 1.0.0 -> 1.0.0 (canApply=False)
+[CONFLICT] Target version '1.0.0' must be strictly newer than current version '1.0.0'.
+exit=1
+$ hcgf upgrade apply 1.0.0 --project .
+Upgrade blocked: Target version '1.0.0' must be strictly newer than current version '1.0.0'.
+[FAIL] Target version '1.0.0' must be strictly newer than current version '1.0.0'.
+exit=1
+$ hcgf modules deactivate hcgf.debug --project .
+OP=Deactivate
+REQ=hcgf.debug
+[PREVIEW TOKEN] plan-4c5ec31b8310818c
+exit=0
+$ hcgf modules deactivate hcgf.debug --apply-token invalid --project .
+OP=Deactivate
+REQ=hcgf.debug
+[PREVIEW TOKEN] plan-4c5ec31b8310818c
+[FAIL] Preview token mismatch (expected 'plan-4c5ec31b8310818c', supplied 'invalid'). Re-preview before applying.
+exit=1
+$ hcgf modules deactivate hcgf.debug --apply-token plan-4c5ec31b8310818c --project .
+OP=Deactivate
+REQ=hcgf.debug
+[PREVIEW TOKEN] plan-4c5ec31b8310818c
+[OK] Applied transaction 20261227-162216-836-plan-4c5ec31b8310818c (2 files updated).
+exit=0
+$ hcgf modules recover --project .
+[OK] Recovered transaction 20261227-162216-836-plan-4c5ec31b8310818c.
+exit=0
+$ hcgf create-game com.example.integration Orbit --preset Minimal --config Json --project .
+[OK] Created game 'com.example.integration' (Minimal, config=Json, files=13).
+exit=0
+$ hcgf modules install hcgf.audio --project .
+OP=Install
+REQ=hcgf.audio
+[PREVIEW TOKEN] plan-dc762c6257056072
+exit=0
+$ hcgf modules install hcgf.audio --apply-token invalid --project .
+OP=Install
+REQ=hcgf.audio
+[PREVIEW TOKEN] plan-dc762c6257056072
+[FAIL] Preview token mismatch (expected 'plan-dc762c6257056072', supplied 'invalid'). Re-preview before applying.
+exit=1
+$ hcgf modules install hcgf.audio --apply-token plan-dc762c6257056072 --project .
+OP=Install
+REQ=hcgf.audio
+[PREVIEW TOKEN] plan-dc762c6257056072
+[OK] Applied transaction 20261227-162217-436-plan-dc762c6257056072 (2 files updated).
+exit=0
+$ hcgf modules upgrade hcgf.audio 1.0.0 --project .
+OP=Upgrade
+REQ=hcgf.audio@1.0.0
+[WARN] Verify ISaveSchemaMigration coverage for [hcgf.audio.prefs] when upgrading 'hcgf.audio'.
+[PREVIEW TOKEN] plan-5747989c9b5f7744
+exit=0
+$ hcgf modules upgrade hcgf.audio 1.0.0 --apply-token invalid --project .
+OP=Upgrade
+REQ=hcgf.audio@1.0.0
+[WARN] Verify ISaveSchemaMigration coverage for [hcgf.audio.prefs] when upgrading 'hcgf.audio'.
+[PREVIEW TOKEN] plan-5747989c9b5f7744
+[FAIL] Preview token mismatch (expected 'plan-5747989c9b5f7744', supplied 'invalid'). Re-preview before applying.
+exit=1
+$ hcgf modules upgrade hcgf.audio 1.0.0 --apply-token plan-5747989c9b5f7744 --project .
+OP=Upgrade
+REQ=hcgf.audio@1.0.0
+[WARN] Verify ISaveSchemaMigration coverage for [hcgf.audio.prefs] when upgrading 'hcgf.audio'.
+[PREVIEW TOKEN] plan-5747989c9b5f7744
+[OK] Applied transaction 20261227-162217-793-plan-5747989c9b5f7744 (2 files updated).
+exit=0
+$ hcgf modules switch-provider ISaveBucketStore hcgf.save.file --project .
+OP=SwitchProvider
+REQ=ISaveBucketStore=hcgf.save.file
+[PREVIEW TOKEN] plan-f119c1721398d06b
+exit=0
+$ hcgf modules switch-provider ISaveBucketStore hcgf.save.file --apply-token invalid --project .
+OP=SwitchProvider
+REQ=ISaveBucketStore=hcgf.save.file
+[PREVIEW TOKEN] plan-f119c1721398d06b
+[FAIL] Preview token mismatch (expected 'plan-f119c1721398d06b', supplied 'invalid'). Re-preview before applying.
+exit=1
+$ hcgf modules switch-provider ISaveBucketStore hcgf.save.file --apply-token plan-f119c1721398d06b --project .
+OP=SwitchProvider
+REQ=ISaveBucketStore=hcgf.save.file
+[PREVIEW TOKEN] plan-f119c1721398d06b
+[OK] Applied transaction 20261227-162218-151-plan-f119c1721398d06b (2 files updated).
+exit=0
+$ hcgf modules remove hcgf.audio --confirm-data-impact --project .
+OP=Remove
+REQ=hcgf.audio
+[WARN] Removing module 'hcgf.audio' with persisted save keys [hcgf.audio.prefs]; existing player files remain preserved as unknown keys in ShardedSaveService.
+[PREVIEW TOKEN] plan-e8e6e9ffcecb33ec
+exit=0
+$ hcgf modules remove hcgf.audio --confirm-data-impact --apply-token invalid --project .
+OP=Remove
+REQ=hcgf.audio
+[WARN] Removing module 'hcgf.audio' with persisted save keys [hcgf.audio.prefs]; existing player files remain preserved as unknown keys in ShardedSaveService.
+[PREVIEW TOKEN] plan-e8e6e9ffcecb33ec
+[FAIL] Preview token mismatch (expected 'plan-e8e6e9ffcecb33ec', supplied 'invalid'). Re-preview before applying.
+exit=1
+$ hcgf modules remove hcgf.audio --confirm-data-impact --apply-token plan-e8e6e9ffcecb33ec --project .
+OP=Remove
+REQ=hcgf.audio
+[WARN] Removing module 'hcgf.audio' with persisted save keys [hcgf.audio.prefs]; existing player files remain preserved as unknown keys in ShardedSaveService.
+[PREVIEW TOKEN] plan-e8e6e9ffcecb33ec
+[OK] Applied transaction 20261227-162218-531-plan-e8e6e9ffcecb33ec (3 files updated).
+exit=0
+$ hcgf doctor --project .
+[Ok     ] [Architecture] Assets/Game/Core/Game.Core.asmdef: Pure Game.Core, kit isolation (autoReferenced=false, noEngineReferences=true), and 0 kit-to-kit coupling verified.
+[Ok     ] [ModuleDeps] Packages/: All 1 active module(s) have satisfied dependencies.
+[Warning] [DI] Assets/Game/Bootstrap/: No VContainer LifetimeScope class detected in Assets/Game/Bootstrap.
+[Ok     ] [SaveSchema] ProjectSettings/HCGF/hcgf-lock.json: Managed file digests and ownership verified. Catalog and save schemas checked under ModuleDeps.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Configs/Localization/en.json'. Run 'hcgf config export'.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Configs/Localization/zh-CN.json'. Run 'hcgf config export'.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Configs/Tables/ItemConfig.json'. Run 'hcgf config export'.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Configs/Tables/LevelConfig.json'. Run 'hcgf config export'.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Core/Configs/Generated/ConfigJsonReader.g.cs'. Run 'hcgf config export'.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Core/Configs/Generated/ItemConfig.g.cs'. Run 'hcgf config export'.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Core/Configs/Generated/LevelConfig.g.cs'. Run 'hcgf config export'.
+[Error  ] [ConfigRef] Sources/ConfigSource/: Config drift: missing generated file 'Assets/Game/Core/Configs/Generated/LocalizationKeys.g.cs'. Run 'hcgf config export'.
+[Ok     ] [AssetAddress] Packages/com.hcgf.adapter.yooasset: YooAsset adapter assembly definition found; 0 [HcgfWindow] address(es) & 0 runtime table JSON(s) verified.
+[Error  ] [Platform] Assets/Settings/Platforms/: Missing Platform Profile: Assets/Settings/Platforms/Android.profile.json
+[Error  ] [Platform] Assets/Settings/Platforms/: Missing Platform Profile: Assets/Settings/Platforms/iOS.profile.json
+[Error  ] [Platform] Assets/Settings/Platforms/: Missing Platform Profile: Assets/Settings/Platforms/WeChatMiniGame.profile.json
+[Error  ] [Platform] Assets/Settings/Platforms/: Missing Platform Profile: Assets/Settings/Platforms/DouyinMiniGame.profile.json
+[Ok     ] [CommercialReadiness] Assets/Game/Bootstrap/: Zero DevelopmentSimulation providers active without Production replacement.
+[Ok     ] [UIRegistration] Assets/Game/Features/: UI window registrations verified (0 window(s), 0 duplicate addresses).
+[Warning] [MemoryBudget] Assets/Settings/Platforms/: No platform profiles loaded.
+exit=1
+
+## restore
+$ hcgf config export --project .
+[OK] ConfigPipeline (Json, checkOnly=False): 8 file(s).
+exit=0
+$ hcgf config check --project .
+[OK] ConfigPipeline (Json, checkOnly=True): 8 file(s).
+exit=0
+$ hcgf platform validate --project .
+[OK] All 4 platform profiles validated.
+exit=0
+$ hcgf doctor --project .
+[Ok     ] [Architecture] Assets/Game/Core/Game.Core.asmdef: Pure Game.Core, kit isolation (autoReferenced=false, noEngineReferences=true), and 0 kit-to-kit coupling verified.
+[Ok     ] [ModuleDeps] Packages/: All 1 active module(s) have satisfied dependencies.
+[Warning] [DI] Assets/Game/Bootstrap/: No VContainer LifetimeScope class detected in Assets/Game/Bootstrap.
+[Ok     ] [SaveSchema] ProjectSettings/HCGF/hcgf-lock.json: Managed file digests and ownership verified. Catalog and save schemas checked under ModuleDeps.
+[Ok     ] [ConfigRef] Sources/ConfigSource/: Config source 'Json' verified with 0 drift.
+[Ok     ] [AssetAddress] Packages/com.hcgf.adapter.yooasset: YooAsset adapter assembly definition found; 0 [HcgfWindow] address(es) & 2 runtime table JSON(s) verified.
+[Ok     ] [Platform] Assets/Settings/Platforms/: 4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.
+[Ok     ] [CommercialReadiness] Assets/Game/Bootstrap/: Zero DevelopmentSimulation providers active without Production replacement.
+[Ok     ] [UIRegistration] Assets/Game/Features/: UI window registrations verified (0 window(s), 0 duplicate addresses).
+[Ok     ] [MemoryBudget] Assets/Settings/Platforms/: All 4 platform memory budgets within safe limits (Assets/Art=0.00 MB).
+exit=0
+
+## config
+$ hcgf config export --target server --project .
+[OK] ConfigPipeline (Json, checkOnly=False): 5 file(s).
+exit=0
+$ hcgf config check --target server --project .
+[OK] ConfigPipeline (Json, checkOnly=True): 5 file(s).
+exit=0
+$ hcgf config check --project .
+[OK] ConfigPipeline (Json, checkOnly=True): 8 file(s).
+exit=0
+$ hcgf ownership --project .
+[OK] 8-class file ownership audit passed (0 issues).
+exit=0
+$ hcgf lock --verify --project .
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+exit=0

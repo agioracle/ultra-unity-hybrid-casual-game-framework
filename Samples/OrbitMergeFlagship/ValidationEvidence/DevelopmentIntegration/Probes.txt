@@ -1,0 +1,70 @@
+仅在临时副本使用，禁止在正在开发的工程执行。
+Host：追加到 Packages/com.hcgf.framework/Tests/Editor/UnityEngineEditModeTests.cs。
+先运行不含菜单调用的版本，再运行下列含菜单调用的版本。
+
+namespace HCGF.Framework.Tests
+{
+    public sealed class IsolatedBootProbe
+    {
+        [Test]
+        public void RebuildTwice()
+        {
+            Assert.IsTrue(Application.isBatchMode);
+            Assert.IsTrue(new DirectoryInfo(Application.dataPath).Parent.Name.StartsWith("hcgf-ultra-unity-test."));
+            CreateGameWizardWindow.ExportConfigsMenu();
+            const string manifest = "ProjectSettings/HCGF/hcgf-lock.json";
+            File.Move(manifest, manifest + ".probe");
+            BootSceneBuilderMenu.RegenerateProjectLock();
+            Assert.IsTrue(File.Exists(manifest) && File.ReadAllText(manifest).Length > 20);
+            for (int i = 0; i < 2; ++i)
+            {
+                BootSceneBuilderMenu.BuildBootSceneBatchmode();
+                var scenes = EditorBuildSettings.scenes;
+                Assert.AreEqual("Assets/Game/Scenes/Boot.unity", scenes[0].path);
+                Assert.IsTrue(scenes[0].enabled);
+                Assert.AreEqual(1, System.Array.FindAll(scenes, s => s.path == scenes[0].path).Length);
+                Assert.IsNotNull(GameObject.Find("GameBootstrap").GetComponent("GameLifetimeScope"));
+            }
+        }
+    }
+}
+
+Samples：追加到 IntegrationCoverageTests.cs。Assets/csc.rsp 定义 -define:HCGF_HAS_R3。
+测试 asmdef 的 overrideReferences 为 true，需在 precompiledReferences 加 R3.dll，否则 CS0012。
+
+#if HCGF_HAS_R3
+namespace Game.Tests.PlayMode
+{
+    public sealed class R3Probe : ReactivePresenterBase<IntegrationCoverageTests.Panel, int>
+    {
+        public readonly RedDotService Dots = new RedDotService();
+        public int Last = -1;
+        protected override UniTask OnOpenAsync(int args, CancellationToken token)
+        {
+            Bind(Dots.ObserveCount("mail", OpenDisposables), n => Last = n);
+            return UniTask.CompletedTask;
+        }
+    }
+
+    public sealed class R3ScopeTests
+    {
+        [UnityTest]
+        public IEnumerator BadgeStopsAfterClose() => UniTask.ToCoroutine(async () =>
+        {
+            using (var presenter = new R3Probe())
+            {
+                await presenter.OpenInternalAsync(0, default);
+                Assert.AreEqual(0, presenter.Last);
+                presenter.Dots.SetCount("mail", 3);
+                Assert.AreEqual(3, presenter.Last);
+                presenter.CloseInternal();
+                presenter.Dots.SetCount("mail", 7);
+                Assert.AreEqual(3, presenter.Last);
+                await presenter.OpenInternalAsync(0, default);
+                Assert.AreEqual(7, presenter.Last);
+                presenter.CloseInternal();
+            }
+        });
+    }
+}
+#endif
