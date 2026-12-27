@@ -1,0 +1,35 @@
+Regression before the fix (46824c2 plus router_mode_test.go)
+--- FAIL: TestRouterModeIsolation (0.13s)
+    --- FAIL: TestRouterModeIsolation/memory-development (0.04s)
+    --- FAIL: TestRouterModeIsolation/memory-production (0.03s)
+        router_mode_test.go:59: /v1/iap/verify-receipt got 200 want 501
+        router_mode_test.go:59: /v1/monetization/rewards/fulfill got 200 want 501
+        router_mode_test.go:63: production wallet changed
+    --- FAIL: TestRouterModeIsolation/file-development (0.03s)
+    --- FAIL: TestRouterModeIsolation/file-production (0.03s)
+        router_mode_test.go:59: /v1/iap/verify-receipt got 200 want 501
+        router_mode_test.go:59: /v1/monetization/rewards/fulfill got 200 want 501
+        router_mode_test.go:63: production wallet changed
+After the fix (f02160d), go test -race -count=1 -v ./...
+=== RUN   TestRewardEligibilityOverTLS
+    reward_eligibility_test.go:82: HTTP 403, new grant expected=false
+    reward_eligibility_test.go:83: HTTP 403, new grant expected=false
+    reward_eligibility_test.go:84: HTTP 403, new grant expected=false
+    reward_eligibility_test.go:85: HTTP 403, new grant expected=false
+    reward_eligibility_test.go:86: HTTP 200, new grant expected=true
+    reward_eligibility_test.go:87: HTTP 403, new grant expected=false
+    reward_eligibility_test.go:93: HTTP 403, new grant expected=false
+    reward_eligibility_test.go:94: HTTP 200, new grant expected=false
+    reward_eligibility_test.go:95: HTTP 409, new grant expected=false
+    reward_eligibility_test.go:99: after restart: owner=7 other=0
+--- PASS: TestRewardEligibilityOverTLS (0.11s)
+=== RUN   TestRouterModeIsolation
+=== RUN   TestRouterModeIsolation/memory-development
+=== RUN   TestRouterModeIsolation/memory-production
+=== RUN   TestRouterModeIsolation/file-development
+=== RUN   TestRouterModeIsolation/file-production
+--- PASS: TestRouterModeIsolation (0.11s)
+    --- PASS: TestRouterModeIsolation/memory-development (0.03s)
+    --- PASS: TestRouterModeIsolation/memory-production (0.02s)
+    --- PASS: TestRouterModeIsolation/file-development (0.03s)
+    --- PASS: TestRouterModeIsolation/file-production (0.03s)

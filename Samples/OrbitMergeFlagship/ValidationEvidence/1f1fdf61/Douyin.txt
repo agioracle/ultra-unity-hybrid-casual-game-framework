@@ -1,0 +1,25 @@
+2026-12-27. IDE observations transcribed from Config Lab, Order Lab and Network.
+Client bf25b091 reused. BFF f02160d loopback HTTPS :49690 new development SQLite. No live store.
+Domain exemption initially off, temporarily on, off after tests (Details reopened, recompiled, config cmp).
+Config V1 Drop 3. First session client timeout: BFF unavailable, kept previous values. Late 200 18.63 s.
+Retry session 200 1.89 s. meteor?fault=503 HTTP 503 4 ms, kept V1 Drop 3.
+Fetch meteor 200 3 ms, applied go-4 Drop 4. Undo restored V1 Drop 3.
+Order Lab Catalog 3. DropAck pending 1 ack 1 verify-receipt HTTP 200.
+Reload Recover Check Wallet: pending 0 ack 2 server match 0/500. Replay Verify Completed HTTP 200 wallet match 0/500.
+Mixed Interrupted remote 7 stars 0 -> Reload Mixed Applied remote 7 stars 4. Both fulfill and both vip_gems HTTP 200.
+Read-only SQLite: application ID, session count, no saves, migration count, orders, wallet, reward count, integrity.
+printf('%08X',application_id)
+48434744
+count(*)
+3
+count(*)
+0
+store_id|status|count(*)
+apple|PAID|1
+item_id|balance
+gems|500
+vip_gems|7
+count(*)
+1
+integrity_check
+ok
