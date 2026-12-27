@@ -1,0 +1,66 @@
+2026-12-27, isolated targets only. Engine + CLI on .NET 9.
+98f2c7a reproduction: Casual Json --project empty reported 7 files and success.
+Sources/ConfigSource/JSON/schema.json absent. With templates under the target,
+initialized game Alpha, edited schema, ran create-game Beta in the same directory.
+Exit 0. Schema replaced with template content. Profile changed from Alpha to Beta.
+New engine test on previous implementation:
+  [FAIL] Scaffolding_RejectsExistingGameAndIncompleteTemplatesBeforeWrites: Missing JSON template must fail before writing
+9e6975b. New targets plus existing project rejections. File hashes compared before/after each refusal.
+[OK] Created game 'com.test.alpha' (Casual, config=Json, files=12).
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] Created game 'com.test.alpha' (Casual, config=Luban, files=148).
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] Created game 'com.test.alpha' (Casual, config=None, files=7).
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+  [FAIL] Cannot initialize over existing ProjectSettings/HCGF/game-profile.json. Use upgrade for existing projects.
+unchanged       12 files
+  [FAIL] Cannot initialize over existing ProjectSettings/HCGF/game-profile.json. Use upgrade for existing projects.
+unchanged      938 files
+[FAIL] Expected --preset Minimal|Casual|Iaa|Hybrid|Custom and --config None|Json|Luban.
+[FAIL] Expected --preset Minimal|Casual|Iaa|Hybrid|Custom and --config None|Json|Luban.
+[FAIL] Expected --preset Minimal|Casual|Iaa|Hybrid|Custom and --config None|Json|Luban.
+PASSED
+
+Empty target: after JSON config export/check, Doctor reports 4 missing platform profiles.
+Starter target: copied the framework packages, Samples manifest/lock and four platform profiles.
+Casual JSON -> export/check -> DailyBonus --with-ui. Edited presenter. Repeated generation.
+Edited presenter byte comparison passed. No LifetimeScope, no scene or playable UI created.
+[OK] Created game 'com.test.orbit' (Casual, config=Json, files=13).
+[OK] ConfigPipeline (Json, checkOnly=False): 8 file(s).
+[OK] ConfigPipeline (Json, checkOnly=True): 8 file(s).
+[OK] Created feature 'DailyBonus' (5 files).
+[OK] Created feature 'DailyBonus' (0 files).
+[OK] 8-class file ownership audit passed (0 issues).
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] All 4 platform profiles validated.
+=== HCGF 10-Dimension Project Doctor (release=False, errors=0, warnings=1) ===
+  [Ok     ] [Architecture] Assets/Game/Core/Game.Core.asmdef: Pure Game.Core, kit isolation (autoReferenced=false, noEngineReferences=true), and 0 kit-to-kit coupling verified.
+  [Ok     ] [ModuleDeps] Packages/: All 5 active module(s) have satisfied dependencies.
+  [Warning] [DI] Assets/Game/Bootstrap/: No VContainer LifetimeScope class detected in Assets/Game/Bootstrap.
+  [Ok     ] [SaveSchema] ProjectSettings/HCGF/hcgf-lock.json: Lock manifest, SHA-256 digests, and save schemas verified.
+  [Ok     ] [ConfigRef] Sources/ConfigSource/: Config source 'Json' verified with 0 drift.
+  [Ok     ] [AssetAddress] Packages/com.hcgf.adapter.yooasset: YooAsset adapter assembly definition found; 1 [HcgfWindow] address(es) & 2 runtime table JSON(s) verified.
+  [Ok     ] [Platform] Assets/Settings/Platforms/: 4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.
+  [Ok     ] [CommercialReadiness] Assets/Game/Bootstrap/: Zero DevelopmentSimulation providers active without Production replacement.
+  [Ok     ] [UIRegistration] Assets/Game/Features/: UI window registrations verified (1 window(s), 0 duplicate addresses).
+  [Ok     ] [MemoryBudget] Assets/Settings/Platforms/: All 4 platform memory budgets within safe limits (Assets/Art=0.00 MB).
+
+Separate Samples experiment, 98f2c7a plus generated features. Required both new NUnit names
+in the isolated runner XML checks. Generated tests exercise valid OperationId only.
+CLI DailyBonus --with-ui 5 files, DailyStreak 2, repeat DailyBonus 0. Ownership passed.
+Generated outputs from 9e6975b byte-identical to all seven files tested here.
+f5fddb447a6a6ed61511b1d656ea12025d8b2846dea9833a38e8e666b6c5e339  Assets/Game/Features/DailyBonus/DailyBonusPresenter.cs
+c2b66fac6fd9298da6dcec91575fa48ebf63cd2b7ae983b60351762864183c09  Assets/Game/Features/DailyBonus/DailyBonusUseCase.cs
+5ec95f8f80e82c36b0b23e56a2265a2d17868fbfc7e17e54e427852b2d3ca442  Assets/Game/Features/DailyBonus/DailyBonusView.cs
+4cd95da13fabd2ef3266b80d6f33e28dca3d40c8adedeae3d7857a6f5c2de781  Assets/Game/Features/DailyBonus/DailyBonusViewBehaviour.cs
+6a0f4dac13af6f8af209039230241dd75f0b1ad59ceaacc64e3ca16562a6744c  Assets/Game/Features/DailyStreak/DailyStreakUseCase.cs
+9851bd1f62c05601e8880a4d56b008467e9a7710e593e0fc9f77759152d298ac  Assets/Game/Tests/PlayMode/DailyBonusPlayTests.cs
+ba10eb03c67912067d0e6b469d808bba8bb339d42535993480703d744b9c6385  Assets/Game/Tests/PlayMode/DailyStreakPlayTests.cs
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="54" result="Passed" total="54" passed="54" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 03:06:25Z" end-time="2026-12-27 03:06:58Z" duration="33.0184344">
+  Confirmed DailyBonusUseCase_Executes_WithValidOperationId
+  Confirmed DailyStreakUseCase_Executes_WithValidOperationId
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  GrantStart grant operations|gems|sessions = 1|7|1
+  GrantResume grant operations|gems|sessions = 1|7|2
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===

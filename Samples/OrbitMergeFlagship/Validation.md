@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-27 更新。[抖音启动脚本与分包错配](#基线-d9f1ae9b)已能在导入前拦截。[干净检出的编译失败](#基线-bec5cb5a)已修复，W 的既有窗口未完成本机同步。[游客迁移订单冲突](#基线-ea6b97f2)已修复，E/G 与 T/G 已验拒绝和恢复，W 未复测。[退款编号兼容性](#基线-f1c817b5)已修复，E/G 和 T/G 通过，历史数据需只读检查。[同一存储实例的环境隔离](#基线-1f1fdf61)已修复，E/G 全量回归和 T/G 配置、验单、奖励复验通过。T 复用 bf25b091 包，W 未复测。[Go 持久库环境隔离](#基线-bf25b091)已通过 E/G 与 T/G 回归，旧库升级前须核实来源。[双进程订单写入及抖音退款](#基线-8ca6888f)已通过开发环境回归，真实支付待验。[Go 双进程游客迁移](#基线-25e42b20)的 500 已修复，E/G 与 T/G 重试通过，W 未复测。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。[Vault 切号回归](#基线-f0e2ad0c)在 Editor 和抖音通过，微信未进入。[bf25b091 同版复核](#同版开发包-bf25b091)中，三端输入一致，E/G 与 T/G 有实测，W 启动恢复成功，云同步无响应。上次[三端均有 Go 联调证据](#基线-6c29a99f)的版本为 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
+2026-12-27 更新。[建项与功能生成](#基线-ce805c20)已修复旧项目覆盖和模板遗漏。[抖音启动脚本与分包错配](#基线-d9f1ae9b)已能在导入前拦截。[干净检出的编译失败](#基线-bec5cb5a)已修复，W 的既有窗口未完成本机同步。[游客迁移订单冲突](#基线-ea6b97f2)已修复，E/G 与 T/G 已验拒绝和恢复，W 未复测。[退款编号兼容性](#基线-f1c817b5)已修复，E/G 和 T/G 通过，历史数据需只读检查。[同一存储实例的环境隔离](#基线-1f1fdf61)已修复，E/G 全量回归和 T/G 配置、验单、奖励复验通过。T 复用 bf25b091 包，W 未复测。[Go 持久库环境隔离](#基线-bf25b091)已通过 E/G 与 T/G 回归，旧库升级前须核实来源。[双进程订单写入及抖音退款](#基线-8ca6888f)已通过开发环境回归，真实支付待验。[Go 双进程游客迁移](#基线-25e42b20)的 500 已修复，E/G 与 T/G 重试通过，W 未复测。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。[Vault 切号回归](#基线-f0e2ad0c)在 Editor 和抖音通过，微信未进入。[bf25b091 同版复核](#同版开发包-bf25b091)中，三端输入一致，E/G 与 T/G 有实测，W 启动恢复成功，云同步无响应。上次[三端均有 Go 联调证据](#基线-6c29a99f)的版本为 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
 
 2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
@@ -30,6 +30,19 @@
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组按最近一轮为 2 通过（含本机）、2 部分、1 项 P1 待确认。共同交互需在同版 W 补齐正常操作和 G 读写后再关闭。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 基线 ce805c20
+
+2026-12-27，`9e6975b`。对比 [Editor 输入](ValidationEvidence/ce805c20/Editor-inputs.json)与 d9f1ae9b 仅建项引擎变化。另改 CLI、引擎测试及说明，不在此输入清单内。客户端和服务端运行代码不变。W/T 不执行建项，本次未重新导出或实测。Unity 向导使用同一引擎，未人工点击向导。
+
+| 入口与步骤 | 合格标准 | 实测 |
+| --- | --- | --- |
+| [建项流程](../../Docs/recipes/manage-modules-and-platforms.md)，在不同临时目录选择 JSON、Luban、None。修改配置后用不同游戏 ID 再次初始化，另对 Samples 副本尝试建项 | 有模板时产生单一配置源，无模板或目标冲突时在写入前退出 | [修复前后](ValidationEvidence/ce805c20/Scaffold.txt)。原版在外部空目录漏复制模板，在已有模板的工程覆盖配置及身份。修复后三种选择均通过锁检查，拒绝重建后 12 个和 938 个文件的路径及哈希均不变。缺失模板、批量导入冲突、非法参数已验 |
+| 使用 Samples 包引用和四份平台配置新建 Casual 游戏，导表、创建 DailyBonus，修改 Presenter 后再次执行生成 | 导表无漂移、保留修改，识别尚缺的启动接线 | 8 个导表输出。归属、锁和平台检查通过。Doctor 零错误，提示缺 LifetimeScope。裸目录不含平台配置，Doctor 报四项错误。未生成可玩场景，未执行真实工程原地升级 |
+| [在样本副本增加功能](README.md#在样本副本增加功能)，带 UI 和无 UI 各一次，运行隔离 PlayMode 并核对两条新增测试名称 | 生成 5 和 2 个文件，重复生成 0，两条操作号测试均通过 | [专项 54 项](ValidationEvidence/ce805c20/Scaffold.txt)。在 98f2c7a 副本强制核对两条新增 XML 记录。9e6975b 再生成的 7 个文件逐字节相同。未手工绑定新窗口，也未验证新窗口实际交互 |
+| 修复后执行严格门禁、双进程回环和原始工程 all | 正常回归不依赖额外功能文件 | [回归](ValidationEvidence/ce805c20/Regression.txt)及 [Editor 清单](ValidationEvidence/ce805c20/Editor.json)。219 项 .NET、33 项 Go、宿主 13+2、Samples 52 通过，三进程恢复后发奖一笔、7 宝石、2 会话 |
+
+磁盘记录（KiB）。核验锁、物理路径和占用后清理两个隔离副本 src 内的 PackageCache 及 .NET bin、obj。orbit-scaffold.yWa7nszb 可用量 3665384 → 3677804，orbit-create.dZS2xVm5 为 3642324 → 3663820。保留建项结果、失败样例与验证日志。
 
 ## 基线 d9f1ae9b
 
@@ -2765,7 +2778,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [Codegen](../../Tools/DotNet/HCGF.Codegen)、[门禁](../../Tools/DotNet/HCGF.BaselineGate) | verify_all.sh 重建分析器，注入循环依赖、跨层引用，预期诊断，恢复后重新编译 | N Codegen、BaselineGate。E 启动读生成注册表。其他 IDE 不适用 |
 | [平台选择](../../Packages/com.hcgf.framework/Tools/ToolingCore/Modules/TransactionalPlanExecutor.cs)、[预检脚本](../../Tools/Verification/WebGL/OrbitPlayerPreflight.cs) | 隔离 SDK 工程缺选择时复现 HCGF004，旧版全局选择触发 Editor HCGF005。重新预览并应用带条件的选择，核对编译参数与输出 | [9cc0889d 双端非开发脚本](#双端非开发脚本复验)通过。仅验证 Unity 编译，不涉及开发者工具运行或 Go 网络 |
 | [CLI](../../Tools/DotNet/HCGF.Cli/Program.cs)、[ToolingCore](../../Packages/com.hcgf.framework/Tools/ToolingCore) | 对副本运行 scan、modules、config check、lock --verify、ownership、doctor、platform validate。篡改锁和配置应阻断，恢复后再验 | 本轮脚本验证 Samples 锁、归属、配置、Doctor、平台。N GenericModuleEngine、LockManifest、Platforms_FourProfiles。未逐个执行 CLI 子命令 |
-| [建项与升级](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding) | create-game、create-feature 后检查模板与归属。upgrade 制造冲突应停止，回滚后检查用户文件。平台同步不得覆盖受保护内容 | N Scaffolding、Upgrade_Shadow、Platforms_FourProfiles。未验用户工程原地升级 |
+| [建项与升级](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding) | create-game、create-feature 后检查模板与归属。upgrade 制造冲突应停止，回滚后检查用户文件。平台同步不得覆盖受保护内容 | [CLI 与 E 功能生成](#基线-ce805c20)，N Scaffolding、Upgrade_Shadow、Platforms_FourProfiles。未验用户工程原地升级 |
 | [Studio](../../Packages/com.hcgf.framework/Tools/Editor) | 在隔离工程打开建项和模块窗口，对照 CLI 计划。验证构建预处理拒绝 Release 模拟渠道，再用正式配置复验 | 见[Studio 和资源预算](#studio-和资源预算)。主工程可视化预览，Samples 菜单和发布预检已验，签名与平台后处理待验 |
 | [隔离脚本](../../Tools/Scripts)、[导出核验](../../Tools/Verification) | 跑 all，再按 README 导出两端，比较输入、依赖、Player 和工具副本。哈希不一致时停止验收 | 三端已比对。W/T 已核对工具副本与 Player。仍须核对平台实际首包和真机资源 |
 
