@@ -130,6 +130,8 @@ go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Li
 
 ### 跨设备恢复合成棋盘
 
+[微信和抖音共用测试账号的操作记录](Validation.md#基线-6c29a99f)。遇到 network_unavailable 时，服务端可能已完成写入。若重试出现 cloud_version_conflict，先到 Save Lab 点 Restore Board 比对版本。Board matches 表示内容一致，可以继续同步。Local board differs 时请保留两端进度，不要强行覆盖。正式项目应提供冲突选择，并对支付和发奖使用独立的幂等操作号。
+
 [双客户端复验](Validation.md#基线-82789233)使用独立本地测试库。第二个客户端用同一开发身份 GET /v1/save，保存返回的 payloadBase64，再用当前 version 作为 expectedVersion，PUT 原内容推进版本。首个客户端再点 Cloud Sync CAS 应显示 cloud_version_conflict。进入 Save Lab 确认 Restore Board 显示 Board matches 后才能继续上传。若要验证不同进度保护，第二客户端可用 OrbitBoardCheckpoint.Encode(new OrbitMergeBoard()) 保存初始棋盘，测试后按最新版本写回之前备份，再次确认。
 
 1. 在 Merge 点 Merge Pair，再点 Cloud Sync CAS，记录版本号。用空的本地存档、同一测试账号和同一个 BFF 进入 Live Ops → Save Lab → Restore Board。隔离脚本会为第二台模拟设备创建独立文件目录，无须清空现有存档。若只想在模拟服务试用，从初始棋盘合成一次、同步、Undo 回初始棋盘，再点 Restore Board。
@@ -771,7 +773,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 ### Race 双客户端存档冲突
 
-[双端续期复验记录](Validation.md#基线-9fd81c31)。接入自定义服务时，把当前账号标识传给 [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)，由它管理登录凭据。参考 [HttpCloudSaveTransport](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) 只附带本次存档的权威证明。若返回 reserved_authorization_header，移除 extraHeaders 中的 Authorization 并核对会话归属。
+[双端续期复验记录](Validation.md#基线-6c29a99f)。接入自定义服务时，把当前账号标识传给 [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)，由它管理登录凭据。参考 [HttpCloudSaveTransport](../../Packages/com.hcgf.online/Runtime/CloudSave/HttpCloudSaveTransport.cs) 只附带本次存档的权威证明。若返回 reserved_authorization_header，移除 extraHeaders 中的 Authorization 并核对会话归属。
 
 从 Live Ops → Save Lab 进入。每次点顶部 **Race** 推进一步，等底部状态更新再继续。该演练使用临时账号，主界面统计值和 Save Lab 本地档不会改变。开发包未指定端口时显示 Sim，在进程内模拟。要访问本机 Go BFF，按上文设置 Editor 的 HCGF_TEST_BFF_PORT 或导出时的 ORBIT_BFF_PORT，确认每一步前缀是 BFF。遇到网络错误可在恢复服务后再点同一按钮。
 
