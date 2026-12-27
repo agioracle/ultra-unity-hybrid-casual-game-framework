@@ -158,9 +158,39 @@ namespace HCGF.Runtime.Tests
             public void Execute() => throw new InvalidOperationException("must not run");
         }
 
+        private sealed class BrokenCompensation : IUndoableCommand, IAsyncUndoableCommand
+        {
+            public int Outstanding;
+            public int Attempts;
+            public void Execute() => Outstanding++;
+            public void Undo()
+            {
+                Attempts++;
+                throw new InvalidOperationException("undo_failed");
+            }
+            public UniTask ExecuteAsync(CancellationToken ct = default) { Execute(); return UniTask.CompletedTask; }
+            public UniTask UndoAsync(CancellationToken ct = default) { Undo(); return UniTask.CompletedTask; }
+        }
+
         private static void Commands_LastStepCancellationRollsBack()
         {
             using var queue = new CommandQueue();
+            var value = new int[1];
+            var broken = new BrokenCompensation();
+            var sync = new CompositeCommand(new IUndoableCommand[] {
+                new AddValueCmd(value, 1), broken, new AddValueCmd(value, 2, throwOnExec: true)
+            });
+            try { sync.Execute(); throw new Exception("missing sync failure"); }
+            catch (InvalidOperationException e) when (e.Message == "cmd_boom") { }
+            Assert(value[0] == 0 && broken.Attempts == 1 && broken.Outstanding == 1, "sync best effort rollback");
+
+            var composite = new AsyncCompositeCommand(new IAsyncUndoableCommand[] {
+                new AsyncAddValueCmd(value, 1), broken, new AsyncAddValueCmd(value, 2, throwOnExec: true)
+            });
+            try { composite.ExecuteAsync().AsTask().GetAwaiter().GetResult(); throw new Exception("missing async failure"); }
+            catch (InvalidOperationException e) when (e.Message == "async_cmd_boom") { }
+            Assert(value[0] == 0 && broken.Attempts == 2 && broken.Outstanding == 2, "async best effort rollback");
+
             var last = new EndStep { OnApply = queue.CancelCurrent };
             var failed = 0;
             queue.Observed += e => { if (e.Kind == CommandExecutionKind.Faulted) failed++; };
