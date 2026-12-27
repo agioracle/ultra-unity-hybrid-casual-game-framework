@@ -170,3 +170,84 @@ func TestFrozenOrderUpgradeAndReceiptReplay(t *testing.T) {
 	exec("UPDATE iap_orders SET grants_json=? WHERE order_id=?", frozen, paid.OrderID)
 	replay(200)
 }
+
+func TestRefundRequiresConsistentOrder(t *testing.T) {
+	path := t.TempDir() + "/refund.db"
+	st, err := store.NewSQLiteStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	r := NewRouter(st, "fixture")
+	const scope = "com.studio.orders__memory__refund"
+	token := issueToken(t, r, scope)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	order, err := st.VerifyReceiptFamilyA(scope, "apple", "bundle", "starter_pack", "fixture-receipt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(column, value string) {
+		t.Helper()
+		res, err := db.Exec("UPDATE iap_orders SET "+column+"=? WHERE order_id=?", value, order.OrderID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			t.Fatal("missing fixture order")
+		}
+	}
+	refund := func(status int) {
+		t.Helper()
+		res := doJSON(t, r, "POST", "/v1/iap/refund", "", map[string]string{"orderId": order.OrderID, "revocationId": "reverse-1"}, [2]string{"X-Webhook-Secret", "fixture"})
+		if res.Code != status {
+			t.Errorf("refund got %d, want %d", res.Code, status)
+		}
+	}
+	change("status", "UNKNOWN")
+	refund(503)
+	if balanceOf(t, st, scope, "coins") != 2000 || balanceOf(t, st, scope, "gems") != 50 || !st.HasEntitlement(scope, "starter_pack") {
+		t.Error("unexpected status revoked paid balance or entitlement")
+	}
+	change("status", "PAID")
+	refund(200)
+	views := func(status int) {
+		t.Helper()
+		for _, route := range []string{"/v1/account/entitlements", "/v1/monetization/state"} {
+			res := doJSON(t, r, "GET", route, token, nil)
+			if res.Code != status || status == 503 && res.Body.String() != `{"error":"storage_unavailable"}` {
+				t.Errorf("%s got %d want %d", route, res.Code, status)
+			}
+		}
+	}
+	change("scope_id", "unrelated")
+	views(503)
+	refund(503)
+	change("scope_id", scope)
+	change("status", "PAID")
+	views(503)
+	refund(503)
+	if _, err := st.ProcessRefund(scope, order.OrderID, "alias"); err == nil {
+		t.Fatal("second event on inconsistent paid order")
+	}
+	change("status", "REFUNDED")
+	change("entitlement_id", "different")
+	if _, err := st.ProcessRefund(scope, order.OrderID, "alias"); err == nil {
+		t.Fatal("second event on mismatched entitlement")
+	}
+	views(503)
+	refund(503)
+	change("entitlement_id", "starter_pack")
+	refund(200)
+	views(200)
+	if rows := revocationsOf(t, st, scope); len(rows) != 1 || len(rows[0].LocalPaid) != 2 || rows[0].ClientOrderID != "bundle" {
+		t.Fatal("repaired refund did not include both items")
+	}
+	if _, err := db.Exec("DELETE FROM iap_orders WHERE order_id=?", order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	views(503)
+}

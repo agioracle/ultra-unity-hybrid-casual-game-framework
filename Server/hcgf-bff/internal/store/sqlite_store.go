@@ -948,6 +948,19 @@ func (s *SQLiteStore) GetOrder(scopeID, orderID string) (*OrderRecord, error) {
 	return rec, err
 }
 
+var errRefundState = errors.New("inconsistent refund and order")
+
+func validRevocation(status, orderEntitlement, revokedEntitlement string) bool {
+	switch status {
+	case "CANCELLED":
+		return revokedEntitlement == ""
+	case "REFUNDED":
+		return revokedEntitlement == "" || revokedEntitlement == orderEntitlement
+	default:
+		return false
+	}
+}
+
 func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool, error) {
 	if orderID == "" || !validOperationKey(revocationID, 0) {
 		return false, ErrInvalidArgument
@@ -961,11 +974,16 @@ func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var priorScope, priorOrder string
-	err = tx.QueryRow(`SELECT scope_id, order_id FROM revocations WHERE revocation_id = ?`, revocationID).Scan(&priorScope, &priorOrder)
+	var priorScope, priorOrder, priorEntitlement, priorStatus, orderEntitlement string
+	err = tx.QueryRow(`SELECT r.scope_id,r.order_id,r.entitlement_id,COALESCE(o.status,''),COALESCE(o.entitlement_id,'')
+		FROM revocations r LEFT JOIN iap_orders o ON r.order_id=o.order_id AND r.scope_id=o.scope_id
+		WHERE r.revocation_id = ?`, revocationID).Scan(&priorScope, &priorOrder, &priorEntitlement, &priorStatus, &orderEntitlement)
 	if err == nil {
 		if priorOrder != orderID || (scopeID != "" && priorScope != scopeID) {
 			return false, ErrOperationConflict
+		}
+		if !validRevocation(priorStatus, orderEntitlement, priorEntitlement) {
+			return false, errRefundState
 		}
 		return false, nil
 	}
@@ -991,13 +1009,29 @@ func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool
 	}
 
 	now := time.Now().UnixMilli()
+	var owner, revoked string
+	err = tx.QueryRow(`SELECT scope_id, entitlement_id FROM revocations WHERE order_id=? ORDER BY rowid LIMIT 1`, orderID).Scan(&owner, &revoked)
+	if err != nil && err != sql.ErrNoRows {
+		return false, err
+	}
 	// Already refunded or cancelled -> never double-clawback even with a brand-new revocationId!
 	if status == "REFUNDED" || status == "CANCELLED" {
+		if err != nil || owner != targetScope || !validRevocation(status, entID, revoked) {
+			return false, errRefundState
+		}
 		if _, err := tx.Exec(`INSERT INTO revocations(revocation_id, scope_id, order_id, entitlement_id, created_at_ms) VALUES (?, ?, ?, ?, ?)`,
 			revocationID, targetScope, orderID, "", now); err != nil {
 			return false, err
 		}
 		return false, tx.Commit()
+	}
+
+	// A second event ID must never debit an order whose state has regressed.
+	if status != "PENDING" && status != "PAID" {
+		return false, errRefundState
+	}
+	if err == nil {
+		return false, errRefundState
 	}
 
 	// Unpaid PENDING order -> cancel without revoking or clawing back grants that were never issued!
@@ -1218,7 +1252,7 @@ func listRevocations(tx *sql.Tx, scopeID string) ([]RevocationRecord, error) {
 		// A provider may retry a refund with another event ID. Only the original
 		// event records whether this was the last paid grant of the entitlement.
 		`SELECT r.revocation_id, r.order_id, r.entitlement_id, r.created_at_ms, COALESCE(o.client_order_id, ''),
-		        COALESCE(o.status, ''), COALESCE(o.grants_json, ''), COALESCE(o.grant_item_id, ''), COALESCE(o.grant_amount, 0), o.grant_count
+		        o.status, o.entitlement_id, o.grants_json, COALESCE(o.grant_item_id, ''), COALESCE(o.grant_amount, 0), o.grant_count
 		 FROM revocations r LEFT JOIN iap_orders o ON r.order_id=o.order_id AND r.scope_id=o.scope_id
 		 WHERE r.rowid IN (SELECT MIN(rowid) FROM revocations WHERE scope_id = ? GROUP BY order_id)
 		 ORDER BY r.created_at_ms, r.rowid`,
@@ -1231,12 +1265,15 @@ func listRevocations(tx *sql.Tx, scopeID string) ([]RevocationRecord, error) {
 	res := make([]RevocationRecord, 0)
 	for rows.Next() {
 		var r RevocationRecord
-		var status, frozen, legacyItem string
+		var status, orderEntitlement, frozen, legacyItem string
 		var legacyAmount int64
 		var count sql.NullInt64
 		if err := rows.Scan(&r.RevocationID, &r.OrderID, &r.EntitlementID, &r.CreatedAtMs, &r.ClientOrderID,
-			&status, &frozen, &legacyItem, &legacyAmount, &count); err != nil {
+			&status, &orderEntitlement, &frozen, &legacyItem, &legacyAmount, &count); err != nil {
 			return nil, err
+		}
+		if !validRevocation(status, orderEntitlement, r.EntitlementID) {
+			return nil, errRefundState
 		}
 		// Only reverse paid grants that the original order could have delivered locally.
 		// A cancelled push order never granted anything. Never consult the current catalog.
