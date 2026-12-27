@@ -173,6 +173,24 @@ grep -F '[OrbitPlayer]' "$log"
 
 [预检脚本](../../Tools/Verification/WebGL/OrbitPlayerPreflight.cs)使用 Unity 的非开发脚本编译选项，在全新临时目录核对业务程序集和本端 Bridge。缺少必需程序集、含另一端 Bridge、含在线或商业模拟程序集均失败。未选渠道时检查 HCGF004，旧选择导致 Editor 编译失败时检查 HCGF005。若仅见无输出程序集，请在日志中向前查找编译错误。此检查不生成 IL2CPP 包，不校验场景中的测试身份、凭据、服务地址或真实渠道回调。
 
+### 非开发 IL2CPP 本地验收
+
+使用独立的 SDK 工程副本，按上一节先验证脚本。以下流程用于核对非开发分支、包体和离线降级。测试 AppID 和占位地址不能用于上架。
+
+1. 从源工程复制原始 OrbitMergeFlagship 场景，确认开发 BFF 端口为 0。保留上一步生成的选择。不要再次执行 ConfigureDevelopmentPlayer。
+2. 在**隔离副本的测试驱动**中把 OrbitTT.Export 的 isDevBuild 设为 false、buildOptions 设为 BuildOptions.None，或把 OrbitWX.Export 的 DevelopBuild 设为 false、CDN 改为隔离测试地址。仅验本地分包时可用 `https://orbit.invalid`，不依赖远端下载。分别通过 DOUYIN_APP_ID、WECHAT_APP_ID 提供目标测试身份。保持 SDK 本身不变。
+3. 执行上一节的 Unity 命令，入口换成 `OrbitTT.Export` 或 `OrbitWX.Export`。使用空输出目录。检查 Build Finished 与进程退出码、Player 的 Game.Bootstrap.rsp 编译宏以及 Library/Bee/artifacts/WebGL/ManagedStripped 下实际保留的程序集。
+4. 原始 BuildTT 或 BuildWX 完整保留，复制整个目录做导入准备。核实运行时没有引用外置符号表，单独归档[实测文件](Validation.md#非开发-il2cpp-导出与无地址降级)，导入副本开启域名校验。若渠道要求运行时读取符号，请先调整导出策略并重新构建。
+5. 在仓库根对导入副本运行下列命令。将 PLATFORM 设置为 Douyin 或 WeChat，EXPORT_COPY 指向含 webgl 子目录的 BuildTT 或 BuildWX 副本。检查通过后再复制其中的 tt-minigame 或 minigame 到独立目录导入开发者工具。
+
+```bash
+set -e
+node Tools/Verification/WebGL/texture-depth.cjs "$PLATFORM" "$EXPORT_COPY"
+node "Tools/Verification/$PLATFORM/check-export.cjs" "$EXPORT_COPY"
+```
+
+在未配置服务的包中冷启动，点 Cloud Sync CAS、Merge Pair，再次同步并重载。同步应明确报告不可用，不能清空本地进度或产生未处理异常。再用配置了本地服务的开发包验证正常同步和冲突处理。离线降级通过不能证明生产身份、真实支付或正式域名可用。
+
 ### 同一输入基线验收
 
 在仓库根目录运行。先完成 verify_all，再固定工作区，期间不要重新生成分析器或修改包、配置和脚本。准备两个平台的测试 AppID、SDK、Unity 与 Node.js。下例把小游戏指向本地 HTTPS 开发服务，Editor 会另起临时 HTTP 服务。不要把临时身份、证书或调试设置带入正式环境。

@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-27 更新。已修复[模拟提供者发布检查](#发布组合根复验)和[平台选择导致 Editor 编译失败](#双端非开发脚本复验)。两端开发包与本地 Go 运行记录仍取自 9fd81c31。2cebbf1e 验证组合根，9cc0889d 补测两端 Unity 非开发 WebGL 脚本编译。**可按已验证路径开展开发集成，正式发布未通过。**
+2026-12-27 更新。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。7c6bb8f2 记录 Editor 与本地 Go 回归。两端开发包的本机 Go 记录取自 9fd81c31，不能用本轮离线非开发包替代。**可按已验证路径开展开发集成，正式发布未通过。**
 
 2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
@@ -30,6 +30,33 @@
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组为 3 通过（含本机）、1 部分、1 项 P1 待确认。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 非开发 IL2CPP 导出与无地址降级
+
+源码 `faa8df3`，见[本地复验流程](README.md#非开发-il2cpp-本地验收)。[离线门禁](ValidationEvidence/7c6bb8f2/Gates-summary.txt)通过 218 项 .NET 和 26 项 Go 测试。[Unity 与本地 Go](ValidationEvidence/7c6bb8f2/Editor-summary.txt)主工程 13+2、独立样本 50、跨进程恢复 3 阶段通过。覆盖鉴权、校时、云存档冲突与隔离、迁移后旧账号拒绝、订单确认丢失和配置重试。发奖始终一笔，余额 7。使用本机开发身份与测试凭据。
+
+[输入清单](ValidationEvidence/7c6bb8f2/Editor-inputs.json)与 9cc0889d 相比变动为 UnityHttpService、分析器重建与两个纹理脚本。两端最终导出使用相同网络实现和分析器，SDK、场景输入适配、条件选择和临时构建驱动有差异。以下为平台增量证据，未执行开发包的三端统一快照比较。
+
+2026-12-27。复用[显式选择平台桥](#双端非开发脚本复验)的独立 SDK 副本。将场景恢复为源工程版本，开发 BFF 端口为 0。只在隔离副本的测试驱动中将抖音 isDevBuild 设为 false、buildOptions 设为 None，微信 DevelopBuild 设为 false，CDN 使用不可解析的占位地址。两个测试 ID 都按环境变量核对。未使用签名发布流程或正式后端。
+
+1. 预期原始导出满足主包限制。实测两端外置符号表都进入主目录，原始包未通过 4 MiB 检查。保留原件和离线符号表，仅在待导入副本移出抖音 webgl.symbols.json、微信 webgl.wasm.symbols.unityweb 和同名 .br。微信模板默认关闭域名校验，导入副本显式改为开启。未修改 SDK 模板。
+2. 原版纹理适配器在压缩输出上报 Review Unity upload for texImage3D。用 `b011ac6` 的 [texture-depth.cjs](../../Tools/Verification/WebGL/texture-depth.cjs) 对各自副本执行适配，复跑不应再次写入。用 [微信](../../Tools/Verification/WeChat/check-export.cjs) 和 [抖音](../../Tools/Verification/Douyin/check-export.cjs) 校验器对照分包与原始 Player。主目录大小排除分包，不能用于认定真机包体或内存通过。
+3. 抖音工具 4.5.6 首次加载修复前的 WASM 874ba3805e3d8fc2、数据 ccb5bf9e33fd2e5d。启动与点击 Cloud Sync CAS 均见 InvalidOperationException，缺失 baseOrigin 的 /v1/auth/session 请求抛出异常。Merge Pair 加 30 币，点击同步后提示仍停在合成。未配置服务时预期拒绝同步、保留棋盘，不发送网络请求。
+4. [UnityHttpService](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs) 对没有基地址的相对请求返回状态 0 和 base_origin_missing。[回归用例](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)先复现抛异常，修复后验证无传输和退避、取消仍生效、公共 HTTPS 请求不带默认凭据。
+5. 抖音工具重新编译，看到新 WASM e5944b8e3372f12c、数据 3a042b434165ad7c。棋盘和 30 币保留。Cloud Sync CAS 提示 network_unavailable，Merge Pair 得 60 币，再同步仍 60 币。Samples → Systems → Trail → Load，场景和引用各 1，Unload 后各 0。控制台显示 8 条警告，未再看到原异常。主目录 510,538 字节，TTSDK 测试配置未压缩 WASM。[裁剪与分包](ValidationEvidence/7c6bb8f2/Douyin-fixed.json)及[导入核对](ValidationEvidence/7c6bb8f2/Douyin-runtime.json)匹配 12 个运行文件和测试身份。
+6. 微信工具 Stable 2.01.2510280 新建本地工程 OrbitIL2CPP-W，未启用云开发。观察到 Platform ready: WeChatMiniGame。主界面 0 币，Cloud Sync CAS 返回 network_unavailable，Merge Pair 后得 30 币，棋盘出现 T2。控制台仍有一条 [worker] Uncaught (in promise) Error: not support，栈指向 index.js:5，另有 12 条警告。未阻断上述流程，尚未确认对真机的影响。首触 P1 保留。主目录 901,337 字节，[分包清单](ValidationEvidence/7c6bb8f2/WeChat-fixed.json)和[导入核对](ValidationEvidence/7c6bb8f2/WeChat-runtime.json)匹配 65 个运行文件及测试身份。新工程项目与私有配置 urlCheck 均为 true。抖音未改域名开关，配置文件未声明此字段。
+
+[编译记录](ValidationEvidence/7c6bb8f2/Export.txt)列出失败及修复后用例、平台宏、桥接引用和 Player 分包对比。导入核对仅证明磁盘文件匹配，操作和控制台结果为现场观察。正式打包前须在流水线验证符号归档、域名校验、主包与分包配额，并用配置了受信服务的实际发布候选包复验。
+
+磁盘清理逐项核对本轮副本来源、实际路径和进程占用，保留原始导出、独立运行目录、失败记录及离线符号。卷可用空间变化如下，单位 KiB，受共享块和同期写入影响。
+
+| 已结束的临时任务 | 清理范围 | 清理前 → 后 |
+| --- | --- | --- |
+| 首次双端导出 | 两份 il2cppOutput | 3,124,548 → 3,710,076 |
+| playercheck、releasecheck、bridgeguard、consent、ack、budget、slots、sidebar | 已核实的 .NET 子工程 bin 和 obj | 3,707,228 → 3,746,280 |
+| 回归主工程和样本 | PackageCache | 3,703,324 → 3,712,696 |
+| 抖音修复版 | il2cppOutput、GameAssembly、Artifacts、PackageCache | 2,419,768 → 3,141,136 |
+| 微信修复版 | 同上 | 3,334,208 → 3,819,176 |
 
 ## 双端非开发脚本复验
 
@@ -2525,7 +2552,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [IBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L23)、[IDependentBootStep](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L36) | Debug Lab → Boot 核对启动阶段。为带依赖步骤构造环并拒绝未授权启动 | N StagedBoot。E 只看启动结果，未在小游戏注入依赖环 |
 | [ICapabilityReadiness](../../Packages/com.hcgf.framework/Contracts/LifecycleContracts.cs#L84)、[IDebugCommandRegistry](../../Packages/com.hcgf.framework/Contracts/DebugContracts.cs#L24) | Debug Lab 查询广告就绪状态。Bind、Swap、Drop 后旧命令不可执行，发布版不允许开发绑定 | E DebugLab、N Debug_ReleaseInstaller。渠道就绪未验 |
 | [IAsyncCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L26) | Forge Duel 通过 ForgeTurn.Step 实现 IAsyncUndoableCommand。执行中停止再重开，撤销后状态一致 | [E 逐招失败和停止、W/T 回滚与重试](#forge-逐招回滚)。未注入撤销自身异常 |
-| [IHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L25)、[IPerRequestHeaderHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L36)、[IHttpTransport](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs#L33)、[IServerTimeSyncSink](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L15) | Debug Lab → BFF，校时不改变实验时钟。错误来源不应带出凭据，断网再恢复 | E+G DebugLab_LocalGoTime，N Network_SameOrigin。[暂停、取消与迟到响应](#基线-eeb14372)。未验公网 |
+| [IHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L25)、[IPerRequestHeaderHttpService](../../Packages/com.hcgf.framework/Contracts/NetworkContracts.cs#L36)、[IHttpTransport](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs#L33)、[IServerTimeSyncSink](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L15) | Debug Lab → BFF，校时不改变实验时钟。错误来源不应带出凭据，断网再恢复 | E+G DebugLab_LocalGoTime，N Network_SameOrigin。[无地址降级](#非开发-il2cpp-导出与无地址降级)。[暂停、取消与迟到响应](#基线-eeb14372)。未验公网 |
 | [IBucketedCloudSaveTransport](../../Packages/com.hcgf.framework/Contracts/CloudSaveContracts.cs#L64) | Save Lab → Race，旧版本写入失败后合并，归档递增且不覆盖热档 | [E/W+G 409 后合并，403 后复读](#基线-7f0c7b45)，独立账号隔离见 E+G。未验跨真机 |
 | [ISyncStorageBridge](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs#L25) | 三连棋胜利后重启。Host Slots 注入丢写检查旧槽，恢复写入再读 | 本轮宿主持久化见文首，[T 静默丢写与 W 容量拒绝](#双槽故障注入)，T 适配器未提供剩余空间 |
 | [IPreloadService](../../Packages/com.hcgf.framework/Contracts/AssetContracts.cs#L69) | 可选 Trail，按标签加载，暂停后恢复，缺包重试 | E 可选装配已验缺包恢复。N TagPreloadPauseResume 用本地服务检查暂停积压两项、恢复清空，未在真实 CDN 断言暂停期间零请求 |

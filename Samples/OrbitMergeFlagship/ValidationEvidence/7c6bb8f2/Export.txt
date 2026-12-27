@@ -1,0 +1,26 @@
+  [FAIL] Bff_UnconfiguredOriginFailsWithoutTransport: Relative URL '/v1/auth/session' requires a configured baseOrigin.
+  [PASS] Bff_UnconfiguredOriginFailsWithoutTransport
+douyin
+Unity Editor version:    2022.3.62f3 (96770f904ca7)
+Build Finished, Result: Success.
+Exiting batchmode successfully now!
+-define:UNITY_WEBGL
+-define:HCGF_HAS_DOUYIN_SDK
+-define:DOUYIN_MINIGAME
+-r:"Library/Bee/artifacts/2000b0aP.dag/HCGF.Adapter.Douyin.Bridge.ref.dll"
+Adjusted Douyin 3D pixel views for depth
+wasmcode 34652749 bytes, player matches
+data-package 7914068 bytes, player matches
+Main folder excluding subpackages: 510538 bytes
+wechat
+Unity Editor version:    2022.3.62f3 (96770f904ca7)
+Build Finished, Result: Success.
+Exiting batchmode successfully now!
+-define:UNITY_WEBGL
+-define:HCGF_HAS_WECHAT_SDK
+-define:WECHAT_MINIGAME
+-r:"Library/Bee/artifacts/2000b0aP.dag/HCGF.Adapter.WeChat.Bridge.ref.dll"
+Adjusted WeChat 3D pixel views for depth
+wasmcode 6822822 bytes, player matches
+data-package 7922331 bytes, player matches
+Main folder excluding subpackages: 901337 bytes
