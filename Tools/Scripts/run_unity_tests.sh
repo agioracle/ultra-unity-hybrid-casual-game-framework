@@ -237,7 +237,16 @@ run_platform() {
       sqlite3 -bail "$ISO_DIR/test.db" 'ALTER TABLE offline_sessions RENAME TO sessions;' &&
         touch "$HCGF_TEST_SESSION_MARKER.restore.done"
     fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.poll" && ! -f "$HCGF_TEST_REFUND_MARKER.poll.done" ]]; then
+      # Leave the other channels pending. Only this test order should fail to poll.
+      sqlite3 -bail "$ISO_DIR/test.db" "UPDATE iap_orders SET status='FIXTURE_UNAVAILABLE'
+        WHERE scope_id GLOB 'com.studio.orders__memory__lab_*' AND store_id='douyin_pay'
+        AND status='PENDING' AND product_id='gems_500';" &&
+        [[ "$(sqlite3 -readonly "$ISO_DIR/test.db" "SELECT COUNT(*) FROM iap_orders WHERE status='FIXTURE_UNAVAILABLE'")" == 1 ]] &&
+        touch "$HCGF_TEST_REFUND_MARKER.poll.done"
+    fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.push" && ! -f "$HCGF_TEST_REFUND_MARKER.push.done" && ! -f "$ISO_DIR/push.failed" ]]; then
+      sqlite3 -bail "$ISO_DIR/test.db" "UPDATE iap_orders SET status='PENDING' WHERE status='FIXTURE_UNAVAILABLE';" &&
       confirm_test_push_orders || { echo "[ERROR] Isolated push fixture failed"; touch "$ISO_DIR/push.failed"; }
     fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER" && ! -f "$HCGF_TEST_REFUND_MARKER.done" && ! -f "$ISO_DIR/refund.failed" ]]; then

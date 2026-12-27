@@ -716,7 +716,7 @@ orbit_modules hcgf.debug
 | Mixed → Reload → Mixed → Mixed | [OrderLab.Run.MixedAsync](Assets/Game/Bootstrap/OrderLab.cs) → [履约服务](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs) → 本机 Go 钱包 | 每次读服务端余额与重新加载后的本地余额。依次应见 Interrupted Remote 7 Stars 0、订单状态、Applied Remote 7 Stars 4、再次 7/4 |
 | Reset → Merge | OrderLab.Open、Dispose | 换新实验账户，主游戏钱包不变。重置不删除服务端记录 |
 
-**验证推送发奖**　运行 `./Tools/Scripts/run_unity_tests.sh sample`。场景测试先完成礼包和丢确认补单，余额为 2000 金币、550 钻石。WX、TT 各重复申请一笔 500 钻石订单，再重复点 Reserve Pack，待处理订单应为 3。脚本只向自己的临时 Go 服务给每笔订单发送两次测试通知。Reload → Poll 后两笔钻石订单和免广告礼包的 100 钻石各发一次，共 1650 钻石，Pending 回到 0。再 Reload → Poll → Recover → Check Wallet，仍为 Server 2000/1650 Match。手动运行时没有推送就会继续等待。Ack 只统计模拟收据渠道的商店确认，推送订单没有收据令牌。
+**验证推送发奖**　运行 `./Tools/Scripts/run_unity_tests.sh sample`。场景测试先完成礼包和丢确认补单，余额为 2000 金币、550 钻石。WX、TT 各重复申请一笔 500 钻石订单，再重复点 Reserve Pack，待处理订单应为 3。脚本将其中一笔 TT 测试单暂时置为异常状态。此时 Poll 应显示 PendingRecovery network_unavailable，Reload 后仍有三笔待处理，余额不变。正常等待推送时才显示 Waiting for push。脚本恢复原状态后，只向自己的临时 Go 服务给每笔订单发送两次测试通知。Reload → Poll 后两笔钻石订单和免广告礼包的 100 钻石各发一次，共 1650 钻石，Pending 回到 0。再 Reload → Poll → Recover → Check Wallet，仍为 Server 2000/1650 Match。手动运行时没有推送就会继续等待。Ack 只统计模拟收据渠道的商店确认，推送订单没有收据令牌。
 
 本页为了测试幂等键与跨渠道冲突，显式预下单后登记订单。账本仅支持本次实验内 Reload，Reset 或离开页面会结束该账号的实验。正式接入请通过组合根绑定持久化商业账本与实际渠道，使用 [PurchaseAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs) 购买并在恢复时调用 RecoverPendingAsync。禁止把测试推送密钥或服务端确认逻辑放进客户端。
 

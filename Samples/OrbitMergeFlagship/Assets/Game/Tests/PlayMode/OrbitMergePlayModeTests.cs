@@ -909,6 +909,15 @@ namespace Game.Tests.PlayMode
             var fixture = System.Environment.GetEnvironmentVariable("HCGF_TEST_REFUND_MARKER");
             if (!string.IsNullOrEmpty(fixture))
             {
+                System.IO.File.WriteAllText(fixture + ".poll", "ready");
+                var pollDeadline = Time.realtimeSinceStartup + 20;
+                while (!System.IO.File.Exists(fixture + ".poll.done") && Time.realtimeSinceStartup < pollDeadline)
+                    yield return null;
+                Assert.IsTrue(System.IO.File.Exists(fixture + ".poll.done"), "Missing poll fault");
+                yield return Step(14, "Poll PendingRecovery network_unavailable");
+                yield return Step(6, "StorePending");
+                Stats("Coins 2000   Gems 550   Pending 3   Ack 3");
+                Debug.Log("[OrbitMerge] Failed poll retained all three orders");
                 System.IO.File.WriteAllText(fixture + ".push", "ready");
                 var pushDeadline = Time.realtimeSinceStartup + 30;
                 while (!System.IO.File.Exists(fixture + ".push.done") && Time.realtimeSinceStartup < pushDeadline)
