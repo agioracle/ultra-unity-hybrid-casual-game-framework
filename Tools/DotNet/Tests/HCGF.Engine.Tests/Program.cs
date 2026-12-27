@@ -210,6 +210,29 @@ namespace HCGF.Engine.Tests
             var changedTo = string.Empty;
             using var sub = bus.Subscribe<LanguageChangedEvent>(e => changedTo = e.LanguageCode);
 
+            var folder = Directory.CreateTempSubdirectory("hcgf-loc-").FullName;
+            try
+            {
+                var path = Path.Combine(folder, "en.json");
+                File.WriteAllText(path, "{\"play\":\"Play\"}");
+                var fileLoc = new LocalizationService();
+                Assert(LocalizationJsonLoader.LoadDirectoryInto(fileLoc, folder) == 1, "language directory");
+                fileLoc.SetLanguage("en");
+                Assert(fileLoc.Get("play") == "Play", "language lookup");
+                var loader = JsonConfigTableLoader<string>.FromFile(path, json => json);
+                Assert((string)loader.LoadTableAsync(default).GetAwaiter().GetResult() == File.ReadAllText(path), "file loader");
+                File.Delete(path);
+                Assert(LocalizationJsonLoader.LoadDirectoryInto(fileLoc, folder) == 0, "empty directory");
+                try { loader.LoadTableAsync(default).GetAwaiter().GetResult(); throw new Exception("missing table accepted"); }
+                catch (FileNotFoundException) { }
+            }
+            finally { Directory.Delete(folder, true); }
+            var origin = new Uri("https://example.com/");
+            Assert(HttpSecurityPolicy.ResolveUrl(origin, "config") == "https://example.com/config", "relative path");
+            bool refused = false;
+            try { HttpSecurityPolicy.ResolveUrl(null, "config"); }
+            catch (InvalidOperationException) { refused = true; }
+            Assert(refused, "missing base origin");
             var loc = new LocalizationService(bus);
             loc.SetFallbackLanguage("en");
             loc.RegisterLanguageTable("en", new Dictionary<string, string> { { "hello", "Hello {0}" }, { "only_en", "Fallback" } });
@@ -338,6 +361,7 @@ namespace HCGF.Engine.Tests
             exp.VariantParameters["control"] = new Dictionary<string, string> { { "bonus_mult", "1.5" } };
             exp.VariantParameters["double"] = new Dictionary<string, string> { { "bonus_mult", "2.0" } };
             svc.RegisterExperiment(exp, PlayerId.Parse("player_42"));
+            Assert(svc.GetExperimentDiagnostics().Count == 1, "assignment diagnostics");
             var v1 = svc.GetVariant("exp_reward");
             svc.RegisterExperiment(exp, PlayerId.Parse("player_42"));
             Assert(v1 == svc.GetVariant("exp_reward"), "Experiment bucketing must be deterministic");

@@ -246,6 +246,12 @@ namespace HCGF.FitnessAndConsumers.Tests
             var a = new DeterministicRng(42);
             var b = new DeterministicRng(42);
             for (int i = 0; i < 128; i++) Assert(a.NextUInt64() == b.NextUInt64(), "seed drift");
+            var draw = a.NextDouble01();
+            Assert(draw >= 0 && draw < 1 && draw == b.NextDouble01(), "unit interval draw");
+            var bytes = new SaveByteBufferWriter();
+            bytes.GetMemory(256).Span[0] = 42;
+            bytes.Advance(1);
+            Assert(bytes.WrittenSpan.Length == 1 && bytes.WrittenSpan[0] == 42, "buffer growth");
             var saved = a.Capture();
             var expected = a.NextInt(-100, 100);
             a.Restore(saved);
@@ -267,7 +273,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             var session = new PlayerSessionService();
             session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("liveops_p1")), true);
 
-            var claims = new LocalClaimLedgerModel();
+            var claims = LocalClaimLedgerModel.CreateWithCapacity(32);
             var inv = new DualLedgerInventoryModel();
             var ciM = new CheckInSaveModel();
             var qM = new QuestSaveModel();
@@ -281,6 +287,15 @@ namespace HCGF.FitnessAndConsumers.Tests
             });
             save.LoadForCurrentSession();
             var fulfill = new EconomyFulfillmentPort(inv, clock);
+
+            using (var batch = save.BeginBatch(SaveBucket.HotProgress))
+            {
+                for (int i = 0; i <= 32; i++)
+                    Assert(claims.TryReserveOnce(batch, OperationId.Compose("demo", i.ToString())), "reserve");
+                Assert(save.Commit(batch).Succeeded, "claim batch");
+            }
+            Assert(claims.Count == 32 && !claims.HasClaimed(OperationId.Compose("demo", "0")) &&
+                   claims.HasClaimed(OperationId.Compose("demo", "32")), "bounded claims");
 
             // 1. CheckIn + retroactive Make-Up (blocks future days, allows strictly past missed days, never skips unclaimed days!)
             var checkIn = new CheckInService(ciM, save, claims, clock, fulfill);

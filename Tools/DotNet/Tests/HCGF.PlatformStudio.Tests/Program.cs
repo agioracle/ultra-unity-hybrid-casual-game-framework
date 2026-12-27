@@ -463,6 +463,13 @@ namespace HCGF.PlatformStudio.Tests
 
             var ttAds = new DouyinAdMediationProvider(
                 rewardedBridge: (p, op, ct) => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed($"tt_rv:{p}")));
+            int wxEvents = 0, ttEvents = 0;
+            wxAds.RevenueObserved += _ => wxEvents++;
+            ttAds.RevenueObserved += _ => ttEvents++;
+            var observation = new AdRevenueInfo("lab", "unit", "sample", "reward", 0.1, "test");
+            wxAds.NotifyRevenueObserved(observation);
+            ttAds.NotifyRevenueObserved(observation);
+            Assert(wxEvents == 1 && ttEvents == 1, "adapter revenue notification");
             Assert(ttAds.CheckReadiness().IsReady && ttAds.ShowRewardedAsync("bonus", HCGF.Kernel.Identity.OperationId.Parse("op_tt_rv_1")).GetAwaiter().GetResult().Succeeded, "DouyinAdMediationProvider failed");
         }
 

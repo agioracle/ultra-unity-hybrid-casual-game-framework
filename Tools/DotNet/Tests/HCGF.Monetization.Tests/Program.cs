@@ -482,16 +482,23 @@ namespace HCGF.Monetization.Tests
             var pres = new AdPresentationCoordinator(new FakeAdProvider(), new FakeConsent { Allows = true });
             var rvSvc = new RewardedAdService(pres, save, claims, quotes, monFulfill, new AdFrequencyTracker(save, null, clock, session));
 
+            var costs = new[] { new ItemAmount("token", 1) };
+            var spend = OperationId.Compose("shop", "1");
+            Assert(!ecoSvc.TrySpend(costs, SpendOrder.FreeFirst, "demo", spend).Succeeded, "overdraft");
+            Assert(ecoSvc.GrantIdempotent("token", 2, false, "demo", OperationId.Compose("seed", "2")).Succeeded, "seed");
+            Assert(ecoSvc.TrySpend(costs, SpendOrder.FreeFirst, "demo", spend).Succeeded &&
+                   ecoSvc.TrySpend(costs, SpendOrder.FreeFirst, "demo", spend).Succeeded && inv.GetTotal("token") == 1, "spend retry");
             var builder = new OpportunityContextBuilder(rewarded: rvSvc, economy: ecoSvc);
+            var evaluator = new OpportunityEvaluator();
             var orch = new MonetizationOpportunityOrchestrator(
-                new OpportunityEvaluator(),
+                evaluator,
                 builder,
                 new IOpportunityExecutionStrategy[]
                 {
                     new FreeOptionStrategy(save, claims, fulfillPort),
-                    new CurrencyExchangeOptionStrategy(OfferOptionKind.HardCurrency, ecoSvc),
                     new RewardedAdOpportunityStrategy(rvSvc)
                 });
+            orch.RegisterStrategy(new CurrencyExchangeOptionStrategy(OfferOptionKind.HardCurrency, ecoSvc));
 
             var opts = new[]
             {
@@ -508,6 +515,8 @@ namespace HCGF.Monetization.Tests
             Assert(evaluated[0].Eligible && !evaluated[1].Eligible && evaluated[1].Reason == "insufficient_balance" && evaluated[2].Eligible,
                 "Auto-context evaluation failed");
 
+            evaluator.AddRule(new BlockLabOption());
+            Assert(!orch.Evaluate(new OpportunityRequest("revive", playerLevel: 3), opts)[2].Eligible, "added rule ignored");
             var cancelledToken = new System.Threading.CancellationToken(true);
             foreach (var option in new[] { new OpportunityOption("free", OfferOptionKind.Free, "", RewardSpec.Local("hearts", 1)), opts[2], opts[0] })
             {
@@ -632,6 +641,17 @@ namespace HCGF.Monetization.Tests
 
             var store = new InMemoryBucketStore();
             var session = SignIn("ad_user");
+            var daily = new AdPolicyStateModel();
+            var dailySave = new ShardedSaveService(new InMemoryBucketStore(), session, new ISaveableModel[] { daily });
+            dailySave.LoadForCurrentSession();
+            using (var batch = dailySave.BeginBatch(SaveBucket.HotProgress))
+            {
+                daily.RecordInterstitial(batch, 1, 100);
+                daily.EnsureDayBucket(batch, 1);
+                Assert(daily.DailyInterstitialCount == 1, "same day reset");
+                daily.EnsureDayBucket(batch, 2);
+                Assert(daily.DailyInterstitialCount == 0 && dailySave.Commit(batch).Succeeded, "day reset");
+            }
             var claims = new LocalClaimLedgerModel();
             var ents = new EntitlementLedgerModel();
             var save = new ShardedSaveService(store, session, new ISaveableModel[] { claims, ents });
@@ -647,9 +667,8 @@ namespace HCGF.Monetization.Tests
             var rules = new List<IAdPolicyRule>(
                 AdPolicyPipeline.CreateDefaultInterstitialRules(settings, freq, prov, ents, new FakeConsent { Allows = true }));
             var blockByCustom = false;
-            rules.Add(new CustomPredicateRule("VipSuppress", 45, () => !blockByCustom));
-
             using var pipe = new AdPolicyPipeline(settings, rules, clock: clock, contextProvider: ctxProvider);
+            pipe.AddRule(new CustomPredicateRule("VipSuppress", 45, () => !blockByCustom));
             var inter = new InterstitialAdService(pipe, pres, freq);
             using var banner = new BannerAdService(pres, ents, settings);
 
@@ -755,6 +774,10 @@ namespace HCGF.Monetization.Tests
                     new Dictionary<string, string> { ["wechat_midas"] = "300" }, 4.99)
             });
 
+            var original = catalog.AllProducts.ToArray();
+            catalog.ReplaceAll(original.Take(1));
+            Assert(catalog.AllProducts.Count == 1, "catalog replacement");
+            catalog.ReplaceAll(original);
             // 1. Protocol Family A (ReceiptPull) resolves per-store SKU via ProductCatalog & grants no_ads + 100 paid gems
             var chanA = new FakePurchaseChannel("apple", PurchaseProtocolFamily.ReceiptPull);
             var procA = new PurchaseOrderProcessor(chanA, gw, save, orders, entSvc, monFulfill);
@@ -811,6 +834,10 @@ namespace HCGF.Monetization.Tests
             Assert(iapA.ProcessRefundAsync(revCtx).GetAwaiter().GetResult().Succeeded, "Refund failed");
             Assert(!ents.HasEntitlement("no_ads") && revocations.Count == 1, "Entitlement revocation failed");
             Assert(iapA.ProcessRefundAsync(revCtx).GetAwaiter().GetResult().Succeeded && revocations.Count == 1, "Refund must be idempotent");
+            Assert(entSvc.Grant("demo").Succeeded, "grant");
+            var revoke = new EntitlementRevocationContext("demo", OperationId.Compose("refund", "demo"));
+            Assert(entSvc.RevokeAsync(revoke).GetAwaiter().GetResult().Value && !entSvc.HasEntitlement("demo"), "direct revoke");
+            Assert(!entSvc.RevokeAsync(revoke).GetAwaiter().GetResult().Value, "direct revoke replay");
         }
 
         private static void CloudFence(string scenario)
@@ -1143,6 +1170,9 @@ namespace HCGF.Monetization.Tests
                 inv.AddUniqueItem(b, "u1", "boost_2x", expiresAtUtcMs: 2000);
                 inv.AddUniqueItem(b, "u2", "permanent_skin", expiresAtUtcMs: 0);
                 Assert(inv.PruneExpiredUniqueItems(b, 2500) == 1 && inv.UniqueItems.Count == 1, "Expired unique item prune failed");
+                inv.AddUniqueItem(b, "demo", "consumable", expiresAtUtcMs: 0);
+                Assert(inv.HasUniqueItem("demo") && inv.TryRemoveUniqueItem(b, "demo") &&
+                       !inv.HasUniqueItem("demo") && !inv.TryRemoveUniqueItem(b, "demo"), "unique consume replay");
 
                 inv.TrySpendBundle(b, new[] { new ItemAmount("energy", 4) }, SpendOrder.FreeFirst, "play", OperationId.Compose("p", "1"), 10_000);
                 inv.SyncOfflineRegen(b, "energy", 10_000);
@@ -2474,6 +2504,16 @@ namespace HCGF.Monetization.Tests
         {
             public int PlayerLevel { get; set; } = 1;
             public bool TutorialCompleted { get; set; }
+        }
+
+        private sealed class BlockLabOption : IOpportunityEligibilityRule
+        {
+            public string RuleName => "demo";
+            public bool IsEligible(OpportunityContext ctx, OpportunityOption option, out string reason)
+            {
+                reason = "demo";
+                return option.OptionId != "revive_gems_ok";
+            }
         }
 
         private sealed class CustomPredicateRule : IAdPolicyRule

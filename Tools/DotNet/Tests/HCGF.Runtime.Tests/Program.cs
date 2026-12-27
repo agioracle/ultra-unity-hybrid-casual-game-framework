@@ -713,13 +713,20 @@ namespace HCGF.Runtime.Tests
                 new TestDepStep("remote", "Fetch Remote", BootStage.Stage1_Background, 20, Array.Empty<string>(), requiresConsent: false, allowDegraded: true, () => throw new TimeoutException("net_down"))
             };
 
-            var pipe = new StagedBootPipeline(steps, new DeniedConsent());
+            var decision = new DeniedConsent();
+            var pipe = new StagedBootPipeline(steps, decision);
             pipe.RunStage0Async(_ => { log.Add("first_interactive"); return UniTask.CompletedTask; }).AsTask().GetAwaiter().GetResult();
             pipe.RunStage1BackgroundAsync().AsTask().GetAwaiter().GetResult();
 
             Assert(log.Count == 3 && log[0] == "platform" && log[1] == "save" && log[2] == "first_interactive",
                 $"Unexpected boot order: [{string.Join(", ", log)}]");
             Assert(pipe.FirstInteractiveReached, "FirstInteractive not reached");
+
+            Assert(pipe.ResumeConsentGatedStepsAsync().GetAwaiter().GetResult() == 0, "resumed without consent");
+            decision.ApplyDecision(ConsentState.GrantedPersonalized);
+            Assert(pipe.ResumeConsentGatedStepsAsync(new CancellationToken(true)).GetAwaiter().GetResult() == 0, "cancelled resume");
+            Assert(pipe.ResumeConsentGatedStepsAsync().GetAwaiter().GetResult() == 1 && log.Count == 4 && log[3] == "ads", "lost deferred step");
+            Assert(pipe.ResumeConsentGatedStepsAsync().GetAwaiter().GetResult() == 0, "duplicate deferred step");
 
             // Cycle detection
             var cycThrown = false;
@@ -1022,10 +1029,10 @@ namespace HCGF.Runtime.Tests
 
         private sealed class DeniedConsent : IConsentService
         {
-            public ConsentState CurrentState => ConsentState.Denied;
-            public bool AllowsThirdPartySdks => false;
-            public void ApplyDecision(ConsentState state) { }
-            public UniTask<ConsentState> EnsureConsentAsync(CancellationToken ct = default) => UniTask.FromResult(ConsentState.Denied);
+            public ConsentState CurrentState { get; private set; } = ConsentState.Denied;
+            public bool AllowsThirdPartySdks => CurrentState == ConsentState.GrantedPersonalized;
+            public void ApplyDecision(ConsentState state) => CurrentState = state;
+            public UniTask<ConsentState> EnsureConsentAsync(CancellationToken ct = default) => UniTask.FromResult(CurrentState);
         }
 
         private readonly struct PingEvt { public readonly int Seq; public PingEvt(int seq) => Seq = seq; }
@@ -1271,6 +1278,12 @@ namespace HCGF.Runtime.Tests
         private static void TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc()
         {
             var timers = new TimerService(8);
+            int unexpected = 0;
+            var stale = timers.Schedule(1f, () => unexpected++);
+            timers.ScheduleRepeating(1f, () => unexpected++);
+            timers.CancelAll();
+            timers.Tick(2, 2);
+            Assert(!timers.IsActive(stale) && timers.ActiveCount == 0 && unexpected == 0, "cancel all");
             var scaledHits = 0;
             var unscaledHits = 0;
             var repeatHits = 0;
