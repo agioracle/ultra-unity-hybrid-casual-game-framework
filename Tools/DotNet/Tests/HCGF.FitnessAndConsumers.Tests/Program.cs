@@ -1,3 +1,5 @@
+using HCGF.Kernel.Random;
+using HCGF.Kernel.Math;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -62,6 +64,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             Run(nameof(GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks), GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks);
             Run(nameof(GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles), GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles);
             Run(nameof(GameplayKit_RewindSeekBranch_And_UndoRedoHistory), GameplayKit_RewindSeekBranch_And_UndoRedoHistory);
+            Run(nameof(Kernel_SnapshotReplay_And_Saturation), Kernel_SnapshotReplay_And_Saturation);
             Run(nameof(LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay), LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay);
             Run(nameof(ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime), ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime);
             Run(nameof(ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges), ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges);
@@ -238,6 +241,25 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(!history.CanUndo && !history.CanRedo, "Clear failed");
         }
 
+        private static void Kernel_SnapshotReplay_And_Saturation()
+        {
+            var a = new DeterministicRng(42);
+            var b = new DeterministicRng(42);
+            for (int i = 0; i < 128; i++) Assert(a.NextUInt64() == b.NextUInt64(), "seed drift");
+            var saved = a.Capture();
+            var expected = a.NextInt(-100, 100);
+            a.Restore(saved);
+            Assert(a.NextInt(-100, 100) == expected && new DeterministicRng(saved).NextInt(-100, 100) == expected, "snapshot drift");
+            a.Restore(default);
+            Assert(a.Capture() != default && a.NextUInt64() == new DeterministicRng(default(RngSnapshot)).NextUInt64(), "invalid zero snapshot fallback");
+            var before = a.Capture();
+            try { a.NextInt(4, 4); throw new Exception("invalid bounds accepted"); }
+            catch (ArgumentOutOfRangeException) { Assert(before == a.Capture(), "rejected draw consumed entropy"); }
+            Assert(SafeMath.SaturatingAdd(long.MaxValue - 1, 2) == long.MaxValue &&
+                   SafeMath.SaturatingAdd(long.MinValue + 1, -2) == long.MinValue &&
+                   SafeMath.SaturatingAdd(long.MaxValue, long.MinValue) == -1, "signed saturation");
+        }
+
         private static void LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay()
         {
             var clock = new ManualClock(86_400_000L * 30, 1000);
@@ -263,6 +285,9 @@ namespace HCGF.FitnessAndConsumers.Tests
             // 1. CheckIn + retroactive Make-Up (blocks future days, allows strictly past missed days, never skips unclaimed days!)
             var checkIn = new CheckInService(ciM, save, claims, clock, fulfill);
             Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "1")).Succeeded, "CheckIn day 1 failed");
+            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "1")).Succeeded &&
+                   !checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "again")).Succeeded &&
+                   inv.GetTotal("coins") == 10, "check-in replay");
             Assert(!checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 30), OperationId.Compose("ci", "mu_future")).Succeeded, "CheckIn MakeUp MUST reject future day 3 on day 1!");
             clock.AdvanceMilliseconds(86_400_000L * 3); // jump to day 4 of cycle -> day 2 & 3 are past missed days
             Assert(checkIn.ClaimMakeUpDay(2, RewardSpec.Local("coins", 20), OperationId.Compose("ci", "mu2")).Succeeded && checkIn.IsDayClaimed(2), "CheckIn MakeUp for past missed day 2 failed");
@@ -272,8 +297,15 @@ namespace HCGF.FitnessAndConsumers.Tests
             var quest = new QuestService(qM, save, claims, fulfill, clock);
             quest.AddProgress("daily_win", 3, QuestPeriod.Daily);
             Assert(quest.Claim("daily_win", 3, RewardSpec.Local("coins", 20), OperationId.Compose("q", "d1"), QuestPeriod.Daily).Succeeded, "Quest claim failed");
+            save.LoadForCurrentSession();
+            foreach (var key in new[] { "d1", "again" })
+                Assert(quest.Claim("daily_win", 3, RewardSpec.Local("coins", 20), OperationId.Compose("q", key), QuestPeriod.Daily).Succeeded &&
+                       inv.GetTotal("coins") == 80, "quest replay after reload");
             clock.AdvanceMilliseconds(86_400_000L);
             Assert(quest.GetProgress("daily_win", QuestPeriod.Daily) == 0 && !quest.IsClaimed("daily_win", QuestPeriod.Daily), "Quest daily reset failed");
+            quest.AddProgress("daily_win", int.MaxValue, QuestPeriod.Daily);
+            quest.AddProgress("daily_win", 1, QuestPeriod.Daily);
+            Assert(quest.GetProgress("daily_win", QuestPeriod.Daily) == int.MaxValue, "quest counter overflow");
 
             // 3. Offer with eligibility + periodic cap reset
             var offer = new OfferService(oM, save, claims, clock, fulfill);
@@ -281,12 +313,22 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(!offer.IsOfferAvailable("vip_pack", win, 1, eligibility: () => false), "Offer eligibility predicate ignored");
             Assert(offer.RedeemOffer("vip_pack", win, 1, RewardSpec.Local("coins", 50), OperationId.Compose("off", "1"), () => true, resetPeriodDays: 1).Succeeded, "Offer redeem failed");
             Assert(!offer.IsOfferAvailable("vip_pack", win, 1, () => true, resetPeriodDays: 1), "Offer cap not enforced");
+            Assert(offer.RedeemOffer("vip_pack", win, 1, RewardSpec.Local("coins", 50), OperationId.Compose("off", "1"), () => true, resetPeriodDays: 1).Succeeded &&
+                   !offer.RedeemOffer("vip_pack", win, 1, RewardSpec.Local("coins", 50), OperationId.Compose("off", "again"), () => true, resetPeriodDays: 1).Succeeded &&
+                   inv.GetTotal("coins") == 130, "offer replay");
+            clock.AdvanceMilliseconds(86_400_000L);
+            Assert(offer.IsOfferAvailable("vip_pack", win, 1, () => true, resetPeriodDays: 1), "offer cap reset");
 
             // 4. BattlePass + season-scoped entitlement sync + season rotation
             var bp = new OfficialBattlePassService(bpM, save, claims, fulfill);
             bp.AddPoints(150);
             Assert(bp.SyncPremiumWithEntitlement(id => id == "battlepass_premium_s1").Succeeded && bp.PremiumUnlocked, "Season-scoped BP entitlement sync failed");
             Assert(bp.ClaimTier(1, true, RewardSpec.Local("gems", 10), OperationId.Compose("bp", "s1t1")).Succeeded, "BP premium claim failed");
+            foreach (var key in new[] { "s1t1", "again" })
+                Assert(bp.ClaimTier(1, true, RewardSpec.Local("gems", 10), OperationId.Compose("bp", key)).Succeeded &&
+                       inv.GetTotal("gems") == 10, "premium replay");
+            bp.AddPoints(int.MaxValue);
+            Assert(bp.Points == int.MaxValue, "pass points overflow");
             Assert(bp.RotateSeason(2).Succeeded && bp.SeasonId == 2 && !bp.PremiumUnlocked && bp.Points == 0, "BP season rotate failed");
 
             // 5. LimitedEvent ANTI-REPLAY even with a brand-new OperationId!
@@ -295,8 +337,12 @@ namespace HCGF.FitnessAndConsumers.Tests
             ev.RecordScore("summer_cup", evWin, 500);
             var coinsBefore = inv.GetTotal("coins");
             Assert(ev.ClaimMilestone("summer_cup", evWin, 5000, 300, RewardSpec.Local("coins", 100), OperationId.Compose("ev", "first")).Succeeded, "Event claim 1 failed");
+            save.LoadForCurrentSession();
+            Assert(ev.ClaimMilestone("summer_cup", evWin, 5000, 300, RewardSpec.Local("coins", 100), OperationId.Compose("ev", "first")).Succeeded, "event retry after reload");
             Assert(ev.ClaimMilestone("summer_cup", evWin, 5000, 300, RewardSpec.Local("coins", 100), OperationId.Compose("ev", "brand_new_op")).Succeeded, "Event replay should return Completed");
             Assert(inv.GetTotal("coins") == coinsBefore + 100, "LimitedEvent double-granted milestone with new OperationId!");
+            Assert(ev.RecordScore("summer_cup", evWin, long.MaxValue).Succeeded &&
+                   ev.GetScore("summer_cup") == long.MaxValue, "event score overflow");
 
             // 6. Economy dual-ledger + offline energy regen (replaces redundant standalone Energy kit!)
             inv.ConfigureOfflineRegen(new RegenResourceConfig("energy", 5, 60_000));

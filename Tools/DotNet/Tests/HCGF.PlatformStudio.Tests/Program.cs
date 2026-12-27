@@ -378,6 +378,17 @@ namespace HCGF.PlatformStudio.Tests
         {
             var nativeUnbridged = new NativePlatformService();
             Assert(!nativeUnbridged.LoginAsync().GetAwaiter().GetResult().Succeeded, "Unbridged NativePlatformService must fail honestly (NotReady)");
+            Assert(!nativeUnbridged.ShareAsync("demo").GetAwaiter().GetResult().Succeeded, "unbound native share");
+            using var request = new System.Threading.CancellationTokenSource();
+            var native = new NativePlatformService(
+                ct => Cysharp.Threading.Tasks.UniTask.FromResult(OperationResult<string>.Completed(
+                    ct == request.Token ? "demo-user" : "wrong-token")),
+                (title, image, ct) => Cysharp.Threading.Tasks.UniTask.FromResult(
+                    title == "demo" && image == "demo.png" && ct == request.Token
+                        ? OperationResult.Completed() : OperationResult.Rejected(ErrorCode.InvalidArgument)));
+            Assert(native.LoginAsync(request.Token).GetAwaiter().GetResult().Value == "demo-user", "native login forwarding");
+            Assert(native.ShareAsync("demo", "demo.png", request.Token).GetAwaiter().GetResult().Succeeded, "native share forwarding");
+            Assert(!native.ShareAsync("wrong", "demo.png", request.Token).GetAwaiter().GetResult().Succeeded, "native share rejection");
             var nativeIap = new NativeReceiptPullPurchaseChannel("apple");
             Assert(!nativeUnbridged.IsMiniGame && nativeIap.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull, "Native adapter mismatch");
 
