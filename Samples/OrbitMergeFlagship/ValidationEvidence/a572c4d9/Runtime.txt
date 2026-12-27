@@ -1,0 +1,20 @@
+2026-12-27 | a572c4d9 | 1c6a671、8a6c866 | 27 个 Go 源文件与 Editor 核对一致。独立 HTTPS 127.0.0.1:49690 临时数据库。
+T 开发者工具运行时 4.27.0.1，iPhone 15 Pro 67%。临时工程原先校验域名，勾选忽略后重编，启动页测试 AppID 匹配。结束后取消勾选、重编，复查未选中，配置文件与备份一致。
+主界面 105 分，1530 金币。Cloud Sync CAS 首次 network_unavailable，重试仍未写入。两次 session 在 21.53 秒、12.38 秒迟到返回 200，SQLite 仍无存档。
+Samples → Store → IAP → TT。Order Lab 独立开发身份 session、precreate 各 4 ms 200。Pending 1，Poll 查询 3 ms 200，Waiting for push. No grant.，库中仅 gems_500 PENDING。
+隔离运行器仅对该单发送同编号取消两次，HTTP 200 两次，newlyRevoked 均为 false。SQLite CANCELLED，1 条撤销，0 钱包行。
+Poll 查询 200 后显示 Poll Rejected verification_failed，Pending 0。首次提示仍是统一的验单拒绝。Sync Refunds → Rows 1 Handled 0 Bundle False。Reload → Last Cancelled Bundle False。
+再次 Sync Refunds → Reload → Poll 显示 Poll Cancelled，两个 state 请求 200。Check Wallet 两种货币均 200，Server 0/0 Match。已修复旧版同步改写为 Refunded，未测试真实支付。
+Back to Merge → Cloud Sync CAS 两次，显示 Cloud synced v1、v2，两个 save 各 4 ms 200。库中 4 个会话，HotProgress v2 长度 104，CANCELLED 1，权益 0，撤销 1，完整性 ok。
+清理记录。orbit-douyin.Tu8dRda3 成功导出后核对真实路径、日志、进程、打开文件及锁，移除隔离 Library/Bee、Library/PackageCache。可用 866768 → 1624084 KiB。保留导出和运行包。
+W Stable 2.01.2510280，基础库 3.18.1。13:33:56 重载 OrbitWeChat，Loaded，105 分、1735 金币。常规入口 Samples 点击一次仍为主界面。未进入 Order Lab，未复验 W/G，未重复首触排查。
+W 原公开和私有 urlCheck 均为 false，未修改。结束后两端工程设置与备份逐字节一致。运行文件与导出包匹配，T 12、W 65，均排除项目配置。
+orbit-wechat.jyR7wHLI 在同样核验后清理隔离 Library/Bee、Library/PackageCache，可用 325068 → 812500 KiB。orbit-cancel.WGstpnzR/src 克隆包缓存及 .NET bin、obj 可用 779724 → 801380 KiB。
+历史微信导出按 f2a5e42b/Cleanup.txt 的分包 SHA256 重新核对，检查成功退出、锁、打开文件、进程和真实路径，仅清理以下七份临时 Library 的 ScriptAssemblies、ShaderCache、SourceAssetDB、ArtifactDB、PlayerDataCache、SplashScreenCache、BuildPlayerData、APIUpdater。保留报告和导出包。可用 798396 → 1275896 KiB。
+d97Dw0TZ 6c29a99f
+UsvpMHUH 7b694658
+egkXTtKh 9fd81c31
+tuh8VHzP bf25b091
+eRAHXli0 de2f2c3e
+B2390CbK eeb14372
+QcvOIFxA f0e2ad0c
