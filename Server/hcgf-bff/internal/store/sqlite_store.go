@@ -353,17 +353,29 @@ func (s *SQLiteStore) MigrateGuest(fromScope, toScope, migrationID string) error
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var previousFrom, previousTo string
-	err = tx.QueryRow(`SELECT from_scope, to_scope FROM guest_migrations WHERE migration_id = ?`, migrationID).
-		Scan(&previousFrom, &previousTo)
-	if err == nil {
+	// Reserve the ID before reading. A second process must wait for this writer
+	// instead of upgrading a stale WAL snapshot. Any failed transfer rolls back
+	// the reservation together with the player's data.
+	now := time.Now().UnixMilli()
+	res, err := tx.Exec(`INSERT INTO guest_migrations(migration_id, from_scope, to_scope, created_at_ms)
+		VALUES (?, ?, ?, ?) ON CONFLICT(migration_id) DO NOTHING`, migrationID, fromScope, toScope, now)
+	if err != nil {
+		return err
+	}
+	inserted, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if inserted == 0 {
+		var previousFrom, previousTo string
+		if err := tx.QueryRow(`SELECT from_scope, to_scope FROM guest_migrations WHERE migration_id = ?`, migrationID).
+			Scan(&previousFrom, &previousTo); err != nil {
+			return err
+		}
 		if previousFrom != fromScope || previousTo != toScope {
 			return ErrOperationConflict
 		}
 		return nil
-	}
-	if err != sql.ErrNoRows {
-		return err
 	}
 
 	if err := requireActiveScope(tx, toScope); err != nil {
@@ -374,10 +386,6 @@ func (s *SQLiteStore) MigrateGuest(fromScope, toScope, migrationID string) error
 	if err == nil {
 		if prevDst != toScope {
 			return ErrGuestMigrated
-		}
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO guest_migrations(migration_id, from_scope, to_scope, created_at_ms) VALUES (?, ?, ?, ?)`,
-			migrationID, fromScope, toScope, time.Now().UnixMilli()); err != nil {
-			return err
 		}
 		return tx.Commit()
 	} else if err != sql.ErrNoRows {
@@ -436,16 +444,9 @@ func (s *SQLiteStore) MigrateGuest(fromScope, toScope, migrationID string) error
 		return err
 	}
 
-	now := time.Now().UnixMilli()
 	if _, err := tx.Exec(
 		`INSERT INTO migrated_guests(from_scope, to_scope, migrated_at_ms) VALUES (?, ?, ?)`,
 		fromScope, toScope, now,
-	); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(
-		`INSERT INTO guest_migrations(migration_id, from_scope, to_scope, created_at_ms) VALUES (?, ?, ?, ?)`,
-		migrationID, fromScope, toScope, now,
 	); err != nil {
 		return err
 	}

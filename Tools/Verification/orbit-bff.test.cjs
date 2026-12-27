@@ -197,8 +197,46 @@ test('sample BFF saves, entitlements and reward replays across processes', async
     assert.equal(typeof result.newlyGranted, 'boolean');
     assert.deepEqual({ ...result, newlyGranted: false }, replay);
   }
+  // Both servers can receive the same guest transfer before the first reply arrives.
+  const transfers = [];
+  const migrate = 'account/migrate-guest';
+  for (let n = 0; n < 16; n++) {
+    const guest = await login('com.studio.orbit|app|guest_' + n);
+    const member = await login('com.studio.orbit|app|member_' + n);
+    const body = { fromGuestScopeId: guest.scopeId, fromGuestToken: guest.token, migrationId: randomUUID() };
+    const seed = { ...grant, operationId: randomUUID() };
+    await request('POST', reward, guest.token, 200, seed);
+    await request('PUT', 'save', guest.token, 200, first);
+    const results = await Promise.all([origin, peer].map(server =>
+      request('POST', migrate, member.token, 200, body, {}, server)));
+    for (const result of results) {
+      assert.equal(result.status, 'migrated');
+      assert.equal(result.migrationId, body.migrationId);
+      assert.equal(result.toAuthScopeId, member.scopeId);
+    }
+    await request('POST', migrate, b.token, 409, body);
+    const retry = { ...body, migrationId: randomUUID() };
+    await request('POST', migrate, b.token, 409, retry);
+    // A rejected destination must not consume the new migration ID.
+    await request('POST', migrate, member.token, 200, retry, {}, peer);
+    await request('PUT', 'save', guest.token, 409, first);
+    transfers.push({ guest, member, body, seed });
+  }
   await stop();
   origin = await boot();
+  for (const { guest, member, body, seed } of transfers) {
+    await request('POST', migrate, member.token, 200, body);
+    assert.equal((await request('POST', reward, member.token, 200, seed)).newlyGranted, false);
+    assert.equal((await get('save', guest.token)).version, 0);
+    const migrated = await get('save', member.token);
+    assert.equal(migrated.version, 1);
+    assert.equal(migrated.payloadBase64, first.payloadBase64);
+    for (const { itemId, amount } of grants) {
+      assert.equal((await get('wallet/' + itemId, member.token)).balance, amount);
+      assert.equal((await get('wallet/' + itemId, guest.token)).balance, 0);
+    }
+  }
+  t.diagnostic('16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each');
   assert.deepEqual(await get('save', a.token), winner);
   t.diagnostic('64 PUT/POST races, one commit and one matching remote conflict each. Restart v64, other bucket and owner unchanged');
   assert.deepEqual(await request('POST', reward, a.token, 200, grant), replay);
