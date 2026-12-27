@@ -34,6 +34,25 @@ target="$project/Assets/Plugins/ByteGame/com.bytedance.starksdk"
 mkdir -p "$target" "$project/Assets/Editor"
 rsync -a "$sdk/" "$target/"
 if [[ -f "$sdk.meta" ]]; then cp "$sdk.meta" "$target.meta"; fi
+# TTSDK 6.9.4 editor tools reference Newtonsoft.Json 13 during the first import.
+# Opt in only for projects without their own copy. Do not change the shared UPM lock.
+if [[ -n "${ORBIT_TT_EDITOR_JSON_DLL:-}" ]]; then
+  node - "$project" "$ORBIT_TT_EDITOR_JSON_DLL" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const [project, source] = process.argv.slice(2);
+const lock = JSON.parse(fs.readFileSync(path.join(project, 'Packages/packages-lock.json'), 'utf8'));
+if (lock.dependencies['com.unity.nuget.newtonsoft-json']) {
+    throw new Error('Newtonsoft is already provided by UPM. Unset ORBIT_TT_EDITOR_JSON_DLL.');
+}
+const bytes = fs.readFileSync(source);
+const hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+if (hash !== '7292d3eb508652d14726749dd27094f2d481aeccf2db6427b62f68a71460897e') {
+    throw new Error('Expected com.unity.nuget.newtonsoft-json@3.2.1/Runtime/Newtonsoft.Json.dll');
+}
+fs.writeFileSync(path.join(project, 'Assets/Editor/Newtonsoft.Json.dll'), bytes, { flag: 'wx' });
+NODE
+fi
 cp "$repo/Tools/Verification/Douyin/OrbitTT.cs" "$project/Assets/Editor/"
 for method in Configure Export; do
   log="$root/$method.log"

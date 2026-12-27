@@ -8,6 +8,13 @@ public static class OrbitTT
 {
     public static void Configure()
     {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ORBIT_TT_EDITOR_JSON_DLL")))
+        {
+            var plugin = AssetImporter.GetAtPath("Assets/Editor/Newtonsoft.Json.dll") as PluginImporter;
+            if (plugin == null || !plugin.GetCompatibleWithEditor() || plugin.GetCompatibleWithPlatform(BuildTarget.WebGL))
+                throw new InvalidOperationException("TTSDK Editor dependency must be available only to the editor.");
+            UnityEngine.Debug.Log("[OrbitTT] Newtonsoft.Json verified for Editor, excluded from WebGL.");
+        }
         var target = BuildTargetGroup.WebGL;
         var defs = PlayerSettings.GetScriptingDefineSymbolsForGroup(target);
         if (!defs.Contains("HCGF_HAS_DOUYIN_SDK"))
