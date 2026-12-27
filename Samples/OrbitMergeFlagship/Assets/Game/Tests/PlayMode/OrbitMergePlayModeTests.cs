@@ -866,7 +866,7 @@ namespace Game.Tests.PlayMode
             var baseline = view.RenderedStatsText;
             IEnumerator Step(int index, string expected)
             {
-                Click(index == 19 ? view.BuyNoAdsButton : index == 17 ? view.CloudSyncButton : index == 16 ? view.ToggleLangButton : view.CellButton(index));
+                Click(index == 20 ? view.RewardedAdButton : index == 19 ? view.BuyNoAdsButton : index == 17 ? view.CloudSyncButton : index == 16 ? view.ToggleLangButton : view.CellButton(index));
                 var until = UnityEngine.Time.realtimeSinceStartup + 12;
                 while (view.RenderedStatusText == "Checking order..." && UnityEngine.Time.realtimeSinceStartup < until)
                     yield return null;
@@ -1027,6 +1027,17 @@ namespace Game.Tests.PlayMode
                     yield return Step(17, "Server 2000/50   Match");
                 }
                 Debug.Log("[OrbitMerge] Unpaid cancellation preserved repurchase without refund callback");
+
+                yield return Step(20, "PendingRecovery storage_capacity_exceeded");
+                Stats("Coins 2000   Gems 550   Pending 1   Ack 3");
+                yield return Step(6, "Fulfilled   Bundle True");
+                yield return Step(17, "Server 2000/550   Match");
+                yield return Step(5, "Recover Completed");
+                yield return Step(5, "Recover Completed");
+                yield return Step(6, "Completed   Bundle True");
+                Stats("Coins 2000   Gems 550   Pending 0   Ack 4");
+                yield return Step(17, "Server 2000/550   Match");
+                Debug.Log("[OrbitMerge] Final ledger write retried without duplicate payment or grant");
 
             }
             Click(view.MergeButton);

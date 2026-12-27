@@ -243,7 +243,9 @@ namespace Game.Bootstrap
             var rights = new EntitlementLedgerModel();
             var models = new List<ISaveableModel> { claims, pending, orders, items, rights };
             if (intent != null) models.Add(intent);
-            var save = new ShardedSaveService(host ?? new InMemoryBucketStore(), owner, models.ToArray());
+            // Only the disposable Order Lab may inject a post-acknowledgement storage fault.
+            if (host == null) host = channel.LabStorage = new InMemoryBucketStore();
+            var save = new ShardedSaveService(host, owner, models.ToArray());
             save.LoadForCurrentSession();
             var refunds = new OrderLab.RefundObserver();
             var entitlements = new EntitlementService(save, rights, new[] { refunds });

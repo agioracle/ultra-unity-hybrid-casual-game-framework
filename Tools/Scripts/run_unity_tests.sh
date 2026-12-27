@@ -377,6 +377,10 @@ run_platform() {
     rc=1
   fi
   if [[ "$label" == SampleFlagship ]]; then
+    if ! grep -F '[OrbitMerge] Final ledger write retried without duplicate payment or grant' "$logfile"; then
+      echo "[ERROR] Missing post-acknowledgement storage recovery assertions."
+      rc=1
+    fi
     if ! grep -F '[OrbitMerge] Unpaid cancellation preserved repurchase without refund callback' "$logfile"; then
       echo "[ERROR] Missing cancellation replay assertions."
       rc=1

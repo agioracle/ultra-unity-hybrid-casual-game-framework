@@ -292,7 +292,7 @@ namespace Game.Features.OrbitMerge
             {
                 if (_showDebugEntries) CellClicked?.Invoke(18);
                 else if (_showLabEntries) GuideClicked?.Invoke();
-                else if (_saveLab) CellClicked?.Invoke(20);
+                else if (_saveLab || _orderLab) CellClicked?.Invoke(20);
                 else if (_summitLab) CellClicked?.Invoke(18);
                 else RewardedAdClicked?.Invoke();
             });
@@ -432,9 +432,9 @@ namespace Game.Features.OrbitMerge
                 ownedPack ? "No-Ads Owned" : _buyText;
             _showLabEntries = live;
             var beacon = state.Mode == BoardMode.Beacon;
-            if (orderLab) _interstitialButton.interactable = true;
+            if (orderLab) _interstitialButton.interactable = _rewardedAdButton.interactable = true;
             _interLabel.text = debugLab ? "Profile" : summit ? "Free +1" : orderLab ? "Resume Grant" : live ? "Beacon" : _interText;
-            _rewardLabel.text = debugLab ? "Buffer" : summit ? "Sim Ad +2" : saveLab ? "Host Slots" : live ? "Popup Tour" : _rewardText;
+            _rewardLabel.text = orderLab ? "Full on ACK" : debugLab ? "Buffer" : summit ? "Sim Ad +2" : saveLab ? "Host Slots" : live ? "Popup Tour" : _rewardText;
             _undoLabel.text = trail ? "Unload" : saveLab ? "Move A to B" : beacon ? (state.BeaconPaused ? "Resume" : "Pause") : live ? "Config Lab" : config ? "Test Refs" : "Undo (Rewind)";
             _cloudLabel.text = orderLab ? "Check Wallet" : eventLab ? "Host / RAM" : debugLab ? "Order Lab" : _trailActive ? "Trim Pool" : saveLab ? "Cloud Move" : live ? "Sound Lab" : "Cloud Sync CAS";
             _liveLabel.text = live ? "Merge" : "Live Ops";

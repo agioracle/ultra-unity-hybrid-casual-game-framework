@@ -151,7 +151,8 @@ namespace Game.Bootstrap
             public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
             public CapabilityReadiness CheckReadiness(string operation = null) => CapabilityReadiness.Ready();
             public string Token, ClientId, Product;
-            public bool Alias, Cancel, DropAck;
+            public bool Alias, Cancel, DropAck, FullOnAck;
+            public InMemoryBucketStore LabStorage;
             public int Acks;
 
             public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku,
@@ -170,6 +171,7 @@ namespace Game.Bootstrap
             public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default)
             {
                 Acks++;
+                if (FullOnAck) LabStorage.NextWriteOutcome = BucketWriteOutcome.CapacityExceeded;
                 if (!DropAck) return UniTask.FromResult(OperationResult.Completed());
                 DropAck = false;
                 return UniTask.FromResult(OperationResult.PendingRecovery(new ErrorCode("lab_ack_lost")));
@@ -414,13 +416,18 @@ namespace Game.Bootstrap
                 }
                 _store.Alias = i == 3;
                 _store.DropAck = i == 4;
+                _store.FullOnAck = i == 20 && _store.LabStorage != null;
                 _store.Cancel = i == 11;
                 try
                 {
                     var purchase = await _purchases.PurchaseAsync(i == 1 ? "starter_pack" : i == 3 ? _store.Product : "gems_500", ct);
                     return $"Checkout {purchase.Status} {purchase.Reason}";
                 }
-                finally { _store.Alias = _store.DropAck = _store.Cancel = false; }
+                finally
+                {
+                    if (_store.FullOnAck) _store.LabStorage.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+                    _store.Alias = _store.DropAck = _store.Cancel = _store.FullOnAck = false;
+                }
             }
 
             public void Dispose() => _owner.Dispose();
