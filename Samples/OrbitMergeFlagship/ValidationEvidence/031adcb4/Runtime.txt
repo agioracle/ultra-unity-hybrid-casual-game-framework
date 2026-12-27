@@ -1,0 +1,15 @@
+2026-12-27 | 031adcb4 | 214fd34 | 本机独立 HTTPS 127.0.0.1:49690、空 SQLite、开发身份，27 项服务端输入按 Editor 清单核实后编译。以下为界面和数据库观察摘要。
+T 抖音开发者工具运行时 4.27.0.1、iPhone 15 Pro 67%。重编前确认临时工程路径、AppID 和原校验开启。更新 game.js、webgl.framework.js、wasmcode、data-package，12 个非工程配置文件与导出匹配。
+校验开启时 Cloud Sync CAS 提示 network_unavailable，Network 未见会话。确认勾选忽略域名后重编。启动主界面 105 分、1530 金币，控制台 INVALID 筛选出现 6 次 WebGL: INVALID_ENUM: getInternalformatParameter: invalid internalformat。
+Cloud Sync CAS → session pending。Samples → Systems → Trail，加载前 Scenes 0 Pool 0/0 Refs 0。Load → 1，Scenes 1 Tiles 2/14 Pool 1/3 Refs 1，起点可见菱形标记。
+Low Mem → 2，已走过的两格均有标记，Pool 2/0 Refs 1。3、7、6、10、9、8、12、13、14、15、11 后 Tiles 14/14 Pool 13/0 Refs 1，胜利提示 Quest +1、XP +50、Event +1。Unload 后 Scenes 0 Pool 0/0 Refs 0，标记消失。
+Slide → 数字 1、4、5、8，Solved! Next stage ready.，八格依次为 1 至 8，右下为空，Merge 返回原棋盘。胜利、卸载、切换场景及订单恢复后控制台仍为相同 6 次，未见新增 INVALID_OPERATION。清除本轮筛选。仅验证可见画面和样本计数，不代表显存测量或真机格式支持。
+首个 session 20.41 s 迟到 200，未带出 save。回到 Merge 后重试，session 8 ms、save 4 ms 和 5 ms 均 200，Cloud synced v2。
+Samples → Store → IAP，Catalog 3，Full on ACK → Checkout PendingRecovery storage_capacity_exceeded。500 钻石、Pending 1、Ack 1，Reload → Last Fulfilled。Recover 两次后 Reload → Last Completed，500 钻石、Pending 0、Ack 2。网络仍只有一次 verify-receipt 200。Check Wallet → Server 0/500 Match，coins 与 gems 各 200。
+SQLite 3 个会话，HotProgress v2，payload_base64 长 104，仅 gems_500 PAID 一笔，grant_count 和明细数均 1，gems 500，权益和撤销 0，完整性 ok。开发收据和内存容量故障模拟，不涉及真实商店扣款。
+抖音忽略域名恢复未选，重编后再开详情复核，project.config.json 与原备份逐字节一致。
+
+W 微信开发者工具 Stable 2.01.2510280，基础库 3.18.1。OrbitWeChat 更新 game.js、webgl.wasm.framework.unityweb.js、wasmcode、data-package。控制台含旧会话和 13:48:08 新记录。见 Home 3、105 分、1735 金币、200 PaidGems、T1 T1 T3 T2 和 Loaded。
+正常点击一次 Cloud Sync CAS，仍显示 Loaded。SQLite 仍为 3 会话、HotProgress v2 长 104、唯一已支付订单 500 钻石，完整性 ok。未证明 W 触发请求，未进入订单或场景复验。保留 P1，未重放输入。
+控制台见 worker not support 和 WX.ReportGameStart 开发提示。未建立与点击或渲染的因果关系。未对 W 断言无图形告警。
+两端复查测试 AppID、导出内容和设置备份，W 公共和私有配置 urlCheck 原为 false，均保持原值。T 已恢复域名校验。终止本轮专用 Go，移除临时私钥和回调配置，数据库仅本机保留。
