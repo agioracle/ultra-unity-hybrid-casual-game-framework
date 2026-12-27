@@ -14,6 +14,13 @@
 | **[4/5]** | 运行 `HCGF.BaselineGate`（含 `--api-dir`）+ `HCGF.Cli`（`ownership` / `lock --verify` / `doctor` / `platform validate`） | 8 包拓扑、`.asmdef` 边界、反 Stub、GUID 冻结、公开 API 兼容、RTM 完整性、10 维体检 |
 | **[5/5]** | `cd Server/hcgf-bff && go test -race -v ./...` | Go + Gin + SQLite BFF 鉴权、CAS、游客迁移、双协议 IAP 与并发竞态检测 |
 
+**复核分析器一致性**。阶段 1 按 C 区域设置排序源码并启用 Roslyn 确定性编译。在两个独立工作目录使用相同源码、Unity、编译器和引用运行全量验证，再用以下命令核对。若不同，先比较工具版本、源文件字节、引用及编译选项。不要跳过 DLL 指纹或手改验收清单。
+
+```bash
+dll=Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll
+cmp "$FIRST/$dll" "$SECOND/$dll"
+```
+
 ## 2. 隔离 Unity EditMode / PlayMode 测试（`./Tools/Scripts/run_unity_tests.sh`）
 
 - **严禁直接对正在被 Unity Editor 打开（存在 `Temp/UnityLockfile`）的主目录启动 Unity Batchmode**。

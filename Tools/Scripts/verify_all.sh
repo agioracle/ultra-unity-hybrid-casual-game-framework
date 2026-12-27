@@ -21,19 +21,24 @@ export NUGET_PACKAGES="/tmp/nuget-pkgs"
 export GOCACHE="/tmp/go-build-cache"
 
 ANALYZER_DLL="$REPO_ROOT/Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll"
-CODEGEN_SRCS=$(find "$REPO_ROOT/Tools/DotNet/HCGF.Codegen" -maxdepth 1 -name '*.cs' 2>/dev/null || true)
+# Stable source ordering and deterministic PE metadata keep independent runners comparable.
+collect_codegen_sources() {
+  local LC_ALL=C
+  CODEGEN_SRCS=("$REPO_ROOT"/Tools/DotNet/HCGF.Codegen/*.cs)
+}
+collect_codegen_sources
 
-if [ -n "$CODEGEN_SRCS" ]; then
+if [ -f "${CODEGEN_SRCS[0]}" ]; then
   echo "=== [1/5] Rebuild Roslyn 4.3.1 HCGF.Codegen.dll ==="
   mkdir -p "$(dirname "$ANALYZER_DLL")"
-  dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+  dotnet "$CSC" -nologo -target:library -deterministic+ -langversion:9.0 -warnaserror -noconfig -nostdlib \
     -r:"$NET6/System.Private.CoreLib.dll" -r:"$NET6/System.Runtime.dll" \
     -r:"$NET6/System.Linq.dll" -r:"$NET6/System.Collections.dll" \
     -r:"$NET6/System.Collections.Immutable.dll" -r:"$NET6/netstandard.dll" \
     -r:"$UNITY_CONTENTS/DotNetSdkRoslyn/Microsoft.CodeAnalysis.dll" \
     -r:"$UNITY_CONTENTS/DotNetSdkRoslyn/Microsoft.CodeAnalysis.CSharp.dll" \
     -out:"$ANALYZER_DLL" \
-    $CODEGEN_SRCS
+    "${CODEGEN_SRCS[@]}"
 else
   echo "=== [1/5] Roslyn HCGF.Codegen sources not found; skipping ==="
 fi
