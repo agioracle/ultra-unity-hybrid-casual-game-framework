@@ -84,7 +84,7 @@ namespace Game.Features.OrbitMerge
         private static readonly string[] TrailTiles = { ".", "YOU", "#", "EXIT", "" };
         private static readonly string[] VaultActions =
         {
-            "Reset", "Reload", "Audit", "Sync",
+            "Reset AB", "Reload", "Audit", "Sync",
             "-90s", "+30s", "+60s", "+300s",
             "Free 1st", "Paid 1st", "Free only", "Paid only",
             "Gift 4", "Recall", "Key", "Prune"
@@ -108,7 +108,7 @@ namespace Game.Features.OrbitMerge
             "Run", "Scene", "UI", "End",
             "Watch", "Check", "Exit", "Reset"
         };
-        private bool _showLabEntries;
+        private bool _showLabEntries, _vaultPanel;
         private TMP_Text _buyLabel;
         private string _buyText;
         private static readonly string[] SaveActions =
@@ -221,7 +221,7 @@ namespace Game.Features.OrbitMerge
                 if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Vault);
                 else if (_showDebugEntries) ModeClicked?.Invoke(BoardMode.Summit);
                 else if (_sessionLab || _saveLab) ModeClicked?.Invoke(BoardMode.Rail);
-                else if (_showEventActions || _configEntries || _devicePanel) CellClicked?.Invoke(16);
+                else if (_showEventActions || _configEntries || _devicePanel || _vaultPanel) CellClicked?.Invoke(16);
                 else PreferenceClicked?.Invoke(PreferenceAction.QueueEvent);
             });
             _flushLabel = _flushButton.GetComponentInChildren<TMP_Text>();
@@ -230,7 +230,7 @@ namespace Game.Features.OrbitMerge
                 if (_showLabEntries) ModeClicked?.Invoke(BoardMode.Trail);
                 else if (_showDebugEntries) ModeClicked?.Invoke(BoardMode.EventLab);
                 else if (_saveLab) CellClicked?.Invoke(18);
-                else if (_showEventActions || _configEntries) CellClicked?.Invoke(17);
+                else if (_showEventActions || _configEntries || _vaultPanel) CellClicked?.Invoke(17);
                 else PreferenceClicked?.Invoke(PreferenceAction.FlushEvents);
             });
             _vibrationLabel = BindControl(_vibrationButton, PreferenceAction.Vibration);
@@ -413,10 +413,11 @@ namespace Game.Features.OrbitMerge
                 _buyNoAdsButton.interactable = _rewardedAdButton.interactable = !adLab && !orderLab && !eventLab && !_sessionLab && !rail && !pulse && !prism;
             var trail = state.Mode == BoardMode.Trail;
             _trailActive = trail && state.CanUndo;
-            _flushLabel.text = saveLab ? "Race" : config ? "BFF 503" : eventLab ? "Revenue" : debugLab ? "Events" : live ? "Trail" : "Flush";
-            var vault = state.Mode == BoardMode.Vault;
+            _vaultPanel = state.Mode == BoardMode.Vault;
+            _flushLabel.text = _vaultPanel ? "User B" : saveLab ? "Race" : config ? "BFF 503" : eventLab ? "Revenue" : debugLab ? "Events" : live ? "Trail" : "Flush";
+            var vault = _vaultPanel;
             _devicePanel = state.Mode == BoardMode.Device;
-            _queueLabel.text = _devicePanel ? "Open Bar" : config ? "Fetch" : _sessionLab || saveLab ? "Rail Yard" : eventLab ? "Trace" : debugLab ? "Summit" : live ? "Vault" : "Queue";
+            _queueLabel.text = vault ? "User A" : _devicePanel ? "Open Bar" : config ? "Fetch" : _sessionLab || saveLab ? "Rail Yard" : eventLab ? "Trace" : debugLab ? "Summit" : live ? "Vault" : "Queue";
             var device = _devicePanel;
             if (live || saveLab || debugLab)
             {

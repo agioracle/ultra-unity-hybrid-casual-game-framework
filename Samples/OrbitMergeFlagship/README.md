@@ -495,18 +495,32 @@ dbdir=$(mktemp -d)
 
 ### Vault 双账本与离线恢复
 
-点击 **Samples → Store → Economy**，或进入 Live Ops，点顶栏 Vault。Reset 建立独立内存档，显示模拟时间 300 秒、免费燃料 3、付费燃料 2。上限 5，每 60 秒恢复 1 点免费燃料。时间按钮只改变演示时间，Sync 计算恢复，Reload 从内存档读取余额与恢复起点，Audit 查看最后一笔流水。返回合成盘后再次进入保留状态，重启样本后清空。
+点击 **Samples → Store → Economy**，或进入 Live Ops，点顶栏 Vault。顶栏 User A、User B 切换本地演示账号。Reset AB 清空两个演示账号并从 A 重新开始，显示模拟时间 300 秒、免费燃料 3、付费燃料 2。上限 5，每 60 秒恢复 1 点免费燃料。时间按钮只改变演示时间，Sync 计算恢复，Reload 从内存档读取余额与恢复起点，Audit 查看最后一笔流水。返回合成盘后再次进入保留状态，重启样本后清空。
+
+**交错切号复验**。A、B 共用演示时钟。表中余额顺序为免费、模拟付费。切换时先调用 PlayerSessionService.SignIn，再调用 ShardedSaveService.LoadForCurrentSession。两名玩家复用一个存储和同一个库存模型，按 PlatformScope 隔离 HotProgress。切换时不自动结算离线恢复。
+
+| 操作 | 预期 |
+| --- | --- |
+| Reset AB → Free only → Key → +30s | A 在 330 秒为 1/2，持有一把钥匙，Seq 3 |
+| User B → Paid only → +30s → Sync → Audit | B 初始 3/2、无钥匙、Seq 1。到 360 秒只过了 30 秒，恢复 0，流水仅扣模拟付费 2 |
+| User A → Reload → Sync → Prune | A 已过 60 秒，恢复 1 至 2/2，清掉到期钥匙 |
+| User B → +30s → Sync → User B | B 在 390 秒恢复 1 至 4/0。重复登录不增加余额或 Seq |
+| User A → Reset AB → User B | A 仍为 2/2。重置后 A、B 都从 300 秒、3/2、Seq 1 开始 |
+
+只在可丢弃的内存演示档中按序列号 0 发放初始燃料。真实账号须区分新档、损坏和服务不可用，不能据此补发付费资产。此处不执行平台登录、远端账本迁移或真实交易。
+
+**单账号操作**
 
 | 操作顺序 | 应看到的结果 |
 | --- | --- |
-| Reset → −90s → Free only → Reload → +60s → +30s → Sync | 时间回到 300 秒，免费 1、付费 2，恢复 0 |
+| Reset AB → −90s → Free only → Reload → +60s → +30s → Sync | 时间回到 300 秒，免费 1、付费 2，恢复 0 |
 | 接上行 → +60s → Sync → Reload → Audit | 360 秒，免费 2、付费 2，流水 offline_regen 增加 1 免费燃料 |
-| Reset → Free only → +300s → Recall → Reload → Sync | 600 秒，免费 3、付费 0，恢复 0。扣回前已补满 2 点。重做时在 Recall 前先点 Sync，最终余额应相同 |
-| Reset → +300s → Recall → Reload → Sync | 模拟扣回 2 付费燃料，免费 3，恢复 0。满额期间不积攒恢复次数 |
+| Reset AB → Free only → +300s → Recall → Reload → Sync | 600 秒，免费 3、付费 0，恢复 0。扣回前已补满 2 点。重做时在 Recall 前先点 Sync，最终余额应相同 |
+| Reset AB → +300s → Recall → Reload → Sync | 模拟扣回 2 付费燃料，免费 3，恢复 0。满额期间不积攒恢复次数 |
 | 接上行 → +30s → Sync → +30s → Sync → Gift 4 | 两次分别恢复 0 和 1，礼物只入账 1，溢出 3 |
-| Reset → Free 1st → Free only → Free 1st | 每次消耗 2。第二次免费余额不足，拒绝且 Seq 不变。第三次可混用本地两类燃料，剩免费 0、付费 1 |
-| Reset → Paid 1st → Audit，另试 Reset → Paid only | 两种方式均先消耗模拟付费燃料 2，剩免费 3 |
-| Reset → Paid only → Paid only → Paid 1st → Reload → Audit | 第一次耗尽付费燃料。第二次拒绝，仍为 Free 3、Paid 0、Seq 2。改用优先付费后可扣免费燃料，剩 Free 1、Paid 0、Seq 3。流水为 Free −2、Paid 0 |
+| Reset AB → Free 1st → Free only → Free 1st | 每次消耗 2。第二次免费余额不足，拒绝且 Seq 不变。第三次可混用本地两类燃料，剩免费 0、付费 1 |
+| Reset AB → Paid 1st → Audit，另试 Reset AB → Paid only | 两种方式均先消耗模拟付费燃料 2，剩免费 3 |
+| Reset AB → Paid only → Paid only → Paid 1st → Reload → Audit | 第一次耗尽付费燃料。第二次拒绝，仍为 Free 3、Paid 0、Seq 2。改用优先付费后可扣免费燃料，剩 Free 1、Paid 0、Seq 3。流水为 Free −2、Paid 0 |
 | Key → Key → +30s → Prune → +30s → Reload → Prune | 同一编号只能添加一次。30 秒保留，60 秒到期移除 |
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 装配隔离存储，[VaultLab](Assets/Game/Bootstrap/VaultLab.cs) 展示 DualLedgerInventoryModel 的批次操作和提交结果，[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 通过 UI 射线点击复测。这里的 Paid 和 Recall 都是本地演示。涉及真实付费资产时，按[商业履约说明](../../Docs/modules/monetization-sdk.md) 接入服务端确认与幂等补偿。

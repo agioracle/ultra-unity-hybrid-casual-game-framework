@@ -55,7 +55,7 @@ namespace Game.Features.SampleMenu
             new[]
             {
                 new SampleEntry(BoardMode.Live, "Live Ops  /  Quest, pass and offers", "Features/OrbitMerge/LiveOpsPanel.cs"),
-                new SampleEntry(BoardMode.Vault, "Economy  /  Simulated balances", "Bootstrap/VaultLab.cs"),
+                new SampleEntry(BoardMode.Vault, "Economy  /  A/B wallets", "Bootstrap/VaultLab.cs"),
                 new SampleEntry(BoardMode.AdLab, "Ads  /  Simulated outcomes", "Bootstrap/AdLab.cs"),
                 new SampleEntry(BoardMode.OrderLab, "IAP  /  Test orders and recovery", "Bootstrap/OrderLab.cs"),
                 new SampleEntry(BoardMode.OrderLab, "Fulfillment  /  Tap Mixed", "Bootstrap/OrderLab.cs"),

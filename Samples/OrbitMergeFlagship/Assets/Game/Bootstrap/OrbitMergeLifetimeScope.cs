@@ -397,8 +397,7 @@ namespace Game.Bootstrap
             registrar.RegisterFactory<IVaultLab>(r => new VaultLab(items =>
             {
                 var owner = new PlayerSessionService();
-                owner.SignIn(new PlatformScope("com.studio.vault", "memory", PlayerId.Parse("vault_lab")), false);
-                return new ShardedSaveService(new InMemoryBucketStore(), owner, new ISaveableModel[] { items });
+                return (owner, new ShardedSaveService(new InMemoryBucketStore(), owner, new ISaveableModel[] { items }));
             }));
             registrar.RegisterFactory<IRailLab>(_ => new RailLab(
                 () => new PlayerSessionService(), () => new SerialAsyncQueue(), new HCGF.Runtime.Events.StructEventBus()));

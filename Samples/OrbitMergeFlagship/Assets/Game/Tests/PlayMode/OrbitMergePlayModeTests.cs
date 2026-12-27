@@ -1913,6 +1913,58 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Vault_SwitchPlayers_RestoresLedgerKeysAndRegenAnchor()
+        {
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var root = Object.FindObjectOfType<OrbitMergeLifetimeScope>();
+            var boot = root.Container.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            yield return null;
+            var baseline = view.RenderedStatsText;
+            Click(view.LiveButton);
+            Click(view.QueueButton);
+            yield return null;
+            void Tap(params int[] cells)
+            {
+                foreach (var cell in cells) Click(view.CellButton(cell));
+            }
+            void Stats(string expected) => StringAssert.Contains(expected, view.RenderedStatsText);
+            void Status(string expected) => StringAssert.Contains(expected, view.RenderedStatusText);
+
+            Tap(10, 14, 5); // A spends free fuel, holds a key, advances 30s.
+            Stats("A   330s   Free 1   Paid 2   Keys 1   Seq 3");
+            Click(view.FlushButton);
+            Stats("B   330s   Free 3   Paid 2   Keys 0   Seq 1");
+            Tap(11, 5, 3); // B spends paid fuel 30s later.
+            Status("Recovered 0");
+            Tap(2);
+            Status("spend   Free 0   Paid -2");
+            Click(view.QueueButton);
+            Tap(1, 3);
+            Status("Recovered 1");
+            Stats("A   360s   Free 2   Paid 2   Keys 1");
+            Tap(15);
+            Status("Expired keys 1");
+            Click(view.FlushButton);
+            Stats("B   360s   Free 3   Paid 0   Keys 0");
+            Tap(5, 3);
+            Status("Recovered 1");
+            var saved = view.RenderedStatsText;
+            Click(view.FlushButton);
+            Assert.AreEqual(saved, view.RenderedStatsText);
+            Click(view.QueueButton);
+            Stats("A   390s   Free 2   Paid 2   Keys 0");
+            Tap(0);
+            Stats("A   300s   Free 3   Paid 2   Keys 0   Seq 1");
+            Click(view.FlushButton);
+            Stats("B   300s   Free 3   Paid 2   Keys 0   Seq 1");
+            Click(view.MergeButton);
+            Assert.AreEqual(baseline, view.RenderedStatsText);
+        }
+
+        [UnityTest]
         public IEnumerator Vault_Rollback_Recall_DualSpend_AndExpiry()
         {
             yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);

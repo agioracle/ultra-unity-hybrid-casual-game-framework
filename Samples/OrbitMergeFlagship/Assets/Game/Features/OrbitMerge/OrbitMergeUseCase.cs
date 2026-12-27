@@ -162,7 +162,7 @@ namespace Game.Features.OrbitMerge
         UniTask<string> CloseAsync();
     }
 
-    public interface IVaultLab
+    public interface IVaultLab : IDisposable
     {
         string Stats { get; }
         string Tap(int index);
@@ -531,7 +531,7 @@ namespace Game.Features.OrbitMerge
                     PublishState("Tap 1 to 8. Record: silent, 30s, no share.");
                     break;
                 case BoardMode.Vault:
-                    PublishState(_vaultStarted ? "Simulated balances. Reset starts fresh." : _vault.Tap(0));
+                    PublishState(_vaultStarted ? "Simulated balances. Reset clears A and B." : _vault.Tap(0));
                     _vaultStarted = true;
                     break;
                 case BoardMode.Rail:
@@ -1144,6 +1144,7 @@ namespace Game.Features.OrbitMerge
             _summit.Dispose();
             _orderLab.Dispose();
             _adLab.Dispose();
+            _vault.Dispose();
             _hudState.Dispose();
         }
     }

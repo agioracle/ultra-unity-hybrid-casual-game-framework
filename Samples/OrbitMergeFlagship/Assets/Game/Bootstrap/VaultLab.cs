@@ -4,6 +4,7 @@ using HCGF.Contracts.Economy;
 using HCGF.Contracts.Save;
 using HCGF.Economy;
 using HCGF.Kernel.Identity;
+using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Save;
 
 namespace Game.Bootstrap
@@ -13,20 +14,38 @@ namespace Game.Bootstrap
     {
         private const string Fuel = "fuel";
         private const SaveBucket Hot = SaveBucket.HotProgress;
-        private readonly Func<DualLedgerInventoryModel, ShardedSaveService> _open;
+        private readonly Func<DualLedgerInventoryModel, (PlayerSessionService, ShardedSaveService)> _open;
+        private PlayerSessionService _owner;
+        private string _player;
         private DualLedgerInventoryModel _items;
         private ShardedSaveService _save;
         private long _now;
 
-        public VaultLab(Func<DualLedgerInventoryModel, ShardedSaveService> open) => _open = open;
+        public VaultLab(Func<DualLedgerInventoryModel, (PlayerSessionService, ShardedSaveService)> open) => _open = open;
+
+        public void Dispose() => _owner?.Dispose();
 
         public string Stats
         {
             get
             {
                 var balance = _items.GetBalance(Fuel);
-                return $"{_now / 1000}s   Free {balance.Free}   Paid {balance.Paid}   Keys {_items.UniqueItems.Count}   Seq {_save.GetSequence(Hot)}";
+                return $"{_player}   {_now / 1000}s   Free {balance.Free}   Paid {balance.Paid}   Keys {_items.UniqueItems.Count}   Seq {_save.GetSequence(Hot)}";
             }
+        }
+
+        private string SelectPlayer(string player)
+        {
+            // Share the store and model so the session scope, not separate object graphs, isolates the accounts.
+            _owner.SignIn(new PlatformScope("com.studio.vault", "memory", PlayerId.Parse("vault_" + player)), false);
+            _save.LoadForCurrentSession();
+            _player = player;
+            if (_save.GetSequence(Hot) != 0) return $"Loaded {player}. Clock unchanged.";
+            using var seed = _save.BeginBatch(Hot);
+            _items.Grant(seed, Fuel, 3, false, "start", OperationId.Compose("free", "1"), _now);
+            _items.Grant(seed, Fuel, 2, true, "demo", OperationId.Compose("paid", "1"), _now);
+            _items.SyncOfflineRegen(seed, Fuel, _now);
+            return Commit(seed, $"New {player}. Simulated fuel. +1 per 60s.");
         }
 
         public string Tap(int index)
@@ -37,14 +56,11 @@ namespace Game.Bootstrap
                 _items = new DualLedgerInventoryModel();
                 _items.SetDynamicCap(Fuel, 5);
                 _items.ConfigureOfflineRegen(new RegenResourceConfig(Fuel, 5, 60_000));
-                _save = _open(_items);
-                _save.LoadForCurrentSession();
-                using var seed = _save.BeginBatch(Hot);
-                _items.Grant(seed, Fuel, 3, false, "start", OperationId.Compose("free", "1"), _now);
-                _items.Grant(seed, Fuel, 2, true, "demo", OperationId.Compose("paid", "1"), _now);
-                _items.SyncOfflineRegen(seed, Fuel, _now);
-                return Commit(seed, "Simulated fuel. Cap 5. +1 free per 60s.");
+                _owner?.Dispose();
+                (_owner, _save) = _open(_items);
+                return SelectPlayer("A");
             }
+            if (index == 16 || index == 17) return SelectPlayer(index == 16 ? "A" : "B");
             if (index == 1)
             {
                 _save.LoadForCurrentSession();
