@@ -1,0 +1,38 @@
+2026-12-27 bf25b091 / 86e11f4, isolated development Go HTTPS + fresh SQLite, loopback :49690.
+Developer tools UI observations (manual transcription). No platform credentials or production store.
+Douyin test project: ignore-domain checkbox off -> on for localhost -> off, reopened Details to verify, recompiled.
+Platform ready DouyinMiniGame. WASM 1413995f62130410 data 1636d4b74de63251.
+Merge score 105 coins 1530 paid 100. Session 22.73 s HTTP 200 after network_unavailable.
+Cloud Sync CAS retry session 4 ms save 3 ms HTTP 200 v1. Save Lab Restore Board matches v1.
+Race A v1 Red+Gold -> B 409 Retry blocked -> merge v2 Red+Gold+Blue -> verified 3 badges Hot v0 Offline 2/0.
+Invalid proof 403 -> two reads HTTP 200 Hot 0 Cold 2. Cloud Move guest v0 member v1 migration 200/200 stale 409 read 200.
+Debug Lab BFF time 200 ServerAnchored. Order Lab Catalog 3 -> DropAck pending 1 ack 1 -> Reload Recover pending 0 ack 2 wallet match 0/500.
+Replay pending, concurrent clicks did not establish results. Verify PendingRecovery network_unavailable; Reload Last Completed, Recover Completed.
+Network verify-receipt late 200 after 14.30 s. Wallet Match 0/500. Mixed Interrupted remote 7 stars 0 -> Reload Mixed Applied remote 7 stars 4.
+Vault simulated fuel Sync recovered 0 Free 3 Paid 2 -> Free 1st -> Reload Free 1 Paid 2 Seq 3. No remote config claim.
+SQLite after Douyin: environment, sessions, saves, migrations, orders, wallets, authoritative rewards, integrity.
+printf('%08X',application_id)
+48434744
+count(*)
+6
+bucket|version|length(payload_base64)
+HotProgress|1|104
+ColdArchive|2|4
+HotProgress|1|8
+count(*)
+1
+store_id|status|count(*)
+apple|PAID|1
+item_id|balance
+gems|500
+vip_gems|7
+count(*)
+1
+integrity_check
+ok
+WeChat Stable 2.01.2510280: Compile requested previous 7106b62907792f4f, not found, mismatch data size.
+Disk game.js referenced 346f7ed323065776 and df98d450172890c5. Close project -> Project > Open Recent Project > OrbitWeChat.
+Unity splash -> Loaded score 105 coins 1735 paid 200 NoAds True Consent False. Worker not support still visible.
+One Cloud Sync CAS click -> Loaded unchanged. SQLite counters and rows as above unchanged (cmp). No W/G pass.
+No active runtime hash observed in console. Project and private urlCheck remained false. Both IDE configs byte matched pre-test copies.
+Both runtime manifests reproduced after UI tests. BFF stopped, temporary TLS private key removed.
