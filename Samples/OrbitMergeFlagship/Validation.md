@@ -45,6 +45,8 @@
 
 清理前核对真实路径、占用及原始构建与验收记录。orbit-ide.TbkXzgHC 中 6 份历史分包备份按字节与完整导出逐项比对后移除。8f797c45 对应 previous.5PUzkstX、previous.TGviJtTO，63eca473 对应 previous.U0ayRCHV、previous.n7klzGvf，91bf6397 对应 previous.ZikEb6pu、previous.nCWDGjb5。保留各版完整导出、当前运行工程及复现记录。卷可用量（KiB）1509840 → 1766660，orbit-import.mxJibpmQ 清理临时包缓存及 bin、obj 后 2446728 → 2465932。
 
+2026-12-27，按两端 fixed.log 和 final.log 核对成功退出的构建路径，再检查进程、打开文件和 Unity 锁。仅移除 orbit-il2cpp.JwnxJtwS 与 orbit-playercheck.sRAkJFtX 各自 wechat、douyin 副本中 Samples/OrbitMergeFlagship/Library 下的 Bee、BurstCache。保留开发者工具占用的 stage、OrbitIL2CPP-W、原始导出、日志和复现工程。卷可用量 1543348 → 2446276 KiB，增加约 882 MiB。
+
 ### 同版渲染复验 de2f2c3e
 
 2026-12-27，`a760dae`。[三端比对](ValidationEvidence/de2f2c3e/Compare.txt)确认共同输入和 UPM 锁一致。[开发者工具观察记录](ValidationEvidence/de2f2c3e/Runtime.txt)仅覆盖开发包。先确认原运行目录与 7b694658 一致，再备份并替换变化的脚本和分包。重载后重新检查导出、运行目录、测试 AppID 和配置。渲染检查时两端均未改动域名校验。后续[补测 T/G](#抖音同库重启联调-de2f2c3e)，W/G 未复跑。Editor 联调见上表。
@@ -59,6 +61,8 @@
 ### 抖音同库重启联调 de2f2c3e
 
 2026-12-27，复用上节导出。Go 源码及依赖清单共 23 个输入与 [Editor 基线](ValidationEvidence/de2f2c3e/Editor-inputs.json)一致。按[本机 HTTPS 联调](README.md#本机-https-联调)运行，仅监听 127.0.0.1:49690，独立空库，开发鉴权。详见[客户端、Network 和数据库记录](ValidationEvidence/de2f2c3e/Douyin-Go.txt)。
+
+[客户端时限](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs#L260)与[首次时限验证](#基线-eeb14372)相比，文件改动涉及 URL 解析和缺少服务地址时的返回，单次请求的截止和取消逻辑未变。本版隔离 unity.log 确认 Network_StalledLoopback_Timeout_And_Cancel_While_Paused 通过。抖音中，客户端结束等待后，开发者工具仍可显示 Pending。即使调用 Abort，也不能据此认定服务端未执行。会话迟到后的数据库读回见下表。
 
 | 操作与源码 | 通过标准及结果 |
 | --- | --- |
