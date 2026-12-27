@@ -1,0 +1,9 @@
+2026-12-27 10:52 CST. Existing OrbitWeChat window, Stable 2.01.2510280, runtime 3.18.1.
+bf25b091 development export on disk, no new import or cold launch.
+orbit-runtime.cjs matched the archived record before and after, including 65 files and expected test ID.
+Project and private urlCheck false before and after. Config files byte identical.
+Separate localhost HTTPS development server (bcdea76) started on 127.0.0.1:49690 with empty SQLite.
+Already loaded score 105, coins 1735, PaidGems 200. Cloud Sync CAS once. HUD still Loaded.
+Devtools Network tab also did not switch from Console. No runtime hash or HTTP response established.
+Read-only SQLite counts sessions | cloud_saves_v2 | iap_orders = 0 | 0 | 0. integrity_check ok.
+Service stopped and temporary private key removed. No claim of W/G success or diagnosis.
