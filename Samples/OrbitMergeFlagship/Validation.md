@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-27 更新。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。最新[三端开发集成与 Go 联调](#基线-6c29a99f)使用 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
+2026-12-27 更新。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。[Vault 切号回归](#基线-f0e2ad0c)在 Editor 和抖音通过，微信未进入。最近一次[三端开发集成与 Go 联调](#基线-6c29a99f)使用 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
 
 2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
@@ -23,13 +23,31 @@
 
 | 检查 | 状态 | 复验与关闭条件 |
 | --- | --- | --- |
-| 输入一致性与门禁 | 通过 | [最新开发包](#基线-6c29a99f)。[三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
+| 输入一致性与门禁 | 通过 | [Vault 开发包](#基线-f0e2ad0c)和[联网开发包](#基线-6c29a99f)。[三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
 | 三端共同交互 | 通过 | [前版 Cargo、Slide 与远征](#基线-6d64a876) 通过。以下为历史专项。 Device → 数字挑战 → 结算。E/W 验不支持降级，T 录屏中通关。W 首触另列为平台兼容性待确认，[W/T 已补测远征、Cargo 和 Slide](#微信重载与三端玩法对照)，T 使用导出后处理 |
-| 微信冷启动 | P1 待确认，未通过 | 不阻塞开发集成和其余验证。[历史成功](#基线-6d64a876)与[失败对照](#微信重载与三端玩法对照)均保留。原生 Canvas 也能复现，根因与真机影响未知。见[原生画布与校准](#w-原生画布对照) |
+| 微信冷启动 | P1 待确认，未通过 | 不阻塞开发集成和其余验证。[Vault 入口未打开](#基线-f0e2ad0c)。[历史成功](#基线-6d64a876)与[失败对照](#微信重载与三端玩法对照)均保留。原生 Canvas 也能复现，根因与真机影响未知。见[原生画布与校准](#w-原生画布对照) |
 | Go 存档 | 本机通过，T 迟到响应待查 | [同版跨端棋盘与停服恢复](#基线-6c29a99f)。[同版 W/T 续期与徽章合并](#基线-9fd81c31)。 [双写冲突及 T 棋盘保护](#基线-82789233)。 [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组为 3 通过（含本机）、1 部分、1 项 P1 待确认。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 基线 f0e2ad0c
+
+2026-12-27，代码 472fd62。[三端比较](ValidationEvidence/f0e2ad0c/Compare.txt)确认 925 项输入及依赖锁一致。与 6c29a99f 相比只变更六个样本脚本及测试文件，框架与 Go 未改。[离线门禁](ValidationEvidence/f0e2ad0c/Gates-summary.txt)通过 218 项 .NET 和 26 项 Go 测试。[Unity 隔离运行](ValidationEvidence/f0e2ad0c/Editor-summary.txt)通过宿主 13+2、样本 51 和三次独立进程发奖验证，最终操作数、钻石、会话为 1/7/2。包含本机 Go 测试及 Vault 回拨、扣回、过期和切号用例。小游戏本轮只测本地功能，联网沿用[前版记录](#基线-6c29a99f)。
+
+[操作说明](README.md#vault-双账本与离线恢复)与[组合根实现](Assets/Game/Bootstrap/VaultLab.cs)。切换 PlayerSessionService 后按会话重新加载同一内存存储中的独立账本。时间由按钮推进，余额按免费/模拟付费列出。不验证真实登录、进程退出后持久化或远端付费资产。
+
+| 抖音开发者工具操作 | 预期 | 实际界面读数 |
+| --- | --- | --- |
+| Samples → Store → Economy，A 扣免费、领钥匙、加 30 秒 | 只改 A | 从 300 秒 3/2 到 330 秒 1/2，钥匙 1，Seq 3 |
+| 切 B，Paid only，加 30 秒，Sync，Audit | B 从切入时开始计时，未满一分钟 | 初始 3/2、钥匙 0、Seq 1。360 秒 3/0，恢复 0，流水只扣付费 2 |
+| 切 A，Reload、Sync、Prune | 按 A 原起点恢复，钥匙过期 | 360 秒 2/2，恢复 1，清除 1 把钥匙，Seq 5 |
+| 切 B，加 30 秒，Sync，再选 B | 恢复一次，不重复发放 | 390 秒 4/0，Seq 4 不变 |
+| 切 A，返回后由 Live Ops → Vault 重进，Reset AB，再选 B | 保留 A，重置清空两档，不影响主盘 | A 仍为 2/2，钥匙 0。重置后两档均为 300 秒 3/2、Seq 1。主盘仍为 105 分、1530 币、100 PaidGems、NoAds True，T1 T1 T3 T2 |
+
+- [抖音导出](ValidationEvidence/f0e2ad0c/Douyin-summary.txt)与[导入核对](ValidationEvidence/f0e2ad0c/Douyin-runtime.json)匹配 12 个运行文件。项目 urlCheck 保持 true。
+- [微信导出](ValidationEvidence/f0e2ad0c/WeChat-summary.txt)与[导入核对](ValidationEvidence/f0e2ad0c/WeChat-runtime.json)匹配 65 个运行文件。项目和私有 urlCheck 原值均为 false，未改。Stable 2.01.2510280 重载显示 105 分、1735 币、200 PaidGems，仍见 worker not support。点击 Live Ops 后界面位置变化，菜单未打开。入口操作失败，以上切号步骤未执行。保留 P1，未重试或补偿输入，不据此推断真机影响。
+- 清理前核对临时工程路径和占用，仅删除已结束的 orbit-douyin.LVkDF8jJ、orbit-wechat.QcvOIFxA 中的 WebGL il2cppOutput、GameAssembly、Artifacts 和 PackageCache，以及 orbit-vault.VZ3dtlfI/src 的 PackageCache 与 Codegen bin、obj。磁盘可用量依次为 2088328 → 4468388、1629712 → 3795452、3788604 → 3799968 KiB，各次净增约 2.27 GiB、2.07 GiB、11 MiB。保留日志、导出、导入工程与备份。
 
 ## 基线 6c29a99f
 
@@ -2477,7 +2495,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | Sound Lab 音频 | Features/OrbitMerge/SoundPanel.cs、Modules/Audio/AudioServices.cs | Loop、Pop 播放，M Vol、S Vol 各调低一档，Music、SFX 关闭。重开后恢复开关和音量。Stop 仅停音乐，Drop 释放全部音频 | E 验证组件与偏好，W/T 实际录音和重启验证见两轮记录。真实系统中断和后台恢复待验 |
 | Trail → Trim Pool | Bootstrap/TrailMarkers.cs、Resources/OrbitTrailMarker.prefab | 首步 Pool 1/3，清理后 1/0，重开复用，卸载后租约归零 | E/W/T，见 Trail 预制体回归 |
 | Live Ops → Trail | Core/TrailRound.cs、Bootstrap/TrailStage.cs、Scenes/OrbitTrail.unity | 取消、加载、一笔覆盖 14 格、卸载和重进 | E/W/T，见 Trail 附加场景回归 |
-| Live Ops → Vault | Bootstrap/VaultLab.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 回拨消耗、满额扣回、余额不足、溢出、流水与限时钥匙。恢复间隔 60 秒 | E/W/T，见 Vault 回归 |
+| Live Ops → Vault | Bootstrap/VaultLab.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 回拨消耗、满额扣回、余额不足、溢出、流水与限时钥匙。恢复间隔 60 秒 | E/W/T 旧版单账号，新增[切号 E/T 通过，W 未验](#基线-f0e2ad0c) |
 | Live Ops → Debug Lab → BFF | Bootstrap/DebugLab.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 加一天模拟偏移后联网校时，实验时钟保持不变，游戏时钟更新 | 见本机 Go 校时 |
 | Live Ops → Debug Lab | Bootstrap/DebugLab.cs、Features/OrbitMerge/OrbitMergeUseCase.cs | Bind、Run、Swap、Run 累计 6 分，Drop 后无法调用。校时后修改墙钟不能重复领取 | 见 Debug Lab 回归 |
 | Save Lab → Move A to B | Bootstrap/SaveLab.cs | Seed、Device、Archive、Ledger 后迁移。B 升级到 v2，A 只保留共享设备计数 | 见游客迁移 |
@@ -2618,7 +2636,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | hcgf.haptics | Modules/Platform | T 解谜落子和胜利收到 vibrateShort:ok。Prism 已验服务节流，真机触感待确认 |
 | hcgf.debug | Modules/Debug | Debug Lab 已接命令和时钟偏移。继续覆盖其余故障域和实际发布包 |
 | hcgf.analytics | Modules/Analytics，Runtime/Diagnostics | Events 覆盖撤权、脱敏、离线重试、批量、归因及追踪。E 文件存储和 W/T 模拟器平台存储见文首。待验真实 SDK、宿主写入错误和进程中断 |
-| hcgf.economy | Modules/Economy | Vault 已接本地扣费、扣回、恢复、唯一物品。[Mixed 停服重试已验](#基线-809a35a5)，Vault 跨账号恢复待验 |
+| hcgf.economy | Modules/Economy | Vault 已接本地扣费、扣回、恢复、唯一物品。[Mixed 停服重试已验](#基线-809a35a5)，[Vault 本地切号恢复](#基线-f0e2ad0c)在 E/T 通过，W 未验，真实身份与远端付费资产待验 |
 | hcgf.monetization.core | com.hcgf.monetization/Runtime/Core | Order Lab → Mixed 和 Resume Grant 见上。待验真实权益撤销、强制退出及多设备恢复 |
 | hcgf.monetization.ads | com.hcgf.monetization/Runtime/Ads | [双端广告实验回归](#双端广告实验回归)。Ad Lab 已接横幅、冻结报价、超时、取消、迟到与重复回调。待验实际广告位、后台中断及长视频时限 |
 | hcgf.monetization.iap | com.hcgf.monetization/Runtime/Purchases | Order Lab 展示目录、丢失确认后的恢复、收据重放和 Sync Refunds 开发退款。待验真实商店元数据、支付回调、退款和撤权 |
@@ -2665,7 +2683,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | 实 E 主工程暂停恢复，[T 告警中播放](#抖音宿主内存告警)，真机听感待验 | E 主工程 AudioService 双重暂停与恢复 | E 中断配对、循环播放和静音 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [历史](#sound-lab-解码回归) |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | 实 [W/T 503 保值与重试](#基线-6c29a99f)，E/G ConfigLab [故障重试](#基线-77ec2e4a)，远端发布待验 | E ConfigLab，E+G 失败重试与冻结 | E 冻结、停用及回滚，E+G 故障重试 | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) |
 | [`hcgf.debug`](../../Packages/com.hcgf.framework/Modules/Debug/DebugCommandRegistry.cs) | 模块 | 实 E/G DebugLab 命令隔离与校时 | E DebugLab，E+G 校时 | E 设置覆盖和校时，W/T 实装输入缓冲 | [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab。非开发装配见 PlatformStudio.Tests，实际发布包待验 | [历史](#debug-lab-模块就绪与授权) |
-| [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 实 E Vault、Expedition，[T 跨日与防重](#抖音跨日远征复验)、[W/T 远征](#基线-6d64a876)，付费权威账待验 | E Vault，E/W/T Expedition 结算 | E/W/T Vault，E 远征成长 | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [历史](#vault-双账本与离线恢复) |
+| [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 实 [E/T Vault 本地切号](#基线-f0e2ad0c)、E Expedition，[T 跨日与防重](#抖音跨日远征复验)、[W/T 远征](#基线-6d64a876)，付费权威账待验 | E Vault，E/W/T Expedition 结算 | E/W/T Vault，E 远征成长 | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [历史](#vault-双账本与离线恢复) |
 | [`hcgf.haptics`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | 模块 | 实 E Prism 节流，真机振感待验 | E Prism 节流，未验真机 | E Prism 节流，真机待验 | [PrismUseCase](Assets/Game/Features/Stages/PrismUseCase.cs) | 解谜落子和胜利调用不同强度。T 收到成功回调，W、T 重启保留强度，Prism 展示节流 | [历史](#prism-镜面光路与触感节流) |
 | [`hcgf.haptics.driver.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IHapticsDriver | 实 E EditorDefaults 降级 | E EditorDefaults 降级 | E 默认驱动 None、Heavy，未验振感 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 落子走默认驱动，未证明设备振动 | [E默认](#device-与-number-rush) |
 | [`hcgf.haptics.driver.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IHapticsDriver | 实 T [短振回执与关闭](#双端触感回归)，振感待验 | T 未单验振动 | T 多次 vibrateShort:ok，真机未验 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | T 落子收到 vibrateShort:ok，待真机强弱对照 | [T回调](#prism-镜面光路与触感节流) |
