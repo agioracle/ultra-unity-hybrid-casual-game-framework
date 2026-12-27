@@ -197,6 +197,67 @@ test('sample BFF saves, entitlements and reward replays across processes', async
     assert.equal(typeof result.newlyGranted, 'boolean');
     assert.deepEqual({ ...result, newlyGranted: false }, replay);
   }
+  // Model two BFF instances sharing one WAL database. Each request has a stable identity.
+  const webhook = { 'X-Webhook-Secret': secret };
+  const pair = (route, token, body, headers = {}) => Promise.all([origin, peer].map(server =>
+    request('POST', route, token, 200, body, headers, server)));
+  const purchases = [];
+  for (let n = 0; n < 16; n++) {
+    for (const family of ['receipt', 'push']) {
+      const buyer = await login('com.studio.orbit|app|' + family + '_' + n);
+      const token = buyer.token;
+      const body = family === 'receipt'
+        ? { ...receipt, receiptToken: randomUUID(), clientOrderId: randomUUID() }
+        : { storeId: 'wechat_midas', productId: receipt.productId, idempotencyKey: randomUUID() };
+      const route = family === 'receipt' ? 'iap/verify-receipt' : 'iap/precreate';
+      const [created, duplicate] = await pair(route, token, body);
+      const { orderId } = created;
+      assert.ok(orderId);
+      assert.equal(duplicate.orderId, orderId);
+      assert.equal(created.status, family === 'receipt' ? 'PAID' : 'PENDING');
+      assert.equal(duplicate.status, created.status);
+      if (family === 'push') {
+        for (const confirmed of await pair('iap/webhook/push', null, { orderId }, webhook)) {
+          assert.equal(confirmed.orderId, orderId);
+          assert.equal(confirmed.status, 'PAID');
+        }
+      } else {
+        await request('POST', route, token, 409, { ...body, clientOrderId: randomUUID() });
+        await request('POST', route, b.token, 409, body);
+      }
+      await state(buyer, ['no_ads'], []);
+      assert.equal((await get('wallet/gems', token)).balance, 100);
+      const reversal = { orderId, revocationId: randomUUID() };
+      const refunds = await pair('iap/refund', token, reversal, webhook);
+      assert.deepEqual(refunds.map(r => r.newlyRevoked).sort(), [false, true]);
+      purchases.push({ buyer, route, body, reversal });
+    }
+  }
+  // Different channels contend for one entitlement. Refund can win before a push.
+  for (let n = 0; n < 16; n++) {
+    const buyer = await login('com.studio.orbit|app|compete_' + n);
+    const { token } = buyer;
+    const contenders = await Promise.all([origin, peer].map((server, i) =>
+      request('POST', 'iap/precreate', token, [200, 409], {
+        storeId: i ? 'douyin_pay' : 'wechat_midas',
+        productId: receipt.productId, idempotencyKey: randomUUID()
+      }, {}, server)));
+    assert.deepEqual(contenders.map(r => r.status).sort(), [200, 409]);
+    assert.equal(contenders.find(r => r.status === 409).body.error, 'order_pending');
+    const { orderId } = contenders.find(r => r.status === 200).body;
+    const revocationId = randomUUID();
+    const [push, refund] = await Promise.all([
+      request('POST', 'iap/webhook/push', null, 200, { orderId }, webhook, n % 2 ? origin : peer),
+      request('POST', 'iap/refund', token, 200, { orderId, revocationId }, webhook, n % 2 ? peer : origin)
+    ]);
+    const final = refund.newlyRevoked ? 'REFUNDED' : 'CANCELLED';
+    assert.equal(push.status, refund.newlyRevoked ? 'PAID' : 'CANCELLED');
+    assert.equal((await get('iap/orders/' + orderId, token)).status, final);
+    assert.equal((await request('POST', 'iap/webhook/push', null, 200, { orderId }, webhook)).status, final);
+    await state(buyer, [], [revocationId]);
+    assert.equal((await get('wallet/gems', token)).balance, 0);
+  }
+  t.diagnostic('16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights');
   // Both servers can receive the same guest transfer before the first reply arrives.
   const transfers = [];
   const migrate = 'account/migrate-guest';
@@ -224,6 +285,23 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   }
   await stop();
   origin = await boot();
+  for (const { buyer, route, body, reversal } of purchases) {
+    const { token } = buyer;
+    const again = await request('POST', route, token, 200, body);
+    assert.equal(again.orderId, reversal.orderId);
+    assert.equal(again.status, 'REFUNDED');
+    if (route === 'iap/precreate') {
+      const late = await request('POST', 'iap/webhook/push', null, 200, { orderId: again.orderId }, webhook);
+      assert.equal(late.status, 'REFUNDED');
+    }
+    assert.equal((await request('POST', 'iap/refund', token, 200, reversal, webhook)).newlyRevoked, false);
+    assert.equal((await get('iap/orders/' + again.orderId, token)).status, 'REFUNDED');
+    const view = await state(buyer, [], [reversal.revocationId]);
+    assert.equal(view.revocations[0].orderId, again.orderId);
+    if (body.clientOrderId) assert.equal(view.revocations[0].clientOrderId, body.clientOrderId);
+    assert.equal((await get('wallet/gems', token)).balance, 0);
+  }
+  t.diagnostic('16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified');
   for (const { guest, member, body, seed } of transfers) {
     await request('POST', migrate, member.token, 200, body);
     assert.equal((await request('POST', reward, member.token, 200, seed)).newlyGranted, false);

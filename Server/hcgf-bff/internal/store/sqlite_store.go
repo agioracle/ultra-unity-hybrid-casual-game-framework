@@ -496,6 +496,22 @@ func scanOrderRow(row interface {
 
 const orderSelectColumns = `order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, price_usd, currency, updated_at_ms`
 
+// beginOrderWrite takes SQLite's writer lock before checking order state.
+// A deferred read followed by a write can fail with SQLITE_BUSY_SNAPSHOT
+// when another BFF process commits in between. The empty UPDATE starts a
+// write transaction without changing any rows or locking read-only queries.
+func (s *SQLiteStore) beginOrderWrite() (*sql.Tx, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec("UPDATE iap_orders SET status = status WHERE 0"); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
 func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, productID, receiptToken string) (*OrderRecord, error) {
 	if scopeID == "" || storeID == "" || productID == "" || receiptToken == "" {
 		return nil, ErrInvalidArgument
@@ -506,25 +522,29 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		return nil, err
 	}
 
-	existing, err := scanOrderRow(s.db.QueryRow(
-		`SELECT `+orderSelectColumns+` FROM iap_orders WHERE store_id = ? AND receipt_token = ?`,
-		storeID, receiptToken,
-	))
-	if err == nil {
-		if existing.ScopeID != scopeID {
-			return nil, ErrDuplicateReceipt
+	lookup := func(q interface{ QueryRow(string, ...any) *sql.Row }) (*OrderRecord, error) {
+		existing, err := scanOrderRow(q.QueryRow(
+			`SELECT `+orderSelectColumns+` FROM iap_orders WHERE store_id = ? AND receipt_token = ?`,
+			storeID, receiptToken,
+		))
+		if err == nil {
+			if existing.ScopeID != scopeID {
+				return nil, ErrDuplicateReceipt
+			}
+			if existing.ProductID != productID {
+				return nil, ErrSkuMismatch
+			}
+			// A client order is also the local fulfillment key. Never rebind an
+			// already verified receipt to a second key, even for the same owner.
+			if existing.ClientOrderID != clientOrderID {
+				return nil, ErrDuplicateReceipt
+			}
+			return existing, nil // idempotent retry of the original purchase
 		}
-		if existing.ProductID != productID {
-			return nil, ErrSkuMismatch
-		}
-		// A client order is also the local fulfillment key. Never rebind an
-		// already verified receipt to a second key, even for the same owner.
-		if existing.ClientOrderID != clientOrderID {
-			return nil, ErrDuplicateReceipt
-		}
-		return existing, nil // idempotent retry of the original purchase
-	} else if err != sql.ErrNoRows {
 		return nil, err
+	}
+	if existing, err := lookup(s.db); err != sql.ErrNoRows {
+		return existing, err
 	}
 
 	item, ok := s.catalog[productID]
@@ -587,13 +607,19 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		UpdatedAtMs:    time.Now().UnixMilli(),
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := s.beginOrderWrite()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := requireActiveScope(tx, scopeID); err != nil {
 		return nil, err
+	}
+
+	// Verification runs outside the write transaction. A peer may have
+	// accepted this receipt while we were waiting for the store.
+	if existing, err := lookup(tx); err != sql.ErrNoRows {
+		return existing, err
 	}
 
 	// Locally issued purchases and their reversals share one key per owner across stores.
@@ -645,7 +671,7 @@ func (s *SQLiteStore) PrecreateOrderFamilyB(scopeID, storeID, productID, idempot
 
 	// Keep eligibility and reservation in the same SQLite snapshot. A concurrent
 	// writer on another connection must never commit against a stale read.
-	tx, err := s.db.Begin()
+	tx, err := s.beginOrderWrite()
 	if err != nil {
 		return nil, err
 	}
@@ -742,7 +768,7 @@ func (s *SQLiteStore) ConfirmOrderPushFamilyB(orderID string) (*OrderRecord, err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	tx, err := s.db.Begin()
+	tx, err := s.beginOrderWrite()
 	if err != nil {
 		return nil, err
 	}
@@ -805,7 +831,7 @@ func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	tx, err := s.db.Begin()
+	tx, err := s.beginOrderWrite()
 	if err != nil {
 		return false, err
 	}
