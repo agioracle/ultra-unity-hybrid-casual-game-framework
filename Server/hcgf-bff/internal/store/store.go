@@ -154,7 +154,8 @@ type AuthoritativeRewardVerifier func(scopeID, operationID, source, verification
 // Repository is the single persistence boundary implemented by SQLiteStore (durable file or :memory:).
 type Repository interface {
 	IssueSession(scopeID string) (string, error)
-	ResolveSession(token string) (string, bool)
+	// ResolveSession returns ErrNotFound only for missing or expired sessions.
+	ResolveSession(token string) (string, error)
 	GetSave(scopeID string) (CloudSaveRecord, bool, error)
 	GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool, error)
 	PutSaveCAS(scopeID string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)

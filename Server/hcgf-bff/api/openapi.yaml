@@ -44,7 +44,7 @@ paths:
                   interval: { type: integer, minimum: 2, maximum: 6 }
         "401": { description: Missing or invalid session }
         "404": { description: Development authentication disabled }
-        "503": { description: Simulated outage or invalid configuration }
+        "503": { description: "Simulated outage, invalid configuration or unavailable session storage" }
   /healthz:
     get:
       tags: [Health]
@@ -128,6 +128,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/save:
     get:
@@ -204,6 +206,8 @@ paths:
                         enum: [version_conflict]
                       remote:
                         $ref: "#/components/schemas/CloudSaveRecord"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
     post:
       tags: [CloudSave]
       summary: Bucket-scoped CAS cloud save upload (POST alias for MiniGame HTTP compatibility)
@@ -254,6 +258,8 @@ paths:
                         enum: [version_conflict]
                       remote:
                         $ref: "#/components/schemas/CloudSaveRecord"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/account/entitlements:
     get:
@@ -386,6 +392,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/wallet/{itemId}:
     get:
@@ -475,6 +483,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/verify-receipt:
     post:
@@ -539,6 +549,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/precreate:
     post:
@@ -597,6 +609,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/webhook/push:
     post:
@@ -733,6 +747,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
 components:
   parameters:
@@ -760,7 +776,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     StorageUnavailable:
-      description: Storage read failed. Preserve local state and retry later.
+      description: Storage unavailable. Preserve local state and valid sessions. Reconcile writes before retrying.
       content:
         application/json:
           schema:

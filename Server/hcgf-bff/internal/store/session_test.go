@@ -49,7 +49,7 @@ func TestIssueSessionPrunesAbandonedSessionsAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tok := range []string{first, second} {
-		if owner, ok := s.ResolveSession(tok); !ok || owner != "owner" {
+		if owner, err := s.ResolveSession(tok); err != nil || owner != "owner" {
 			t.Fatal("active device lost its session")
 		}
 	}
@@ -94,7 +94,7 @@ func TestIssueSessionBoundedExpiryAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1, 1)
-	if _, ok := s.ResolveSession("old-65"); ok {
+	if _, err := s.ResolveSession("old-65"); err != ErrNotFound {
 		t.Fatal("expired token was accepted")
 	}
 	check(0, 1)

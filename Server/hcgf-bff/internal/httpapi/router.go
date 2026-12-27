@@ -78,6 +78,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"serverUtcMs": time.Now().UnixMilli()})
 	})
 
+	storageFailure := func(c *gin.Context) { c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_unavailable"}) }
 	r.POST("/v1/auth/session", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
@@ -101,8 +102,12 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			return
 		}
 		tok, err := st.IssueSession(resolvedScope)
+		if errors.Is(err, store.ErrInvalidArgument) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": store.ErrInvalidArgument.Error()})
+			return
+		}
 		if err != nil {
-			c.JSON(mapStoreErr(err), gin.H{"error": err.Error()})
+			storageFailure(c)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"token": tok, "scopeId": resolvedScope})
@@ -115,8 +120,12 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			return "", false
 		}
 		tok := strings.TrimPrefix(hdr, "Bearer ")
-		scope, ok := st.ResolveSession(tok)
-		if !ok {
+		scope, err := st.ResolveSession(tok)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			storageFailure(c)
+			return "", false
+		}
+		if err != nil {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return "", false
 		}
@@ -144,7 +153,6 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		})
 	}
 
-	storageFailure := func(c *gin.Context) { c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_unavailable"}) }
 	saveBucket := func(c *gin.Context, body string) string {
 		if name := strings.TrimSpace(body); name != "" {
 			return name
@@ -300,8 +308,12 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			return
 		}
 		// Anti-takeover guard: caller MUST prove ownership of fromGuestScopeId via a valid session token!
-		guestScope, validGuest := st.ResolveSession(strings.TrimSpace(req.FromGuestToken))
-		if !validGuest || guestScope != strings.TrimSpace(req.FromGuestScopeID) {
+		guestScope, err := st.ResolveSession(strings.TrimSpace(req.FromGuestToken))
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			storageFailure(c)
+			return
+		}
+		if err != nil || guestScope != strings.TrimSpace(req.FromGuestScopeID) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "guest_session_proof_required"})
 			return
 		}
@@ -426,7 +438,12 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		scope := req.ScopeID
 		if scope == "" {
 			if hdr := c.GetHeader("Authorization"); strings.HasPrefix(hdr, "Bearer ") {
-				if resolved, ok := st.ResolveSession(strings.TrimPrefix(hdr, "Bearer ")); ok {
+				resolved, err := st.ResolveSession(strings.TrimPrefix(hdr, "Bearer "))
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					storageFailure(c)
+					return
+				}
+				if err == nil {
 					scope = resolved
 				}
 			}

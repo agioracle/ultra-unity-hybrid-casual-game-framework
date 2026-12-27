@@ -1156,3 +1156,54 @@ func TestSaveRequiredFieldsPreserveLastGoodVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionStorageOutage(t *testing.T) {
+	path := t.TempDir() + "/sessions.db"
+	st, err := store.NewSQLiteStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	r := NewRouter(st, "sec")
+	scope := "com.studio.ultra|wx|player"
+	tok := issueToken(t, r, scope)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the guest proof read fails. Do not prompt either owner to log in again.
+	exec("INSERT INTO sessions VALUES ('broken', 'guest', 'unreadable')")
+	proof := map[string]string{"fromGuestToken": "broken", "fromGuestScopeId": "guest", "migrationId": "migration"}
+	if got := doJSON(t, r, "POST", "/v1/account/migrate-guest", tok, proof); got.Code != 503 || got.Body.String() != `{"error":"storage_unavailable"}` {
+		t.Fatalf("unreadable guest session returned %d %s", got.Code, got.Body.String())
+	}
+	exec("DELETE FROM sessions WHERE token='broken'")
+	if got := doJSON(t, r, "POST", "/v1/account/migrate-guest", tok, proof); got.Code != 401 || got.Body.String() != `{"error":"guest_session_proof_required"}` {
+		t.Fatalf("missing guest session returned %d %s", got.Code, got.Body.String())
+	}
+	exec("ALTER TABLE sessions RENAME TO offline_sessions")
+	for name, res := range map[string]*httptest.ResponseRecorder{
+		"issue":  doJSON(t, r, "POST", "/v1/auth/session", "", map[string]string{"scopeId": scope}),
+		"read":   doJSON(t, r, "GET", "/v1/save", tok, nil),
+		"write":  doJSON(t, r, "POST", "/v1/save", tok, map[string]any{"expectedVersion": 0, "payloadBase64": "AQ=="}),
+		"refund": doJSON(t, r, "POST", "/v1/iap/refund", tok, map[string]string{"orderId": "o", "revocationId": "r"}, [2]string{"X-Webhook-Secret", "sec"}),
+	} {
+		if res.Code != 503 || res.Body.String() != `{"error":"storage_unavailable"}` {
+			t.Errorf("%s returned %d %s", name, res.Code, res.Body.String())
+		}
+	}
+	exec("ALTER TABLE offline_sessions RENAME TO sessions")
+	if got := doJSON(t, r, "GET", "/v1/save", tok, nil); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"version":0`)) {
+		t.Fatalf("original session could not recover unchanged save: %d %s", got.Code, got.Body.String())
+	}
+	if got := doJSON(t, r, "GET", "/v1/save", "missing", nil); got.Code != 401 {
+		t.Fatalf("invalid session returned %d", got.Code)
+	}
+}

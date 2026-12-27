@@ -288,20 +288,23 @@ func (s *SQLiteStore) IssueSession(scopeID string) (string, error) {
 	return tok, nil
 }
 
-func (s *SQLiteStore) ResolveSession(token string) (string, bool) {
+func (s *SQLiteStore) ResolveSession(token string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var scope string
 	var createdAt int64
 	err := s.db.QueryRow(`SELECT scope_id, created_at_ms FROM sessions WHERE token = ?`, token).Scan(&scope, &createdAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
 	if err != nil {
-		return "", false
+		return "", err
 	}
 	if createdAt <= time.Now().UnixMilli()-SessionTTLMs {
 		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token = ?`, token)
-		return "", false
+		return "", ErrNotFound
 	}
-	return scope, true
+	return scope, nil
 }
 
 func normalizeBucket(bucket string) string {
