@@ -50,6 +50,8 @@ stateDiagram-v2
 
 **退款与原单一致性**　[迁移 0007](../../Server/hcgf-bff/migrations/0007_revocation_order.sql) 为按原单核对撤销记录增加索引。升级前对一致性备份执行 `sqlite3 -readonly -bail backup.db < Tools/Verification/orbit-refund-state.sql`。预期无输出。[检查脚本](../../Tools/Verification/orbit-refund-state.sql) 只报表名和快照内行号。命中时暂停相关订单处理，核对原始成交记录、渠道退款流水、钱包和权益账本。在隔离库恢复并验证后再切换。缺失的撤销不能凭当前商品表补造，空权益字段也可能表示仍有另一笔有效购买。
 
+**订单终态写入失败**　[订单处理器](../../Packages/com.hcgf.monetization/Runtime/Purchases/Pipeline/PurchaseOrderProcessor.cs)在商店确认成功或验单被拒绝后，先复制订单，在商业账本事务中提交终态。提交失败时返回 `PendingRecovery`、存储错误和原订单号。完成记录提交成功后才能上报收入。终态未写入时，已履约订单仍处于 Fulfilled，重试只补商店确认。已拒绝订单保留原待验状态，重试用原编号再次查单。存储结果不确定时应先按[存档恢复](save-and-data.md)解决待确认帧，禁止重新下单。渠道接入须验证对已确认或已消耗凭证的重试处理。确认次数不等于发货次数。
+
 **未支付取消和已支付退款**　两个权益查询接口的 `revocations[].orderStatus` 来自同一读事务中的原单。支付回调接口 `/v1/iap/refund` 的旧响应 `status=refunded` 仅表示请求已受理，不能据此判定已扣款。查单或同步时以订单终态为准。
 
 - `CANCELLED` 只使用推送订单的服务端编号。客户端通过 `EntitlementRevocationContext.UnpaidCancellation` 处理。已核实未付款的订单结束等待，保留权益与钱包，跳过退款回调。历史客户端误记为 Refunded 的未验单推送记录可在同步时更正。缺失的本地订单不补造。

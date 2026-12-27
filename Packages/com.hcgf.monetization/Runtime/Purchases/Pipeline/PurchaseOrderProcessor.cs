@@ -76,11 +76,13 @@ namespace HCGF.Monetization.Purchases.Pipeline
                     if (verifyRes.Status == OperationStatus.Rejected && _guard.IsOwnerStillCurrent(in ownerSnapshot))
                     {
                         var receiptTag = verifyRes.Receipt;
-                        order.State = string.Equals(receiptTag, "order_refunded", StringComparison.OrdinalIgnoreCase)
+                        var terminal = order.Copy();
+                        terminal.State = string.Equals(receiptTag, "order_refunded", StringComparison.OrdinalIgnoreCase)
                             ? PurchaseOrderState.Refunded
                             : PurchaseOrderState.Cancelled;
-                        order.Acknowledged = true;
-                        PersistOrder(order);
+                        terminal.Acknowledged = true;
+                        var rejectedCommit = PersistOrder(terminal);
+                        if (!rejectedCommit.Succeeded) return OperationResult.PendingRecovery(rejectedCommit.ToOperationResult().Reason, order.OrderId);
                         _tracer?.Record(opId, "order_terminated", verifyRes.Reason.ToString());
                     }
                     return verifyRes.WithoutValue();
@@ -142,12 +144,14 @@ namespace HCGF.Monetization.Purchases.Pipeline
                     return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
             }
 
-            order.State = PurchaseOrderState.Confirmed;
             _tracer?.Record(opId, "confirmed", order.OrderId);
 
-            order.Acknowledged = true;
-            order.State = PurchaseOrderState.Completed;
-            PersistOrder(order);
+            // The ledger may own this instance. Keep its retry state until the batch commits.
+            var completed = order.Copy();
+            completed.Acknowledged = true;
+            completed.State = PurchaseOrderState.Completed;
+            var finalCommit = PersistOrder(completed);
+            if (!finalCommit.Succeeded) return OperationResult.PendingRecovery(finalCommit.ToOperationResult().Reason, order.OrderId);
 
             _revenueBridge?.ReportPurchaseRevenue(order.ProductId, order.PriceUsd, order.CurrencyCode ?? "USD", order.OrderId);
             _tracer?.Record(opId, "order_completed", order.ProductId);

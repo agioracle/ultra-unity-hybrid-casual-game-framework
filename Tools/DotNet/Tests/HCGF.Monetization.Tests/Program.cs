@@ -66,6 +66,8 @@ namespace HCGF.Monetization.Tests
         {
             Run(nameof(RefundSync_PaidBundle), RefundSync_PaidBundle);
             Run(nameof(RefundSync_PendingGrant), RefundSync_PendingGrant);
+            Run(nameof(Order_FinalWriteFailure), Order_FinalWriteFailure);
+            Run(nameof(Order_CancelWriteFailure), Order_CancelWriteFailure);
             Run(nameof(RefundSync_Cancelled), RefundSync_Cancelled);
             Run(nameof(RefundSync_MatchesLocalOrder), RefundSync_MatchesLocalOrder);
             Run(nameof(RefundSync_StopsOnSwitch), RefundSync_StopsOnSwitch);
@@ -130,6 +132,43 @@ namespace HCGF.Monetization.Tests
 
             Console.WriteLine($"HCGF Monetization, Online, Economy, Privacy & Analytics Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Order_FinalWriteFailure() => CheckTerminalWrite(false);
+        private static void Order_CancelWriteFailure() => CheckTerminalWrite(true);
+
+        private static void CheckTerminalWrite(bool cancelled)
+        {
+            using var session = SignIn("terminal");
+            var ledger = new EntitlementLedgerModel();
+            var orders = new PendingOrderLedgerModel();
+            var storage = new InMemoryBucketStore();
+            var save = new ShardedSaveService(storage, session, new ISaveableModel[] { ledger, orders });
+            save.LoadForCurrentSession();
+            var rights = new EntitlementService(save, ledger);
+            var channel = new FakePurchaseChannel("tt", PurchaseProtocolFamily.OrderPrecreatePushPoll);
+            var gateway = new FakeVerificationGateway { PollCancelled = cancelled };
+            var fulfillment = new MonetizationFulfillmentService(save, new PendingFulfillmentLedgerModel(), new LocalClaimLedgerModel(), new EconomyFulfillmentPort(new DualLedgerInventoryModel()));
+            var processor = new PurchaseOrderProcessor(channel, gateway, save, orders, rights, fulfillment);
+            var prior = cancelled ? PurchaseOrderState.StorePending : PurchaseOrderState.Fulfilled;
+            Assert(processor.PersistOrder(new PendingPurchaseOrder {
+                OrderId = "terminal", ProductId = "gems", StoreId = "tt", OwnerStorageId = session.Current.Scope.StorageId,
+                ProtocolFamily = channel.ProtocolFamily, State = prior, Verified = !cancelled
+            }).Succeeded, "seed recoverable order");
+            OperationResult Attempt() => processor.ProcessAsync(orders.Find("terminal"), session.Current, default).GetAwaiter().GetResult();
+            storage.NextWriteOutcome = BucketWriteOutcome.Failed;
+            var result = Attempt();
+            Assert(result.IsPendingRecovery && result.Receipt == "terminal" && result.Reason != ErrorCode.VerificationFailed,
+                "lost terminal write reported as " + result.Status + " " + result.Reason);
+            Assert(orders.Find("terminal").State == prior && orders.GetPendingOrders().Count == 1, "failed write hid pending order");
+            save.LoadForCurrentSession();
+            Assert(orders.Find("terminal").State == prior, "failed write changed disk");
+            storage.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+            var retry = Attempt();
+            Assert(cancelled ? retry.Status == OperationStatus.Rejected : retry.Succeeded, "retry did not return terminal result");
+            save.LoadForCurrentSession();
+            Assert(orders.Find("terminal").State == (cancelled ? PurchaseOrderState.Cancelled : PurchaseOrderState.Completed) &&
+                orders.GetPendingOrders().Count == 0, "terminal state not durable");
         }
 
         private static void RefundSync_Cancelled()
@@ -2681,6 +2720,7 @@ namespace HCGF.Monetization.Tests
         {
             public int PrecreateCalls;
             public bool FamilyBPendingOnce;
+            public bool PollCancelled;
             public bool PollOffline;
             public UniTask<OperationResult<string>> PrecreateOrderAsync(string owner, string productId, string storeId, CancellationToken ct)
             {
@@ -2696,6 +2736,8 @@ namespace HCGF.Monetization.Tests
                 }));
             public UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string owner, string orderId, CancellationToken ct)
             {
+                if (PollCancelled)
+                    return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed, "order_cancelled"));
                 if (PollOffline)
                     return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable));
                 if (FamilyBPendingOnce)
