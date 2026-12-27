@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-27 更新。[同一存储实例的环境隔离](#基线-1f1fdf61)已修复，E/G 全量回归和 T/G 配置、验单、奖励复验通过。T 复用 bf25b091 包，W 未复测。[Go 持久库环境隔离](#基线-bf25b091)已通过 E/G 与 T/G 回归，旧库升级前须核实来源。[双进程订单写入及抖音退款](#基线-8ca6888f)已通过开发环境回归，真实支付待验。[Go 双进程游客迁移](#基线-25e42b20)的 500 已修复，E/G 与 T/G 重试通过，W 未复测。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。[Vault 切号回归](#基线-f0e2ad0c)在 Editor 和抖音通过，微信未进入。[bf25b091 同版复核](#同版开发包-bf25b091)中，三端输入一致，E/G 与 T/G 有实测，W 启动恢复成功，云同步无响应。上次[三端均有 Go 联调证据](#基线-6c29a99f)的版本为 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
+2026-12-27 更新。[退款编号兼容性](#基线-f1c817b5)已修复，E/G 和 T/G 通过，历史数据需只读检查。[同一存储实例的环境隔离](#基线-1f1fdf61)已修复，E/G 全量回归和 T/G 配置、验单、奖励复验通过。T 复用 bf25b091 包，W 未复测。[Go 持久库环境隔离](#基线-bf25b091)已通过 E/G 与 T/G 回归，旧库升级前须核实来源。[双进程订单写入及抖音退款](#基线-8ca6888f)已通过开发环境回归，真实支付待验。[Go 双进程游客迁移](#基线-25e42b20)的 500 已修复，E/G 与 T/G 重试通过，W 未复测。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。[Vault 切号回归](#基线-f0e2ad0c)在 Editor 和抖音通过，微信未进入。[bf25b091 同版复核](#同版开发包-bf25b091)中，三端输入一致，E/G 与 T/G 有实测，W 启动恢复成功，云同步无响应。上次[三端均有 Go 联调证据](#基线-6c29a99f)的版本为 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
 
 2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
@@ -30,6 +30,22 @@
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组按最近一轮为 2 通过（含本机）、2 部分、1 项 P1 待确认。共同交互需在同版 W 补齐正常操作和 G 读写后再关闭。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 基线 f1c817b5
+
+2026-12-27，0aab375。旧 BFF 接受 Unity 无法解析的撤销号和客户端订单号。退款列表遇到这类记录时，[同步服务](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs)可能中途退出，影响同一玩家后续退款。现按[编号兼容性说明](../../Docs/modules/monetization-sdk.md#订单与撤销编号兼容性)在写入前拒绝不兼容编号，保留旧客户端未填订单号的路径。已入库的历史记录需单独检查。
+
+对比[本轮输入](ValidationEvidence/f1c817b5/Editor-inputs.json)与 [1f1fdf61](ValidationEvidence/1f1fdf61/Editor-inputs.json)，929 项中变更或新增三项，分别为 Go 存储、Go HTTP 测试和 Unity 隔离脚本。OpenAPI 与只读 SQL 独立核查。T 复用 [bf25b091 开发包](ValidationEvidence/bf25b091/Douyin-runtime.json)，清单一致。W 未复测。
+
+| 环境与步骤 | 合格标准 | 实际结果 |
+| --- | --- | --- |
+| G [TestRefundOperationKeys](../../Server/hcgf-bff/internal/httpapi/refund_keys_test.go)，验单与退款各提交非法字符及超长编号 | HTTP 400，余额和撤销记录不变。153 位订单和 160 位事件可用，重试不多扣 | [修复前后](ValidationEvidence/f1c817b5/Refund.txt)。改前不合法编号仍返回 200 并改变状态。改后通过，含空格、换行、非 ASCII、内嵌零字符和长度上限 |
+| G [只读查询](../../Tools/Verification/orbit-refund-keys.sql)，历史开发库独立备份及八组人工构造数据 | 定位不兼容记录，文件不变 | [检查结果](ValidationEvidence/f1c817b5/Refund.txt)。历史两单一撤销未发现异常。单独副本命中超长、非法字符、非 ASCII、空白、内嵌零字符和空撤销号，边界及旧版空订单号未误报。未检查生产库 |
+| E/G [隔离脚本](../../Tools/Scripts/run_unity_tests.sh)运行 all，Order Lab 模拟礼包退款前先发送非法键 | 两次 400，订单仍 PAID。合法退款在服务异常恢复后可同步，重放不损害复购 | [Unity](ValidationEvidence/f1c817b5/Editor.txt)宿主 13+2，独立样本 51，跨进程奖励最终 1/7/2。[离线门禁](ValidationEvidence/f1c817b5/Gates.txt)通过 218 项 .NET 和 32 项 Go，[双进程联调](ValidationEvidence/f1c817b5/Loopback.txt)通过 |
+| T/G [Order Lab](README.md#order-lab-验单与补单) → Catalog、Bundle。服务端发送两次非法退款，再 Sync Refunds 和 Check Wallet | 不产生退款，不改变钱包 | [界面、网络和数据库](ValidationEvidence/f1c817b5/Douyin.txt)。首次目录迟到 17.74 秒，重试成功。斜杠和 161 位编号均 400，PAID、Rows 0、Bundle True、2000/50 |
+| T/G 发送 160 位编号，同号和异号重放，Sync Refunds → Reload → 再同步 → 再购再同步 | 只撤销第一单，重复事件不扣第二单 | [同次记录](ValidationEvidence/f1c817b5/Douyin.txt)。三次 200，仅首次 newlyRevoked。同步后 0/0，Rows 1、Handled 1。复购后仍只处理一次，权益有效，2000/50。数据库两条事件指向同一退款单，另一单 PAID，完整性正常 |
+
+开发商店和本机管理回调不覆盖真实支付。抖音临时豁免从关到开，结束后关闭、复核并重编，配置逐字节一致。已停服并移除临时密钥。确认进程退出且无占用后，清理 orbit-refundid.p6FdKEfh/src 的两个 PackageCache 副本和 .NET 项目 bin、obj。保留证据、测试库及构建。卷可用量 3362104 → 3382320 KiB，净增 20216 KiB。
 
 ## 基线 1f1fdf61
 
@@ -2655,7 +2671,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 [接口、派生类型和实现文件](SourceIndex.md)按源码反查，[注册项](#模块与提供者源码索引)按装配反查，[操作手册](README.md)按玩家路径反查。以下按机制分组。分组内只认已描述的断言，不把单条路径扩展成同组所有方法通过。可在证据中搜索列出的用例前缀。
 
-- 最新 [1f1fdf61 Unity 汇总](ValidationEvidence/1f1fdf61/Editor.txt)列出脚本实际核对的用例，完整离线结果按名称查阅 [218 项 .NET 与 31 项 Go 测试](ValidationEvidence/1f1fdf61/Offline-cases.txt)。源码索引核对只证明引用可定位。
+- 最新 [f1c817b5 Unity 汇总](ValidationEvidence/f1c817b5/Editor.txt)列出脚本实际核对的用例，完整离线结果按名称查阅 [218 项 .NET 与 32 项 Go 测试](ValidationEvidence/f1c817b5/Offline-cases.txt)。源码索引核对只证明引用可定位。
 - 以下表内未单列版本的行沿用 fd11fbb1。E 指该版 [Editor 样本用例](ValidationEvidence/fd11fbb1/PlayMode-cases.txt)，跨进程及服务端观测见 [Unity 日志](ValidationEvidence/fd11fbb1/Editor-summary.txt)。W、T 指[该版开发者工具](#基线-fd11fbb1)，G 指本机 Go。N 指[离线用例](ValidationEvidence/fd11fbb1/Offline-cases.txt)，只证明指定测试通过。开发登录、模拟支付和实验时钟不等于生产环境。
 - 运行期未列出的 E、W、T 均未在本轮对该项作断言。G 只适用于网络、服务端和远端数据交互，本地机制无服务调用。平台专属行只验对应宿主，原生平台须另构建。编辑器、CLI、构建门禁和服务端单测无小游戏内入口。旧记录用于复现，版本未对齐时不算本轮实测。
 
@@ -2807,10 +2823,10 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.monetization.ads`](../../Packages/com.hcgf.monetization/Runtime/Ads/AdsModule.cs) | 模块 | 模 E AdLab 授权、横幅和重试 | E AdLab，模拟横幅、重试与重放 | E 展示前撤权、模拟横幅、重试与重放 | [AdLab](Assets/Game/Bootstrap/AdLab.cs) | Ad Lab 见上表。Watch Rewarded Ad 授权前拒绝，授权后模拟加 200。E、T 已验，W 已验到账 | [模拟](#ad-lab-广告故障与冻结报价) |
 | [`hcgf.monetization.ads.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IAdMediationProvider | 模 E 旗舰激励 | E 旗舰场景模拟激励 | E 模拟撤权拒绝，重新允许后 +200 | [AdLab](Assets/Game/Bootstrap/AdLab.cs) | 模拟激励和插屏。E、W、T 激励到账，T 紧接插屏被频控 | [模拟](#ad-lab-广告故障与冻结报价) |
 | [`hcgf.monetization.core`](../../Packages/com.hcgf.monetization/Runtime/Core/MonetizationCoreModule.cs) | 模块 | 实 [G 模拟资格换号与 T/G 混合奖励](#基线-1f1fdf61)，[T/G Mixed 恢复](#同版开发包-bf25b091)，[W/T Mixed 中断与重放](#基线-6c29a99f)，E/G Grant 重启只发一次，[W/T 与 G 的 Mixed 停服恢复](#基线-9fd81c31) | E+G Grant 三进程一次发放 | E+G 跨进程补发，[T+G 停服恢复与双进程防重](#基线-809a35a5) | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | Buy No-Ads Pack 后重载，权益保留。E、W、T 模拟，跨桶中断待验 | [T+G模拟收据](#https-1-本机联调与首触) |
-| [`hcgf.monetization.iap`](../../Packages/com.hcgf.monetization/Runtime/Purchases/PurchasesModule.cs) | 模块 | 模 [T/G 丢确认补单](#基线-1f1fdf61)，[T/G 补单](#同版开发包-bf25b091)，[E/T 与 G 订单重放及退款](#基线-8ca6888f)，缺商店验签 | E+G OrderLab 开发回执与丢确认 | E+G 回执、推送、退款和丢确认 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | 商品表和模拟购买。E、W、T 获得免广告与 100 钻石 | [模拟](#免广告包重复购买与取消) |
+| [`hcgf.monetization.iap`](../../Packages/com.hcgf.monetization/Runtime/Purchases/PurchasesModule.cs) | 模块 | 模 [E/T 与 G 退款及复购](#基线-f1c817b5)，[T/G 丢确认补单](#基线-1f1fdf61)，[T/G 补单](#同版开发包-bf25b091)，[E/T 与 G 订单重放及退款](#基线-8ca6888f)，缺商店验签 | E+G OrderLab 开发回执与丢确认 | E+G 回执、推送、退款和丢确认 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | 商品表和模拟购买。E、W、T 获得免广告与 100 钻石 | [模拟](#免广告包重复购买与取消) |
 | [`hcgf.monetization.iap.channel.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IPurchaseChannel | 模 E 旗舰免广告 | E 旗舰场景模拟免广告 | E 模拟免广告与 100 付费币 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | 模拟商店。E 商品价格 $2.99，未知 SKU 被拒绝 | [模拟](#order-lab-验单与恢复) |
 | [`hcgf.monetization.iap.gateway.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IPurchaseVerificationGateway | 模 E 旗舰交易 | E 旗舰场景模拟交易 | E 主流程模拟验单 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | 模拟校验。E、W、T 已验到账，重复回调与退款待验 | [模拟](#免广告包重复购买与取消) |
-| [`hcgf.monetization.iap.http`](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) | IPurchaseVerificationGateway | 模 [T/G 重放读回](#基线-1f1fdf61)，[T/G 迟到回执](#同版开发包-bf25b091)，[E/T 与 G 开发验单](#基线-8ca6888f)，[G 开发退款](#go-存档必填字段与权益对照)，未接商店 | E+G OrderLab 开发验单 | E+G 开发验单，未接商店 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | [回执绑定](#orderbinding-1-下单与结算校验)、[Reserve Pack](#reserve-pack-跨渠道预下单)、Order Lab 的 E+G、W+G 和 T 失败分支见下方历史记录，T+G 成功条件见 [HTTPS-1](#https-1-本机联调与首触)。Tests/PlayMode/OrbitMergePlayModeTests.cs 的 LocalGoBff 用例。执行 run_unity_tests.sh sample，E+G 已验 wechat_midas、douyin_pay 同键预创建返回同一单、同键换商品被拒，待支付不发奖，异账号查询和空收据被拒。未接真实商店或平台验签 | [W/T+G](#https-1-本机联调与首触) |
+| [`hcgf.monetization.iap.http`](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) | IPurchaseVerificationGateway | 模 [G 订单号边界](#基线-f1c817b5)，[T/G 重放读回](#基线-1f1fdf61)，[T/G 迟到回执](#同版开发包-bf25b091)，[E/T 与 G 开发验单](#基线-8ca6888f)，[G 开发退款](#go-存档必填字段与权益对照)，未接商店 | E+G OrderLab 开发验单 | E+G 开发验单，未接商店 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | [回执绑定](#orderbinding-1-下单与结算校验)、[Reserve Pack](#reserve-pack-跨渠道预下单)、Order Lab 的 E+G、W+G 和 T 失败分支见下方历史记录，T+G 成功条件见 [HTTPS-1](#https-1-本机联调与首触)。Tests/PlayMode/OrbitMergePlayModeTests.cs 的 LocalGoBff 用例。执行 run_unity_tests.sh sample，E+G 已验 wechat_midas、douyin_pay 同键预创建返回同一单、同键换商品被拒，待支付不发奖，异账号查询和空收据被拒。未接真实商店或平台验签 | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.monetization.opportunities`](../../Packages/com.hcgf.monetization/Runtime/Opportunities/OpportunitiesModule.cs) | 模块 | 实 E Summit 互斥与预算，商店模拟 | E Summit 互斥与预算 | E Summit 排斥与预算 | [SummitPanel](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | Live Ops 的 Free 和 Swap 分别展示免费与金币策略。Summit 三选一及排序已在 E、W、T 实测，见文首 | [历史](#summit-单局补给与多选一) |
 | [`hcgf.network.unity`](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs) | IHttpService | 实 [T 停服重连与 W 接续](#基线-6c29a99f)，[E 暂停超时、W/T 迟到响应](#基线-eeb14372)，[W/G、T/G 历史 HTTPS](#同版双端本地服务) | E 请求头保护，E+G HTTP，W+G 调试 HTTPS，T 受阻 | E+G HTTP，W+G 回环 HTTPS 调试豁免 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 用 UnityHttpService 访问回环地址，鉴权与云档通过。W+G 已写入，T+G 临时调试联通，恢复校验后域名受限，见 [HTTPS-1](#https-1-本机联调与首触) | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.bff.http`](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) | IBffHttpClient | 实 [G 路由隔离与 T/G 开发会话](#基线-1f1fdf61)，[T/G 首登重试，W 未触发](#同版开发包-bf25b091)，[T/G 同环境重启](#基线-bf25b091)、[W/T 续期及 403 读回](#基线-6c29a99f)，[E/G 请求头隔离及 W/T 续期](#基线-9fd81c31)、[W/T 开发会话续期与共存](#基线-6e7fa710) | E+G 会话隔离，W+G 开发会话，T 受阻 | E+G 账号隔离，W+G 两个开发身份 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G、W+G 校时及开发凭据联调。T+G 开发会话见 [HTTPS-1](#https-1-本机联调与首触)。失效并发重试仅有 .NET 测试证据 | [W/T+G](#https-1-本机联调与首触) |

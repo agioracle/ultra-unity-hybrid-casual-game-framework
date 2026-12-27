@@ -1,0 +1,43 @@
+Before (ccde4a1 plus TestRefundOperationKeys)
+--- FAIL: TestRefundOperationKeys (0.07s)
+    refund_keys_test.go:24: client key length 1: got 200 want 400
+    refund_keys_test.go:24: client key length 7: got 200 want 400
+    refund_keys_test.go:24: client key length 5: got 200 want 400
+    refund_keys_test.go:24: client key length 3: got 200 want 400
+    refund_keys_test.go:24: client key length 3: got 200 want 400
+    refund_keys_test.go:24: client key length 10: got 200 want 400
+    refund_keys_test.go:24: client key length 6: got 200 want 400
+    refund_keys_test.go:24: client key length 3: got 200 want 400
+    refund_keys_test.go:24: client key length 154: got 200 want 400
+    refund_keys_test.go:28: invalid order keys credited wallet
+    refund_keys_test.go:41: refund key length 1: got 200 want 400
+    refund_keys_test.go:41: refund key length 8: got 200 want 400
+    refund_keys_test.go:41: refund key length 9: got 200 want 400
+    refund_keys_test.go:41: refund key length 7: got 200 want 400
+    refund_keys_test.go:41: refund key length 7: got 200 want 400
+    refund_keys_test.go:41: refund key length 7: got 200 want 400
+    refund_keys_test.go:41: refund key length 6: got 200 want 400
+    refund_keys_test.go:41: refund key length 3: got 200 want 400
+    refund_keys_test.go:41: refund key length 161: got 200 want 400
+    refund_keys_test.go:45: bad refund changed state
+    refund_keys_test.go:52: expected one refund with original client ID and local paid details
+FAIL
+FAIL	github.com/hcgf/hcgf-bff/internal/httpapi	1.045s
+FAIL
+After (0aab375)
+=== RUN   TestRefundOperationKeys
+--- PASS: TestRefundOperationKeys (0.04s)
+PASS
+ok  	github.com/hcgf/hcgf-bff/internal/httpapi	1.671s
+clientOrderId ASCII alphabet OK including final newline rejection, max 153
+revocationId ASCII alphabet OK including final newline rejection, max 160
+RevocationRecord clientOrderId + localPaid schema present
+Legacy backup: 2 orders, 1 revocation, integrity ok. No incompatible keys.
+maximum: 0 incompatible rows, read-only check unchanged
+legacy absent client: 0 incompatible rows, read-only check unchanged
+overlong: 2 incompatible rows, read-only check unchanged
+invalid characters: 2 incompatible rows, read-only check unchanged
+Unicode: 2 incompatible rows, read-only check unchanged
+space: 2 incompatible rows, read-only check unchanged
+nul: 2 incompatible rows, read-only check unchanged
+blank event: 1 incompatible rows, read-only check unchanged
