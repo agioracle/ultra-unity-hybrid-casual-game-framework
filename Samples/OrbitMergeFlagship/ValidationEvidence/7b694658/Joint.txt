@@ -1,0 +1,46 @@
+2026-12-27 | 7b694658 | local development HTTPS 127.0.0.1:49690, fresh SQLite
+Observed in Douyin IDE 4.27.0.1 with iPhone 15 Pro simulator at 67%. UI transcript, not device evidence.
+Project config before urlCheck true. Details > Project Configuration > Ignore domain unchecked.
+Enabled for this project only. Compile. Platform ready DouyinMiniGame. Score 105, Coins 1530, paid simulation 100.
+First Cloud Sync click did not establish a visible result. No claim of first-attempt network success.
+Live Ops > Save Lab > Host Slots 17 -> 18 verified, free unknown.
+Memory only: Upgrade > Unsure: score 20 seq 1 LOCK, Indeterminate save_recovery_required.
++10 rejected (Write uncertain), Retry Replay Committed, Reload seq 2 score 20 Stars 1.
+Race: BFF A v1 Red+Gold > B conflict Retry blocked > v2 Red+Gold+Blue > Verified 3 badges Hot v0 Offline 2/0 > proof rejected Hot 0 Cold 2.
+Cloud Move: guest v0 member v1 replay OK stale blocked. Back to Merge > Cloud Sync CAS synced v1, Restore Board matches v1.
+Compile again: console DATA_FILE_MD5 7d3b7b71dff0220e CODE_FILE_MD5 ea6a2457eed7ce40.
+105/1530/100 restored. Host Slots 18 -> 19, Board matches v1, Host Slots 19 -> 20.
+Restored ignore-domain checkbox to unchecked. Compiled, reopened Details, verified unchecked. Original config bytes matched.
+Cloud Sync CAS: network_unavailable and console request:fail url not in domain list 21100 on /v1/auth/session.
+Health check HTTPS OK. Service did not emit request-by-request logs. Evidence below from local SQLite after Douyin.
+sessions|identities
+6|4
+bucket|version|encoded_bytes
+ColdArchive|2|4
+HotProgress|1|8
+HotProgress|1|104
+migrations
+1
+tombstones
+1
+integrity_check
+ok
+
+Weixin Stable 2.01.2510280, lib 3.18.1. OrbitWeChat window and project path checked after Reload This Project.
+Original urlCheck false in both project and private project files, unchanged. Worker error: not support.
+Loaded: score 105 coins 1735 paid simulation 200. One click on Cloud Sync CAS, status remained Loaded.
+No new session or save observed. No console proof of the loaded Wasm digest. No further input troubleshooting.
+Both tools: recorded before testing, compared project settings byte for byte afterwards. No global service port enabled.
+After WeChat, same SQLite query and counts as above:
+sessions|identities
+6|4
+bucket|version|encoded_bytes
+ColdArchive|2|4
+HotProgress|1|8
+HotProgress|1|104
+migrations
+1
+tombstones
+1
+integrity_check
+ok
