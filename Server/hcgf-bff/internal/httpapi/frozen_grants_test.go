@@ -251,3 +251,61 @@ func TestRefundRequiresConsistentOrder(t *testing.T) {
 	}
 	views(503)
 }
+
+func TestCancelledOrderCannotBeReactivatedByPush(t *testing.T) {
+	path := t.TempDir() + "/cancelled.db"
+	st, err := store.NewSQLiteStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const scope = "com.studio.orders__memory__cancelled"
+	r := NewRouter(st, "fixture")
+	token := issueToken(t, r, scope)
+	order, err := st.PrecreateOrderFamilyB(scope, "wechat_midas", "starter_pack", "pack-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ProcessRefund(scope, order.OrderID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(status int) {
+		t.Helper()
+		for _, route := range []string{"/v1/account/entitlements", "/v1/monetization/state", "/v1/iap/orders/" + order.OrderID} {
+			res := doJSON(t, r, "GET", route, token, nil)
+			if res.Code != status {
+				t.Errorf("%s got %d want %d", route, res.Code, status)
+			}
+		}
+		if _, err := st.PrecreateOrderFamilyB(scope, "wechat_midas", "starter_pack", "pack-1"); (err == nil) != (status == 200) {
+			t.Errorf("unexpected precreate result for %d", status)
+		}
+		res := doJSON(t, r, "POST", "/v1/iap/webhook/push", "", map[string]string{"orderId": order.OrderID}, [2]string{"X-Webhook-Secret", "fixture"})
+		if res.Code != status {
+			t.Errorf("push got %d want %d", res.Code, status)
+		}
+		if balanceOf(t, st, scope, "coins") != 0 || balanceOf(t, st, scope, "gems") != 0 || st.HasEntitlement(scope, "starter_pack") {
+			t.Error("cancelled order granted")
+		}
+	}
+	exec("CREATE TABLE saved AS SELECT * FROM revocations")
+	exec("DELETE FROM revocations")
+	check(503)
+	exec("INSERT INTO revocations SELECT * FROM saved")
+	check(200)
+	exec("UPDATE iap_orders SET status='PENDING'")
+	check(503)
+	exec("UPDATE iap_orders SET status='CANCELLED'")
+	check(200)
+}

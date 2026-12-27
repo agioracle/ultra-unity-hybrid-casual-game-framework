@@ -584,15 +584,19 @@ func scanOrderRow(row interface {
 	Scan(dest ...any) error
 }) (*OrderRecord, error) {
 	var rec OrderRecord
+	var consistent bool
 	var grantsJSON string
 	var count sql.NullInt64
 	err := row.Scan(
 		&rec.OrderID, &rec.ClientOrderID, &rec.ScopeID, &rec.ProductID, &rec.StoreID, &rec.ProtocolFamily,
 		&rec.ReceiptToken, &rec.Status, &rec.EntitlementID, &rec.GrantItemID, &rec.GrantAmount,
-		&grantsJSON, &count, &rec.PriceUsd, &rec.Currency, &rec.UpdatedAtMs,
+		&grantsJSON, &count, &rec.PriceUsd, &rec.Currency, &rec.UpdatedAtMs, &consistent,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if !consistent {
+		return nil, errRefundState
 	}
 	rec.Grants, err = decodeOrderGrants(grantsJSON, rec.GrantItemID, rec.GrantAmount, count)
 	if err != nil {
@@ -601,7 +605,19 @@ func scanOrderRow(row interface {
 	return &rec, nil
 }
 
-const orderSelectColumns = `order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count, price_usd, currency, updated_at_ms`
+// Read the order and its reversal evidence in the same SQLite snapshot.
+// A late push must not turn a previously cancelled order back into a paid one.
+const orderStateConsistent = `CASE
+	WHEN status IN ('PENDING','PAID') THEN NOT EXISTS (
+		SELECT 1 FROM revocations r WHERE r.order_id=iap_orders.order_id)
+	WHEN status IN ('CANCELLED','REFUNDED') THEN
+		EXISTS (SELECT 1 FROM revocations r WHERE r.order_id=iap_orders.order_id)
+		AND NOT EXISTS (SELECT 1 FROM revocations r WHERE r.order_id=iap_orders.order_id
+			AND (r.scope_id<>iap_orders.scope_id OR (r.entitlement_id<>''
+				AND (iap_orders.status='CANCELLED' OR r.entitlement_id<>iap_orders.entitlement_id))))
+	ELSE 0 END`
+
+const orderSelectColumns = `order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count, price_usd, currency, updated_at_ms, ` + orderStateConsistent
 
 // beginOrderWrite takes SQLite's writer lock before checking order state.
 // A deferred read followed by a write can fail with SQLITE_BUSY_SNAPSHOT
@@ -1219,6 +1235,14 @@ func (s *SQLiteStore) MonetizationState(scopeID string) ([]string, []RevocationR
 		return nil, nil, err
 	}
 	defer tx.Rollback()
+	// An event-driven query alone cannot see a missing reversal.
+	var inconsistent bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM iap_orders WHERE scope_id=? AND NOT (`+orderStateConsistent+`))`, scopeID).Scan(&inconsistent); err != nil {
+		return nil, nil, err
+	}
+	if inconsistent {
+		return nil, nil, errRefundState
+	}
 	rights, err := listEntitlements(tx, scopeID)
 	if err != nil {
 		return nil, nil, err

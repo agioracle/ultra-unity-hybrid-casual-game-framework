@@ -50,7 +50,7 @@ stateDiagram-v2
 
 **退款与原单一致性**　[迁移 0007](../../Server/hcgf-bff/migrations/0007_revocation_order.sql) 为按原单核对撤销记录增加索引。升级前对一致性备份执行 `sqlite3 -readonly -bail backup.db < Tools/Verification/orbit-refund-state.sql`。预期无输出。[检查脚本](../../Tools/Verification/orbit-refund-state.sql) 只报表名和快照内行号。命中时暂停相关订单处理，核对原始成交记录、渠道退款流水、钱包和权益账本。在隔离库恢复并验证后再切换。缺失的撤销不能凭当前商品表补造，空权益字段也可能表示仍有另一笔有效购买。
 
-只有 PENDING 可以取消，只有 PAID 可以扣回。遇到未知状态或原单已有撤销却恢复为 PAID 时，退款请求返回 503。撤销同步按订单首条事件核对同账号原单和终态，缺单、错账号、终态冲突或撤销权益不符时，权益与商业状态接口都返回 storage_unavailable。客户端保留本地账本，修复后重试。终态订单完全丢失撤销记录的情况需用上述检查发现，不能仅凭同步成功判定账本完整。
+只有 PENDING 可以取消，只有 PAID 可以扣回。遇到未知状态或原单已有撤销却恢复为 PAID 时，退款请求返回 503。撤销同步按订单首条事件核对同账号原单和终态，缺单、错账号、终态冲突或撤销权益不符时，权益与商业状态接口都返回 storage_unavailable。客户端保留本地账本，修复后重试。[迁移 0008](../../Server/hcgf-bff/migrations/0008_order_scope.sql) 增加账号范围索引。同步还会从订单反查撤销事件，避免撤销记录全部丢失时返回空列表。订单查询、同键预下单、回执重试和支付推送都在读取订单时核对状态与撤销记录。若取消后订单异常回退到 PENDING，迟到推送返回 503，不发奖。恢复取消状态及原始事件后重放应仍为 CANCELLED。对照检查仍有必要，订单与事件同时丢失或同时被改成另一组合理值时只能依靠外部流水发现。
 
 [迁移 0006](../../Server/hcgf-bff/migrations/0006_frozen_grants.sql) 在 iap_orders 增加 grant_count。升级前备份并核对历史订单，停用仍会写入旧格式的进程。已有清单从原 JSON 回填项数。旧单无清单且项数为 NULL 时兼容历史单项字段。新单在写入清单时同时写项数。读取时核对首项、项数和逐项字段。[订单服务](../../Server/hcgf-bff/internal/store/sqlite_store.go)遇到异常会停止本次发放、扣回或撤销同步，HTTP 503 storage_unavailable。客户端保留待处理订单与权益，服务端核对原交易快照后再用同一订单、收据或撤销编号重试。
 
