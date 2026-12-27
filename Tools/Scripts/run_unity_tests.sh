@@ -245,8 +245,13 @@ run_platform() {
     fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.repair" && ! -f "$HCGF_TEST_REFUND_MARKER.repaired" ]]; then
       sqlite3 -bail "$ISO_DIR/test.db" 'BEGIN IMMEDIATE;
-        UPDATE iap_orders SET grants_json=(SELECT grants_json FROM fixture_bundle) WHERE order_id=(SELECT order_id FROM fixture_bundle);
-        DROP TABLE fixture_bundle; COMMIT;' && touch "$HCGF_TEST_REFUND_MARKER.repaired"
+        UPDATE iap_orders SET grants_json=(SELECT grants_json FROM fixture_bundle),order_id=order_id||1 WHERE order_id=(SELECT order_id FROM fixture_bundle);
+        COMMIT;' && touch "$HCGF_TEST_REFUND_MARKER.repaired"
+    fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.relink" && ! -f "$HCGF_TEST_REFUND_MARKER.relinked" ]]; then
+      sqlite3 -bail "$ISO_DIR/test.db" 'BEGIN IMMEDIATE;
+        UPDATE iap_orders SET order_id=(SELECT order_id FROM fixture_bundle) WHERE order_id=(SELECT order_id||1 FROM fixture_bundle);
+        DROP TABLE fixture_bundle; COMMIT;' && touch "$HCGF_TEST_REFUND_MARKER.relinked"
     fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.restore" && ! -f "$HCGF_TEST_REFUND_MARKER.online" ]]; then
       sqlite3 -bail "$ISO_DIR/test.db" "BEGIN IMMEDIATE; ALTER TABLE offline_wallets RENAME TO wallets; ALTER TABLE offline_revocations RENAME TO revocations;
@@ -347,6 +352,10 @@ run_platform() {
     fi
     if ! grep -F '[OrbitMerge] Incomplete refund retained both items and entitlement' "$logfile"; then
       echo "[ERROR] Missing frozen refund recovery" >&2
+      rc=1
+    fi
+    if ! grep -F '[OrbitMerge] Detached refund retained both items and entitlement' "$logfile"; then
+      echo "[ERROR] Missing detached refund recovery" >&2
       rc=1
     fi
     if ! grep -F '[OrbitMerge] Refund replay retained repurchase and wallet matched' "$logfile"; then

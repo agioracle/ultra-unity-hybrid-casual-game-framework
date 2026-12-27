@@ -970,6 +970,16 @@ namespace Game.Tests.PlayMode
                 Stats("Coins 2000   Gems 50   Pending 0   Ack 1");
                 yield return Step(6, "Completed   Bundle True");
                 Debug.Log("[OrbitMerge] Incomplete refund retained both items and entitlement");
+                // The grants are complete again but the original order is no longer linked.
+                yield return Step(16, "Refunds Unavailable network_unavailable");
+                Stats("Coins 2000   Gems 50   Pending 0   Ack 1");
+                yield return Step(6, "Completed   Bundle True");
+                System.IO.File.WriteAllText(fixture + ".relink", "ready");
+                deadline = UnityEngine.Time.realtimeSinceStartup + 20;
+                while (!System.IO.File.Exists(fixture + ".relinked") && UnityEngine.Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.IsTrue(System.IO.File.Exists(fixture + ".relinked"), "Missing order relink");
+                Debug.Log("[OrbitMerge] Detached refund retained both items and entitlement");
                 yield return Step(16, "Rows 1   Handled 1   Bundle False");
                 yield return Step(6, "Refunded   Bundle False");
                 Stats("Coins 0   Gems 0   Pending 0   Ack 1");
