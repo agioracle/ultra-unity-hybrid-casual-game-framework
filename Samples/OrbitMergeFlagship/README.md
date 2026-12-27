@@ -662,6 +662,16 @@ Sync Refunds 使用成交订单的 localPaid 明细。整份礼包用同一订�
 
 每个平台和端口固定一个实验账户及一份 v1 奖励。Reset 只重建测试商店，保留补发记录。要从零重做，用新端口和独立库重新运行或导出。实际游戏必须采用经过认证的玩家身份及每笔业务各自唯一的操作号。实验中的固定键不适用于真实玩家。自动化脚本用隔离工程 Library 下的 FileBucketStore，常规入口用框架注册的宿主存储。
 
+**同一资格换操作号**　Resume Grant 展示客户端如何保存操作号。活动服务还要把一次领取资格绑定到一个稳定、全局唯一的操作号。平台凭据更新时仍取回原编号。服务端核实玩家、资格、来源和完整奖励清单，不能按客户端新传的编号重新生成资格。已入账的同一玩家、操作号、来源和奖励组合会直接读回旧记录，不再次调用验证器。新操作号必须重新验证资格。
+
+从仓库根运行[服务端配套示例](../../Server/hcgf-bff/internal/httpapi/reward_eligibility_test.go)。
+
+```bash
+(cd Server/hcgf-bff && go test -race -count=1 -v ./internal/httpapi -run '^(TestRewardEligibilityOverTLS|TestRouterModeIsolation)$')
+```
+
+示例在临时 HTTPS 端口和独立 SQLite 库运行。缺凭据、换账号、改来源或追加奖励应返回 403。首次领取 200，换操作号 403，重启换凭据再换号仍为 403。原操作号重放返回 200 且 newlyGranted 为 false。已入账后改来源返回 409，两个钱包分别为 7 和 0。资格记录和会话由测试提供，开发模式默认不检查真实资格。正式接入须用可信平台回执和服务端资格记录实现 SetRewardVerifier，并用平台沙箱复验。
+
 [GrantIntent](Assets/Game/Bootstrap/OrderLab.cs) 在第一次请求前将操作号和两种奖励数额提交至 ColdArchive。v1 固定来源、币种和权威归属。先调用 FulfillAuthoritativeIfNeededAsync，故意停在本地暂存之前。重启后用原记录调用 FulfillRewardAsync，Go 按操作号重放，CommercialLedger 记录待发奖，本地领取凭证与星星同批提交到 HotProgress。[启动入口](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在商业阶段就绪后执行一次恢复检查，首屏不等待网络。没有记录时不新建奖励。操作已完成、本地有对应领取凭证且星星为 4 时不再联网。已完成记录与本地凭证或星星冲突时显示 Ledger mismatch，需排查存档。该固定余额校验只适用于此独立实验，不能用于会消费星星的真实账户。
 
 若 Mixed 显示 PendingRecovery verification_failed，先检查 [Go 回执](../../Server/hcgf-bff/api/openapi.yaml)是否完整、账户和奖励是否匹配。保持页面和账户，修复服务后再点 Mixed，沿用原操作号。即使服务端已入账，未确认前本地星星仍应为 0。[真实回环测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)在首笔成功后丢弃响应正文，再向本机 Go 重试两次，核对远端 7、本地 4。
