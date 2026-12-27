@@ -58,7 +58,21 @@ refund_test_bundle() {
   local order event reply
   order=$(sqlite3 -readonly "$ISO_DIR/test.db" "SELECT order_id FROM iap_orders WHERE product_id='starter_pack' AND store_id='apple' AND status='PAID' AND receipt_token LIKE 'sample-only-%' ORDER BY rowid DESC LIMIT 1") || return 1
   [[ "$order" =~ ^ordA_[a-f0-9]+$ ]] || return 1
-  for event in lab_refund lab_refund lab_alias; do
+  # Confirm an invalid event cannot poison the refund feed, then exercise
+  # Unity's maximum OperationId length through the real HTTP sync and replay.
+  local max_event code
+  printf -v max_event 'lab_%0156d' 1
+  [[ "${#max_event}" == 160 ]] || return 1
+  for event in 'bad/key' "${max_event}x"; do
+    code=$(printf 'header = "X-Webhook-Secret: %s"\n' "$refund_secret" |
+      curl -q -sS --noproxy '*' --max-time 3 -K - -H 'Content-Type: application/json' \
+        --data "{\"orderId\":\"$order\",\"revocationId\":\"$event\"}" -o /dev/null -w '%{http_code}' \
+        "http://127.0.0.1:$HCGF_TEST_BFF_PORT/v1/iap/refund") || return 1
+    [[ "$code" == 400 ]] || return 1
+  done
+  [[ "$(sqlite3 -readonly "$ISO_DIR/test.db" "SELECT status FROM iap_orders WHERE order_id='$order'")" == PAID ]] || return 1
+  echo "  Confirmed invalid refund keys rejected (400), order still PAID"
+  for event in "$max_event" "$max_event" lab_alias; do
     reply=$(printf 'header = "X-Webhook-Secret: %s"\n' "$refund_secret" |
       curl -q -fsS --noproxy '*' --max-time 3 -K - -H 'Content-Type: application/json' \
         --data "{\"orderId\":\"$order\",\"revocationId\":\"$event\"}" \

@@ -495,6 +495,10 @@ paths:
                   example: apple
                 clientOrderId:
                   type: string
+                  description: Optional legacy empty value. A nonempty ID must fit Unity OperationId with the refund prefix.
+                  maxLength: 153
+                  not:
+                    pattern: '[^A-Za-z0-9_.:-]'
                 productId:
                   type: string
                   example: no_ads_pack
@@ -696,6 +700,11 @@ paths:
                   type: string
                 revocationId:
                   type: string
+                  description: Stable unique event key compatible with Unity OperationId. Use the same key for retries.
+                  minLength: 1
+                  maxLength: 160
+                  not:
+                    pattern: '[^A-Za-z0-9_.:-]'
       responses:
         "200":
           description: Refund processed or idempotently replayed
@@ -845,6 +854,25 @@ components:
       properties:
         revocationId:
           type: string
+        clientOrderId:
+          type: string
+          description: Client fulfillment key for receipt orders when supplied. Otherwise use orderId.
+        localPaid:
+          type: array
+          description: Only locally delivered paid items of the original order. Omitted when none apply.
+          minItems: 1
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RewardGrant"
+              - type: object
+                required: [origin, authority]
+                properties:
+                  origin:
+                    type: string
+                    enum: [Paid]
+                  authority:
+                    type: string
+                    enum: [Local]
         orderId:
           type: string
         entitlementId:

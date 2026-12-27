@@ -582,8 +582,25 @@ func (s *SQLiteStore) beginOrderWrite() (*sql.Tx, error) {
 	return tx, nil
 }
 
+// Unity OperationId accepts at most 160 ASCII token characters. Never trim
+// external IDs: different database keys must not collapse into one local claim.
+func validOperationKey(value string, prefixLength int) bool {
+	if len(value) == 0 || len(value) > 160-prefixLength {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' || c == ':') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, productID, receiptToken string) (*OrderRecord, error) {
-	if scopeID == "" || storeID == "" || productID == "" || receiptToken == "" {
+	// Optional for older clients. Reserve space for both "iap:" and "refund:".
+	if scopeID == "" || storeID == "" || productID == "" || receiptToken == "" ||
+		(clientOrderID != "" && !validOperationKey(clientOrderID, len("refund:"))) {
 		return nil, ErrInvalidArgument
 	}
 	s.mu.Lock()
@@ -895,7 +912,7 @@ func (s *SQLiteStore) GetOrder(scopeID, orderID string) (*OrderRecord, error) {
 }
 
 func (s *SQLiteStore) ProcessRefund(scopeID, orderID, revocationID string) (bool, error) {
-	if orderID == "" || revocationID == "" {
+	if orderID == "" || !validOperationKey(revocationID, 0) {
 		return false, ErrInvalidArgument
 	}
 	s.mu.Lock()

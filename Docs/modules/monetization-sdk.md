@@ -66,6 +66,18 @@ Go BFF 在同一个 SQLite 读事务中加载权益和撤销记录。查询、�
 
 [Order Lab 的 Sync Refunds](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单) 使用 `BffRevocationSyncService`。服务端从鉴权范围返回 `scopeId` 和 `revocations`。客户端校验响应范围，收据订单优先用 `clientOrderId` 对齐本地订单，推送订单使用 `orderId`。订单和权益随 CommercialLedger 一起提交，之后调用 `IEntitlementRevocationHandler`。处理失败时保留故障状态，切号时停止后续通知和剩余记录。回调执行前若进程退出，已提交的事件不会自动重发，必要状态应从持久化账本复原。
 
+#### 订单与撤销编号兼容性
+
+[Go 存储](../../Server/hcgf-bff/internal/store/sqlite_store.go)在验单和退款写入前按 [Unity OperationId](../../Packages/com.hcgf.framework/Kernel/IdentityTypes.cs) 检查字符和长度。见 [OpenAPI](../../Server/hcgf-bff/api/openapi.yaml)。非空 clientOrderId 最长 153 个 ASCII 字符，为本地扣回键的 `refund:` 预留 7 位。旧版未提供该字段时仍回退到服务端订单号。revocationId 长度为 1 至 160。两者都只接受大小写英文字母、数字、下划线、短横线、点和冒号。前后空白也会收到 HTTP 400。第三方原始事件号不符合要求时，在可信服务端保存与唯一内部编号的稳定映射。同一通知的所有重试都应复用该编号，避免直接截断或删字符导致两个事件共用一键。
+
+升级前从仓库根对**单独生成、已关闭且不会再变动的 SQLite 完整备份**运行[只读检查](../../Tools/Verification/orbit-refund-keys.sql)。下例的 SNAPSHOT 为该文件的绝对路径，路径不能包含 URI 特殊字符。immutable 只能用于独立快照，不能用于正在写入或仍有未合并 WAL 的文件。
+
+```bash
+sqlite3 -readonly -bail "file:${SNAPSHOT}?immutable=1" < Tools/Verification/orbit-refund-keys.sql
+```
+
+退出码为 0 且无输出表示未发现上述编号异常。结果仅含表名和快照内 rowid。命中时，结合原订单、渠道回执、权益、钱包和客户端领取记录人工对账。老记录不会被自动改写，历史异常仍可能中断对应玩家的后续同步。禁止按行号直接改线上记录或改用新订单号再次发奖。修复历史映射后先在副本复验同步、重放和重新购买。
+
 Go 针对同一订单仅同步第一条撤销事件，其他有效付费订单仍授予同一权益时，此事件不含权益名。回调可用于刷新显示。BFF 扣回服务端余额，再按原订单返回 localPaid 数组，包含 Local 且 Paid 的物品和数量。已取消且从未支付的推送订单没有扣回明细。旧服务端省略该字段时仅处理权益和订单，部署应先升级 BFF。
 
 客户端 `MonetizationFulfillmentService.ReversePaidOrder` 在 HotProgress 内先检查原发奖键 `iap:<orderId>`。已发奖时通过 `ILocalRefundPort` 将所有付费项和 `refund:<orderId>` 同批提交。未发奖时保留两个操作键以拦截迟到发放。此后提交 CommercialLedger 的订单及权益。任一阶段失败应重新拉取退款列表。已扣回的订单重试只补齐未完成阶段。自定义本地发奖端口需同时实现 `ILocalRefundPort`。默认实现只扣到零，不产生负余额，不扣免费项。跨设备消费、负债追偿和历史数据迁移需单独验证。禁止将退款 webhook 密钥写入客户端。

@@ -652,6 +652,8 @@ orbit_modules hcgf.debug
 
 **如何复现存储中断**　运行下方隔离脚本。测试运行器在临时库中模拟钱包和退款表不可读，依次点击 Check Wallet、Sync Refunds、Reload。应显示 Wallet unavailable、Refunds Unavailable network_unavailable 和 Last Completed Bundle True，余额仍为 2000/50。表恢复后再同步，才能应用服务器已登记的退款。请勿在真实业务库上执行故障注入。
 
+**退款编号边界**　[隔离脚本](../../Tools/Scripts/run_unity_tests.sh)先对当前模拟礼包发送带斜杠和 161 位的撤销编号，检查两次 HTTP 400 后订单仍为 PAID。再发 160 位合法编号，重放同号和异号通知。Order Lab 同步只收到一行，重复同步后 Handled 仍为 1，重新购买后 Bundle 保持 True。旧库可按[编号兼容性说明](../../Docs/modules/monetization-sdk.md#订单与撤销编号兼容性)检查。此实验只使用临时回环服务和模拟回执。
+
 **如何复现退款**　从仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh sample`。脚本只对自己创建的回环服务、临时数据库和模拟收据发出退款，另发一次同号和一次异号重复通知。客户端没有发起退款的权限。手动联调时，在测试 BFF 管理端对当前账户的模拟订单发出退款后再点 Sync Refunds。Rows 是本次收到并处理成功的记录数，包含重放。Handled 是打开此页面以来实际收到的撤销回调次数。重新购买后再同步旧事件，应保留 Bundle True。Reload 查看最后一笔订单，Reset 会切换实验账户。
 
 Check Wallet 顺序读取金币和钻石，验证返回的账户、物品和整数余额，只比较本地付费余额。两次读取之间如果发生交易，请在交易结束后重新检查。读失败显示 Wallet unavailable，不能将失败当作余额为零。此按钮不修改本地存档。
