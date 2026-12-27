@@ -46,6 +46,7 @@ namespace HCGF.PlatformStudio.Tests
             Run(nameof(Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities), Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities);
             Run(nameof(Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles), Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles);
             Run(nameof(Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects), Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects);
+            Run(nameof(Upgrade_LocalPackageVersionAndShadowCatalog), Upgrade_LocalPackageVersionAndShadowCatalog);
             Run(nameof(Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback), Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback);
 
             Console.WriteLine($"HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: {_passed} passed, {_failed} failed.");
@@ -502,6 +503,55 @@ namespace HCGF.PlatformStudio.Tests
             finally
             {
                 if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
+        private static void Upgrade_LocalPackageVersionAndShadowCatalog()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "hcgf-local-upgrade-" + Guid.NewGuid().ToString("N"));
+            var game = Path.Combine(root, "Samples", "Game");
+            try
+            {
+                const string package = "Packages/com.hcgf.framework/";
+                foreach (var file in new[] { "package.json", "Runtime/HCGF.Runtime.asmdef", "Runtime/Providers/CoreRuntimeModule.cs" })
+                    CopyFile(RepoRoot, root, package + file);
+                foreach (var platform in new[] { "Android", "iOS", "WeChatMiniGame", "DouyinMiniGame" })
+                    CopyFile(RepoRoot, game, "Assets/Settings/Platforms/" + platform + ".profile.json");
+                CopyFile(RepoRoot, game, "Assets/Game/Core/Game.Core.asmdef");
+                CopyFile(RepoRoot, game, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
+                Directory.CreateDirectory(Path.Combine(game, "Packages"));
+                var manifest = Path.Combine(game, "Packages/manifest.json");
+                const string local = "{\"dependencies\":{\"com.hcgf.framework\":\"file:../../../Packages/com.hcgf.framework\"}}";
+                File.WriteAllText(manifest, local);
+                var version = ToolingJson.GetString(ToolingJson.ParseObject(File.ReadAllText(Path.Combine(root, package + "package.json"))), "version");
+                var original = ProjectLockManager.GenerateAndWriteAll(game, frameworkVersionOverride: "0.9.0");
+                Assert(original.ResolvedModules.Contains("hcgf.runtime.core"), "Fixture must import a local package");
+                var profile = Path.Combine(game, "ProjectSettings/HCGF/game-profile.json");
+                var custom = File.ReadAllText(profile).Replace("{", "{\n  \"custom\": true,");
+                File.WriteAllText(profile, custom);
+                var applied = FrameworkUpgradeEngine.ExecuteUpgrade(game, version);
+                Assert(applied.Succeeded, "Local upgrade failed: " + applied.Summary);
+                var result = ToolingJson.ParseObject(File.ReadAllText(Path.Combine(game, "ProjectSettings/HCGF/hcgf-lock.json")));
+                Assert(ToolingJson.GetStringArray(result, "resolvedModules").SequenceEqual(original.ResolvedModules),
+                    "Relative UPM package lost in shadow staging");
+                Assert(File.ReadAllText(manifest) == local && File.ReadAllText(profile) == custom, "User metadata changed");
+                Assert(!FrameworkUpgradeEngine.PlanUpgrade(game, "99.0.0").CanApply, "Uninstalled local version was accepted");
+                Assert(!FrameworkUpgradeEngine.PlanUpgrade(game, "999999999999.1.0").CanApply, "Oversized version was accepted");
+                var newer = Path.Combine(game, ".hcgf/backups/20990101-010101-000-module");
+                Directory.CreateDirectory(newer);
+                Assert(!TransactionalPlanExecutor.RecoverLatest(game).Succeeded, "Incomplete backup reported success");
+                File.WriteAllText(Path.Combine(newer, "backup-manifest.txt"), "ABSENT|probe.txt");
+                File.WriteAllText(Path.Combine(game, "probe.txt"), "temporary");
+                var recent = TransactionalPlanExecutor.RecoverLatest(game);
+                Assert(recent.Succeeded && !File.Exists(Path.Combine(game, "probe.txt")), "Older upgrade won by prefix");
+                Directory.Delete(newer, true);
+                Assert(TransactionalPlanExecutor.RecoverLatest(game).Succeeded, "Recovery failed");
+                File.Delete(Path.Combine(game, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs"));
+                Assert(!FrameworkUpgradeEngine.PlanUpgrade(game, version).CanApply, "Missing managed file was ignored");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
             }
         }
 

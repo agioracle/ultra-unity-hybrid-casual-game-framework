@@ -78,10 +78,19 @@ CLI 先找目标内的 `Tools/Templates/ConfigSource`，该目录不存在时使
 <HCGF_CLI> platform validate --project <targetDir>
 <HCGF_CLI> doctor --project <targetDir>
 
-# 跨版本升级预演（检查业务文件冲突）与执行
-<HCGF_CLI> upgrade plan 1.1.0 --project .
-<HCGF_CLI> upgrade apply 1.1.0 --project .
+# 升级前在隔离工程中检查原锁。目标版本替换为实际要验证的版本。
+<HCGF_CLI> lock --verify --project <targetDir>
+<HCGF_CLI> upgrade plan <targetVersion> --project <targetDir>
+<HCGF_CLI> upgrade apply <targetVersion> --project <targetDir>
+<HCGF_CLI> lock --verify --project <targetDir>
+<HCGF_CLI> doctor --project <targetDir>
 ```
+
+### 独立工程的升级与恢复
+
+- 先保留原项目及依赖副本，关闭目标 Unity 工程。使用 `file:` 或嵌入式核心包时，先在隔离副本准备目标框架包。检查 com.hcgf.framework 的 package.json 版本与目标一致。CLI 不会下载本地包。托管生成文件缺失或内容偏离锁时，先恢复原件并查明原因，不要用重新生成锁来消除冲突。
+- [升级引擎](../../Packages/com.hcgf.framework/Tools/ToolingCore/Upgrade/FrameworkUpgradeEngine.cs)在临时目录验证依赖时会把外部本地包地址解析为绝对路径。项目的相对引用、游戏配置、平台选择和业务代码应保持原样。注册表依赖可更新版本号，仍需在 Unity 里验证实际解析结果。
+- 比较前后锁中的 resolvedModules、dependencyEdges、saveSchemas 与 migrationHistory，核对生成的 ModuleChecks。Doctor 通过后再执行 Unity 测试。若需立即撤销，在确认本次升级是最新事务且备份完整后执行 `<HCGF_CLI> modules recover --project <targetDir>`，与原副本逐文件核对。该命令恢复最近一笔事务记录的文件，不负责还原外部包，也不提供多步撤销。恢复旧项目时同时恢复旧依赖，复验锁与场景。
 
 ## 机器自检闭环（变更后必跑）
 

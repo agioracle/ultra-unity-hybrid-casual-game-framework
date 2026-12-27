@@ -141,7 +141,13 @@ namespace HCGF.Tooling.Core.Modules
                 return res;
             }
 
-            var dirs = Directory.GetDirectories(backupsRoot).OrderByDescending(d => Path.GetFileName(d), StringComparer.Ordinal).ToArray();
+            // Module and upgrade transactions share this directory. Compare the
+            // UTC timestamp first so an older "upgrade-" never wins by prefix.
+            var dirs = Directory.GetDirectories(backupsRoot).OrderByDescending(d =>
+            {
+                var id = Path.GetFileName(d);
+                return id.StartsWith("upgrade-", StringComparison.Ordinal) ? id.Substring("upgrade-".Length) : id;
+            }, StringComparer.Ordinal).ToArray();
             if (dirs.Length == 0)
             {
                 res.Error = "No backup transactions available to recover.";
@@ -149,6 +155,11 @@ namespace HCGF.Tooling.Core.Modules
             }
 
             var latest = dirs[0];
+            if (!File.Exists(Path.Combine(latest, "backup-manifest.txt")))
+            {
+                res.Error = "Latest transaction has no backup manifest.";
+                return res;
+            }
             res.TransactionId = Path.GetFileName(latest);
             res.BackupDirectory = latest;
             RestoreFromBackupDir(projectRoot, latest);
