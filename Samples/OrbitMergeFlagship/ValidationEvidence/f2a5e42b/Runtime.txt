@@ -1,0 +1,15 @@
+2026-12-27 | f2a5e42b | 40477f0，样本测试 b62cd8b，Go 1e3122d。隔离库 HTTPS 127.0.0.1:49690，27 个服务端文件与 Editor 输入一致。
+T 4.27.0.1，iPhone 15 Pro 67%。导入前核对 de2f2c3e，再备份原文件、替换 game.js 与两个分包，12 个非配置文件匹配。
+仅抖音临时项目忽略域名由未选临时选中，结束后取消并重编，界面复核未选，project.config.json 与备份逐字节一致。
+控制台 Platform ready: DouyinMiniGame。合成 105 分、1530 金币。Cloud Sync CAS 初次 network_unavailable，当时 SQLite 0 会话 0 存档。
+首个 session 18.71 s 迟到 200，重试 session 1.46 s 200，save 3 ms 200，Cloud synced v1，SQLite HotProgress v1 长度 104。
+Samples → Store → Order Lab → TT → Poll，precreate 200，订单 GET 200，Waiting for push. No grant.，Pending 1。
+临时将该账号唯一一条待处理 gems_500 订单状态改为 FIXTURE_UNAVAILABLE，Poll 503 4 ms，Poll PendingRecovery network_unavailable。
+Reload → Last StorePending Bundle False，余额 0/0，Pending 1。由此区别于旧包 503 误报等待。
+恢复原值 PENDING，本地测试推送两次均 200。SQLite PAID，gems 500，完整性 ok。
+Poll → Reload → Poll，Poll Completed，0/500，Pending 0，Ack 0。Check Wallet → coins 和 gems 200，Server 0/500 Match。
+返回 Merge → Lights Out，按 0、10 后 Moves 2，All lights off，Next Level 可用。
+开发身份与模拟支付，未调用真实渠道。首连等待仍需正式域名和真机对照。
+W Stable 2.01.2510280，基础库 3.18.1。13:12:50 重载 OrbitWeChat，Home 3 显示 Loaded，105 分、1735 金币。控制台有 WX.ReportGameStart 开发提示。
+一次 Cloud Sync CAS 后仍显示 Loaded。前后 sessions 3，HotProgress 仅原 T 记录 v1 长度 104，gems 500，完整性 ok。未证实 W 发出请求，不归因于网络或框架。
+W 原有公开及私有配置 urlCheck 均为 false，未改动。结束后 W 65、T 12 个非配置文件与各自导出匹配，两端项目配置与运行前备份一致。

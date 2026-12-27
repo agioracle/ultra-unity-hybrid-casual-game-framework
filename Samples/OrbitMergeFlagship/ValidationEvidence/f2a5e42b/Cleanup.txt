@@ -1,0 +1,32 @@
+2026-12-27 | 各行依次为 orbit-douyin 临时目录后缀、归档基线、保留文件及 SHA256。
+逐项核对成功导出、Unity 锁、打开文件、进程、真实路径、与归档及保留包内容一致后，仅删除 BuildTT/webgl/Build/webgl.wasm。
+卷可用 165532 → 1547328 KiB。未移除各自的 tt-minigame，以下为清理后复核。
+10ep1KtV 9fd81c31 BuildTT/tt-minigame/wasmcode/86e9f4f07dc88304.webgl.wasm.code.unityweb.wasm c55f9814de063d44b42fd716ffb98741fb6f4fed7888a29de6f83559c29c532e
+4DrWzyc0 7f0c7b45 BuildTT/tt-minigame/wasmcode/71e9c615d75cadd3.webgl.wasm.code.unityweb.wasm 0b6a9abda2822ed6c94d4bbafd5e7bb0a8764e2d64e2490b42acb73dc410f782
+Ag2XU8HQ a2966ca3 BuildTT/tt-minigame/wasmcode/e67f1f96d5e8cc93.webgl.wasm.code.unityweb.wasm 8498ab778ab5f2b99824606cfd1837b64de29894da61679cb68feaf11b967535
+Ez2aFGKS d827c633 BuildTT/tt-minigame/wasmcode/22ac2a5bb9fe7088.webgl.wasm.code.unityweb.wasm f7ffeea88f36d142f3c141e04b4ccc013e4d9c9dc1d49f493b012073297d9c3f
+FIu0Xtqc 0e4b1e3f BuildTT/tt-minigame/wasmcode/d66b6e2977a9b562.webgl.wasm.code.unityweb.wasm 55364722c25a44ae94dfb9076f5e1014e90258520fe51b738b0fc3147fba6ac7
+Khyrdb8F dfe2d9c7 BuildTT/tt-minigame/wasmcode/c965179160c2e6f1.webgl.wasm.code.unityweb.wasm e414eed23e332762012a6e62de1087b38315383efea817b9769fbbce62a16159
+LVkDF8jJ f0e2ad0c BuildTT/tt-minigame/wasmcode/65c0f60de4d229fd.webgl.wasm.code.unityweb.wasm f2f08694a7035d2038ce605ad965b6b4d5d80c310f3eef7c48b8d946e8e7da2d
+Ljl5cDTY 0e4b1e3f BuildTT/tt-minigame/wasmcode/d66b6e2977a9b562.webgl.wasm.code.unityweb.wasm 55364722c25a44ae94dfb9076f5e1014e90258520fe51b738b0fc3147fba6ac7
+MvZ4Pxo9 a2f66de6 BuildTT/tt-minigame/wasmcode/9e60fe083c68cbe9.webgl.wasm.code.unityweb.wasm 18cf49d892aa5f4d43aaa0fd0142965093c418a30f0fdac3528f4e3ccbc3e3e8
+RyFFwLJx dc50e133 BuildTT/tt-minigame/wasmcode/5ba8fa1610749adf.webgl.wasm.code.unityweb.wasm ea8d131bc09ea2dac04bc2f6384fd296bc246f48314727ef6540176df171c3f6
+XtP85gOa 86a55d41 BuildTT/tt-minigame/wasmcode/0e444e2ebfe2386b.webgl.wasm.code.unityweb.wasm 94e6fc5a7e006554761aab1a323bcc406707dacef72b9f11d2849367935aecbd
+YrYQ77X9 520d52e2 BuildTT/tt-minigame/wasmcode/e749d1baefefeacb.webgl.wasm.code.unityweb.wasm b500b63e49144797225b476ad4fe1e098372475f80c3239d300c875be7d473a0
+ah87Rb8a 3edecd5e BuildTT/tt-minigame/wasmcode/a6602d35bdf1240b.webgl.wasm.code.unityweb.wasm bc73da72bff636cf77265b1d01b6b69995ec3fd00fb542e2a12fe99eb544b40c
+cHKtJwjM fd11fbb1 BuildTT/tt-minigame/wasmcode/61eb3abe93b46c35.webgl.wasm.code.unityweb.wasm fac22576a9266e72e8fce792894310495f66ce063dfc32dbf27b59d951b48e43
+dLTH5Sli a2966ca3 BuildTT/tt-minigame/wasmcode/e67f1f96d5e8cc93.webgl.wasm.code.unityweb.wasm 8498ab778ab5f2b99824606cfd1837b64de29894da61679cb68feaf11b967535
+dONuIsL3 bf25b091 BuildTT/tt-minigame/wasmcode/1413995f62130410.webgl.wasm.code.unityweb.wasm 278aab14fcb760b3790c3c44fef32697a659fe6603fe36fc2c75fc99f12f6ef0
+e0rzvAad 64e36d5f BuildTT/tt-minigame/wasmcode/e00143f649d2f956.webgl.wasm.code.unityweb.wasm 8609e75dbd6b708c75954935deeb3fa44d115202a05d3d91d1f7319ed94bd819
+f9wKTPl3 77ec2e4a BuildTT/tt-minigame/wasmcode/4b6e12ae94b2a4bf.webgl.wasm.code.unityweb.wasm ccf2e0a295b6f8750748216283472415210e96ee4661232f07e7812beec09d43
+fwCVYmIS 7c62098f BuildTT/tt-minigame/wasmcode/81c6434556c22d8c.webgl.wasm.code.unityweb.wasm 6170b0e10c3778b0082fb0c451b95e285a59c683fadf4372b0ce9b3417cb08cf
+jS6PtLWT 6d64a876 BuildTT/tt-minigame/wasmcode/f1a01cfe514747b3.webgl.wasm.code.unityweb.wasm c2ad1cad47329f76b4a9013e40fdba9eada430bb8e88d24002170e3b0ace89ee
+qdS0rdYV eeb14372 BuildTT/tt-minigame/wasmcode/fb486e11d4d564ec.webgl.wasm.code.unityweb.wasm adbd76c296c779e804cd7fa96b7538ffb403d3d1bba709928561618847fc3d94
+w3w1D6Ne 6c29a99f BuildTT/tt-minigame/wasmcode/e526e68b9f25b204.webgl.wasm.code.unityweb.wasm f2e7de48fe21a5140ba639adbe5eb61f80533512deeb64565f46f0c245b67dfd
+zIkMulfz 6d64a876 BuildTT/tt-minigame/wasmcode/f1a01cfe514747b3.webgl.wasm.code.unityweb.wasm c2ad1cad47329f76b4a9013e40fdba9eada430bb8e88d24002170e3b0ace89ee
+zMg1aOjs c7fd8ed4 BuildTT/tt-minigame/wasmcode/0cd86ec969bd3510.webgl.wasm.code.unityweb.wasm 7920ffec92ca2cc75899098d835ab19f95fe9d0a147af5f78d2ef0bbcc680f11
+
+成功导出并复核占用后清理本次临时副本的 Library/Bee 和 Library/PackageCache。保留导出包、运行工程、源文件、日志及数据库。
+orbit-douyin.1F0gEMxo 可用 1252604 → 2009960 KiB
+orbit-wechat.UYrz4b9L 可用 668036 → 1155516 KiB
+orbit-poll.ia3dyUpD/src 停服后核对进程、路径和锁，清理两份 PackageCache 与临时 .NET bin、obj，可用 1141208 → 1160968 KiB。
