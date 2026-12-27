@@ -1,0 +1,33 @@
+Before (3ebc358 plus concurrent replay assertions)
+    POST account/migrate-guest returned 500
+After (d5f8662)
+Run 1
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# pass 1
+# fail 0
+# duration_ms 1808.114
+Run 2
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# pass 1
+# fail 0
+# duration_ms 1785.983
+Run 3
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# pass 1
+# fail 0
+# duration_ms 1798.069125
+Run 4
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# pass 1
+# fail 0
+# duration_ms 1795.952375
+Run 5
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# pass 1
+# fail 0
+# duration_ms 1763.836625
+Separate temporary database, injected rollback
+# Injected failure on final migrated_guests insert: HTTP 500. All five tables identical to initial state.
+# Same ID retry on peer: HTTP 200. Restart replay unchanged across five tables. One destination save v1, member 7/4, guest 0/0.
+# pass 1
+# fail 0
