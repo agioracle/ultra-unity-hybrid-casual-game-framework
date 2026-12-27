@@ -3,10 +3,12 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +28,57 @@ type SQLiteStore struct {
 	allowInsecureDevReceipts bool
 }
 
+// NewSQLiteStore is the low-level constructor for embedded stores and fixtures.
+// The persistent BFF must bind its database to the configured authentication mode.
 func NewSQLiteStore(dsn string) (*SQLiteStore, error) {
+	return openSQLiteStore(dsn, nil)
+}
+
+// OpenBFFSQLite checks the file before any schema migration or request handling.
+// SQLite application_id is part of the file, so renaming it cannot change its mode.
+func OpenBFFSQLite(dsn string, development bool, adoptLegacy string) (*SQLiteStore, error) {
+	mode, expected := "production", 0x48434750 // HCGP
+	if development {
+		mode, expected = "development", 0x48434744 // HCGD
+	}
+	return openSQLiteStore(dsn, func(db *sql.DB) error {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		var current int
+		if err := tx.QueryRow("PRAGMA application_id").Scan(&current); err != nil {
+			return err
+		}
+		if current == expected {
+			return nil
+		}
+		if current != 0 {
+			return errors.New("SQLite environment mismatch: use a separate database for " + mode)
+		}
+		var populated bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema)").Scan(&populated); err != nil {
+			return err
+		}
+		if populated {
+			if adoptLegacy != mode {
+				return errors.New("unmarked SQLite database: verify provenance and backup before setting HCGF_ADOPT_LEGACY_SQLITE=" + mode)
+			}
+			var recognized bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0001_init.sql')").Scan(&recognized); err != nil || !recognized {
+				return errors.New("cannot confirm legacy HCGF database schema")
+			}
+		}
+		// A concurrent first open must commit this same transaction or fail closed.
+		if _, err := tx.Exec("PRAGMA application_id = " + strconv.Itoa(expected)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
+func openSQLiteStore(dsn string, beforeMigration func(*sql.DB) error) (*SQLiteStore, error) {
 	if strings.TrimSpace(dsn) == "" {
 		return nil, ErrInvalidArgument
 	}
@@ -35,6 +87,12 @@ func NewSQLiteStore(dsn string) (*SQLiteStore, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	if beforeMigration != nil {
+		if err := beforeMigration(db); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	if err := initSQLiteSchema(db); err != nil {
 		_ = db.Close()
 		return nil, err

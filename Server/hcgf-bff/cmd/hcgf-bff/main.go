@@ -62,7 +62,7 @@ func main() {
 
 	var repo store.Repository
 	if sqlitePath != "" {
-		sqlStore, err := store.NewSQLiteStore(sqlitePath)
+		sqlStore, err := store.OpenBFFSQLite(sqlitePath, allowDevAuth, os.Getenv("HCGF_ADOPT_LEGACY_SQLITE"))
 		if err != nil {
 			log.Fatalf("failed to open sqlite store %q: %v", sqlitePath, err)
 		}

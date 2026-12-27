@@ -23,6 +23,8 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- platfor
 
 ## 2. 商业化与合规核验
 
+- [ ] **Go 持久库** 使用独立正式库，关闭开发鉴权，不在常驻配置保留 HCGF_ADOPT_LEGACY_SQLITE。按[环境隔离](../modules/save-and-data.md#go-持久库环境隔离)演练备份、升级和同环境重启。在隔离副本验证跨模式误用会在监听前退出。
+
 - [ ] **隐私门控（Fail-Closed）**：冷启动未点击同意前抓包验证，0 次三方广告、归因、埋点 SDK 请求发出；同意后 `ResumeConsentGatedStepsAsync` 正常恢复并到达 `CommercialReadyReached == true`。
 - [ ] **Simulation 零残留**：确认 `HCGF.Monetization.Simulation` / `HCGF.Online.Simulation` 未打入 Release 包，且 `CompositionSelection.g.cs` 中全部能力均绑定 `ProviderKind.Production`（`HCGF003` 0 报错）。
 - [ ] **双协议 IAP 与补单**：

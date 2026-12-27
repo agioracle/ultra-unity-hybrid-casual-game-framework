@@ -321,7 +321,7 @@ node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --native-wor
 
 ### 连接本机 Go BFF
 
-在仓库根目录执行以下命令。使用一次性的开发账号和新数据库，不接入真实身份或商业凭据。
+在仓库根目录执行以下命令。使用一次性的开发账号和新数据库，不接入真实身份或商业凭据。持久库首次启动会绑定环境，切换开发鉴权开关时须使用另一份数据库。出现 SQLite environment mismatch 时先检查库路径与模式。旧库升级见[环境隔离](../../Docs/modules/save-and-data.md#go-持久库环境隔离)。
 
 ```bash
 dbdir=$(mktemp -d)

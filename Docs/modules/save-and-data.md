@@ -97,6 +97,18 @@ sequenceDiagram
 
 使用 HTTP 提供者时，在组合根通过 NetworkRuntimeSettings.BaseOriginUrl 指定服务地址。未配置时，UnityHttpService 对非空相对路径返回状态码 0 和 `base_origin_missing`，不访问网络、不重试。鉴权返回 NetworkUnavailable，校时无结果，云档读取失败应保留本地进度。取消请求仍抛出 OperationCanceledException。显式的公共 HTTPS 地址仍可访问，未绑定来源时不附加默认凭据。服务可达性和凭据有效性须另行联调。
 
+### Go 持久库环境隔离
+
+参考服务启动时，HCGF_ALLOW_INSECURE_DEV_AUTH=true 选择 development，其余配置选择 production。使用 HCGF_SQLITE_PATH 时，[OpenBFFSQLite](../../Server/hcgf-bff/internal/store/sqlite_store.go) 在迁移和监听前检查 SQLite 文件头 application_id。空库首次启动写入 HCGD（开发）或 HCGP（正式）。环境不同或其他非零标记一律拒绝，文件改名不会改变归属。不要让不同环境共享目录、数据库、备份或凭据。标记用于防止误配，不能替代文件访问控制、平台身份校验和支付验签。
+
+升级已有未标记库时，先停掉访问它的所有旧进程，核对来源并创建一致性备份。在备份副本演练以下步骤。
+
+1. 确定原有环境，保持鉴权模式不变。只给升级进程设置一次 `HCGF_ADOPT_LEGACY_SQLITE=development` 或 `HCGF_ADOPT_LEGACY_SQLITE=production`。只有已记录 0001_init.sql 的旧 HCGF 库才允许声明。该声明由操作人员负责，库内无法证明旧数据来自何处。
+2. 核对原存档版本、订单和钱包，移除声明，按同一模式重新启动。旧版本服务不认识标记，禁止新旧混跑。失败时检查日志和备份，不能清除标记或用另一环境接管。
+3. 来源不明、开发正式混用或无法核对的库应保持隔离。开发测试直接另建空库。生产恢复需从可信备份和权威账本对账。不要将开发库声明为正式库。
+
+只用内存启动时无跨进程持久化。自行嵌入存储时，低层 NewSQLiteStore 不区分环境，持久化服务须使用 OpenBFFSQLite 或提供等效隔离。
+
 ### 并发会话刷新
 
 BffSessionClient 对同一 scope 的缓存检查、失效判断和鉴权任务登记使用同一把短锁。网络调用、凭据回调和唤醒等待者均在锁外。迟到的 401 只能移除本次请求所用的旧 token。独立测试分别用三个过期请求和 48 个并发冷启动读取验证请求合并与作用域隔离。日志不得打印 token 或原始凭据。

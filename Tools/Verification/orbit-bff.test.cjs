@@ -33,23 +33,30 @@ test('sample BFF saves, entitlements and reward replays across processes', async
     cwd: path.resolve(__dirname, '../../Server/hcgf-bff')
   });
 
-  async function boot() {
+  async function boot(dev = true, file = 'state.db', expectMismatch = false) {
     const child = spawn(bin, [], {
       cwd: dir, stdio: ['ignore', 'ignore', 'pipe'],
       env: {
         PORT: '0', GIN_MODE: 'release', HCGF_BIND_HOST: '127.0.0.1',
-        HCGF_ALLOW_INSECURE_DEV_AUTH: 'true', HCGF_WEBHOOK_SECRET: secret,
-        HCGF_SQLITE_PATH: path.join(dir, 'state.db')
+        HCGF_ALLOW_INSECURE_DEV_AUTH: String(dev), HCGF_WEBHOOK_SECRET: secret,
+        HCGF_SQLITE_PATH: path.join(dir, file)
       }
     });
     running.add(child);
+    const exited = once(child, 'exit');
     const lines = createInterface({ input: child.stderr });
     const timer = setTimeout(() => child.kill(), 15000);
     try {
       for await (const line of lines) {
         const match = line.match(/listening on (127\.0\.0\.1:\d+)$/);
         if (match) {
+          assert.equal(expectMismatch, false, 'wrong-mode BFF started listening');
           return 'http://' + match[1];
+        }
+        if (expectMismatch && line.includes('SQLite environment mismatch')) {
+          const [code] = await exited;
+          assert.equal(code, 1);
+          return;
         }
         if (line.includes('bind:')) throw Error(line);
       }
@@ -133,6 +140,12 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   const paid = await state(a, ['no_ads'], []);
   await state(b, [], []);
   await stop();
+  await boot(false, 'state.db', true);
+  const closed = await boot(false, 'production.db');
+  await request('POST', 'auth/session', null, 501, { scopeId: a.scopeId }, {}, closed);
+  await boot(true, 'production.db', true);
+  await stop();
+  t.diagnostic('Wrong-mode reuse refused before listen in both directions. Separate production DB without verifier returned 501');
   origin = await boot();
   assert.deepEqual(await state(a, ['no_ads'], []), paid);
   assert.equal((await get('wallet/gems', a.token)).balance, 100);
