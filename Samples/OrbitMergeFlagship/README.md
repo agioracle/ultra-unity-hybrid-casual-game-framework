@@ -3,7 +3,7 @@
 > 本工程是 `ultra-unity-hybrid-casual-game-framework` 的**独立可运行旗舰样本与权威活代码样板（Canonical Reference Implementation）**。
 > AI Agent 与开发者新增 UI 功能、存档模型、配置表或商业接入前，应优先阅读本工程源码，而非凭空猜测框架用法。
 
-首次从源码检出时，先在仓库根目录运行 `./Tools/Scripts/verify_all.sh`，再用 Unity 2022.3.62f3 打开 `Samples/OrbitMergeFlagship`。该脚本从源码重建 Roslyn 分析器。若直接沿用旧 DLL，DebugLab 依赖的 GetSelectedProviders() 可能尚未生成。运行验收记录见 [Validation.md](Validation.md)。
+使用 Unity 2022.3.62f3 打开 `Samples/OrbitMergeFlagship`。干净检出自带 Roslyn 分析器，可直接运行。若旧工作区出现 DebugLab 的 `CS0117`，缺少 `GetSelectedProviders()`，先检查本地分析器改动。在仓库根运行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh` 可核对随包版本。需要重建时见[分析器复核步骤](../../Docs/runbooks/verification-and-ci.md)。运行验收记录见 [Validation.md](Validation.md)。
 
 ## Forge Expedition 综合示例
 

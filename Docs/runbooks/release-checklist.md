@@ -6,7 +6,7 @@
 
 ```bash
 # 1) 全量编译、Roslyn HCGF001-HCGF014、纯.NET测试、BaselineGate、Go BFF -race
-./Tools/Scripts/verify_all.sh
+HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh
 
 # 2) 严格发布态 10 维体检（阻断任何 DevelopmentSimulation 提供者进入 Release）
 dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- doctor --release --project .

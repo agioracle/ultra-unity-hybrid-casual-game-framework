@@ -14,7 +14,9 @@
 | **[4/5]** | 运行 `HCGF.BaselineGate`（含 `--api-dir`）+ `HCGF.Cli`（`ownership` / `lock --verify` / `doctor` / `platform validate`） | 8 包拓扑、`.asmdef` 边界、反 Stub、GUID 冻结、公开 API 兼容、RTM 完整性、10 维体检 |
 | **[5/5]** | `cd Server/hcgf-bff && go test -race -v ./...` | Go + Gin + SQLite BFF 鉴权、CAS、游客迁移、双协议 IAP 与并发竞态检测 |
 
-**复核分析器一致性**。阶段 1 按 C 区域设置排序源码并启用 Roslyn 确定性编译。在两个独立工作目录使用相同源码、Unity、编译器和引用运行全量验证，再用以下命令核对。若不同，先比较工具版本、源文件字节、引用及编译选项。不要跳过 DLL 指纹或手改验收清单。
+**复核分析器一致性**。在干净检出中先用 Unity 2022.3.62f3 的编译器执行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh`。阶段 1 会在临时目录编译，包中缺少 DLL、源码缺失或产物不一致时失败，保留原 DLL。直接运行默认命令会重建并更新有差异的文件，无法证明检出时的版本正确。确认没有待保留的本地修改后，用默认命令重建。生成器变动时将包内已跟踪的分析器与源码一起交付，保留原有 .meta。重新执行严格门禁和 Samples PlayMode，检查 Debug Lab → Boot 能列出选择的提供者。缺失 GetSelectedProviders 会阻止 Samples 编译，过时的发布检查还可能漏报 HCGF003。
+
+阶段 1 按 C 区域设置排序源码并启用 Roslyn 确定性编译。在两个独立工作目录使用相同源码、Unity、编译器和引用运行全量验证，再用以下命令核对。若不同，先比较工具版本、源文件字节、引用及编译选项。不要跳过 DLL 指纹或手改验收清单。
 
 ```bash
 dll=Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll

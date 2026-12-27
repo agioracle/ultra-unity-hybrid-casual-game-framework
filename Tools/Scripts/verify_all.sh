@@ -37,8 +37,18 @@ if [ -f "${CODEGEN_SRCS[0]}" ]; then
     -r:"$NET6/System.Collections.Immutable.dll" -r:"$NET6/netstandard.dll" \
     -r:"$UNITY_CONTENTS/DotNetSdkRoslyn/Microsoft.CodeAnalysis.dll" \
     -r:"$UNITY_CONTENTS/DotNetSdkRoslyn/Microsoft.CodeAnalysis.CSharp.dll" \
-    -out:"$ANALYZER_DLL" \
+    -out:"$TMP_OUT/HCGF.Codegen.dll" \
     "${CODEGEN_SRCS[@]}"
+  if ! cmp -s "$TMP_OUT/HCGF.Codegen.dll" "$ANALYZER_DLL"; then
+    if [ "${HCGF_CHECK_PACKAGED_ANALYZER:-0}" = 1 ]; then
+      echo "Packaged HCGF.Codegen.dll differs from source. Rebuild with the pinned Unity compiler before packaging." >&2
+      exit 1
+    fi
+    cp "$TMP_OUT/HCGF.Codegen.dll" "$ANALYZER_DLL"
+  fi
+elif [ "${HCGF_CHECK_PACKAGED_ANALYZER:-0}" = 1 ]; then
+  echo "Cannot verify packaged analyzer without HCGF.Codegen sources." >&2
+  exit 1
 else
   echo "=== [1/5] Roslyn HCGF.Codegen sources not found; skipping ==="
 fi
