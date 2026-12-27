@@ -109,6 +109,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Iap_ReceiptRequiresBinding), Iap_ReceiptRequiresBinding);
             Run(nameof(Iap_PollRejectsPartialGrants), Iap_PollRejectsPartialGrants);
             Run(nameof(BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService), BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService);
+            Run(nameof(Bff_UnconfiguredOriginFailsWithoutTransport), Bff_UnconfiguredOriginFailsWithoutTransport);
             Run(nameof(Bff_LateTimeResponseDoesNotRewindClock), Bff_LateTimeResponseDoesNotRewindClock);
             Run(nameof(Bff_MigrationProof), Bff_MigrationProof);
             Run(nameof(Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion), Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion);
@@ -1571,6 +1572,30 @@ namespace HCGF.Monetization.Tests
                 var result = gateway.PollOrderStatusAsync("owner", "order1", default).GetAwaiter().GetResult();
                 Assert(result.IsPendingRecovery && result.Value == null, "Partial grant accepted: " + fields);
             }
+        }
+
+        private static void Bff_UnconfiguredOriginFailsWithoutTransport()
+        {
+            var calls = 0;
+            var http = new UnityHttpService(transport: new StubHttpTransport(req =>
+            {
+                Assert(!req.Headers.ContainsKey("Authorization"), "Default credential leaked without a trusted origin");
+                calls++;
+                return new HttpResponse(200, "ok");
+            }), backoffDelay: (_, __) => throw new Exception("Missing origin must not retry"));
+            var bff = new BffSessionClient(http);
+            var auth = bff.AuthenticateScopeAsync("guest").GetAwaiter().GetResult();
+            Assert(auth.Reason == ErrorCode.NetworkUnavailable, "Missing origin must not authenticate");
+            Assert(bff.FetchServerTimeUtcMsAsync().GetAwaiter().GetResult() == null, "No server clock without origin");
+            var cloud = new HttpCloudSaveTransport(bff).GetLatestAsync("guest", CancellationToken.None).GetAwaiter().GetResult();
+            Assert(!cloud.Succeeded && calls == 0, "Unconfigured cloud must not look like an empty save");
+            var response = http.GetAsync("/v1/time").GetAwaiter().GetResult();
+            Assert(response.StatusCode == 0 && response.Error == "base_origin_missing", "Missing configuration diagnostic");
+            try { http.GetAsync("/v1/time", ct: new CancellationToken(true)).GetAwaiter().GetResult(); Assert(false, "Cancellation lost"); }
+            catch (OperationCanceledException) { }
+            http.SetDefaultHeader("Authorization", "Bearer test");
+            Assert(http.GetAsync("https://example.org/file").GetAwaiter().GetResult().IsSuccess && calls == 1,
+                "Explicit public URL must still work without sending default credentials");
         }
 
         private static void BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService()

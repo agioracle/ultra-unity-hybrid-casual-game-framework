@@ -93,6 +93,10 @@ sequenceDiagram
 | `Commit` 返回 `ErrorCode.StorageCapacityExceeded` | 小游戏 10MB 配额不足或故障模拟开启了 `StorageCapacity.Full` | 清理 `ColdArchive`/缓存或关闭 Simulation Center 容量故障 |
 | BFF `PUT /v1/save` 返回 `409 version_conflict` | 本地持有的 `expectedVersion` 落后于远端 | 读取 `LastConflictRemoteDocument` 按策略合并后以新版本号重试 |
 
+### 未配置 BFF 地址
+
+使用 HTTP 提供者时，在组合根通过 NetworkRuntimeSettings.BaseOriginUrl 指定服务地址。未配置时，UnityHttpService 对非空相对路径返回状态码 0 和 `base_origin_missing`，不访问网络、不重试。鉴权返回 NetworkUnavailable，校时无结果，云档读取失败应保留本地进度。取消请求仍抛出 OperationCanceledException。显式的公共 HTTPS 地址仍可访问，未绑定来源时不附加默认凭据。服务可达性和凭据有效性须另行联调。
+
 ### 并发会话刷新
 
 BffSessionClient 对同一 scope 的缓存检查、失效判断和鉴权任务登记使用同一把短锁。网络调用、凭据回调和唤醒等待者均在锁外。迟到的 401 只能移除本次请求所用的旧 token。独立测试分别用三个过期请求和 48 个并发冷启动读取验证请求合并与作用域隔离。日志不得打印 token 或原始凭据。
