@@ -274,9 +274,12 @@ namespace WeChatWASM
     {
         public static void OnMemoryWarning(Action<OnMemoryWarningListenerResult> cb) { }
         public static void OffMemoryWarning(Action<OnMemoryWarningListenerResult> cb) { }
-        public static void InitSDK(Action<int> cb) { }
-        public static void Login(LoginOption opt) { }
-        public static void ShareAppMessage(ShareAppMessageOption opt) { }
+        public static int InitCalls;
+        public static void InitSDK(Action<int> cb) { InitCalls++; cb(0); }
+        public static LoginOption LastLogin;
+        public static void Login(LoginOption opt) => LastLogin = opt;
+        public static ShareAppMessageOption LastShare;
+        public static void ShareAppMessage(ShareAppMessageOption opt) => LastShare = opt;
         public static WindowInfo GetWindowInfo() => new WindowInfo();
         public static DeviceInfo GetDeviceInfo() => new DeviceInfo();
         public static void TriggerGC() { }
@@ -380,9 +383,19 @@ namespace TTSDK
             public static void Save() { }
         }
         public static ContainerEnv LaunchEnvironment;
-        public static void InitSDK(Action<int, ContainerEnv> cb) { cb(0, LaunchEnvironment); }
-        public static void Login(Action<string, string, bool> success, Action<string> fail, bool forceLogin = true) { }
-        public static void ShareAppMessage(UNBridgeLib.LitJson.JsonData data, Action<Dictionary<string, object>> ok, Action<string> err, Action cancel) { }
+        public static int InitCalls;
+        public static void InitSDK(Action<int, ContainerEnv> cb) { InitCalls++; cb(0, LaunchEnvironment); }
+        public static Action<string, string, bool> LoginSuccess;
+        public static void Login(Action<string, string, bool> success, Action<string> fail, bool forceLogin = true) => LoginSuccess = success;
+        public static UNBridgeLib.LitJson.JsonData LastShare;
+        public static Action<Dictionary<string, object>> ShareSuccess;
+        public static Action ShareCancel;
+        public static void ShareAppMessage(UNBridgeLib.LitJson.JsonData data, Action<Dictionary<string, object>> ok, Action<string> err, Action cancel)
+        {
+            LastShare = data;
+            ShareSuccess = ok;
+            ShareCancel = cancel;
+        }
         public static TTSystemInfo GetSystemInfo() => new TTSystemInfo();
         public static LaunchOption GetLaunchOptionsSync() => new LaunchOption();
         public static TTAppLifeCycle GetAppLifeCycle() => new TTAppLifeCycle();

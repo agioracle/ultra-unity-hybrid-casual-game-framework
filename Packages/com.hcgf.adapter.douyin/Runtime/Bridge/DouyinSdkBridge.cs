@@ -39,6 +39,7 @@ namespace HCGF.Adapter.Douyin
 
         public async UniTask InitializeAsync(CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             if (_initialized) return;
             var tcs = new UniTaskCompletionSource();
             using (ct.Register(() => tcs.TrySetCanceled(ct)))
@@ -80,6 +81,7 @@ namespace HCGF.Adapter.Douyin
 
         public async UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult<string>.Cancelled();
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
             {
@@ -104,6 +106,7 @@ namespace HCGF.Adapter.Douyin
 
         public async UniTask<OperationResult> ShareAsync(string title, string imageUrl, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             var tcs = new UniTaskCompletionSource<OperationResult>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
             {
@@ -366,6 +369,7 @@ namespace HCGF.Adapter.Douyin
 
         public async UniTask<OperationResult> ShareRecordingAsync(string videoPath, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             if (string.IsNullOrWhiteSpace(videoPath))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
