@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-27 更新。[四端同步](#四端同步与目标工程)已修复外部包路径失效。[独立工程升级演练](#独立工程升级演练)已修复本地包丢失及错误版本放行。[建项与功能生成](#基线-ce805c20)已修复旧项目覆盖和模板遗漏。[抖音启动脚本与分包错配](#基线-d9f1ae9b)已能在导入前拦截。[干净检出的编译失败](#基线-bec5cb5a)已修复，W 的既有窗口未完成本机同步。[游客迁移订单冲突](#基线-ea6b97f2)已修复，E/G 与 T/G 已验拒绝和恢复，W 未复测。[退款编号兼容性](#基线-f1c817b5)已修复，E/G 和 T/G 通过，历史数据需只读检查。[同一存储实例的环境隔离](#基线-1f1fdf61)已修复，E/G 全量回归和 T/G 配置、验单、奖励复验通过。T 复用 bf25b091 包，W 未复测。[Go 持久库环境隔离](#基线-bf25b091)已通过 E/G 与 T/G 回归，旧库升级前须核实来源。[双进程订单写入及抖音退款](#基线-8ca6888f)已通过开发环境回归，真实支付待验。[Go 双进程游客迁移](#基线-25e42b20)的 500 已修复，E/G 与 T/G 重试通过，W 未复测。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。[Vault 切号回归](#基线-f0e2ad0c)在 Editor 和抖音通过，微信未进入。[bf25b091 同版复核](#同版开发包-bf25b091)中，三端输入一致，E/G 与 T/G 有实测，W 启动恢复成功，云同步无响应。上次[三端均有 Go 联调证据](#基线-6c29a99f)的版本为 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
+2026-12-27 更新。[存档确认与撤销](#存档确认与撤销)修复确认丢失后重复写入和撤销记录重现，W/T 新版待复测。[四端同步](#四端同步与目标工程)已修复外部包路径失效。[独立工程升级演练](#独立工程升级演练)已修复本地包丢失及错误版本放行。[建项与功能生成](#基线-ce805c20)已修复旧项目覆盖和模板遗漏。[抖音启动脚本与分包错配](#基线-d9f1ae9b)已能在导入前拦截。[干净检出的编译失败](#基线-bec5cb5a)已修复，W 的既有窗口未完成本机同步。[游客迁移订单冲突](#基线-ea6b97f2)已修复，E/G 与 T/G 已验拒绝和恢复，W 未复测。[退款编号兼容性](#基线-f1c817b5)已修复，E/G 和 T/G 通过，历史数据需只读检查。[同一存储实例的环境隔离](#基线-1f1fdf61)已修复，E/G 全量回归和 T/G 配置、验单、奖励复验通过。T 复用 bf25b091 包，W 未复测。[Go 持久库环境隔离](#基线-bf25b091)已通过 E/G 与 T/G 回归，旧库升级前须核实来源。[双进程订单写入及抖音退款](#基线-8ca6888f)已通过开发环境回归，真实支付待验。[Go 双进程游客迁移](#基线-25e42b20)的 500 已修复，E/G 与 T/G 重试通过，W 未复测。已修复[模拟提供者发布检查](#发布组合根复验)、[平台选择导致 Editor 编译失败](#双端非开发脚本复验)和[非开发包无服务地址时的异常](#非开发-il2cpp-导出与无地址降级)。[Vault 切号回归](#基线-f0e2ad0c)在 Editor 和抖音通过，微信未进入。[bf25b091 同版复核](#同版开发包-bf25b091)中，三端输入一致，E/G 与 T/G 有实测，W 启动恢复成功，云同步无响应。上次[三端均有 Go 联调证据](#基线-6c29a99f)的版本为 6c29a99f。抖音回环首登和重连出现迟到响应，人工恢复已验证。双端非开发包沿用 7c6bb8f2。**可按已验证路径开展开发集成，正式发布未通过。**
 
 2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
@@ -30,6 +30,21 @@
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组按最近一轮为 2 通过（含本机）、2 部分、1 项 P1 待确认。共同交互需在同版 W 补齐正常操作和 G 读写后再关闭。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 存档确认与撤销
+
+2026-12-27，框架 `3c29698`。[输入清单](ValidationEvidence/7b694658/Editor-inputs.json)与 36b0f8ef 相比，仅 [ShardedSaveService](../../Packages/com.hcgf.framework/Runtime/Save/ShardedSaveService.cs)、[GuestAccountMigrationService](../../Packages/com.hcgf.online/Runtime/CloudSave/GuestAccountMigrationService.cs) 和样本 PlayMode 测试变化。[修复前后与门禁](ValidationEvidence/7b694658/Recovery.txt)保留了原始缺陷、修复中发现的首写空档迁移问题及重跑记录。首次全量运行 Roslyn 抛出 MissingMethodException。相同代码设置 DOTNET_PROCESSOR_COUNT=2、DOTNET_TieredCompilation=0 重跑，严格检查、.NET 221、Go -race 33、双进程通过。编译器异常的根因未定。
+
+| 步骤 | 通过标准 | 实测与范围 |
+| --- | --- | --- |
+| [小游戏桥测试](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) 先让写入落地再抛异常，剩余容量设为 0 后 Retry | 原帧相同即可确认，写入计数不增加。静默丢写不得解锁 | N 模拟通过。存储未知容量和小于编码容量的拒绝一并回归，未在设备上写满 |
+| [运行时测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) 提交不确定时由另一实例推进序号，再由旧实例重试和回滚 | 拒绝旧实例，保留新值 88。正常撤销后重载不能出现已撤销领取记录 | N 通过。只覆盖已有更新的检测，不保证并发互斥 |
+| [游客迁移](../../Tools/DotNet/Tests/HCGF.FitnessAndConsumers.Tests/Program.cs) 先让目标账号首次提交不确定并回滚，再迁入游客 777 币。重放不确定写入并注入清理失败 | 目标空帧不能阻挡迁入。失败保留源，成功后只保留目标 777 币 | N 本地存储和模拟传输通过。真实游客凭证、跨设备迁移仍待验 |
+| [Samples 文件测试](README.md#确认丢失后的磁盘检查)。实写临时目录，注入确认丢失与空间不足，每步另开实例读回 | 首笔撤销序号 0，重新提交后零空间确认序号 1，无额外写入。第二笔撤销失败锁定，恢复可写后只留第一笔 | [E](ValidationEvidence/7b694658/Editor.json) 通过。主工程 13+2、旗舰 53/53，含 Save Lab 面板操作。E/G 另跑补发三次启动，均为 1 笔 7 钻，会话 1→2→2 |
+
+清理前核查进程、路径和锁，保留日志、失败复现和输入。卷可用量（KiB）在 orbit-recovery.paUqoBps 清理 14 个 bin、obj 前后为 3067328 → 3069976，orbit-recoverygates.vF49FTOh 清理包缓存和 bin、obj 前后为 2958384 → 2980224。
+
+W/T 此轮未重导。复验时先走 [Save Lab](README.md#save-lab-存档恢复) → Unsure → Retry → Reload 核对分数。宿主层再用独立测试账号对比确认丢失与[静默丢写](#双槽故障注入)，核对真实写入次数、重启读回和无重复领取。内存按钮不能证明平台配额或持久性。
 
 ## 四端同步与目标工程
 
@@ -2838,7 +2853,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | 会话和生命周期 | Runtime/Lifecycle、Events | Sessions 覆盖本地切号、重登、七级作用域和旧回调。Rail Yard 覆盖释放旧订阅和排队任务。Low Mem 已验样本模拟，[T 工具告警已验](#抖音宿主内存告警)。Beacon 已验 W/T 开发者工具前后台。待测真实平台切号、真机前后台与系统告警 |
 | 时间与命令 | Runtime/Time、Commands、StateMachine | Cargo 已覆盖同步命令撤销重做。Beacon 已接定时器和状态机。Debug Lab 已接模拟校时和 E/W 本机校时。Forge Duel 已接命令队列和异步组合撤销。[停服复联](#基线-12b58bb1)已验游戏校时和实验时钟重复领取，[同操作号防重已验](#基线-809a35a5)，[换号与刷新凭据的 G 模拟资格演练](#基线-1f1fdf61)通过，线上活动资格待验 |
 | 资源与对象池 | Runtime/Assets、Pooling，com.hcgf.adapter.yooasset | Snake 演示数据池，Trail 接入预制体池。Editor 模拟包及离线实体包已验标签、附加场景、复用与取消。已验离线缺包恢复、本机 HTTP 主地址故障切换与重启缓存。已验主备 503 后重试只补缺失包。待验真机压力、公网 CDN 与设备断网恢复 |
-| 存档与迁移 | Runtime/Save | Save Lab 默认采用内存存储，Host Slots 直连 W/T 宿主。[63eca473](#宿主存档与换设备恢复) 已覆盖宿主跨启动和 W 注入丢写。另见[双槽故障注入](#双槽故障注入)。待测实际平台容量耗尽、真实账号迁移及旧版本玩家数据升级 |
+| 存档与迁移 | Runtime/Save | Save Lab 默认采用内存存储，Host Slots 直连 W/T 宿主。[63eca473](#宿主存档与换设备恢复) 已覆盖宿主跨启动和 W 注入丢写。另见[双槽故障注入](#双槽故障注入)、[确认丢失与撤销](#存档确认与撤销)。待测实际平台容量耗尽、真实账号迁移及旧版本玩家数据升级 |
 | hcgf.config | Modules/Config | Config Lab 已接本机 Go 分发和故障重试。待验真实平台账号切换、线上分发与灰度回滚 |
 | hcgf.ui | Modules/UI | Cancel UI 已覆盖异步打开取消、返回路由与缓存复用。安全区与设备物理返回键仍需真机验收 |
 | hcgf.audio | Modules/Audio | Sound Lab 已验 W/T 回前台输出，W 已验后台静音。待测 T 持续后台静音、真机系统音频中断和恢复 |
@@ -2920,7 +2935,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.recorder.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IGameRecorderService | 实 a2966ca3 E/W 不支持降级 | E Device 不支持录屏 | E Device 录屏不可用 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Status，检查 Rec N/A 和录屏按钮禁用 | [默认](#device-与-number-rush) |
 | [`hcgf.runtime.core`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | 模块 | 实 E ActiveModules、SessionLab，W/T 启动 | E ActiveModules、SessionLab、SaveLab，W/T 存档故障注入 | E 13 注册、0 停用，场景重入、会话切换与过期回调隔离 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 组合根启动、Debug Lab → Modules、Forge Duel 连招、Beacon 暂停与 Save Lab 故障演练见上表。真实平台存储异常待验 | [历史](#boot-编译选择与启动时间) |
 | [`hcgf.save.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | ISaveBucketStore | 实 [T 恢复 1530 币](#同版开发包-bf25b091)，T [恢复 1225 币、23 胜](#基线-6d64a876)，未测写满 | T 重载读回 945 金币、16 胜 | T 重启保留 66/3500/70 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | T 重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [T 宿主](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
-| [`hcgf.save.file`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISaveBucketStore | 实 E 旗舰落盘，非宿主存储 | E 旗舰场景磁盘持久化 | E 旗舰场景重载、磁盘持久化 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | E 临时目录重载，验证钱包、授权和权益 | [E历史](#save-lab-存档故障回归) |
+| [`hcgf.save.file`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISaveBucketStore | 实 E [文件回滚与读回](#存档确认与撤销)，故障注入 | E 旗舰场景磁盘持久化 | E 旗舰场景重载、磁盘持久化 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | E 临时目录重载，验证钱包、授权和权益 | [E历史](#save-lab-存档故障回归) |
 | [`hcgf.save.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | ISaveBucketStore | 实 [W 恢复 1735 币](#同版开发包-bf25b091)，W [重编续战、1675 币](#基线-6d64a876)，未测写满 | W 重开保留 1395 金币 | W 重启保留 67/4200/84 | [SaveLab](Assets/Game/Bootstrap/SaveLab.cs) | W 切换机型重启后恢复棋盘、260 金币、100 模拟钻石及权益。另见 [Host Slots](#host-slots-平台双槽读写) | [W 宿主与注入故障](#宿主存档与换设备恢复) · [历史](#host-slots-平台双槽读写) |
 | [`hcgf.scenes.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | ISceneService | 实 E Trail 取消及重入，[W/T Slide 往返](#基线-6d64a876) | E Trail 取消、重试与 Slide 往返 | E/W/T Trail 附加与卸载，E Slide 单场景 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | Live Ops → Trail，见附加场景回归。Single 切换见文首 Slide | [历史](#trail-附加场景回归) |
 | [`hcgf.scenes.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | ISceneService | 实 E [可选安装器与分包](#基线-6d64a876)，CDN 待验 | 可选包未启用 | E 另装 2.3.18，Trail 与 Slide | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。本地和本机 HTTP 分包的附加场景取消、重试、别名去重、卸载见上表，Single 切换见文首 Slide | [E历史](#yooasset-版-trail) |

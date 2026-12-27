@@ -147,6 +147,72 @@ namespace Game.Tests.PlayMode
             if (Directory.Exists(_saveDir)) Directory.Delete(_saveDir, true);
         }
 
+        private sealed class LostAcknowledgementStore : ISaveBucketStore
+        {
+            private readonly FileBucketStore _disk;
+            public bool Full;
+            public int Writes;
+            public LostAcknowledgementStore(string path) => _disk = new FileBucketStore(path);
+            public byte[] ReadSlotBytes(string scope, SaveBucket bucket, int slot) => _disk.ReadSlotBytes(scope, bucket, slot);
+            public void DeleteScope(string scope) => _disk.DeleteScope(scope);
+            public long? GetRemainingCapacityBytes() => Full ? 0L : (long?)null;
+            public BucketWriteOutcome WriteSlotBytes(string scope, SaveBucket bucket, int slot, System.ReadOnlySpan<byte> data)
+            {
+                Writes++;
+                if (Full) return BucketWriteOutcome.CapacityExceeded;
+                var result = _disk.WriteSlotBytes(scope, bucket, slot, data);
+                return result == BucketWriteOutcome.Succeeded ? BucketWriteOutcome.Indeterminate : result;
+            }
+        }
+
+        [Test]
+        public void SaveLab_ClaimRecovery_AfterDiskWriteAndLostAcknowledgement()
+        {
+            using var owner = new HCGF.Runtime.Lifecycle.PlayerSessionService();
+            owner.SignIn(new PlatformScope("com.sample.forge", "disk", PlayerId.Parse("smith")), true);
+            var store = new LostAcknowledgementStore(_saveDir);
+            var claims = new LocalClaimLedgerModel();
+            var save = new ShardedSaveService(store, owner, new ISaveableModel[] { claims });
+            save.LoadForCurrentSession();
+            void Claim(OperationId id)
+            {
+                using var batch = save.BeginBatch(SaveBucket.HotProgress);
+                Assert.IsTrue(claims.TryReserveOnce(batch, id));
+                Assert.AreEqual(SaveCommitStatus.Indeterminate, save.Commit(batch).Status);
+            }
+            void CheckDisk(OperationId id, bool expected, long sequence)
+            {
+                var copy = new LocalClaimLedgerModel();
+                var reader = new ShardedSaveService(new FileBucketStore(_saveDir), owner, new ISaveableModel[] { copy });
+                reader.LoadForCurrentSession();
+                Assert.IsFalse(reader.LastLoadHadCorruption);
+                Assert.AreEqual(expected, copy.HasClaimed(id));
+                Assert.AreEqual(sequence, reader.GetSequence(SaveBucket.HotProgress));
+            }
+            var first = OperationId.Compose("forge", "first");
+            var next = OperationId.Compose("forge", "next");
+            Claim(first);
+            save.RollbackPendingRecovery();
+            CheckDisk(first, false, 0);
+            Claim(first);
+            store.Full = true;
+            int writes = store.Writes;
+            Assert.IsTrue(save.RetryPendingRecovery().Succeeded);
+            Assert.AreEqual(writes, store.Writes);
+            CheckDisk(first, true, 1);
+            store.Full = false;
+            Claim(next);
+            store.Full = true;
+            Assert.Throws<IOException>(() => save.RollbackPendingRecovery());
+            Assert.IsTrue(save.RecoveryRequired);
+            store.Full = false;
+            save.RollbackPendingRecovery();
+            Assert.IsFalse(save.RecoveryRequired);
+            CheckDisk(first, true, 1);
+            CheckDisk(next, false, 1);
+            Debug.Log("[OrbitMerge] Disk claim rollback 0, exact recovery 1, full rollback locked, retry preserved only first claim");
+        }
+
         [Test]
         public void Expedition_Reload_Rollback_AndOfflineStamina()
         {

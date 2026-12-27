@@ -894,6 +894,10 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 [SaveLab.CheckHost](Assets/Game/Bootstrap/SaveLab.cs) 与下方内存故障演练分开。小游戏版 [MiniGameSyncBucketStore](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 写前检查编码后容量，写后逐字比对，读回不符会返回 Indeterminate。同步读回只能证明当前宿主可见，持久化要通过重新启动验证。此实验不会填满或清空宿主存储。
 
+### 确认丢失后的磁盘检查
+
+运行 `./Tools/Scripts/run_unity_tests.sh sample`，查看 [SaveLab_ClaimRecovery_AfterDiskWriteAndLostAcknowledgement](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。测试用独立临时目录写入真实 FileBucketStore，在返回时模拟确认丢失和空间不足，每次用新存档实例读回。第一次撤销后应无领取记录。重领后即使剩余空间为零也能确认原帧，不再写盘。第二笔撤销失败时必须保持锁定，恢复可写后再次撤销，只保留第一笔。详见[存档恢复规则](../../Docs/modules/save-and-data.md)。此用例不会占满开发机或小游戏存储。
+
 ### Save Lab 存档恢复
 
 点 Live Ops → Save Lab。A、B 均为演示身份，数据只保存在隔离内存中。Cloud Move 使用单独的一对云端实验身份。Seed 清空两个演示账号并重建 A 的旧档。Reset 只重置当前演示账号的普通进度。原游戏存档与内购权益不参与演示。退出面板再进入可以继续，重新加载场景则从头开始。
@@ -902,7 +906,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 | --- | --- |
 | Seed → Upgrade → +10 → Reload | A 的 v1 分数 10 迁移到 v2，新增 Stars 1。写入第二槽后 Seq 2、Score 20，重读仍为 1 星 |
 | Damage → Full → Fail | 破坏最新帧，回退 Seq 1、Score 10。模拟容量为零、写入失败，两次加分都回滚 |
-| Unsure → +10 → Retry → Retry → Reload | 首次写入结果不确定，LOCK 期间拒绝再加。原帧重试后 Seq 2、Score 20，重复重试无待处理项 |
+| Unsure → +10 → Retry → Retry → Reload | 首次写入结果不确定，LOCK 期间拒绝再加。读回与原帧完全一致，无须再写。Seq 2、Score 20，重复重试无待处理项 |
 | Device → Archive → Ledger → User B → +10 → User A | 三个计数各加一。B 只共享设备计数，B 的 10 分不会覆盖 A 的 20 分 |
 | Reset → Reload → Inspect → User B → Damage | A 的分数和归档清零，设备及账本计数仍为 1。B 仍有 10 分，损坏唯一槽后无有效帧 |
 
