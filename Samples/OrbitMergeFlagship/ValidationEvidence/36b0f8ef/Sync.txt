@@ -1,0 +1,45 @@
+340ba3f | Before
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/Before_Android (preserved 0 protected items).
+Discovered 0 module(s), 0 provider(s):
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/Before_iOS (preserved 0 protected items).
+Discovered 0 module(s), 0 provider(s):
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/Before_WeChatMiniGame (preserved 0 protected items).
+Discovered 0 module(s), 0 provider(s):
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/Before_DouyinMiniGame (preserved 0 protected items).
+Discovered 0 module(s), 0 provider(s):
+  [Ok     ] [ModuleDeps] Packages/: All 0 active module(s) have satisfied dependencies.
+  [Warning] [AssetAddress] Packages/: YooAsset adapter package missing.
+  [FAIL] Platforms_RebaseExternalPackagesAndPreserveTargetLock: UPM manifest relative path drift
+9a959a0 | After
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_Android (preserved 0 protected items).
+Discovered 13 module(s), 30 provider(s):
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_iOS (preserved 0 protected items).
+Discovered 13 module(s), 30 provider(s):
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_WeChatMiniGame (preserved 0 protected items).
+Discovered 13 module(s), 30 provider(s):
+[OK] Synced 227 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_DouyinMiniGame (preserved 0 protected items).
+Discovered 13 module(s), 30 provider(s):
+  [Ok     ] [ModuleDeps] Packages/: All 13 active module(s) have satisfied dependencies.
+  [Warning] [CommercialReadiness] ../../../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IAdMediationProvider' only has DevelopmentSimulation provider 'hcgf.monetization.ads.sim' active.
+  [Warning] [CommercialReadiness] ../../../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IPurchaseChannel' only has DevelopmentSimulation provider 'hcgf.monetization.iap.channel.sim' active.
+Repeat After + reject stale Before (expected FAIL per profile)
+[OK] Synced 226 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_Android (preserved 1 protected items).
+Android manifest unchanged, stale pruned
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] All 4 platform profiles validated.
+  [FAIL] Unresolved local package com.hcgf.framework in target Packages/manifest.json. Check the source or sync to a fresh target.
+[OK] Synced 226 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_iOS (preserved 1 protected items).
+iOS manifest unchanged, stale pruned
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] All 4 platform profiles validated.
+  [FAIL] Unresolved local package com.hcgf.framework in target Packages/manifest.json. Check the source or sync to a fresh target.
+[OK] Synced 226 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_WeChatMiniGame (preserved 1 protected items).
+WeChatMiniGame manifest unchanged, stale pruned
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] All 4 platform profiles validated.
+  [FAIL] Unresolved local package com.hcgf.framework in target Packages/manifest.json. Check the source or sync to a fresh target.
+[OK] Synced 226 files to Samples/OrbitMergeFlagship/TargetPlatforms/After_DouyinMiniGame (preserved 1 protected items).
+DouyinMiniGame manifest unchanged, stale pruned
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] All 4 platform profiles validated.
+  [FAIL] Unresolved local package com.hcgf.framework in target Packages/manifest.json. Check the source or sync to a fresh target.

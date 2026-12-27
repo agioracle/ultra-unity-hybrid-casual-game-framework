@@ -1,0 +1,64 @@
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 62 passed, 0 failed.
+  [PASS] Platforms_RebaseExternalPackagesAndPreserveTargetLock
+  [PASS] Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 21 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 12 passed, 0 failed.
+--- PASS: TestBffTLS (0.03s)
+--- PASS: TestTrailFallback (0.00s)
+--- PASS: TestMigrationOrderKeys (0.21s)
+--- PASS: TestRefundOperationKeys (0.03s)
+--- PASS: TestRewardEligibilityOverTLS (0.10s)
+--- PASS: TestRouterModeIsolation (0.12s)
+--- PASS: TestSaveAuthorityUnconfigured (0.02s)
+--- PASS: TestSaveAuthorityBoundWrite (0.03s)
+--- PASS: TestCloudSaveCAS_And_409Conflict (0.02s)
+--- PASS: TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected (0.03s)
+--- PASS: TestGuestMigrationDuringVerificationPreventsLateWrites (0.07s)
+--- PASS: TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush (0.03s)
+--- PASS: TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat (0.04s)
+--- PASS: TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation (0.03s)
+--- PASS: TestSQLitePersistenceAcrossRestart (0.04s)
+--- PASS: TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachine_And_MigrationGuards (0.08s)
+--- PASS: TestMonetizationV2_Catalog_MultiGrant_SkuGuard_PrecreateIdempotency_RevocationSync_And_AuthoritativeRewards (0.04s)
+--- PASS: TestReceiptBoundToFirstClientOrder (0.03s)
+--- PASS: TestDevMeteorConfig (0.05s)
+--- PASS: TestRefundIdentityAndRepurchase (0.03s)
+--- PASS: TestRefundUsesOriginalPaidLocalItems (0.03s)
+--- PASS: TestWalletOverflowRollsBackWholeRewardAndMigration (0.03s)
+--- PASS: TestEmptyBucketConflictIncludesOwner (0.03s)
+--- PASS: TestStorageErrorsNeverReportEmptyWalletOrState (0.14s)
+--- PASS: TestPrecreateReservation (0.04s)
+--- PASS: TestPrecreateReservationRestart (0.04s)
+--- PASS: TestSaveRequiredFieldsPreserveLastGoodVersion (0.05s)
+--- PASS: TestSQLiteEnvironmentLegacyAdoption (0.12s)
+--- PASS: TestSQLiteEnvironmentRejectsUnrelatedFile (0.00s)
+--- PASS: TestSQLiteEnvironmentConcurrentFirstOpen (0.03s)
+--- PASS: TestRewardCommittedDuringVerification (0.04s)
+--- PASS: TestIssueSessionPrunesAbandonedSessionsAcrossRestart (0.03s)
+--- PASS: TestIssueSessionBoundedExpiryAndRollback (0.03s)
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+# Subtest: sample BFF saves, entitlements and reward replays across processes
+ok 1 - sample BFF saves, entitlements and reward replays across processes
+# Both PUT/POST orders: 401, v1, 400/403 preserved v1, 409 with remote, v2, hot v0
+# Wrong-mode reuse refused before listen in both directions. Separate production DB without verifier returned 501
+# Both views: 401, empty, dev grant, restart, denied refund, refund x2, one revocation, B isolated
+# Order key collision: two 409s. Both saves, rights, orders and wallets intact across restart. Reused ID to clean fixture, replay and refund isolated.
+# Two processes, 16 HTTP grants, one commit. Restart replay unchanged. Owner/source/order/amount 409. Wallets A 7/4, B 0/0
+# fail 0
+  Result (Host/EditMode): <test-run id="2" testcasecount="13" result="Passed" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 03:25:11Z" end-time="2026-12-27 03:25:12Z" duration="0.7373858">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 03:25:22Z" end-time="2026-12-27 03:25:22Z" duration="0.1752136">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="52" result="Passed" total="52" passed="52" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 03:25:58Z" end-time="2026-12-27 03:26:32Z" duration="34.1613619">
+[OrbitMerge] Debug Lab inspected 13 registered and 0 disabled modules
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 03:26:41Z" end-time="2026-12-27 03:26:41Z" duration="0.3087494">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 03:26:49Z" end-time="2026-12-27 03:26:49Z" duration="0.3000832">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 03:26:56Z" end-time="2026-12-27 03:26:56Z" duration="0.270223">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
