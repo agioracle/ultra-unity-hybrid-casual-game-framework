@@ -704,6 +704,14 @@ namespace HCGF.Monetization.Tests
             var resB1 = iapB.PurchaseAsync("gems_500").GetAwaiter().GetResult();
             Assert(resB1.IsPendingRecovery && chanB.LastStoreSku == "300" && inv.GetBalance("gems").Paid == 100, "Family B pending push must wait cleanly");
             chanB.BlockCheckout = true; // removed SKU must not block settlement
+            gw.FamilyBPendingOnce = true;
+            Assert(iapB.RecoverPendingAsync().GetAwaiter().GetResult().Succeeded && inv.GetBalance("gems").Paid == 100,
+                "A valid pending response is a normal poll");
+            gw.PollOffline = true;
+            var offline = iapB.RecoverPendingAsync().GetAwaiter().GetResult();
+            Assert(offline.IsPendingRecovery && offline.Reason == ErrorCode.NetworkUnavailable &&
+                inv.GetBalance("gems").Paid == 100, "Failed poll was reported as a normal wait");
+            gw.PollOffline = false;
             var recB = iapB.RecoverPendingAsync().GetAwaiter().GetResult();
             Assert(recB.Succeeded && inv.GetBalance("gems").Paid == 600, "Family B recover failed");
 
@@ -2629,6 +2637,7 @@ namespace HCGF.Monetization.Tests
         {
             public int PrecreateCalls;
             public bool FamilyBPendingOnce;
+            public bool PollOffline;
             public UniTask<OperationResult<string>> PrecreateOrderAsync(string owner, string productId, string storeId, CancellationToken ct)
             {
                 PrecreateCalls++;
@@ -2643,6 +2652,8 @@ namespace HCGF.Monetization.Tests
                 }));
             public UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string owner, string orderId, CancellationToken ct)
             {
+                if (PollOffline)
+                    return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable));
                 if (FamilyBPendingOnce)
                 {
                     FamilyBPendingOnce = false;

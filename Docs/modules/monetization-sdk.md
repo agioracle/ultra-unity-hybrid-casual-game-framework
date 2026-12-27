@@ -147,6 +147,7 @@ sequenceDiagram
 
 ## 4. 生命周期、并发与可靠性契约
 
+- **轮询与补单**：`RecoverPendingAsync` 完成一轮检查后，仍可能有服务器明确返回 PENDING 的订单。此时处理器返回 NotReady，业务按订单账本显示等待。网络故障或回执不可信时，保留原订单并返回 PendingRecovery 与具体原因，稍后用同一账号重试。批量恢复继续检查其他订单，遇到切号立即退出。对账失败优先返回，随后是非待恢复错误，最后是首个非 NotReady 的待恢复错误。不要把一次轮询成功当作每笔交易已付款。
 - **会话围栏与交易隔离**：`RewardedAdService` 与 `PurchaseService` 在进入交易后自动切换至 `MonetizationTransactionGuard.TransactionToken`（脱离调用方 UI `CancellationToken`），关闭弹窗不断单；`PurchaseOrderProcessor` 每步校验 `IsOwnerStillCurrent(ownerSnapshot)`，切号后立即返回 `PendingRecovery(ErrorCode.OwnerChanged)`，严禁错发给新账号。此外，远程配置开启 `kill_iap` 急停时仅阻断新购，仍允许 `RecoverPendingAsync` 补单。
 - **双协议族差异**：
   - **Family A (`ReceiptPull`)**：Apple / Google Play — 客户端拿 `StoreToken` 调 `/v1/iap/verify-receipt`，成功后 `AcknowledgeOrConsumeAsync`。

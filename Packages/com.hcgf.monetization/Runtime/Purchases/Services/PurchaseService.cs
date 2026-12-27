@@ -226,6 +226,7 @@ namespace HCGF.Monetization.Purchases.Services
                 }
 
                 OperationResult? firstFailure = null;
+                OperationResult? pendingFailure = null;
                 for (var i = 0; i < candidateIds.Count; i++)
                 {
                     if (!_session.IsCurrent(ownerSnapshot))
@@ -252,6 +253,10 @@ namespace HCGF.Monetization.Purchases.Services
                         _stashedOwnerTokens.Remove(stashKey);
                     else if (r.IsPendingRecovery && r.Reason == ErrorCode.OwnerChanged)
                         return r; // Stop processing the retired account, including local reconciliation.
+                    // A confirmed PENDING response is normal. A failed poll is not.
+                    // Keep processing other orders, then report the retryable failure.
+                    else if (r.IsPendingRecovery && r.Reason != ErrorCode.NotReady && !pendingFailure.HasValue)
+                        pendingFailure = r;
                     else if (!r.IsPendingRecovery && !firstFailure.HasValue)
                         firstFailure = r; // Isolate poison-pill orders
                 }
@@ -261,7 +266,7 @@ namespace HCGF.Monetization.Purchases.Services
 
                 var reconcileRes = _fulfillment != null ? _fulfillment.ReconcileAllPending() : OperationResult.Completed();
                 if (!reconcileRes.Succeeded) return reconcileRes;
-                return firstFailure ?? OperationResult.Completed();
+                return firstFailure ?? pendingFailure ?? OperationResult.Completed();
             }
             finally
             {
