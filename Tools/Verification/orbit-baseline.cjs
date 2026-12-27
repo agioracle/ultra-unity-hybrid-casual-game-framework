@@ -53,6 +53,21 @@ function sdkHash(sdk) {
     return digest(JSON.stringify(inventory(sdk, ['.'])));
 }
 
+function renderSettingsGuid(project, expected) {
+    const asset = path.join(project, 'Assets/UniversalRenderPipelineGlobalSettings.asset');
+    const graphics = path.join(project, 'ProjectSettings/GraphicsSettings.asset');
+    assert(fs.existsSync(asset) && fs.existsSync(asset + '.meta'), 'Missing URP settings asset or metadata');
+    const guid = /^guid: ([a-f0-9]{32})$/m.exec(fs.readFileSync(asset + '.meta', 'utf8'))?.[1];
+    assert(guid, 'Missing URP settings GUID');
+    const reference = /^\s*UnityEngine\.Rendering\.Universal\.UniversalRenderPipeline: \{fileID: (\d+), guid: ([a-f0-9]{32}), type: 2\}$/m
+        .exec(fs.readFileSync(graphics, 'utf8'));
+    assert(reference && reference[2] === guid &&
+        fs.readFileSync(asset, 'utf8').split(/\r?\n/).includes('--- !u!114 &' + reference[1]),
+        'Invalid URP settings reference in GraphicsSettings.asset');
+    if (expected) assert.equal(guid, expected, 'Unity regenerated the URP settings GUID');
+    return guid;
+}
+
 function compare(records) {
     assert.deepEqual(records.map(x => x.platform), ['Editor', 'WeChat', 'Douyin']);
     for (const r of records) {
@@ -79,6 +94,8 @@ function main([action, platform, root, sdk]) {
     }
     assert(['Editor', 'WeChat', 'Douyin'].includes(platform));
     const current = snapshot();
+    const renderGuid = renderSettingsGuid(path.join(repo, sample));
+    renderSettingsGuid(path.join(root, sample), renderGuid);
     if (action === 'begin') {
         const drift = differences(shared(repo), shared(root));
         assert(!drift.length, 'Isolation copy drift: ' + drift.slice(0, 10).join(', '));
@@ -129,5 +146,5 @@ function main([action, platform, root, sdk]) {
     console.log('Orbit evidence', platform, 'changed paths:', changes.length, 'output files:', Object.keys(output).length);
 }
 
-module.exports = { inventory, differences, compare };
+module.exports = { inventory, differences, compare, renderSettingsGuid };
 if (require.main === module) main(process.argv.slice(2));

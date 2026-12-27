@@ -33,3 +33,26 @@ test('rejects differing inputs, resolved dependencies, network profiles and miss
         assert.throws(() => compare([records[0], records[1], { ...records[2], ...patch }]));
     assert.throws(() => compare([records[0], records[1], records[1]]));
 });
+
+test('rejects missing URP settings, a host reference and a regenerated settings GUID', t => {
+    const { renderSettingsGuid } = require('./orbit-baseline.cjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-render-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const asset = path.join(dir, 'Assets/UniversalRenderPipelineGlobalSettings.asset');
+    const graphics = path.join(dir, 'ProjectSettings/GraphicsSettings.asset');
+    for (const file of [asset, graphics]) fs.mkdirSync(path.dirname(file));
+    const guid = 'a'.repeat(32), other = 'b'.repeat(32);
+    const point = id => fs.writeFileSync(graphics,
+        '    UnityEngine.Rendering.Universal.UniversalRenderPipeline: {fileID: 11400000, guid: ' + id + ', type: 2}\n');
+    fs.writeFileSync(asset + '.meta', 'guid: ' + guid);
+    point(other);
+    assert.throws(() => renderSettingsGuid(dir), /Missing URP/);
+    fs.writeFileSync(asset, '--- !u!114 &11400000\n');
+    assert.throws(() => renderSettingsGuid(dir), /reference/);
+    point(guid);
+    const initial = renderSettingsGuid(dir);
+    assert.equal(initial, guid);
+    fs.writeFileSync(asset + '.meta', 'guid: ' + other);
+    point(other);
+    assert.throws(() => renderSettingsGuid(dir, initial), /regenerated/);
+});

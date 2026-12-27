@@ -34,6 +34,8 @@ t="$s/TargetPlatforms/OrbitCheck_WeChatMiniGame"
 test ! -e "$t/Assets/Packages" && test ! -e "$t/Assets/TextMesh Pro" || exit 1
 cp -R "$s/Assets/Packages" "$s/Assets/TextMesh Pro" "$t/Assets/"
 cp -n "$s/Assets/Packages.meta" "$s/Assets/Game.meta" "$s/Assets/Settings.meta" "$t/Assets/"
+cp -n "$s/Assets/TextMesh Pro.meta" "$s/Assets/UniversalRenderPipelineGlobalSettings.asset" \
+  "$s/Assets/UniversalRenderPipelineGlobalSettings.asset.meta" "$t/Assets/"
 rsync -a --ignore-existing --exclude HCGF "$s/ProjectSettings/" "$t/ProjectSettings/"
 ```
 
@@ -256,6 +258,8 @@ node Tools/Verification/orbit-release.cjs "$PLATFORM" "$RAW_EXPORT" "$EXPORT_COP
 在未配置服务的包中冷启动，点 Cloud Sync CAS、Merge Pair，再次同步并重载。同步应明确报告不可用，不能清空本地进度或产生未处理异常。再用配置了本地服务的开发包验证正常同步和冲突处理。离线降级通过不能证明生产身份、真实支付或正式域名可用。
 
 ### 同一输入基线验收
+
+设置 `ORBIT_EVIDENCE_DIR` 后，三端脚本在构建前后检查样本 URP 全局设置。若报告资产缺失、引用不符或 GUID 重建，先检查 `Assets/UniversalRenderPipelineGlobalSettings.asset`、同名 `.meta` 与 `ProjectSettings/GraphicsSettings.asset`。保留本地改动，在干净副本中恢复三者并重新验证。不要把主工程的图形设置直接复制给独立样本。
 
 在仓库根目录运行。先完成 verify_all，再固定工作区，期间不要重新生成分析器或修改包、配置和脚本。准备两个平台的测试 AppID、SDK、Unity 与 Node.js。下例把小游戏指向本地 HTTPS 开发服务，Editor 会另起临时 HTTP 服务。不要把临时身份、证书或调试设置带入正式环境。
 
