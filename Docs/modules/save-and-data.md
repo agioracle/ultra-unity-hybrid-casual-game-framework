@@ -137,6 +137,7 @@ Go 的 `GET /v1/time` 返回 `Cache-Control: no-store`。在同一个带时钟�
 - 先升级 Go 服务或自建后端，再更新客户端。成功回执必须包含字符串 `status=migrated`、`migrationId`、`fromGuestScopeId` 和 `toAuthScopeId`，后三项须逐一匹配请求和目标身份。空响应、旧协议或错配返回 PendingRecovery，保留本地游客档，修复后按原编号重放。游客证明过期时仅对明确的 `401 guest_session_proof_required` 刷新游客凭证一次。真实身份源必须能为原游客重新提供有效凭证。
 - 完成迁移的游客作用域不可再写入云档，也不可用作新迁移的目标。旧客户端即使使用版本 0 也会收到 `409 guest_already_migrated`，客户端应切回正确账号（OwnerChanged），禁止用覆盖策略重试。
 - 迁移完成后，旧会话仍可证明游客身份并重放同一次迁移。旧账号不能再预下单、验单、发放权威奖励或轮询订单。Go 返回 409 guest_already_migrated。订单、权益、撤销记录和钱包随迁移转至目标账号。已预下单的支付回调仍按订单号处理，发给数据库中的当前持有人。旧客户端需停止商业写入并切回正确账号，不能仅更换操作号。参见[订单恢复](monetization-sdk.md#游客迁移后的交易恢复)。
+- 合并前，Go 在同一写事务中核对双方订单编号。任一账号的非空 clientOrderId 与另一方 clientOrderId 或服务端 orderId 相同，或双方使用相同的非空预下单幂等键，均返回 409 operation_owner_conflict，原账号和迁移编号保持可用。此错误也可能表示迁移编号已绑定其他账号。客户端收到 Rejected / VerificationFailed 时应保留原始账号对和订单，按服务端记录对账。不能靠更换迁移编号消除订单冲突。参见[商业账本处理](monetization-sdk.md#游客迁移后的交易恢复)。
 - Go 记录迁移编号及原始来源和目标。异账号复用编号返回 409。同编号且同来源、同目标的请求返回成功，不重复转移。SQLite 在同一事务内先按编号条件插入，再检查迁移资格、转移资产。失败会回滚编号。两个服务进程共库时，并发重放同一次迁移都应成功，钱包只增加一次。可从仓库根运行 `node --test Tools/Verification/orbit-bff.test.cjs` 验证并发、拒绝后的编号复用和重启读回。开发模拟只验证云档和重放，不涉及真实身份、订单、钱包和服务端会话证明。
 
 可操作示例见 [Save Lab](../../Samples/OrbitMergeFlagship/README.md)。

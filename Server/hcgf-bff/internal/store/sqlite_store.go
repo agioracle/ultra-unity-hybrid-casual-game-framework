@@ -462,6 +462,26 @@ func (s *SQLiteStore) MigrateGuest(fromScope, toScope, migrationID string) error
 		return err
 	}
 
+	// A receipt's client ID and a push order's server ID both identify local
+	// grants and reversals. Never merge two orders onto the same key. A
+	// precreate retry key has its own namespace and unique per-owner index.
+	var conflict bool
+	if err := tx.QueryRow(`WITH orders AS (
+		SELECT scope_id, order_id, client_order_id, idempotency_key
+		FROM iap_orders WHERE scope_id IN (?, ?)
+	), keys AS (
+		SELECT scope_id, 'order' AS kind, order_id AS token FROM orders
+		UNION ALL SELECT scope_id, 'order', client_order_id FROM orders WHERE client_order_id != ''
+		UNION ALL SELECT scope_id, 'precreate', idempotency_key FROM orders WHERE idempotency_key != ''
+	)
+	SELECT EXISTS(SELECT 1 FROM keys GROUP BY kind, token HAVING COUNT(DISTINCT scope_id) > 1)`,
+		fromScope, toScope).Scan(&conflict); err != nil {
+		return err
+	}
+	if conflict {
+		return ErrOperationConflict
+	}
+
 	if _, err := tx.Exec(
 		`INSERT OR IGNORE INTO cloud_saves_v2(scope_id, bucket, version, payload_base64, updated_at_ms)
 		 SELECT ?, bucket, 1, payload_base64, updated_at_ms FROM cloud_saves_v2 WHERE scope_id = ?`,

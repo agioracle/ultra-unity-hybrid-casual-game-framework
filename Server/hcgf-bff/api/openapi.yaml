@@ -470,7 +470,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Guest or migration ID conflict, or combined wallet would overflow
+          description: Guest or migration ID conflict, overlapping fulfillment or precreate keys (operation_owner_conflict), or combined wallet would overflow. No partial transfer.
           content:
             application/json:
               schema:

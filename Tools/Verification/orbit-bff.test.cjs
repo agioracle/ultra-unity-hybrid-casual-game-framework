@@ -274,6 +274,32 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   // Both servers can receive the same guest transfer before the first reply arrives.
   const transfers = [];
   const migrate = 'account/migrate-guest';
+  // IDs are scoped before migration. Two independently paid orders must
+  // never share a local fulfillment/refund key after the accounts are joined.
+  const owners = await Promise.all(['guest', 'member'].map(id => login('orders|app|' + id)));
+  const sharedId = randomUUID();
+  const snapshots = [];
+  for (const [i, owner] of owners.entries()) {
+    const { token } = owner;
+    const order = await request('POST', 'iap/verify-receipt', token, 200,
+      { ...receipt, receiptToken: randomUUID(), clientOrderId: sharedId });
+    const save = await request('PUT', 'save', token, 200, { ...first, payloadBase64: i ? 'BA==' : 'BQ==' });
+    snapshots.push({ order, save });
+  }
+  const move = { migrationId: randomUUID(), fromGuestScopeId: owners[0].scopeId, fromGuestToken: owners[0].token };
+  const conflicts = await Promise.all([origin, peer].map(server =>
+    request('POST', migrate, owners[1].token, 409, move, {}, server)));
+  for (const result of conflicts) assert.equal(result.error, 'operation_owner_conflict');
+  async function verifyUnmerged() {
+    for (const [i, owner] of owners.entries()) {
+      const { order, save } = snapshots[i];
+      assert.deepEqual(await get('iap/orders/' + order.orderId, owner.token), order);
+      assert.deepEqual(await get('save', owner.token), save);
+      assert.equal((await get('wallet/gems', owner.token)).balance, 100);
+      await state(owner, ['no_ads'], []);
+    }
+  }
+  await verifyUnmerged();
   for (let n = 0; n < 16; n++) {
     const guest = await login('com.studio.orbit|app|guest_' + n);
     const member = await login('com.studio.orbit|app|member_' + n);
@@ -298,6 +324,20 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   }
   await stop();
   origin = await boot();
+  await verifyUnmerged();
+  const clean = await login('orders|app|clean');
+  for (let i = 0; i < 2; i++) await request('POST', migrate, clean.token, 200, move);
+  assert.equal((await get('save', clean.token)).payloadBase64, snapshots[0].save.payloadBase64);
+  assert.equal((await get('wallet/gems', clean.token)).balance, 100);
+  assert.equal((await get('wallet/gems', owners[0].token)).balance, 0);
+  const oldOrder = snapshots[0].order.orderId;
+  assert.equal((await get('iap/orders/' + oldOrder, clean.token)).scopeId, clean.scopeId);
+  await request('POST', 'iap/refund', null, 200, { orderId: oldOrder, revocationId: 'moved-order' }, webhook);
+  await state(clean, [], ['moved-order']);
+  assert.equal((await get('wallet/gems', clean.token)).balance, 0);
+  await state(owners[1], ['no_ads'], []);
+  assert.equal((await get('wallet/gems', owners[1].token)).balance, 100);
+  t.diagnostic('Order key collision: two 409s. Both saves, rights, orders and wallets intact across restart. Reused ID to clean fixture, replay and refund isolated.');
   for (const { buyer, route, body, reversal } of purchases) {
     const { token } = buyer;
     const again = await request('POST', route, token, 200, body);
