@@ -4,6 +4,16 @@
 
 2026-12-27，031adcb4。下列 10 组均未关闭。发行负责人按目标渠道指定适用项，未接入的平台须从支持范围排除。使用独立测试账号，在服务端配置凭据。每项记录提交、包摘要、实际提供者、设备及系统版本、网络条件、脱敏日志和预期对照。正式构建须通过 Release Doctor，排除开发身份、模拟提供者、本机地址和调试豁免。
 
+## 冻结版与正式包的差距
+
+[冻结版发布检查](ValidationEvidence/031adcb4/ReleaseCheck.txt)确认 Samples 使用 hcgf.monetization.ads.sim 和 hcgf.monetization.iap.channel.sim。保留开发样本的拦截行为。实际发行工程接入真实渠道后，按[发版清单](../../Docs/runbooks/release-checklist.md)重跑 scan、doctor --release、config check、lock --verify、ownership、platform validate，核对激活项及包内程序集。全部退出 0 且无模拟残留才满足这一项。
+
+微信代码分包可解压，抖音开发包的代码分包为 64,462,692 字节原始 WASM。正式导出须核对 Brotli、符号剥离、分包加载和单线程设置，重新在工具和真机启动。平台实测首包 ≤ 4 MB、本地存储 ≤ 10 MB、峰值内存 ≤ 256 MB。开发包的主目录统计不能替代平台数据。
+
+涉及存量玩家时，在隔离备份上按[存档与数据库说明](../../Docs/modules/save-and-data.md)及[订单兼容说明](../../Docs/modules/monetization-sdk.md)复验升级。要求旧版本存档恢复、订单编号无冲突、补单不重复、退款后权益正确，误用其他环境的数据库须在监听前拒绝启动。没有历史数据时记录首次发行依据。
+
+## 外部验收条件
+
 以下入口是切换提供者后的验收路线。先从 Debug Lab → Boot 确认实际选择，未配置时保留模拟标识。注册声明只用于查找适配实现。外部条件未就绪的项目不计通过。
 
 | 条件 | 操作 | 合格标准与风险 |

@@ -10,6 +10,8 @@
 
 [三端输入与解析依赖一致](ValidationEvidence/031adcb4/Compare.txt)，摘要为 `031adcb4fefce1005a84bfba621848369a974c839290087052aeb82f07b9a21d`。按平台分别核对 [Editor](ValidationEvidence/031adcb4/Editor.json)、[微信](ValidationEvidence/031adcb4/WeChat-summary.txt) 和[抖音](ValidationEvidence/031adcb4/Douyin-summary.txt)。两端代码、数据分包均匹配各自 Player。排除分包的主目录分别为 1,247,790 和 854,532 字节，正式首包仍需平台测量。
 
+[冻结版发布检查](ValidationEvidence/031adcb4/ReleaseCheck.txt)中，根工程 Release Doctor 退出 0，独立 Samples 退出 1，明确拦截模拟广告和模拟购买。两工程的配置、锁、归属与四端配置均通过。微信 WASM 可按 Brotli 解压，抖音开发包为未压缩 WASM，不能直接用于发布。
+
 ## 冻结版回归
 
 | 环境 | 实测结果 | 边界 |
