@@ -62,6 +62,7 @@ type OrderRecord struct {
 }
 
 type RevocationRecord struct {
+	OrderStatus   string        `json:"orderStatus"`
 	LocalPaid     []RewardGrant `json:"localPaid,omitempty"`
 	ClientOrderID string        `json:"clientOrderId,omitempty"`
 	RevocationID  string        `json:"revocationId"`

@@ -1299,6 +1299,7 @@ func listRevocations(tx *sql.Tx, scopeID string) ([]RevocationRecord, error) {
 		if !validRevocation(status, orderEntitlement, r.EntitlementID) {
 			return nil, errRefundState
 		}
+		r.OrderStatus = status
 		// Only reverse paid grants that the original order could have delivered locally.
 		// A cancelled push order never granted anything. Never consult the current catalog.
 		if status == "REFUNDED" {

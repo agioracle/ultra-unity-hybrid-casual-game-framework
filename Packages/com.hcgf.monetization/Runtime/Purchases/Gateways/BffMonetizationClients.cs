@@ -106,6 +106,14 @@ namespace HCGF.Monetization.Purchases.Gateways
                 if (!OperationId.TryParse(revId, out var opId))
                     return OperationResult<int>.Rejected(ErrorCode.InvalidArgument);
 
+                // Legacy servers omitted the status. Never infer cancellation from an empty grant list.
+                var status = r.GetString("orderStatus");
+                var cancelled = status == "CANCELLED";
+                if (r.ContainsKey("orderStatus") && !cancelled && status != "REFUNDED")
+                    return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
+                if (cancelled && (r.ContainsKey("clientOrderId") || r.ContainsKey("entitlementId") || r.ContainsKey("localPaid")))
+                    return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
+
                 RewardSpec localPaid = null;
                 if (r.ContainsKey("localPaid"))
                 {
@@ -125,7 +133,10 @@ namespace HCGF.Monetization.Purchases.Gateways
                     localPaid = new RewardSpec(items);
                 }
 
-                var res = await _purchases.ProcessRefundAsync(new EntitlementRevocationContext(entId, opId, orderId, localPaid), ct);
+                var context = cancelled
+                    ? EntitlementRevocationContext.UnpaidCancellation(opId, orderId)
+                    : new EntitlementRevocationContext(entId, opId, orderId, localPaid);
+                var res = await _purchases.ProcessRefundAsync(context, ct);
                 if (!_session.IsCurrent(owner))
                     return OperationResult<int>.PendingRecovery(ErrorCode.OwnerChanged, applied);
                 if (!res.Succeeded)

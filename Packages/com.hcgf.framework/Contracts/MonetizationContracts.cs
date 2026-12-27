@@ -33,7 +33,16 @@ namespace HCGF.Contracts.Monetization
             : this(entitlementId, revocationId, orderId, null) { }
 
         public EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId, RewardSpec localPaid)
+            : this(entitlementId, revocationId, orderId, localPaid, false) { }
+
+        public bool IsUnpaidCancellation { get; }
+
+        public static EntitlementRevocationContext UnpaidCancellation(OperationId revocationId, string orderId)
+            => new EntitlementRevocationContext(null, revocationId, orderId, null, true);
+
+        private EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId, RewardSpec localPaid, bool cancelled)
         {
+            IsUnpaidCancellation = cancelled;
             LocalPaid = localPaid;
             EntitlementId = entitlementId ?? string.Empty;
             RevocationId = revocationId;

@@ -290,6 +290,24 @@ namespace HCGF.Monetization.Purchases.Services
             _transactionBusy = true;
             try
             {
+                if (revocation.IsUnpaidCancellation)
+                {
+                    var prior = _orders.Find(revocation.OrderId);
+                    if (prior == null) return OperationResult.Completed(revocation.RevocationId.Value);
+                    // Old clients labelled even unpaid reversals Refunded. Correct them only
+                    // for unverified push orders, without touching paid grants or entitlements.
+                    if (prior.OwnerStorageId != ownerSnapshot.Scope.StorageId ||
+                        prior.ProtocolFamily != PurchaseProtocolFamily.OrderPrecreatePushPoll || prior.Verified ||
+                        (prior.State >= PurchaseOrderState.Verified && prior.State <= PurchaseOrderState.Completed))
+                        return OperationResult.Rejected(ErrorCode.VerificationFailed);
+                    if (prior.State == PurchaseOrderState.Cancelled && prior.Acknowledged)
+                        return OperationResult.Completed(revocation.RevocationId.Value);
+                    var cancelled = prior.Copy();
+                    cancelled.State = PurchaseOrderState.Cancelled;
+                    cancelled.Acknowledged = true;
+                    return _processor.PersistOrder(cancelled).ToOperationResult(revocation.RevocationId.Value);
+                }
+
                 // Commit the paid reversal first. A commercial write failure can retry the
                 // same order without repeating its debit or losing the entitlement callback.
                 if (revocation.LocalPaid != null)

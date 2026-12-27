@@ -161,6 +161,7 @@ test('sample BFF saves, entitlements and reward replays across processes', async
     const result = await state(a, [], ['refund-A']);
     assert.equal(result.revocations[0].orderId, order.orderId);
     assert.equal(result.revocations[0].entitlementId, 'no_ads');
+    assert.equal(result.revocations[0].orderStatus, 'REFUNDED');
     assert.equal((await get('wallet/gems', a.token)).balance, 0);
     await state(b, [], []);
   }
@@ -267,7 +268,8 @@ test('sample BFF saves, entitlements and reward replays across processes', async
     assert.equal(push.status, refund.newlyRevoked ? 'PAID' : 'CANCELLED');
     assert.equal((await get('iap/orders/' + orderId, token)).status, final);
     assert.equal((await request('POST', 'iap/webhook/push', null, 200, { orderId }, webhook)).status, final);
-    await state(buyer, [], [revocationId]);
+    const view = await state(buyer, [], [revocationId]);
+    assert.equal(view.revocations[0].orderStatus, final);
     assert.equal((await get('wallet/gems', token)).balance, 0);
   }
   t.diagnostic('16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights');

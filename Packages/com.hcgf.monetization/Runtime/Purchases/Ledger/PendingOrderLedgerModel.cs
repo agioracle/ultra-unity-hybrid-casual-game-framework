@@ -20,6 +20,8 @@ namespace HCGF.Monetization.Purchases.Ledger
         public double PriceUsd { get; set; }
         public string CurrencyCode { get; set; } = "USD";
 
+        internal PendingPurchaseOrder Copy() => (PendingPurchaseOrder)MemberwiseClone();
+
         public PurchaseOrderSnapshot ToSnapshot()
             => new PurchaseOrderSnapshot(OrderId, ProductId, StoreId, State, Verified, Acknowledged);
     }

@@ -66,6 +66,7 @@ namespace HCGF.Monetization.Tests
         {
             Run(nameof(RefundSync_PaidBundle), RefundSync_PaidBundle);
             Run(nameof(RefundSync_PendingGrant), RefundSync_PendingGrant);
+            Run(nameof(RefundSync_Cancelled), RefundSync_Cancelled);
             Run(nameof(RefundSync_MatchesLocalOrder), RefundSync_MatchesLocalOrder);
             Run(nameof(RefundSync_StopsOnSwitch), RefundSync_StopsOnSwitch);
             Run(nameof(RefundSync_RejectsForeignState), RefundSync_RejectsForeignState);
@@ -129,6 +130,49 @@ namespace HCGF.Monetization.Tests
 
             Console.WriteLine($"HCGF Monetization, Online, Economy, Privacy & Analytics Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void RefundSync_Cancelled()
+        {
+            using var session = SignIn("cancel");
+            var owner = session.Current.Scope.StorageId;
+            var ledger = new EntitlementLedgerModel();
+            var orders = new PendingOrderLedgerModel();
+            var save = new ShardedSaveService(new InMemoryBucketStore(), session, new ISaveableModel[] { ledger, orders });
+            save.LoadForCurrentSession();
+            var dispatched = new List<string>();
+            var rights = new EntitlementService(save, ledger, new[] { new RecordingRevocationHandler(dispatched) });
+            rights.Grant("bundle");
+            var channel = new FakePurchaseChannel("tt", PurchaseProtocolFamily.OrderPrecreatePushPoll);
+            var gateway = new FakeVerificationGateway();
+            var fulfillment = new MonetizationFulfillmentService(save, new PendingFulfillmentLedgerModel(), new LocalClaimLedgerModel(), new EconomyFulfillmentPort(new DualLedgerInventoryModel()));
+            var processor = new PurchaseOrderProcessor(channel, gateway, save, orders, rights, fulfillment);
+            var purchases = new PurchaseService(channel, gateway, session, save, orders, processor, rights, fulfillment);
+            foreach (var state in new[] { PurchaseOrderState.StorePending, PurchaseOrderState.Completed, PurchaseOrderState.Refunded })
+                Assert(processor.PersistOrder(new PendingPurchaseOrder {
+                    OrderId = state.ToString(), ProductId = "bundle", StoreId = "tt", OwnerStorageId = owner,
+                    ProtocolFamily = channel.ProtocolFamily, State = state, Verified = state == PurchaseOrderState.Completed
+                }).Succeeded, "seed push order");
+            var body = "";
+            var transport = new StubHttpTransport(req => new HttpResponse(200,
+                req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal) ? "{\"token\":\"test\",\"scopeId\":\"" + owner + "\"}" : body));
+            var sync = new BffRevocationSyncService(new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport)), session, purchases);
+            bool Apply(string id, string status = "CANCELLED", string extra = "")
+            {
+                body = "{\"scopeId\":\"" + owner + "\",\"revocations\":[{\"revocationId\":\"cancel\",\"orderId\":\"" +
+                    id + "\",\"orderStatus\":\"" + status + "\"" + extra + "}]}";
+                return sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded;
+            }
+            Assert(Apply("StorePending") && Apply("StorePending"), "cancel and replay");
+            save.LoadForCurrentSession();
+            Assert(orders.Find("StorePending").State == PurchaseOrderState.Cancelled && orders.Find("StorePending").Acknowledged,
+                "unpaid cancellation must not become a refund");
+            Assert(Apply("Refunded") && orders.Find("Refunded").State == PurchaseOrderState.Cancelled, "correct legacy unverified cancellation");
+            Assert(Apply("absent") && orders.Find("absent") == null, "do not invent a missing order");
+            Assert(!Apply("Completed") && orders.Find("Completed").State == PurchaseOrderState.Completed, "do not cancel fulfilled orders");
+            Assert(!Apply("StorePending", "PENDING") && !Apply("StorePending", extra: ",\"entitlementId\":\"bundle\"") &&
+                !Apply("StorePending", extra: ",\"clientOrderId\":\"Completed\""), "reject inconsistent cancellation");
+            Assert(ledger.HasEntitlement("bundle") && dispatched.Count == 0, "no entitlement or handler side effects");
         }
 
         private static void RefundSync_PaidBundle() => CheckRefundSync(bundle: true);
