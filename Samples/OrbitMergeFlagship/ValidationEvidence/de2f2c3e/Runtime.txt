@@ -1,0 +1,22 @@
+2026-12-27 de2f2c3e | Local simulator UI observations, development builds. No device or production claim.
+Both projects checked against previous 7b694658 export before staging. Changed launchers and subpackages backed up.
+Both project configs and WeChat private config byte-identical before and after testing. No domain exemptions changed.
+After session, orbit-runtime.cjs inspect matched the pre-run reports again, including the expected test AppIDs.
+
+Douyin IDE tt-minigame, iPhone 15 Pro at 67%, simulator runtime 4.27.0.1
+Toolbar Compile -> [Simulator]Compiling -> DATA_FILE_MD5 1aad6e5a85beab78, CODE_FILE_MD5 ea6a2457eed7ce40.
+Console warned about a missing StreamingAssets subpackage (20000). Predefined data package loaded.
+loadCompleted -> [OrbitMerge] Platform ready: DouyinMiniGame.
+Merge, first row T1 T1 T3 T2, score 105, coins 1530, simulated paid gems 100.
+Lights Out level 1 Moves 0 -> cells 0 and 10 -> all 16 off, Moves 2, All lights off!
+Console vibrateShort:ok twice. No physical vibration verified.
+Next Level -> Level 2 Moves 0, new grid first row ON ON ON off.
+
+Weixin Devtools Stable 2.01.2510280 / 3.18.1, OrbitWeChat
+Project > Reload This Project. Ignored the other window while the selected project reopened.
+Verified OrbitWeChat path and a fresh gameContext, Unity splash -> Loaded.
+Merge, first row T1 T1 T3 T2, score 105, coins 1735, simulated paid gems 200.
+Console worker Uncaught (in promise) Error: not support. No verified causal link to input.
+One normal Lights Out selection left Merge visible. No input workaround or repeated automation.
+Disk files matched, no independent in-memory package hash. Interaction not passed.
+No new mini-game network results in this rendering run.

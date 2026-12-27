@@ -23,7 +23,7 @@
 
 | 检查 | 状态 | 复验与关闭条件 |
 | --- | --- | --- |
-| 输入一致性与门禁 | 通过 | [随包分析器与严格检查](#基线-bec5cb5a)、[7b694658 比对](ValidationEvidence/7b694658/Compare.txt)、[bf25b091 比对](ValidationEvidence/bf25b091/Compare.txt)、[Vault 开发包](#基线-f0e2ad0c)和[联网开发包](#基线-6c29a99f)。[三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
+| 输入一致性与门禁 | 通过 | [de2f2c3e 三端比对及渲染](#同版渲染复验-de2f2c3e)、[随包分析器与严格检查](#基线-bec5cb5a)、[7b694658 比对](ValidationEvidence/7b694658/Compare.txt)、[bf25b091 比对](ValidationEvidence/bf25b091/Compare.txt)、[Vault 开发包](#基线-f0e2ad0c)和[联网开发包](#基线-6c29a99f)。[三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
 | 三端共同交互 | 历史通过，本版部分复核 | [前版 Cargo、Slide 与远征](#基线-6d64a876) 通过。以下为历史专项。 Device → 数字挑战 → 结算。E/W 验不支持降级，T 录屏中通关。W 首触另列为平台兼容性待确认，[W/T 已补测远征、Cargo 和 Slide](#微信重载与三端玩法对照)，T 使用导出后处理 |
 | 微信冷启动 | P1 待确认，未通过 | 不阻塞开发集成和其余验证。[7b694658 仍未触发](#同版存档复验-7b694658)、[既有窗口未同步](ValidationEvidence/bec5cb5a/WeChat.txt)、[bf25b091 同步未触发](#同版开发包-bf25b091)。[Vault 入口未打开](#基线-f0e2ad0c)。[历史成功](#基线-6d64a876)与[失败对照](#微信重载与三端玩法对照)均保留。原生 Canvas 也能复现，根因与真机影响未知。见[原生画布与校准](#w-原生画布对照) |
 | Go 存档 | 本机通过，[T 首连在 Go 接入前等待](#抖音本机连接计时)，根因待查 | [7b694658 T/G 合并、迁移与复读](#同版存档复验-7b694658)。[跨环境拒绝与同库重启](#基线-bf25b091)。[并发迁移和回滚](#基线-25e42b20)。[同版跨端棋盘与停服恢复](#基线-6c29a99f)。[同版 W/T 续期与徽章合并](#基线-9fd81c31)。 [双写冲突及 T 棋盘保护](#基线-82789233)。 [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
@@ -44,6 +44,17 @@
 | [初始化目标](README.md#核对四端同步) | 四端新目标各 8 个本地包路径与 UPM 锁、包名一致，锁、平台检查通过。按文档补齐微信目标后验证 URP 引用。此项仅覆盖文件同步 |
 
 清理前核对真实路径、占用及原始构建与验收记录。orbit-ide.TbkXzgHC 中 6 份历史分包备份按字节与完整导出逐项比对后移除。8f797c45 对应 previous.5PUzkstX、previous.TGviJtTO，63eca473 对应 previous.U0ayRCHV、previous.n7klzGvf，91bf6397 对应 previous.ZikEb6pu、previous.nCWDGjb5。保留各版完整导出、当前运行工程及复现记录。卷可用量（KiB）1509840 → 1766660，orbit-import.mxJibpmQ 清理临时包缓存及 bin、obj 后 2446728 → 2465932。
+
+### 同版渲染复验 de2f2c3e
+
+2026-12-27，`a760dae`。[三端比对](ValidationEvidence/de2f2c3e/Compare.txt)确认共同输入和 UPM 锁一致。[开发者工具观察记录](ValidationEvidence/de2f2c3e/Runtime.txt)仅覆盖开发包。先确认原运行目录与 7b694658 一致，再备份并替换变化的脚本和分包。重载后重新检查导出、运行目录、测试 AppID 和配置。两端均未改动域名校验，未复跑 W/G、T/G。Editor 联调见上表。
+
+| 平台 | 预期和实际 |
+| --- | --- |
+| [抖音导出](ValidationEvidence/de2f2c3e/Douyin-summary.txt) · [运行目录](ValidationEvidence/de2f2c3e/Douyin-runtime.json) | 主目录 854532 字节。12 个非配置文件匹配。控制台确认新数据包 1aad6e5a85beab78，提示缺少 StreamingAssets 分包后继续加载。主场景恢复 105 分，1530 币。Lights Out 按 0、10 后全灭，下一关步数归零。两次振动回调成功，仅证明模拟器接口 |
+| [微信导出](ValidationEvidence/de2f2c3e/WeChat-summary.txt) · [运行目录](ValidationEvidence/de2f2c3e/WeChat-runtime.json) | 主目录 1247790 字节。65 个非配置文件匹配，未独立确认内存中的包指纹。重新加载 OrbitWeChat 后显示原棋盘、105 分、1735 币。点一次 Lights Out 仍为 Loaded，P1 未通过。控制台有 worker 不支持错误，未确认关联 |
+
+缓存清理按占用、锁、路径和验收摘要分别核查。保留开发者工具工程、备份、原始构建和日志，清理前后复核 T 13、W 66 个文件。卷可用量（KiB）在移除本版隔离工程 Bee 和副本 PackageCache 前后为 qkIucjAi 1185456 → 1947196、eRAHXli0 1125632 → 1611612。7b694658 仅移除 Bee，XGLwtaeh 1026400 → 1198032、UsvpMHUH 1193404 → 1361524。
 
 ## 目标工程发布检查
 
@@ -2755,7 +2766,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | 合成与回退 | Core/OrbitMergeBoard.cs，Features/OrbitMerge/OrbitMergeUseCase.cs | 新档合成、撤回、再合成。分数 30，金币只发一次，领用记录随 HotProgress 提交 | E 通过。T 从已有 30 分档继续合成、撤销重放后为 60 分、60 金币。W 在 12/13 mini 模拟器合成两次，60 分、60 金币。Pro 机型从 260 金币合成后撤回，60 分、305 金币，重放为 105 分、305 金币，未重复发奖 |
 | Line Duel | [Duel-1](#duel-1-三连棋拆分回归)、Core/LineDuel.cs，HCGF.Algorithms.UtilityAI | 按行从零编号，下 0、1、3。AI 下 5、2、8 后胜出，禁止再落子。New Round 重开 | [8f797c45 双端玩家胜与 AI 胜](#微信切窗与原生触摸对照)，E 见 Duel-1 |
 | Memory | [MemoryUseCase](Assets/Game/Features/Stages/MemoryUseCase.cs) 和 MemoryPairs | 翻开 16 张牌，按相同字母配对。错配留到下一次点击，八对后锁盘，重开重新洗牌 | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 通过。T 首局错配 1 次后 9 次尝试配齐 8 对，显示 All pairs found。W 8 次配齐 8 对 |
-| Lights Out | [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs) 和 SwitchGrid | 点击左上及第三行第三列，全灭后进第二关。重试重置步数，边缘不跨行 | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E、T 两步通过首关，第二关重置后为 0 步。W 2 步显示 All lights off |
+| Lights Out | [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs) 和 SwitchGrid | 点击左上及第三行第三列，全灭后进第二关。重试重置步数，边缘不跨行 | [de2f2c3e T 第一关及进阶通过，W 入口未触发](#同版渲染复验-de2f2c3e)。[8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E、T 两步通过首关，第二关重置后为 0 步。W 2 步显示 All lights off |
 | Cargo 推箱子 | Core/PuzzleRounds.cs 的 CargoRound，Bootstrap/OrbitMergeLifetimeScope.cs 的 MoveHistory，Runtime/Commands/CommandHistory.cs | 首关点 5、Undo、Redo、6，Next Level 后点 9、13、14、10、6。两次显示 Delivered!。撤销后改走应清除 Redo | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 覆盖跨行、分支、换关及两次交付。T 实测 2 步和 5 步，vibrateShort:ok。W 在 mini 上两关 2 步和 5 步，Pro 首关 2 步，均在初始化时先点过画布 |
 | Meteor 陨石防线 | Core/PuzzleRounds.cs 的 MeteorDefense，OrbitMergeUseCase.PlayCell | 首关点最右炮台 6 次应失败。Continue 后从左到右 A 至 D，点 AAB、BBC、CCD、DDA，清场后进入第 2 关，回到 Merge 分数不变 | E 四关各 12 发通过，终局拒绝输入。E、W、T 实测首关失败、重试、8/8、进入第 2 关，返回后 W 保留 105 分、305 金币，T 保留 60 分、260 金币 |
 | Live Ops → Popup Tour | Features/OrbitMerge/GuideView.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 点击遮罩外层的 Merge 不穿透，Got it 依次显示 01、02、03，重开后 Skip tour 直接返回 | E/W/T，见 Popup Tour 回归 |
@@ -2978,7 +2989,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.platform.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IPlatformService | 实 E EditorDefaults 降级 | E EditorDefaults 设备降级 | E Editor、安全区、本地游客 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 加载场景到 FirstInteractive 和 CommercialReady，未验证真机 | [E历史](#boot-编译选择与启动时间) |
 | [`hcgf.platform.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IPlatformService | 实 T 首触、a2966ca3 普通前后台、[工具告警](#抖音宿主内存告警)，真机待验 | T 首触进入 Live Ops | T 两次首触均进入 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | T 启动日志 DouyinMiniGame。登录和分享待验 | [T启动](#boot-编译选择与启动时间) |
 | [`hcgf.platform.native`](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) | IPlatformService | 阻 原生委托、签名和设备 | 未选用，缺原生接入和设备 | 未选用 | 未接入 | 未验。需 Android 或 iOS 工程确认安全区和平台回调 | [真机待验](#渠道与真机复验) |
-| [`hcgf.platform.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPlatformService | 败 [7b694658 仍为 Loaded](#同版存档复验-7b694658)，[W 同步未触发](#同版开发包-bf25b091)，W 工具首触与偏移，P1 兼容性待确认。[历史失败](#微信重载与三端玩法对照)及[两次成功](#基线-6d64a876) | W 重开后首触未通过，Home 恢复 | W 重载首触成功，普通编译失败，重载恢复 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | W 启动日志 WeChatMiniGame。首触时序问题见验证记录 | [W首触失败](#https-1-本机联调与首触) |
+| [`hcgf.platform.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IPlatformService | 败 [de2f2c3e 仍为 Loaded](#同版渲染复验-de2f2c3e)，[7b694658 仍为 Loaded](#同版存档复验-7b694658)，[W 同步未触发](#同版开发包-bf25b091)，W 工具首触与偏移，P1 兼容性待确认。[历史失败](#微信重载与三端玩法对照)及[两次成功](#基线-6d64a876) | W 重开后首触未通过，Home 恢复 | W 重载首触成功，普通编译失败，重载恢复 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | W 启动日志 WeChatMiniGame。首触时序问题见验证记录 | [W首触失败](#https-1-本机联调与首触) |
 | [`hcgf.recorder.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IGameRecorderService | 实 a2966ca3 T 静音录制至 Discard，未播放或分享 | T 未单验录屏 | T 待验 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | [Device → Record、Stop、Status、Discard](#基线-a2966ca3)。T 模拟器通过，分享未验 | [T部分](#device-与-number-rush) |
 | [`hcgf.recorder.null`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IGameRecorderService | 实 a2966ca3 E/W 不支持降级 | E Device 不支持录屏 | E Device 录屏不可用 | [DevicePanel](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Status，检查 Rec N/A 和录屏按钮禁用 | [默认](#device-与-number-rush) |
 | [`hcgf.runtime.core`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | 模块 | 实 E ActiveModules、SessionLab，W/T 启动 | E ActiveModules、SessionLab、SaveLab，W/T 存档故障注入 | E 13 注册、0 停用，场景重入、会话切换与过期回调隔离 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 组合根启动、Debug Lab → Modules、Forge Duel 连招、Beacon 暂停与 Save Lab 故障演练见上表。真实平台存储异常待验 | [历史](#boot-编译选择与启动时间) |
