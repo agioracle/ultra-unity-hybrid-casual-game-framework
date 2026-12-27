@@ -290,7 +290,8 @@ namespace HCGF.Tooling.Core.Modules
             var preservedConditionalBlocks = new List<string>();
             var existingDeactivated = new SortedSet<string>(StringComparer.Ordinal);
             // Key by ShortTypeName so replacing IAdMediationProvider with global::HCGF.Contracts.Monetization.IAdMediationProvider never duplicates!
-            var topLevelSelections = new SortedDictionary<string, (string FullType, string ProviderId, int Priority)>(StringComparer.Ordinal);
+            const string switchMarker = " // hcgf switch-provider";
+            var selections = new SortedDictionary<string, (string FullType, string ProviderId, int Priority, string Condition)>(StringComparer.Ordinal);
 
             if (File.Exists(path))
             {
@@ -302,6 +303,17 @@ namespace HCGF.Tooling.Core.Modules
                 {
                     var line = lines[i];
                     var trimmed = line.Trim();
+                    string condition = null;
+                    // Only unwrap the three-line blocks owned by switch-provider. Preserve user and template branches.
+                    if (condDepth == 0 && trimmed.StartsWith("#if ", StringComparison.Ordinal) &&
+                        trimmed.EndsWith(switchMarker, StringComparison.Ordinal) && i + 2 < lines.Length &&
+                        SelectProviderLineRx.IsMatch(lines[i + 1]) && lines[i + 2].Trim() == "#endif")
+                    {
+                        condition = trimmed.Substring(4, trimmed.Length - 4 - switchMarker.Length);
+                        line = lines[i + 1];
+                        trimmed = line.Trim();
+                        i += 2;
+                    }
 
                     if (trimmed.StartsWith("#if", StringComparison.Ordinal))
                     {
@@ -343,7 +355,7 @@ namespace HCGF.Tooling.Core.Modules
                         var typeExpr = sm.Groups[1].Value.Trim();
                         var provId = sm.Groups[2].Value.Trim();
                         var prio = sm.Groups[3].Success && int.TryParse(sm.Groups[3].Value, out var parsedPrio) ? parsedPrio : -10;
-                        topLevelSelections[ModuleCatalogDiscovery.ShortTypeName(typeExpr)] = (typeExpr, provId, prio);
+                        selections[ModuleCatalogDiscovery.ShortTypeName(typeExpr)] = (typeExpr, provId, prio, condition);
                     }
                 }
             }
@@ -355,7 +367,7 @@ namespace HCGF.Tooling.Core.Modules
             {
                 var shortKey = ModuleCatalogDiscovery.ShortTypeName(kv.Key);
                 // Priority -10 guarantees explicit switch-provider overrides any default priority-0 #if platform selection
-                topLevelSelections[shortKey] = (kv.Key, kv.Value, -10);
+                selections[shortKey] = (kv.Key, kv.Value, -10, plan.PlayerCondition);
             }
 
             var sb = new StringBuilder(512);
@@ -372,8 +384,13 @@ namespace HCGF.Tooling.Core.Modules
                     sb.AppendLine(block);
             }
 
-            foreach (var kv in topLevelSelections)
+            foreach (var kv in selections)
+            {
+                if (kv.Value.Condition != null)
+                    sb.AppendLine("#if " + kv.Value.Condition + switchMarker);
                 sb.AppendLine($"[assembly: HcgfSelectProvider(typeof({kv.Value.FullType}), \"{kv.Value.ProviderId}\", {kv.Value.Priority})]");
+                if (kv.Value.Condition != null) sb.AppendLine("#endif");
+            }
             foreach (var id in existingDeactivated)
                 sb.AppendLine($"[assembly: HcgfDeactivateModule(\"{id}\")]");
 

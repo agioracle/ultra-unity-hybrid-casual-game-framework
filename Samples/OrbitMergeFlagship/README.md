@@ -152,6 +152,27 @@ go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Li
 | [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 给宿主注入每局工厂和表现层实现。其他玩法只依赖 Duel.Contracts |
 | [宿主](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) → [订阅](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) → [视图](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) | 宿主管理模式切换、首次获胜结算和快照。窗口在 R3 订阅中分发快照，复用原有 uGUI 绑定，避免重开时重复注册按钮事件 |
 
+### 小游戏非开发脚本预检
+
+在已安装对应平台 SDK、已设置渠道宏的独立 Orbit 工程副本中执行。关闭该副本的 Unity，保留原导出工程和实测数据。按[契约表](Validation.md#发布组合根复验)逐项用 [CLI 切换提供者](../../Docs/recipes/manage-modules-and-platforms.md#在独立小游戏工程切换平台桥)，每次核对预览中的 `WHEN` 与平台一致。不要在主工程执行。
+
+从仓库根目录运行以下命令。将 `UNITY_BIN` 设为装有 WebGL 支持的 Unity 2022.3.62f3 可执行文件，将 `PROJECT` 设为隔离副本中含 Assets 的工程绝对路径。微信使用 WeChat，抖音改为 Douyin。
+
+```bash
+set -e
+test -d "$PROJECT/Assets" && test ! -e "$PROJECT/Temp/UnityLockfile" || exit 1
+mkdir -p "$PROJECT/Assets/Editor"
+cp Tools/Verification/WebGL/OrbitPlayerPreflight.cs "$PROJECT/Assets/Editor/"
+log=$(mktemp /tmp/orbit-player-log.XXXXXXXX)
+echo "$log"
+ORBIT_MINIGAME=WeChat "$UNITY_BIN" -batchmode -nographics -quit \
+  -buildTarget WebGL -projectPath "$PROJECT" -logFile "$log" \
+  -executeMethod OrbitPlayerPreflight.Run
+grep -F '[OrbitPlayer]' "$log"
+```
+
+[预检脚本](../../Tools/Verification/WebGL/OrbitPlayerPreflight.cs)使用 Unity 的非开发脚本编译选项，在全新临时目录核对业务程序集和本端 Bridge。缺少必需程序集、含另一端 Bridge、含在线或商业模拟程序集均失败。未选渠道时检查 HCGF004，旧选择导致 Editor 编译失败时检查 HCGF005。若仅见无输出程序集，请在日志中向前查找编译错误。此检查不生成 IL2CPP 包，不校验场景中的测试身份、凭据、服务地址或真实渠道回调。
+
 ### 同一输入基线验收
 
 在仓库根目录运行。先完成 verify_all，再固定工作区，期间不要重新生成分析器或修改包、配置和脚本。准备两个平台的测试 AppID、SDK、Unity 与 Node.js。下例把小游戏指向本地 HTTPS 开发服务，Editor 会另起临时 HTTP 服务。不要把临时身份、证书或调试设置带入正式环境。

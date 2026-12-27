@@ -29,6 +29,7 @@ namespace HCGF.Tooling.Core.Modules
         public Dictionary<string, string> AddedManifestPackages { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
         public List<string> RemovedManifestPackages { get; } = new List<string>();
         public Dictionary<string, string> UpdatedProviderSelections { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        internal string PlayerCondition { get; set; }
         public List<string> PreservedSaveKeys { get; } = new List<string>();
         public List<string> Warnings { get; } = new List<string>();
         public List<string> Blockers { get; } = new List<string>();
@@ -54,6 +55,7 @@ namespace HCGF.Tooling.Core.Modules
                 sb.AppendLine($"REM_PKG={remPkg}");
             foreach (var kv in UpdatedProviderSelections.OrderBy(k => k.Key, StringComparer.Ordinal))
                 sb.AppendLine($"PROV={kv.Key}->{kv.Value}");
+            if (PlayerCondition != null) sb.AppendLine("WHEN=" + PlayerCondition);
             return sb.ToString();
         }
 
@@ -222,6 +224,12 @@ namespace HCGF.Tooling.Core.Modules
                 plan.Warnings.Add($"Selected provider '{providerId}' is a DevelopmentSimulation provider and will be rejected in Release builds (HCGF003).");
 
             plan.UpdatedProviderSelections[match.ContractFullName] = match.ProviderId;
+            // Unity also defines the active WebGL channel while compiling Editor assemblies.
+            switch (match.Platforms)
+            {
+                case "HcgfPlatforms.WeChatMiniGame": plan.PlayerCondition = "!UNITY_EDITOR && WECHAT_MINIGAME"; break;
+                case "HcgfPlatforms.DouyinMiniGame": plan.PlayerCondition = "!UNITY_EDITOR && DOUYIN_MINIGAME"; break;
+            }
             plan.FinalizePreviewToken();
             return plan;
         }

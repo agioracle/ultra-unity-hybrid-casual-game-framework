@@ -37,6 +37,14 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 <HCGF_CLI> modules recover --project .
 ```
 
+### 在独立小游戏工程切换平台桥
+
+先在各自隔离副本中安装平台 SDK，启用对应 Bridge，确认 WebGL 目标和渠道宏。用上面的预览与应用流程逐项切换[样本所列契约](../../Samples/OrbitMergeFlagship/Validation.md#发布组合根复验)。例如微信使用 `modules switch-provider IPlatformService hcgf.platform.wechat`。
+
+当提供者声明 `Platforms = HcgfPlatforms.WeChatMiniGame` 或 `HcgfPlatforms.DouyinMiniGame` 时，预览的 `WHEN` 行应包含 `!UNITY_EDITOR` 和对应小游戏宏。这个条件也参与预览令牌计算。Unity 在编译 Editor 时可能同时定义小游戏宏，无条件选择会触发 HCGF005。旧工程请用新版 CLI 对每个旧选择重新预览并应用。重复选择同一契约会替换先前的工具选择。组合掩码或其他写法不在本规则覆盖范围内。
+
+切换后重新运行 `doctor --release` 和[非开发 Player 脚本预检](../../Samples/OrbitMergeFlagship/README.md#小游戏非开发脚本预检)。缺少选择时，即使 Doctor 通过，Player 仍可能报 HCGF004。不要手改生成文件或放宽编译诊断。
+
 ## 2. 接入外部第三方 UPM 模块（场景 D，平权协议）
 
 - 外部 UPM 包（参考夹具 `Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass`）只需在程序集顶部声明 `[assembly: HcgfModuleAssembly]` 并在模块类上标注 `[HcgfModule]` / `[HcgfRequiresCapability]` / `[HcgfProvidesCapability]`，无需任何 JSON 清单即可被 `modules list --extra-root <dir>` 与 Roslyn 装配自动发现。

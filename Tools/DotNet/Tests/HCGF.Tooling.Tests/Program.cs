@@ -26,6 +26,7 @@ namespace HCGF.Tooling.Tests
             Run(nameof(StandaloneSample_TracksFeatureTemplates), StandaloneSample_TracksFeatureTemplates);
             Run(nameof(SampleIndex_TracksModuleAndProviderSources), SampleIndex_TracksModuleAndProviderSources);
             Run(nameof(MiniGameSelection_SwitchesIsolatedBridge), MiniGameSelection_SwitchesIsolatedBridge);
+            Run(nameof(SwitchProvider_ScopesMiniGameBridgesToPlayer), SwitchProvider_ScopesMiniGameBridgesToPlayer);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -80,6 +81,48 @@ namespace HCGF.Tooling.Tests
                 rows.RemoveAt(index);
             }
             Assert(rows.Count == 0, "Stale or duplicate sample validation entry: " + rows.FirstOrDefault());
+        }
+
+        private static void SwitchProvider_ScopesMiniGameBridgesToPlayer()
+        {
+            var root = Directory.CreateTempSubdirectory("hcgf-bridge-").FullName;
+            const string composition = "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs";
+            try
+            {
+                CopyFile(RepoRoot, root, "Packages/com.hcgf.framework/Contracts/PlatformContracts.cs");
+                foreach (var path in new[] { "Packages/manifest.json", "Assets/Game/Bootstrap/Game.Bootstrap.asmdef", composition })
+                    CopyFile(RepoRoot, root, path);
+                foreach (var platform in new[] { "WeChat", "Douyin" })
+                {
+                    var pkg = "Packages/com.hcgf.adapter." + platform.ToLowerInvariant();
+                    CopyFile(RepoRoot, root, pkg + "/package.json");
+                    CopyFile(RepoRoot, root, pkg + "/Runtime/Bridge/HCGF.Adapter." + platform + ".Bridge.asmdef");
+                    CopyFile(RepoRoot, root, pkg + "/Runtime/Bridge/" + platform + "SdkBridge.cs");
+                }
+                ProjectLockManager.GenerateAndWriteAll(root);
+                foreach (var channel in new[] { "wechat", "douyin", "douyin" })
+                {
+                    foreach (var contract in new[] { "IPlatformService", "IHapticsDriver" })
+                    {
+                        var id = (contract == "IPlatformService" ? "hcgf.platform." : "hcgf.haptics.driver.") + channel;
+                        var plan = ModulePlanEngine.PlanSwitchProvider(root, contract, id);
+                        var result = TransactionalPlanExecutor.Apply(root, plan, plan.PreviewToken);
+                        Assert(result.Succeeded, "Cannot apply " + id + ": " + result.Error);
+                    }
+                    var lines = File.ReadAllLines(Path.Combine(root, composition));
+                    foreach (var contract in new[] { "IPlatformService", "IHapticsDriver" })
+                    {
+                        var line = lines.Single(l => l.Contains("global::HCGF.Contracts.Platform." + contract + ")"));
+                        var index = Array.IndexOf(lines, line);
+                        Assert(line.Contains("." + channel + "\"") && lines[index - 1].StartsWith(
+                            "#if !UNITY_EDITOR && " + channel.ToUpperInvariant() + "_MINIGAME", StringComparison.Ordinal)
+                            && lines[index + 1] == "#endif", "Bridge must be exclusive to its Player: " + line);
+                    }
+                    Assert(lines.Contains("#elif UNITY_IOS || UNITY_ANDROID"), "Existing conditional selections lost");
+                    Assert(ProjectLockManager.VerifyLockIntegrity(root).Count == 0, "Switch left a stale lock");
+                }
+            }
+            finally { Directory.Delete(root, true); }
         }
 
         private static void MiniGameSelection_SwitchesIsolatedBridge()
