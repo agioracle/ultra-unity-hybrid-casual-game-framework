@@ -79,6 +79,10 @@ refund_test_bundle() {
         "http://127.0.0.1:$HCGF_TEST_BFF_PORT/v1/iap/refund") || return 1
     [[ "$reply" == *'"status":"refunded"'* ]] || return 1
   done
+  # Preserve the exact frozen document for a separate partial-bundle read after storage recovery.
+  sqlite3 -bail "$ISO_DIR/test.db" "CREATE TABLE fixture_bundle AS SELECT order_id, grants_json FROM iap_orders
+    WHERE order_id='$order' AND status='REFUNDED' AND grant_count=2;" || return 1
+  [[ "$(sqlite3 -readonly "$ISO_DIR/test.db" 'SELECT COUNT(*) FROM fixture_bundle')" == 1 ]] || return 1
   # Only the runner can interrupt storage in its disposable database.
   sqlite3 -bail "$ISO_DIR/test.db" 'BEGIN IMMEDIATE; ALTER TABLE wallets RENAME TO offline_wallets; ALTER TABLE revocations RENAME TO offline_revocations; COMMIT;' || return 1
   touch "$HCGF_TEST_REFUND_MARKER.done"
@@ -239,8 +243,15 @@ run_platform() {
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER" && ! -f "$HCGF_TEST_REFUND_MARKER.done" && ! -f "$ISO_DIR/refund.failed" ]]; then
       refund_test_bundle || { echo "[ERROR] Isolated refund fixture failed"; touch "$ISO_DIR/refund.failed"; }
     fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.repair" && ! -f "$HCGF_TEST_REFUND_MARKER.repaired" ]]; then
+      sqlite3 -bail "$ISO_DIR/test.db" 'BEGIN IMMEDIATE;
+        UPDATE iap_orders SET grants_json=(SELECT grants_json FROM fixture_bundle) WHERE order_id=(SELECT order_id FROM fixture_bundle);
+        DROP TABLE fixture_bundle; COMMIT;' && touch "$HCGF_TEST_REFUND_MARKER.repaired"
+    fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.restore" && ! -f "$HCGF_TEST_REFUND_MARKER.online" ]]; then
-      sqlite3 -bail "$ISO_DIR/test.db" 'BEGIN IMMEDIATE; ALTER TABLE offline_wallets RENAME TO wallets; ALTER TABLE offline_revocations RENAME TO revocations; COMMIT;' &&
+      sqlite3 -bail "$ISO_DIR/test.db" "BEGIN IMMEDIATE; ALTER TABLE offline_wallets RENAME TO wallets; ALTER TABLE offline_revocations RENAME TO revocations;
+        UPDATE iap_orders SET grants_json=json_remove(grants_json, '\$[1]') WHERE order_id=(SELECT order_id FROM fixture_bundle);
+        COMMIT;" &&
         touch "$HCGF_TEST_REFUND_MARKER.online"
     fi
     sleep 1
@@ -332,6 +343,10 @@ run_platform() {
     fi
     if ! grep -F '[OrbitMerge] Storage outage preserved paid balance and rights' "$logfile"; then
       echo "[ERROR] Missing storage outage assertions."
+      rc=1
+    fi
+    if ! grep -F '[OrbitMerge] Incomplete refund retained both items and entitlement' "$logfile"; then
+      echo "[ERROR] Missing frozen refund recovery" >&2
       rc=1
     fi
     if ! grep -F '[OrbitMerge] Refund replay retained repurchase and wallet matched' "$logfile"; then

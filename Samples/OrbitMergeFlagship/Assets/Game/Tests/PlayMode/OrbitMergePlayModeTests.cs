@@ -958,6 +958,18 @@ namespace Game.Tests.PlayMode
                 UnityEngine.Debug.Log("[OrbitMerge] Storage outage preserved paid balance and rights");
                 yield return Step(17, "Server 0/0   Mismatch");
                 Stats("Coins 2000   Gems 50");
+                // The service is reachable, but one line is missing from the frozen refund.
+                yield return Step(16, null);
+                var incomplete = view.RenderedStatusText;
+                System.IO.File.WriteAllText(fixture + ".repair", "ready");
+                deadline = UnityEngine.Time.realtimeSinceStartup + 20;
+                while (!System.IO.File.Exists(fixture + ".repaired") && UnityEngine.Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.IsTrue(System.IO.File.Exists(fixture + ".repaired"), "Missing bundle repair");
+                StringAssert.Contains("Refunds Unavailable network_unavailable", incomplete);
+                Stats("Coins 2000   Gems 50   Pending 0   Ack 1");
+                yield return Step(6, "Completed   Bundle True");
+                Debug.Log("[OrbitMerge] Incomplete refund retained both items and entitlement");
                 yield return Step(16, "Rows 1   Handled 1   Bundle False");
                 yield return Step(6, "Refunded   Bundle False");
                 Stats("Coins 0   Gems 0   Pending 0   Ack 1");

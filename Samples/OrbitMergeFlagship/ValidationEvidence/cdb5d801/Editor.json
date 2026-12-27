@@ -1,0 +1,22 @@
+{
+  "platform": "Editor",
+  "baseline": "cdb5d8013563c8a190822efe4003300f631ce6959c62c05e626c23341ca00453",
+  "sdk": null,
+  "lock": "4d429b2fe1af4540de638992a4c987afab5462fe488f8e61c9029ec4008463d3",
+  "changes": [
+    "Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset"
+  ],
+  "effective": "d60df4c554d9b8614acaa57f4b71ea3abbb95a561178a5654df5c8408e5fa26c",
+  "output": "4ae852180a16a23ee31ccc42d41317ec2006e1d73e1117ab39bfd303ad2ff67d",
+  "artifacts": {
+    "TestResults-GrantDone-PlayMode.xml": "91f444f1bc21ec220c51e46a2e5dbeeec9aa15766ae5590132450855ae1bccf4",
+    "TestResults-GrantResume-PlayMode.xml": "c8d3ff8796095fedfb52390a5b997e782945dd883e4de037ad37c79abb162215",
+    "TestResults-GrantStart-PlayMode.xml": "7216e411e88b448fcb44b2184c6ffd5e695d578d82739070622b5d0c91dde2da",
+    "TestResults-Host-EditMode.xml": "d70c0cdb5c3b2a94810a29d41ac214d381a3ce91f3a46b38c9d41c19b32546f9",
+    "TestResults-Host-PlayMode.xml": "300121a1d57e698635f8efc8f126d937c51d4969a004472117325302d8ab07fe",
+    "TestResults-SampleFlagship-PlayMode.xml": "2e6716f62d510efeafeeecbd0cf928a2ddade4fdbd4dfd2ab68780980d5b45a8"
+  },
+  "changedFiles": {
+    "Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset": "4dcf27def3cebe060b78d2583030f1ac1b17431908803898662b49d26affb089"
+  }
+}

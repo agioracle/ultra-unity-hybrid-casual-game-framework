@@ -1,0 +1,72 @@
+2026-12-27. Go a0cebae. Before fix (truncated JSON, test suite before upgrade case):
+    frozen_grants_test.go:68: got status PAID coins 2000 gems 0 events 0
+    frozen_grants_test.go:98: partial catalog accepted
+    frozen_grants_test.go:98: partial catalog accepted
+    frozen_grants_test.go:98: partial catalog accepted
+    frozen_grants_test.go:104: invalid grant installed
+Fixed, strict verification
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 62 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 21 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 13 passed, 0 failed.
+--- PASS: TestFrozenBundleStorageRecovery (0.09s)
+--- PASS: TestInvalidCatalogGrantDoesNotDropPartOfBundle (0.03s)
+--- PASS: TestFrozenOrderUpgradeAndReceiptReplay (0.07s)
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+Go -race top-level passes 37
+# Both PUT/POST orders: 401, v1, 400/403 preserved v1, 409 with remote, v2, hot v0
+# Order key collision: two 409s. Both saves, rights, orders and wallets intact across restart. Reused ID to clean fixture, replay and refund isolated.
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# 64 PUT/POST races, one commit and one matching remote conflict each. Restart v64, other bucket and owner unchanged
+Additional temporary two-version HTTP probe. 0488979 pending order, same database opened by a0cebae. Columns status coins gems rights events.
+# 0488979 PENDING 2 items without grant_count
+# PENDING 0 0 0 0
+# PAID 2000 50 1 0
+# PAID 2000 50 1 0
+# REFUNDED 0 0 0 1
+# REFUNDED 0 0 0 1
+# push, precreate, refund, both state views 503 during injected faults. Restart 2 local reversals, integrity_check ok
+Orbit baseline Editor cdb5d8013563c8a190822efe4003300f631ce6959c62c05e626c23341ca00453
+  Result (Host/EditMode): <test-run id="2" testcasecount="13" result="Passed" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:41:35Z" end-time="2026-12-27 04:41:36Z" duration="1.0809996">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:41:46Z" end-time="2026-12-27 04:41:46Z" duration="0.181677">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="54" result="Passed" total="54" passed="54" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:42:30Z" end-time="2026-12-27 04:43:07Z" duration="37.0231343">
+[OrbitMerge] Push replay settled three orders once
+[OrbitMerge] Storage outage preserved paid balance and rights
+[OrbitMerge] Incomplete refund retained both items and entitlement
+[OrbitMerge] Refund replay retained repurchase and wallet matched
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:43:16Z" end-time="2026-12-27 04:43:16Z" duration="0.375177">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:43:24Z" end-time="2026-12-27 04:43:24Z" duration="0.3296635">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:43:32Z" end-time="2026-12-27 04:43:32Z" duration="0.2953383">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+
+Douyin 4.27.0.1 iPhone 15 Pro 67%, IDE HUD and Network observations, local Go HTTPS 127.0.0.1:49690.
+Reused de2f2c3e client, all 25 server inputs match cdb5d801. Test store only. Development identities.
+Ignore domain initially unchecked. Enabled for this test project only and recompiled.
+Samples -> Store -> IAP. 0/0 Pending 0 Ack 0. Catalog timed out, Network later showed 200 20.33 s.
+Retry 200 4.56 s, three products. Independent direct catalog 200 0.002415 s.
+Bundle -> session 200 4 ms, verify-receipt 200 5 ms. Checkout Completed 2000/50 Pending 0 Ack 1.
+Backed up exact grants_json in disposable DB and removed second line only: PAID count 2 actual 1.
+Local synthetic refund POST 503 storage_unavailable. SQL unchanged 2000/50, one right, zero revocations.
+Replay -> verify-receipt 503 3 ms. Verify PendingRecovery network_unavailable. No additional credit.
+Restore original frozen list. Retry same refund -> 200 newlyRevoked true. SQL REFUNDED 0/0, zero rights, one revocation.
+Remove second item again. Check Wallet -> coins and gems 200. Sync Refunds -> state 503 3 ms, Refunds Unavailable.
+Reload -> Last Completed Bundle True, Coins 2000 Gems 50 Ack 1.
+Restore again. Same refund -> 200 newlyRevoked false. Sync Refunds -> state 200 2 ms, Rows 1 Handled 1 Bundle False, 0/0.
+Reload, Sync Refunds -> state 200 4 ms. Check Wallet -> Server 0/0 Match, Pending 0 Ack 1.
+Restored domain option unchecked, Compile, reopened to verify. Both IDE configs and content fingerprints matched.
+Go stopped and one-time test TLS key and callback config removed. Final SQLite (status, counts, balances, rights, events, integrity):
+starter_pack|REFUNDED|2|2
+coins|0
+gems|0
+0
+1
+ok
