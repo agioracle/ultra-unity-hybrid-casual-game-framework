@@ -1,0 +1,17 @@
+{
+  "platform": "WeChat",
+  "urlCheck": true,
+  "symbolCount": 62672,
+  "archived": {
+    "webgl.wasm.symbols.unityweb": "cd89bf090eb6818ae8bc592ad3543643c6609040a88fed0512fe0319f0a7b3ee",
+    "webgl.wasm.symbols.unityweb.br": "3c28047981d5f8e1f4f4710ca2f96d49d8cf9720714a4cb7f7b51f63eee18701"
+  },
+  "playerSymbols": "cd89bf090eb6818ae8bc592ad3543643c6609040a88fed0512fe0319f0a7b3ee",
+  "wasm": "5d0249e530dd9551fb6ac54760c0d9e2cd08981a858a152ea9d76e627fbaf2ee",
+  "data": "a84fd6dfff4185068e8638fe8bd8100eb11826c2e04551d78257cfe472699e6c",
+  "checks": [
+    "wasmcode 6822822 bytes, player matches",
+    "data-package 7922331 bytes, player matches",
+    "Main folder excluding subpackages: 901337 bytes"
+  ]
+}

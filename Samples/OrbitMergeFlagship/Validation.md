@@ -46,6 +46,10 @@
 5. 抖音工具重新编译，看到新 WASM e5944b8e3372f12c、数据 3a042b434165ad7c。棋盘和 30 币保留。Cloud Sync CAS 提示 network_unavailable，Merge Pair 得 60 币，再同步仍 60 币。Samples → Systems → Trail → Load，场景和引用各 1，Unload 后各 0。控制台显示 8 条警告，未再看到原异常。主目录 510,538 字节，TTSDK 测试配置未压缩 WASM。[裁剪与分包](ValidationEvidence/7c6bb8f2/Douyin-fixed.json)及[导入核对](ValidationEvidence/7c6bb8f2/Douyin-runtime.json)匹配 12 个运行文件和测试身份。
 6. 微信工具 Stable 2.01.2510280 新建本地工程 OrbitIL2CPP-W，未启用云开发。观察到 Platform ready: WeChatMiniGame。主界面 0 币，Cloud Sync CAS 返回 network_unavailable，Merge Pair 后得 30 币，棋盘出现 T2。控制台仍有一条 [worker] Uncaught (in promise) Error: not support，栈指向 index.js:5，另有 12 条警告。未阻断上述流程，尚未确认对真机的影响。首触 P1 保留。主目录 901,337 字节，[分包清单](ValidationEvidence/7c6bb8f2/WeChat-fixed.json)和[导入核对](ValidationEvidence/7c6bb8f2/WeChat-runtime.json)匹配 65 个运行文件及测试身份。新工程项目与私有配置 urlCheck 均为 true。抖音未改域名开关，配置文件未声明此字段。
 
+补验导入副本。对以上原始包、待导入副本和离线归档运行[只读检查](../../Tools/Verification/orbit-release.cjs)，WASM 和数据指纹与上一轮实测一致。[微信归档](ValidationEvidence/7c6bb8f2/WeChat-stage-proof.json)含 62,672 项，原表、解压后的 Brotli 表与 Player 一致。[抖音归档](ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json)含 86,656 项，索引与 Player 一致，1,973 项名称有差异，例如末尾的 const 或 .1。保留两份原件，SDK 归档与 SDK 输出逐字节一致。未实测故障堆栈还原。未重新启动开发者工具。命令见[本地验收](README.md#非开发-il2cpp-本地验收)。
+
+Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-depth 和 WeChat/check-export 的测试共 38 项全过。新增 7 项覆盖双端正常转换、校验关闭、归档错误、压缩表错配、私有配置、额外文件、框架脚本改动与符号引用。标识缺省不推断为已开启。检查通过后仍需在工具中核对本地调试设置和真实表现。
+
 [编译记录](ValidationEvidence/7c6bb8f2/Export.txt)列出失败及修复后用例、平台宏、桥接引用和 Player 分包对比。导入核对仅证明磁盘文件匹配，操作和控制台结果为现场观察。正式打包前须在流水线验证符号归档、域名校验、主包与分包配额，并用配置了受信服务的实际发布候选包复验。
 
 磁盘清理逐项核对本轮副本来源、实际路径和进程占用，保留原始导出、独立运行目录、失败记录及离线符号。卷可用空间变化如下，单位 KiB，受共享块和同期写入影响。

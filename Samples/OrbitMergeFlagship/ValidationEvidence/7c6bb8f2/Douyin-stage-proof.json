@@ -1,0 +1,16 @@
+{
+  "platform": "Douyin",
+  "urlCheck": null,
+  "symbolCount": 86656,
+  "archived": {
+    "webgl.symbols.json": "d417046a9575027273751ebc5cf8f268097c70dcb2efef5503e1ca431f9ff1e7"
+  },
+  "playerSymbols": "5272d91fc7486e6d406eb2946f0b72bf702c52ef87beb449ce0ae557e06c3b69",
+  "wasm": "7ddc74c4f311254165a183d37f981cff615853b71accd461ca795cb828a70859",
+  "data": "5080af7b5c67e2ddafb304b551467a5073d0e34e985f699ddeeeef2e35728d2d",
+  "checks": [
+    "wasmcode 34652749 bytes, player matches",
+    "data-package 7914068 bytes, player matches",
+    "Main folder excluding subpackages: 510538 bytes"
+  ]
+}

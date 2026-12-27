@@ -181,13 +181,15 @@ grep -F '[OrbitPlayer]' "$log"
 2. 在**隔离副本的测试驱动**中把 OrbitTT.Export 的 isDevBuild 设为 false、buildOptions 设为 BuildOptions.None，或把 OrbitWX.Export 的 DevelopBuild 设为 false、CDN 改为隔离测试地址。仅验本地分包时可用 `https://orbit.invalid`，不依赖远端下载。分别通过 DOUYIN_APP_ID、WECHAT_APP_ID 提供目标测试身份。保持 SDK 本身不变。
 3. 执行上一节的 Unity 命令，入口换成 `OrbitTT.Export` 或 `OrbitWX.Export`。使用空输出目录。检查 Build Finished 与进程退出码、Player 的 Game.Bootstrap.rsp 编译宏以及 Library/Bee/artifacts/WebGL/ManagedStripped 下实际保留的程序集。
 4. 原始 BuildTT 或 BuildWX 完整保留，复制整个目录做导入准备。核实运行时没有引用外置符号表，单独归档[实测文件](Validation.md#非开发-il2cpp-导出与无地址降级)，导入副本开启域名校验。若渠道要求运行时读取符号，请先调整导出策略并重新构建。
-5. 在仓库根对导入副本运行下列命令。将 PLATFORM 设置为 Douyin 或 WeChat，EXPORT_COPY 指向含 webgl 子目录的 BuildTT 或 BuildWX 副本。检查通过后再复制其中的 tt-minigame 或 minigame 到独立目录导入开发者工具。
+5. 在仓库根对导入副本运行下列命令。将 PLATFORM 设置为 Douyin 或 WeChat，导出对应的测试 AppID 环境变量。RAW_EXPORT 和 EXPORT_COPY 分别指向含 webgl 子目录的 BuildTT 或 BuildWX 原件和副本。SYMBOL_ARCHIVE 是独立的归档目录，保留 SDK 的原始文件名。三个目录不能重合或嵌套。检查通过后再复制其中的 tt-minigame 或 minigame 到独立目录导入开发者工具。
 
 ```bash
 set -e
 node Tools/Verification/WebGL/texture-depth.cjs "$PLATFORM" "$EXPORT_COPY"
-node "Tools/Verification/$PLATFORM/check-export.cjs" "$EXPORT_COPY"
+node Tools/Verification/orbit-release.cjs "$PLATFORM" "$RAW_EXPORT" "$EXPORT_COPY" "$SYMBOL_ARCHIVE"
 ```
+
+[只读检查](../../Tools/Verification/orbit-release.cjs)会调用对应平台的 check-export.cjs。若报告 Import copy drift，请重新从原件复制，检查漏移的符号表、私有配置及额外改动。若出现运行时符号引用，暂停移出，核对加载方式。静态检查仅识别直接文件名引用，动态拼接仍需实测。微信要求 urlCheck 为 true。抖音如未声明该字段，报告为 null，仍须核对工具设置。
 
 在未配置服务的包中冷启动，点 Cloud Sync CAS、Merge Pair，再次同步并重载。同步应明确报告不可用，不能清空本地进度或产生未处理异常。再用配置了本地服务的开发包验证正常同步和冲突处理。离线降级通过不能证明生产身份、真实支付或正式域名可用。
 
