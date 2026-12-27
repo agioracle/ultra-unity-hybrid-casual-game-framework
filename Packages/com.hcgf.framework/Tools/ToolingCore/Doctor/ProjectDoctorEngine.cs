@@ -71,6 +71,7 @@ namespace HCGF.Tooling.Core.Doctor
         public static List<string> ApplySafeAutoFixes(string projectRoot)
         {
             var applied = new List<string>();
+            if (ProjectLockManager.CheckCatalogIntegrity(projectRoot).Count != 0) return applied;
             var compPath = Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "Generated", "CompositionSelection.g.cs");
             if (!File.Exists(compPath))
             {
@@ -194,6 +195,11 @@ namespace HCGF.Tooling.Core.Doctor
 
         private static void Check2_ModuleDeps(string root, ProjectDoctorReport r)
         {
+            var errors = ProjectLockManager.CheckCatalogIntegrity(root);
+            foreach (var error in errors)
+                Add(r, "ModuleDeps", DoctorSeverity.Error, "Packages/manifest.json", error,
+                    "Cannot verify the locked catalog.", "Restore packages and review composition before regenerating the lock.");
+            if (errors.Count != 0) return;
             var catalog = ModuleCatalogDiscovery.Discover(root);
             var activeProviders = new HashSet<string>(
                 catalog.Providers.Where(p => catalog.BootstrapAssemblyRefs.Contains(p.AssemblyName)).Select(p => p.ContractName),
@@ -261,16 +267,16 @@ namespace HCGF.Tooling.Core.Doctor
 
         private static void Check4_SaveSchema(string root, ProjectDoctorReport r)
         {
-            var lockErrors = ProjectLockManager.VerifyLockIntegrity(root);
+            var lockErrors = ProjectLockManager.VerifyManagedFilesAndOwnership(root);
             if (lockErrors.Count > 0)
             {
                 foreach (var e in lockErrors)
                     Add(r, "SaveSchema", DoctorSeverity.Error, "ProjectSettings/HCGF/hcgf-lock.json",
-                        e, "Generated file drift or missing save schema lock.", "Run 'hcgf doctor --fix' or 'hcgf lock --generate'.");
+                        e, "Generated file drift or missing save schema lock.", "Restore dependencies and review changes before regenerating the lock.");
             }
             else
             {
-                Pass(r, "SaveSchema", "ProjectSettings/HCGF/hcgf-lock.json", "Lock manifest, SHA-256 digests, and save schemas verified.");
+                Pass(r, "SaveSchema", "ProjectSettings/HCGF/hcgf-lock.json", "Managed file digests and ownership verified. Catalog and save schemas checked under ModuleDeps.");
             }
         }
 
@@ -422,7 +428,7 @@ namespace HCGF.Tooling.Core.Doctor
                 }
             }
 
-            if (hits == 0)
+            if (hits == 0 && !r.Findings.Any(f => f.Dimension == "ModuleDeps" && f.Severity == DoctorSeverity.Error))
                 Pass(r, "CommercialReadiness", "Assets/Game/Bootstrap/", "Zero DevelopmentSimulation providers active without Production replacement.");
         }
 

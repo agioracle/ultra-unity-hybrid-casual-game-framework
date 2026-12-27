@@ -18,6 +18,7 @@ namespace HCGF.Tooling.Tests
             Run(nameof(Ownership_EightClassesClassifiedDeterministically), Ownership_EightClassesClassifiedDeterministically);
             Run(nameof(Ownership_CurrentRepoGeneratedFilesPassAudit), Ownership_CurrentRepoGeneratedFilesPassAudit);
             Run(nameof(Scanner_FindsCoreRuntimeModuleAndDefaultProviders), Scanner_FindsCoreRuntimeModuleAndDefaultProviders);
+            Run(nameof(Doctor_RejectsUnresolvedPackagesAndStaleCatalog), Doctor_RejectsUnresolvedPackagesAndStaleCatalog);
             Run(nameof(LockManifest_GenerateVerifyAndDetectManualTampering), LockManifest_GenerateVerifyAndDetectManualTampering);
             Run(nameof(GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover), GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover);
             Run(nameof(GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection), GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection);
@@ -191,6 +192,62 @@ namespace HCGF.Tooling.Tests
             Assert(provs.Any(p => p.ProviderId == "hcgf.assets.local"), "Expected hcgf.assets.local");
             Assert(provs.Any(p => p.ProviderId == "hcgf.scenes.local"), "Expected hcgf.scenes.local");
             Assert(provs.Any(p => p.ProviderId == "hcgf.save.file"), "Expected hcgf.save.file");
+        }
+
+        private static void Doctor_RejectsUnresolvedPackagesAndStaleCatalog()
+        {
+            var root = Directory.CreateTempSubdirectory("hcgf-doctor-lock-").FullName;
+            var game = Path.Combine(root, "Game");
+            try
+            {
+                const string package = "Packages/com.hcgf.framework/";
+                foreach (var file in new[] { "package.json", "Runtime/HCGF.Runtime.asmdef", "Runtime/Providers/CoreRuntimeModule.cs" })
+                    CopyFile(RepoRoot, root, package + file);
+                CopyFile(RepoRoot, game, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
+                Directory.CreateDirectory(Path.Combine(game, "Packages"));
+                var manifest = Path.Combine(game, "Packages/manifest.json");
+                const string valid = "{\"dependencies\":{\"com.hcgf.framework\":\"file:../../Packages/com.hcgf.framework\"}}";
+                File.WriteAllText(manifest, valid);
+                var result = ProjectLockManager.GenerateAndWriteAll(game);
+                Assert(result.ResolvedModules.Contains("hcgf.runtime.core") && result.SelectedProviders.Count > 0,
+                    "Fixture did not resolve the local framework and selections");
+                var path = Path.Combine(game, "ProjectSettings/HCGF/hcgf-lock.json");
+                var original = File.ReadAllText(path);
+                File.WriteAllText(manifest, valid.Replace("../../", "../"));
+                Assert(ProjectLockManager.VerifyLockIntegrity(game).Any(e => e.Contains("com.hcgf.framework")),
+                    "Missing UPM dependency silently passed lock verification");
+                var report = HCGF.Tooling.Core.Doctor.ProjectDoctorEngine.RunAll(game, releaseMode: true);
+                Assert(report.Findings.Any(f => f.Dimension == "ModuleDeps" && f.Severity == HCGF.Tooling.Core.Doctor.DoctorSeverity.Error),
+                    "Doctor reported an empty catalog as healthy");
+                HCGF.Tooling.Core.Doctor.ProjectDoctorEngine.ApplySafeAutoFixes(game);
+                Assert(File.ReadAllText(path) == original, "Doctor rewrote the lock with missing packages");
+                try
+                {
+                    ProjectLockManager.GenerateAndWriteAll(game);
+                    throw new Exception("Generation accepted a broken package reference");
+                }
+                catch (InvalidDataException) { }
+                Assert(File.ReadAllText(path) == original, "Rejected generation modified the lock");
+                File.WriteAllText(manifest, valid);
+                var descriptor = Path.Combine(root, package + "package.json");
+                var metadata = File.ReadAllText(descriptor);
+                File.WriteAllText(descriptor, metadata.Replace("com.hcgf.framework", "com.hcgf.other"));
+                Assert(ProjectLockManager.VerifyLockIntegrity(game).Any(e => e.Contains("com.hcgf.framework")),
+                    "Wrong local package identity accepted");
+                File.WriteAllText(descriptor, metadata);
+                foreach (var field in new[] { "resolvedModules", "selectedProviders", "dependencyEdges", "saveSchemas" })
+                {
+                    var changed = original.Replace("\"" + field + "\"", "\"missing_" + field + "\"");
+                    File.WriteAllText(path, changed);
+                    Assert(ProjectLockManager.VerifyLockIntegrity(game).Any(e => e.Contains(field)), "Missing lock field accepted: " + field);
+                }
+                File.WriteAllText(path, original);
+                File.Move(Path.Combine(root, package + "Runtime/Providers/CoreRuntimeModule.cs"), Path.Combine(root, "off.txt"));
+                Assert(ProjectLockManager.VerifyLockIntegrity(game).Any(e => e.Contains("resolvedModules")), "Undiscoverable module accepted");
+                HCGF.Tooling.Core.Doctor.ProjectDoctorEngine.ApplySafeAutoFixes(game);
+                Assert(File.ReadAllText(path) == original, "Doctor blessed a missing module");
+            }
+            finally { Directory.Delete(root, true); }
         }
 
         private static void LockManifest_GenerateVerifyAndDetectManualTampering()

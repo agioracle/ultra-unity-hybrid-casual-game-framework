@@ -21,6 +21,8 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- platfor
 ./Tools/Scripts/run_unity_tests.sh all
 ```
 
+在实际发布工程上重复第 2、3 步，将 `--project .` 换成目标目录。对照 `scan` 输出核实所需模块和提供者。根工程通过仅覆盖自身组合。若本地 HCGF 包路径或包名不匹配，先恢复依赖。若锁中的模块、提供者选择、依赖边或存档结构漂移，核对源码、组合根和迁移计划，确认变更意图后才可重新生成锁并审查差异。开发样本的模拟广告和内购应被发布检查拦截。
+
 ## 2. 商业化与合规核验
 
 - [ ] **Go 持久库** 使用独立正式库，关闭开发鉴权，不在常驻配置保留 HCGF_ADOPT_LEGACY_SQLITE。按[环境隔离](../modules/save-and-data.md#go-持久库环境隔离)演练备份、升级和同环境重启。在隔离副本验证跨模式误用会在监听前退出。

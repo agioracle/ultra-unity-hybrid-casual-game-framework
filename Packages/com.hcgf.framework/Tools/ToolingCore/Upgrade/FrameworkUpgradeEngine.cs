@@ -65,27 +65,9 @@ namespace HCGF.Tooling.Core.Upgrade
                 plan.BusinessConflicts.Add($"Target version '{target}' must be strictly newer than current version '{plan.FromVersion}'.");
             }
 
-            plan.BusinessConflicts.AddRange(ProjectLockManager.VerifyLockIntegrity(projectRoot));
-            var packages = Path.Combine(projectRoot, "Packages");
-            var manifest = Path.Combine(packages, "manifest.json");
-            var core = Path.Combine(packages, "com.hcgf.framework", "package.json");
-            if (File.Exists(manifest))
-            {
-                var json = ToolingJson.ParseObject(File.ReadAllText(manifest));
-                if (json.TryGetValue("dependencies", out var value) && value is Dictionary<string, object> dependencies)
-                {
-                    foreach (var pair in dependencies)
-                    {
-                        if (!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) ||
-                            !(pair.Value is string reference) || !reference.StartsWith("file:", StringComparison.Ordinal)) continue;
-                        var descriptor = Path.Combine(packages, reference.Substring(5), "package.json");
-                        if (!File.Exists(descriptor) ||
-                            ToolingJson.GetString(ToolingJson.ParseObject(File.ReadAllText(descriptor)), "name") != pair.Key)
-                            plan.BusinessConflicts.Add($"Local package missing or mismatched: {pair.Key}.");
-                        if (pair.Key == "com.hcgf.framework") core = descriptor;
-                    }
-                }
-            }
+            // Installed packages can change the graph. Check the new catalog in the shadow project.
+            plan.BusinessConflicts.AddRange(ProjectLockManager.VerifyManagedFilesAndOwnership(projectRoot));
+            var core = ProjectLockManager.ValidateLocalPackages(projectRoot, plan.BusinessConflicts);
             if (File.Exists(core) && ToolingJson.GetString(ToolingJson.ParseObject(File.ReadAllText(core)), "version") != target)
                 plan.BusinessConflicts.Add($"Install com.hcgf.framework {target} locally before upgrading its lock.");
 

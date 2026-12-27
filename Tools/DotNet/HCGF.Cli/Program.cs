@@ -56,7 +56,13 @@ namespace HCGF.Cli
             var generate = Array.Exists(args, a => string.Equals(a, "--generate", StringComparison.OrdinalIgnoreCase));
             if (generate)
             {
-                var m = ProjectLockManager.GenerateAndWriteAll(root);
+                HcgfLockManifest m;
+                try { m = ProjectLockManager.GenerateAndWriteAll(root); }
+                catch (InvalidDataException ex)
+                {
+                    Console.WriteLine("[FAIL] " + ex.Message);
+                    return 1;
+                }
                 Console.WriteLine($"[OK] Generated ProjectSettings/HCGF manifests (modules={m.ResolvedModules.Count}, managed={m.ManagedGeneratedFiles.Count}, saveSchemas={m.SaveSchemas.Count}).");
                 return 0;
             }

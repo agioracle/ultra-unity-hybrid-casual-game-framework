@@ -23,7 +23,9 @@ for p in Android iOS WeChatMiniGame DouyinMiniGame; do
 done
 ```
 
-每端预期发现 13 个模块、30 个提供者，锁和四份平台配置通过检查。若发现 0 个模块，即使 Doctor 未报依赖错误也要停止，按[本地包路径规则](../../Docs/modules/platform-matrix.md#独立工程的-upm-引用)排查。重复同步会清理受管子树中的过期文件，保留平台 manifest 和对应的 UPM 锁。
+每端预期发现 13 个模块、30 个提供者，锁和四份平台配置通过检查。若发现 0 个模块、包名不符或锁内的模块、提供者选择、依赖边、存档结构与源码不一致，立即停止。按[本地包路径规则](../../Docs/modules/platform-matrix.md#独立工程的-upm-引用)排查。重复同步会清理受管子树中的过期文件，保留平台 manifest 和对应的 UPM 锁。
+
+在上面的 shell 中执行 `cli doctor --release --project "$t"` 检查最后一个目标。开发样本应在 CommercialReadiness 拒绝模拟广告和内购，退出码为 1。ModuleDeps 应显示 13 个活动模块，不能把任意失败当成预期拦截。若提示本地包失效，先恢复目标 `Packages/manifest.json` 相对路径和包名，再复跑 `scan` 与 `lock --verify`。确认模块变动符合设计后才能显式重新生成锁，避免把丢失的模块写进基线。
 
 同步仅覆盖图中[五个目录](../../Docs/modules/platform-matrix.md)。要用 Editor 打开新目标，还需初始化同版本 Unity 工程。下例仅适用于刚生成且未打开的空白微信目标，补充样本依赖、字体和项目设置。已有工程请核对差异，保留其平台配置。
 
