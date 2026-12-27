@@ -654,6 +654,26 @@ namespace HCGF.Runtime.Tests
             Assert(blocked, "Must block new batches while RecoveryRequired");
 
             store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+            var scope = session.Current.Scope.StorageId;
+            var pending = store.ReadSlotBytes(scope, SaveBucket.HotProgress, 1);
+            var other = new CounterModel("c", SaveBucket.HotProgress, 1);
+            var writer = new ShardedSaveService(store, session, new ISaveableModel[] { other });
+            writer.LoadForCurrentSession();
+            using (var b = writer.BeginBatch(SaveBucket.HotProgress))
+            {
+                other.Set(b, 88);
+                Assert(writer.Commit(b).Succeeded, "Concurrent replacement failed");
+            }
+            Assert(!save.RetryPendingRecovery().Succeeded && save.RecoveryRequired, "Stale retry accepted a later active slot");
+            bool refused = false;
+            try { save.RollbackPendingRecovery(); } catch (IOException) { refused = true; }
+            Assert(refused && save.RecoveryRequired, "Stale rollback must not overwrite newer progress");
+            writer.LoadForCurrentSession();
+            Assert(other.Value == 88, "Stale recovery damaged newer progress");
+
+            // Recreate the original isolated fixture for the normal retry.
+            store.DeleteScope(scope);
+            store.WriteSlotBytes(scope, SaveBucket.HotProgress, 1, pending);
             var rec = save.RetryPendingRecovery();
             Assert(rec.Succeeded && !save.RecoveryRequired && save.GetSequence(SaveBucket.HotProgress) == 1, "RetryPendingRecovery failed");
         }
@@ -1453,6 +1473,9 @@ namespace HCGF.Runtime.Tests
             }
             save.RollbackPendingRecovery();
             Assert(!save.RecoveryRequired && !claims.HasClaimed(OperationId.Compose("lv", "indet")), "RollbackPendingRecovery failed");
+
+            save.LoadForCurrentSession();
+            Assert(!claims.HasClaimed(OperationId.Compose("lv", "indet")), "Rolled-back claim returned after reload");
 
             // 4. SerialAsyncQueue Cancel + immediate Enqueue must execute newly enqueued step
             using var queue = new SerialAsyncQueue();

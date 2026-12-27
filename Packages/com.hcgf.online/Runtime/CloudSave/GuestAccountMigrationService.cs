@@ -140,6 +140,9 @@ namespace HCGF.Online.CloudSave
             var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, bucket, out f0);
             var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, bucket, out f1);
 
+            // A first-write rollback leaves a valid empty baseline, not player progress.
+            if (ok0 && f0.Sequence == 0 && f0.Records.Count == 0) { ok0 = false; raw0 = null; }
+            if (ok1 && f1.Sequence == 0 && f1.Records.Count == 0) { ok1 = false; raw1 = null; }
             damaged = !ok0 && !ok1 && (raw0 != null || raw1 != null);
             if (ok0 && ok1)
             {

@@ -616,6 +616,12 @@ namespace HCGF.FitnessAndConsumers.Tests
                 "A new session must fence the previous migration");
             transport.AfterMove = null;
             store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;
+            // A first write rolled back on the destination must not hide the guest's inventory.
+            var scratch = new ShardedSaveService(store, session, new ISaveableModel[] { new DualLedgerInventoryModel() });
+            scratch.LoadForCurrentSession();
+            using (var batch = scratch.BeginBatch(SaveBucket.HotProgress))
+                Assert(scratch.Commit(batch).Status == SaveCommitStatus.Indeterminate, "Expected lost first acknowledgement");
+            scratch.RollbackPendingRecovery();
             var uncertain = migration.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult();
             Assert(!uncertain.Succeeded && uncertain.Reason.Equals(ErrorCode.SaveRecoveryRequired) &&
                 store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) != null,

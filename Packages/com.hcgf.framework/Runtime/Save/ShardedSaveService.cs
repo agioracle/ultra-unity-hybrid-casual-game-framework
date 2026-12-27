@@ -262,7 +262,19 @@ namespace HCGF.Runtime.Save
                 }
                 else
                 {
-                    outcome = _store.WriteSlotBytes(ResolveBucketScope(owner.Scope.StorageId, state.Bucket), state.Bucket, state.PendingSlot, state.PendingFrame);
+                    var scope = ResolveBucketScope(owner.Scope.StorageId, state.Bucket);
+                    try
+                    {
+                        // The last write may have consumed the remaining quota before its acknowledgement was lost.
+                        if (MatchesPending(scope, state, out _))
+                            outcome = BucketWriteOutcome.Succeeded;
+                        else
+                            outcome = _store.WriteSlotBytes(scope, state.Bucket, state.PendingSlot, state.PendingFrame);
+                    }
+                    catch (System.IO.IOException)
+                    {
+                        outcome = BucketWriteOutcome.Indeterminate;
+                    }
                 }
 
                 if (outcome != BucketWriteOutcome.Succeeded)
@@ -283,15 +295,53 @@ namespace HCGF.Runtime.Save
             return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
         }
 
+        private bool MatchesPending(string scope, BucketState state, out byte[] previous)
+        {
+            previous = _store.ReadSlotBytes(scope, state.Bucket, state.ActiveSlot);
+            if (previous != null && BucketFrameCodec.TryDecode(previous, state.Bucket, out var active))
+            {
+                if (active.Sequence != state.Sequence)
+                    throw new System.IO.IOException("Active save slot changed during recovery.");
+            }
+            else if (state.Sequence != 0)
+                throw new System.IO.IOException("Committed save slot is unavailable during recovery.");
+            else
+                previous = null;
+
+            var current = _store.ReadSlotBytes(scope, state.Bucket, state.PendingSlot);
+            if (current == null) return false;
+            if (current.AsSpan().SequenceEqual(state.PendingFrame)) return true;
+            if (BucketFrameCodec.TryDecode(current, state.Bucket, out var frame) && frame.Sequence >= state.PendingSequence)
+                throw new System.IO.IOException("Save slot changed during recovery. Reload before continuing.");
+            return false;
+        }
+
         /// <summary>
-        /// Explicitly rolls back all Indeterminate pending frames back to last committed snapshots and unlocks buckets.
+        /// Restore each pending bucket independently. A storage error leaves the affected bucket locked.
         /// </summary>
         public void RollbackPendingRecovery()
         {
+            if (!RecoveryRequired) return;
+            if (!_session.IsCurrent(_loadedOwner))
+                throw new InvalidOperationException("Cannot roll back a different save owner.");
             foreach (var kv in _buckets)
             {
                 var state = kv.Value;
                 if (state.PendingFrame == null) continue;
+                var scope = ResolveBucketScope(_loadedOwner.Scope.StorageId, state.Bucket);
+                if (MatchesPending(scope, state, out var previous))
+                {
+                    // Restore the inactive slot only. Keep the last committed slot intact even on failure.
+                    if (previous == null)
+                    {
+                        BucketFrameCodec.Encode(_encodeScratch, state.Bucket, 0, Array.Empty<BucketRecordFrame>());
+                        previous = _encodeScratch.ToArray();
+                    }
+                    var result = _store.WriteSlotBytes(scope, state.Bucket, state.PendingSlot, previous);
+                    if (result != BucketWriteOutcome.Succeeded &&
+                        !previous.AsSpan().SequenceEqual(_store.ReadSlotBytes(scope, state.Bucket, state.PendingSlot)))
+                        throw new System.IO.IOException("Save rollback not confirmed. Recovery remains required.");
+                }
                 for (var i = 0; i < state.Models.Count; i++)
                 {
                     var m = state.Models[i];

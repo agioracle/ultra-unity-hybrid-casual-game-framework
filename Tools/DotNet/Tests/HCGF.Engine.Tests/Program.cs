@@ -488,6 +488,21 @@ namespace HCGF.Engine.Tests
             var copy = new AudioPrefsModel();
             new ShardedSaveService(store, session, new ISaveableModel[] { copy }).LoadForCurrentSession();
             Assert(!copy.MusicEnabled && copy.SfxEnabled, "Verified frame must survive reload");
+            // Storage persisted the frame but the first acknowledgement was lost.
+            var uncertain = new MiniGameSyncBucketStore(new DelegateSyncStorageBridge(
+                hasKey: data.ContainsKey, getString: key => data[key],
+                setString: (key, value) => { writes++; data[key] = value; throw new System.IO.IOException(); },
+                getRemainingBytes: () => remaining));
+            save = new ShardedSaveService(uncertain, session, new ISaveableModel[] { model });
+            save.LoadForCurrentSession();
+            Assert(Write(true).Status == SaveCommitStatus.Indeterminate, "Lost acknowledgement should require recovery");
+            int before = writes;
+            remaining = 0;
+            Assert(save.RetryPendingRecovery().Succeeded && !save.RecoveryRequired && writes == before,
+                "A persisted exact frame must recover without space for a second write");
+            new ShardedSaveService(store, session, new ISaveableModel[] { copy }).LoadForCurrentSession();
+            Assert(copy.MusicEnabled, "Recovered preference missing on restart");
+            remaining = null;
             drop = true;
             Assert(store.WriteSlotBytes("probe", SaveBucket.Prefs, 0, new byte[] { 1 }) ==
                 BucketWriteOutcome.Indeterminate, "Missing readback after a silent loss cannot be committed");

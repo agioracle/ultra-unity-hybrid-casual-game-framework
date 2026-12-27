@@ -32,7 +32,7 @@ sequenceDiagram
         Store-->>Save: 自动按 CommittedSnapshots 回滚全部脏 Model，返回 NotCommitted
     else BucketWriteOutcome.Indeterminate
         Store-->>Save: 锁定该桶并缓存 PendingFrame，返回 Indeterminate(SaveRecoveryRequired)
-        App->>Save: RetryPendingRecovery() 重放原帧 或 RollbackPendingRecovery() 回滚解锁
+        App->>Save: RetryPendingRecovery() 核对或补写原帧，或显式回滚并确认
     end
 ```
 
@@ -43,6 +43,10 @@ sequenceDiagram
 微信把缺键读成空字符串。空的埋点队列也编码为空字符串，因此微信桥在宿主中用 Base64 字母表以外的单字符 `~` 保存零字节帧。读取时还原为空字符串，经 SDK 返回 JSON 字符串 `""`。缺键仍返回数字 `0`，非空帧的键和值不变。旧版已写入的空字符串沿用缺键语义。清空后仍校验读回结果，静默丢写不能当作成功。
 
 读取只有 NotFound 视为无槽。宿主失败或缺少读取接口时抛出 IOException，阻止把已有存档当作新号。非法 Base64 作为损坏帧交给双槽解码。删除后须确认键不存在，游客迁移遇到本地 I/O 异常返回 SaveRecoveryRequired，保留迁移编号用于核对并重试。
+
+**写入已完成但确认丢失时**，先停止对该桶的修改，保留原操作号。调用 `ISaveService.RetryPendingRecovery()`。若存储中的待确认槽与缓存逐字节相同，就确认这一帧，无须额外空间。若未落盘且原槽仍可用，就补写原帧。读写错误或发现较新序号时保留写保护。遇到其他写入者，先停止并发操作、核对账户和最新存档，避免覆盖。该检查不提供跨进程互斥。
+
+**主动撤销**仅适用于业务已确定可以放弃的本地操作。组合根掌握的 `ShardedSaveService.RollbackPendingRecovery()` 按桶执行。若目标槽已有待确认帧，就用原活动槽内容覆盖它，原活动槽不动。首次提交没有旧槽时写入序号 0、记录数 0 的空帧。游客迁移把该标记视为空档。存储无法确认回滚会抛出 `IOException` 并保留该桶的锁，切号后调用会抛出 `InvalidOperationException`。先解决容量或读写故障再重试回滚。多个桶不会一起原子回滚。远端已发放的订单仍须按原编号对账，禁止靠本地回滚重新领取。
 
 [MiniGameSyncBucketStore](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 在写入前按 ASCII 键长加 4 × ceil(原始字节数 / 3) 计算 Base64 槽位用量。超出已知剩余容量或单槽超过 10 MiB 时返回 BucketWriteOutcome.CapacityExceeded，首次提交按 StorageCapacityExceeded 回滚。预检不假定覆盖前可以释放旧槽，剩余空间紧张时可能保守拒绝覆盖。容量未知时仍需验证写入。宿主报成功但读回缺失、出错或与写入不符时，结果为 Indeterminate。重试成功前保留原帧和写保护。
 
@@ -88,7 +92,7 @@ sequenceDiagram
 
 | 现象 / 报错 | 根因 | 确定性修复 |
 | :--- | :--- | :--- |
-| `Bucket '...' has an indeterminate commit awaiting RetryPendingRecovery` | 上次写入返回 `Indeterminate` 触发写保护锁 | 调用 `RetryPendingRecovery()` 重放或 `RollbackPendingRecovery()` 解锁 |
+| `Bucket '...' has an indeterminate commit awaiting RetryPendingRecovery` | 上次写入返回 `Indeterminate` 触发写保护锁 | 优先调用 `RetryPendingRecovery()`。明确放弃该操作时才由存档管理层调用 `RollbackPendingRecovery()`，失败时保留写保护 |
 | `Missing ISaveMigrator for '...' from vN towards vM` | 提高了 `SchemaVersion` 但未注册对应 `ISaveMigrator` | 实现并注册 `ISaveMigrator`（详见 [migrate-save-schema.md](../recipes/migrate-save-schema.md)） |
 | `Commit` 返回 `ErrorCode.StorageCapacityExceeded` | 小游戏 10MB 配额不足或故障模拟开启了 `StorageCapacity.Full` | 清理 `ColdArchive`/缓存或关闭 Simulation Center 容量故障 |
 | BFF `PUT /v1/save` 返回 `409 version_conflict` | 本地持有的 `expectedVersion` 落后于远端 | 读取 `LastConflictRemoteDocument` 按策略合并后以新版本号重试 |
