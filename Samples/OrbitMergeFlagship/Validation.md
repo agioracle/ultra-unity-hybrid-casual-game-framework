@@ -6,6 +6,8 @@
 
 ## 验收状态与退出条件
 
+2026-12-27 更新。已修复并[验证模拟提供者发布检查](#发布组合根复验)。两端开发包与本地 Go 的运行记录仍取自 9fd81c31。2cebbf1e 为生成器修复后的 Editor 输入，小游戏仅复验组合根编译。**可按已验证路径开展开发集成，正式发布未通过。**
+
 2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
 | 主状态 | 数量 | 认定范围 |
@@ -28,6 +30,29 @@
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组为 3 通过（含本机）、1 部分、1 项 P1 待确认。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 发布组合根复验
+
+[输入](ValidationEvidence/2cebbf1e/Editor-inputs.json)与 9fd81c31 比对，924 个文件中仅重建的分析器 DLL 不同。[Editor 记录](ValidationEvidence/2cebbf1e/Editor.json)的依赖锁与前版一致。[全量离线门禁](ValidationEvidence/2cebbf1e/Gates-summary.txt)通过 216 项 .NET 和 26 项 Go 测试。[Unity 隔离回归](ValidationEvidence/2cebbf1e/Editor-summary.txt)通过主工程 EditMode 13、PlayMode 2、独立样本 PlayMode 50 和跨进程恢复 3 阶段。Go 发奖流水始终 1 笔、余额 7，重启后会话从 1 变为 2。两端原导出物与实际导入工程重新比对，均与 9fd81c31 的运行清单一致。本次没有重新导出或操作两端开发者工具。
+
+清理前核实本轮创建的三个 CLI 对照副本和两份 PackageCache 的路径与进程占用。卷可用空间分别为 8,585,736 → 8,849,344 KiB 和 9,753,156 → 9,763,932 KiB。包含并行测试和克隆共享块的影响。保留原导出物、实际导入工程、回归输入和日志。
+
+源码 `3909aff`。从仓库根运行 `./Tools/Scripts/verify_all.sh` 重建分析器后再打开 Unity。沿用旧 DLL 无法获得本次修复。不要将测试工程直接转为发布包。
+
+| 检查 | 复验与预期 | 实测与边界 |
+| --- | --- | --- |
+| [非开发编译](../../Tools/DotNet/HCGF.Codegen/HcgfBootstrapGenerator.cs) | [HCGF003 用例](../../Tools/DotNet/Tests/HCGF.Codegen.Tests/Program.cs)注册自定义 sim.assets，分别用 Android、iOS、微信、抖音符号编译。额外定义 HCGF_DEV_TEST 仍应拒绝模拟实现，Editor 与 Development Build 允许 | 修复前漏报，修复后四组通过。Unity 2022.3.62f3 自带 csc 另测 W/T，见[编译与提供者清单](ValidationEvidence/2cebbf1e/Composition.txt)。未观察到内置模拟程序集进入正式包 |
+| Doctor | 对独立样本运行 `doctor` 和 `doctor --release`。仅有模拟广告和购买渠道时，预期两条警告升级为两条错误 | 符合。装入对应平台桥的 W/T 副本预检均通过，但预检不能证明目标平台选择唯一 |
+| 单一契约多候选 | 在上述 W/T 工程读取 Game.Bootstrap.asmdef 引用和 Library/ScriptAssemblies，编译 CompositionSelection 与 MiniGameDevelopment。非开发组去掉两个仅开发可用的 Simulation 引用，使用 WECHAT_MINIGAME 或 DOUYIN_MINIGAME，开发组加 DEVELOPMENT_BUILD 并保留模拟引用 | 非开发组复现 HCGF004。按下表选定后两端各 13 项均为 Production，其中微信侧边栏与录屏为 null 降级。开发组广告、购买和验单仍模拟。两组显式选择前后分别比对新旧生成器，成功组的生成源码逐字节相同。仅验证 Stage B，未做正式 Player 构建或签名 |
+
+在各自独立、已安装对应 SDK 和桥的副本按[切换配方](../../Docs/recipes/manage-modules-and-platforms.md)执行 `modules switch-provider <契约> <提供者> --project <副本>`。逐项核对预览后追加该次 `--apply-token <TOKEN>` 执行。完成后重跑严格 Doctor 和对应平台非开发编译，核对生成清单。不要手改生成文件。生产验收仍需实际渠道和[真机复验](#渠道与真机复验)。
+
+| 契约 | 微信 | 抖音 |
+| --- | --- | --- |
+| IPlatformService | hcgf.platform.wechat | hcgf.platform.douyin |
+| IHapticsDriver | hcgf.haptics.driver.wechat | hcgf.haptics.driver.douyin |
+| ISidebarService | 保留默认降级 | hcgf.sidebar.douyin |
+| IGameRecorderService | 保留默认降级 | hcgf.recorder.douyin |
 
 ## 抖音宿主内存告警
 
