@@ -19,7 +19,7 @@ func TestRewardCommittedDuringVerification(t *testing.T) {
 		return s
 	}
 	first, winner := open(), open()
-	winner.SetAllowInsecureDevReceipts(true)
+	winner.BindRouterMode(true)
 	for _, tc := range []struct {
 		name, owner, source string
 		amount              int64

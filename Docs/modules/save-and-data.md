@@ -107,6 +107,8 @@ sequenceDiagram
 2. 核对原存档版本、订单和钱包，移除声明，按同一模式重新启动。旧版本服务不认识标记，禁止新旧混跑。失败时检查日志和备份，不能清除标记或用另一环境接管。
 3. 来源不明、开发正式混用或无法核对的库应保持隔离。开发测试直接另建空库。生产恢复需从可信备份和权威账本对账。不要将开发库声明为正式库。
 
+[路由构造](../../Server/hcgf-bff/internal/httpapi/router.go)时，NewRouterWithConfig 通过 BindRouterMode 固定存储实例的环境。OpenBFFSQLite 在打开文件时已确定环境，内存库在首次构造路由时确定。多个路由共享会话和验单策略，只可绑定相同模式。配置冲突会在构造期 panic，防止服务带有错误的验单策略继续启动。不要捕获后降级运行。切换环境时需停止原服务并使用独立存储。NewRouter 是开发测试快捷入口，会开启开发身份和未接验证器时的模拟发放。正式服务使用 NewRouterWithConfig，保持 AllowInsecureDevAuth 关闭。参见[内存与文件双向回归](../../Server/hcgf-bff/internal/httpapi/router_mode_test.go)。
+
 只用内存启动时无跨进程持久化。自行嵌入存储时，低层 NewSQLiteStore 不区分环境，持久化服务须使用 OpenBFFSQLite 或提供等效隔离。
 
 ### 并发会话刷新

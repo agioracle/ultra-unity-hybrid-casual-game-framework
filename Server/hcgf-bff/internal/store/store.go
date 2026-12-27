@@ -171,7 +171,7 @@ type Repository interface {
 	SetCatalog(items []ProductCatalogItem) error
 	FulfillAuthoritativeReward(scopeID, operationID, source, verificationProof string, grants []RewardGrant) (*AuthoritativeRewardRecord, bool, error)
 	GetWalletBalance(scopeID, itemID string) (int64, error)
-	SetAllowInsecureDevReceipts(allow bool)
+	BindRouterMode(development bool)
 	Close() error
 }
 

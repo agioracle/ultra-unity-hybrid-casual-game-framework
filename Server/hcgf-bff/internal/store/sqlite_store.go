@@ -26,6 +26,7 @@ type SQLiteStore struct {
 	receiptVerifier          ReceiptVerifier
 	rewardVerifier           AuthoritativeRewardVerifier
 	allowInsecureDevReceipts bool
+	development              *bool
 }
 
 // NewSQLiteStore is the low-level constructor for embedded stores and fixtures.
@@ -41,7 +42,7 @@ func OpenBFFSQLite(dsn string, development bool, adoptLegacy string) (*SQLiteSto
 	if development {
 		mode, expected = "development", 0x48434744 // HCGD
 	}
-	return openSQLiteStore(dsn, func(db *sql.DB) error {
+	s, err := openSQLiteStore(dsn, func(db *sql.DB) error {
 		tx, err := db.Begin()
 		if err != nil {
 			return err
@@ -76,6 +77,11 @@ func OpenBFFSQLite(dsn string, development bool, adoptLegacy string) (*SQLiteSto
 		}
 		return tx.Commit()
 	})
+	if err != nil {
+		return nil, err
+	}
+	s.development = &development
+	return s, nil
 }
 
 func openSQLiteStore(dsn string, beforeMigration func(*sql.DB) error) (*SQLiteStore, error) {
@@ -114,11 +120,17 @@ func (s *SQLiteStore) SetRewardVerifier(verifier AuthoritativeRewardVerifier) {
 	s.rewardVerifier = verifier
 }
 
-// SetAllowInsecureDevReceipts allows skipping ReceiptVerifier / RewardVerifier ONLY when explicitly enabled in local dev mode.
-func (s *SQLiteStore) SetAllowInsecureDevReceipts(allow bool) {
+// BindRouterMode pins the environment before serving requests. Multiple routers
+// share sessions and verifier policy, so they must agree with each other and
+// with the persistent database. Opening a file alone never opts into dev receipts.
+func (s *SQLiteStore) BindRouterMode(development bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.allowInsecureDevReceipts = allow
+	if s.development != nil && *s.development != development {
+		panic("BFF store and router environments differ")
+	}
+	s.development = &development
+	s.allowInsecureDevReceipts = development
 }
 
 func (s *SQLiteStore) SetCatalog(items []ProductCatalogItem) error {

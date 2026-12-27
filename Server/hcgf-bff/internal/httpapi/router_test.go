@@ -484,7 +484,9 @@ func TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachi
 	defer func() { _ = st.Close() }()
 
 	// 1. Empty webhook secret MUST fail closed (403)
-	rNoSecret := NewRouterWithConfig(st, RouterConfig{WebhookSecret: "", AllowInsecureDevAuth: false})
+	strict := store.NewMemoryStore()
+	defer strict.Close()
+	rNoSecret := NewRouterWithConfig(strict, RouterConfig{WebhookSecret: "", AllowInsecureDevAuth: false})
 	if res := doJSON(t, rNoSecret, "POST", "/v1/auth/session", "", map[string]string{"scopeId": "g1|app|p1"}); res.Code != http.StatusNotImplemented {
 		t.Fatalf("expected 501 when AllowInsecureDevAuth=false and no IdentityVerifier, got %d", res.Code)
 	}
@@ -808,7 +810,9 @@ func TestDevMeteorConfig(t *testing.T) {
 	st := store.NewMemoryStore()
 	defer st.Close()
 	const path = "/v1/dev/meteor"
-	prod := NewRouterWithConfig(st, RouterConfig{DevMeteorInterval: 5})
+	strict := store.NewMemoryStore()
+	defer strict.Close()
+	prod := NewRouterWithConfig(strict, RouterConfig{DevMeteorInterval: 5})
 	if got := doJSON(t, prod, "GET", path, "", nil); got.Code != http.StatusNotFound {
 		t.Fatal("production exposed development configuration")
 	}
@@ -836,7 +840,7 @@ func TestDevMeteorConfig(t *testing.T) {
 func TestRefundIdentityAndRepurchase(t *testing.T) {
 	st := store.NewMemoryStore()
 	defer st.Close()
-	st.SetAllowInsecureDevReceipts(true)
+	st.BindRouterMode(true)
 	const scope = "com.studio.orders__memory__owner"
 	buy := func(id string) string {
 		order, err := st.VerifyReceiptFamilyA(scope, "apple", id, "no_ads_pack", "test_"+id)
@@ -875,7 +879,7 @@ func TestRefundIdentityAndRepurchase(t *testing.T) {
 func TestRefundUsesOriginalPaidLocalItems(t *testing.T) {
 	st := store.NewMemoryStore()
 	defer st.Close()
-	st.SetAllowInsecureDevReceipts(true)
+	st.BindRouterMode(true)
 	const scope = "com.studio.orders__memory__filter"
 	product := store.ProductCatalogItem{ProductID: "pack", StoreSkus: map[string]string{"apple": "test.pack"}, Grants: []store.RewardGrant{
 		{ItemID: "coins", Origin: "Paid", Authority: "Local", Amount: 30},

@@ -55,8 +55,8 @@ func mapStoreErr(err error) int {
 	}
 }
 
+// NewRouter is for isolated development fixtures only.
 func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
-	st.SetAllowInsecureDevReceipts(true)
 	return NewRouterWithConfig(st, RouterConfig{
 		WebhookSecret:        webhookSecret,
 		AllowInsecureDevAuth: true,
@@ -64,9 +64,7 @@ func NewRouter(st store.Repository, webhookSecret string) *gin.Engine {
 }
 
 func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
-	if cfg.AllowInsecureDevAuth {
-		st.SetAllowInsecureDevReceipts(true)
-	}
+	st.BindRouterMode(cfg.AllowInsecureDevAuth)
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
