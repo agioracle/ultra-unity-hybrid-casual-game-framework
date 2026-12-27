@@ -86,6 +86,7 @@ refund_test_bundle() {
 
 start_bff() {
   refund_secret=$(openssl rand -hex 24)
+  export HCGF_TEST_SESSION_MARKER="$ISO_DIR/session.request"
   export HCGF_TEST_REFUND_MARKER="$ISO_DIR/refund.request"
   (cd "$REPO_ROOT/Server/hcgf-bff" && go build -o "$ISO_DIR/bff" ./cmd/hcgf-bff)
   HCGF_BIND_HOST=127.0.0.1 PORT=0 HCGF_ALLOW_INSECURE_DEV_AUTH=true HCGF_DEV_METEOR_INTERVAL=4 \
@@ -224,6 +225,14 @@ run_platform() {
       kill -KILL "$unity_pid" 2>/dev/null || true
       break
     fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_SESSION_MARKER.offline" && ! -f "$HCGF_TEST_SESSION_MARKER.offline.done" ]]; then
+      sqlite3 -bail "$ISO_DIR/test.db" 'ALTER TABLE sessions RENAME TO offline_sessions;' &&
+        touch "$HCGF_TEST_SESSION_MARKER.offline.done"
+    fi
+    if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_SESSION_MARKER.restore" && ! -f "$HCGF_TEST_SESSION_MARKER.restore.done" ]]; then
+      sqlite3 -bail "$ISO_DIR/test.db" 'ALTER TABLE offline_sessions RENAME TO sessions;' &&
+        touch "$HCGF_TEST_SESSION_MARKER.restore.done"
+    fi
     if [[ "$label" == SampleFlagship && -f "$HCGF_TEST_REFUND_MARKER.push" && ! -f "$HCGF_TEST_REFUND_MARKER.push.done" && ! -f "$ISO_DIR/push.failed" ]]; then
       confirm_test_push_orders || { echo "[ERROR] Isolated push fixture failed"; touch "$ISO_DIR/push.failed"; }
     fi
@@ -358,7 +367,14 @@ run_platform() {
         echo "  Confirmed $required_case"
       fi
     done
-    for required_case in LocalGoBff_MigrationPreservesConflictingOrders LocalGoBff_RetiredGuest_CannotResumeCommerce LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation LocalGoBff_OrderLab_ReceiptBinding_AndLostAck LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play LocalGoBff_ArchiveRace_Conflict_Union_And_Replay; do
+    local outage_sessions
+    outage_sessions=$(sqlite3 -readonly "$ISO_DIR/test.db" "SELECT count(*) FROM sessions WHERE scope_id GLOB 'session-outage-*'")
+    echo "  Session storage outage issued sessions = $outage_sessions"
+    if [[ "$outage_sessions" != 1 ]]; then
+      echo "[ERROR] Session storage recovery requires exactly one login" >&2
+      rc=1
+    fi
+    for required_case in LocalGoBff_MigrationPreservesConflictingOrders LocalGoBff_RetiredGuest_CannotResumeCommerce LocalGoBff_SessionStorageOutage_RetainsTokenAndSave LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation LocalGoBff_OrderLab_ReceiptBinding_AndLostAck LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play LocalGoBff_ArchiveRace_Conflict_Union_And_Replay; do
       if ! grep -Eq "<test-case .* name=\"$required_case\".*result=\"Passed\"" "$results"; then
         echo "[ERROR] Missing or unsuccessful Go BFF integration test $required_case" >&2
         tail -20 "$ISO_DIR/bff.log" >&2

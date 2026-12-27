@@ -1,0 +1,57 @@
+Go 0488979, base 41b5455. Offline gates and all (6f79514b), then sample (e1ab79f1).
+Pre-fix, isolated SQLite, TestSessionStorageOutage before adding the guest proof case
+    router_test.go:1189: read returned 401 {"error":"unauthorized"}
+    router_test.go:1189: write returned 401 {"error":"unauthorized"}
+    router_test.go:1189: refund returned 404 {"error":"not_found"}
+    router_test.go:1189: issue returned 500 {"error":"SQL logic error: no such table: sessions (1)"}
+Fixed Go -race and .NET
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 62 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 21 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 13 passed, 0 failed.
+--- PASS: TestSessionStorageOutage (0.05s)
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+Go top-level passes 34
+Loopback temporary Go process and SQLite, two development identities, ALTER TABLE sessions RENAME TO offline_sessions then restore, restart
+# GET save?bucket=ColdArchive 503 storage_unavailable
+# PUT save?bucket=ColdArchive 503 storage_unavailable
+# POST auth/session 503 storage_unavailable
+# GET wallet/gems 503 storage_unavailable
+# POST iap/refund 503 storage_unavailable
+# restored sessions 2 same A v1, B v0, unknown 401
+# restart same A v1
+# Both PUT/POST orders: 401, v1, 400/403 preserved v1, 409 with remote, v2, hot v0
+# Order key collision: two 409s. Both saves, rights, orders and wallets intact across restart. Reused ID to clean fixture, replay and refund isolated.
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# 16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each
+# 64 PUT/POST races, one commit and one matching remote conflict each. Restart v64, other bucket and owner unchanged
+Orbit baseline Editor 6f79514b364f6089930d903eb8c87c5e3b38ad421646dc8c91ba964466efc4f9
+  Result (Host/EditMode): <test-run id="2" testcasecount="13" result="Passed" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:27:18Z" end-time="2026-12-27 04:27:19Z" duration="1.0579963">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:27:29Z" end-time="2026-12-27 04:27:29Z" duration="0.1653365">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="53" result="Passed" total="53" passed="53" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:28:07Z" end-time="2026-12-27 04:28:41Z" duration="33.6803565">
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:28:50Z" end-time="2026-12-27 04:28:51Z" duration="0.3042972">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:28:58Z" end-time="2026-12-27 04:28:58Z" duration="0.3006728">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:29:05Z" end-time="2026-12-27 04:29:05Z" duration="0.2724952">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+Orbit baseline Editor e1ab79f13e28f4bf5a3571e38bc6047f393721fc91851168b40cb5cc9af0abaa
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="54" result="Passed" total="54" passed="54" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:30:05Z" end-time="2026-12-27 04:30:40Z" duration="34.6827188">
+  Session storage outage issued sessions = 1
+  Confirmed LocalGoBff_SessionStorageOutage_RetainsTokenAndSave
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:30:48Z" end-time="2026-12-27 04:30:48Z" duration="0.3065754">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:30:57Z" end-time="2026-12-27 04:30:58Z" duration="0.2934722">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 04:31:05Z" end-time="2026-12-27 04:31:05Z" duration="0.2635354">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===

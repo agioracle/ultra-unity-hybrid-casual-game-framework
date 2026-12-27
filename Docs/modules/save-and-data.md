@@ -117,6 +117,10 @@ sequenceDiagram
 
 ### 并发会话刷新
 
+Go 参考实现的内部 Repository.ResolveSession 返回 (string, error)。自定义仓储仅在令牌不存在或过期时返回 ErrNotFound。会话查询或签发遇到存储故障时，HTTP 返回 503 storage_unavailable，客户端保留当前令牌与本地进度。登录参数不合法返回 400，令牌无效或过期仍按 401 处理。游客证明查库失败也返回 503，避免触发游客重登。退款按 Bearer 补全账号时遇到存储故障应停止处理，恢复后沿用原撤销编号重试。
+
+复验时运行 `./Tools/Scripts/run_unity_tests.sh sample`。隔离测试 LocalGoBff_SessionStorageOutage_RetainsTokenAndSave 临时重命名测试库的 sessions 表，确认已登录账号读写均返回 503，恢复后原令牌读回 v1 且数据库只签发一次。不要对运行中的业务库执行故障注入。若请求响应丢失，仍需先读回版本和内容再决定是否重写。
+
 BffSessionClient 对同一 scope 的缓存检查、失效判断和鉴权任务登记使用同一把短锁。网络调用、凭据回调和唤醒等待者均在锁外。迟到的 401 只能移除本次请求所用的旧 token。独立测试分别用三个过期请求和 48 个并发冷启动读取验证请求合并与作用域隔离。日志不得打印 token 或原始凭据。
 
 ### 读取失败和回退的处理

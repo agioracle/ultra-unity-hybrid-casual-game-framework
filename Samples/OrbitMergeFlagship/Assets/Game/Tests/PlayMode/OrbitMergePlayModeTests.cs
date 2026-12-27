@@ -2601,6 +2601,57 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator LocalGoBff_SessionStorageOutage_RetainsTokenAndSave()
+        {
+            var marker = System.Environment.GetEnvironmentVariable("HCGF_TEST_SESSION_MARKER");
+            if (string.IsNullOrEmpty(marker)) Assert.Ignore("Run Tools/Scripts/run_unity_tests.sh sample");
+            Assert.IsTrue(ushort.TryParse(System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT"), out var port) && port > 0);
+            return UniTask.ToCoroutine(async () =>
+            {
+                async UniTask Signal(string suffix)
+                {
+                    var path = marker + suffix;
+                    System.IO.File.WriteAllText(path, "ready");
+                    var deadline = UnityEngine.Time.realtimeSinceStartupAsDouble + 20;
+                    while (!System.IO.File.Exists(path + ".done"))
+                    {
+                        if (UnityEngine.Time.realtimeSinceStartupAsDouble >= deadline)
+                            Assert.Fail("Session fixture timed out " + suffix);
+                        await UniTask.Yield();
+                    }
+                }
+
+                var session = new BffSessionClient(new UnityHttpService(DevelopmentBff.EditorOrigin(port)));
+                var cloud = new HttpCloudSaveTransport(session);
+                var scope = "session-outage-" + System.Guid.NewGuid().ToString("N");
+                var original = await session.EnsureScopeTokenAsync(scope);
+                Assert.IsFalse(string.IsNullOrEmpty(original));
+                const string payload = "b3JiaXQ=";
+                var first = await cloud.PutCasAsync(scope, 0, payload, default);
+                Assert.IsTrue(first.Succeeded && first.Value.Succeeded);
+                try
+                {
+                    await Signal(".offline");
+                    var read = await session.GetAuthenticatedAsync(scope, "/v1/save", allowRetry: false);
+                    var write = await session.PostAuthenticatedAsync(scope, "/v1/save",
+                        "{\"expectedVersion\":1,\"payloadBase64\":\"Ag==\"}");
+                    Assert.AreEqual(503, read.StatusCode);
+                    Assert.AreEqual(503, write.StatusCode);
+                }
+                finally
+                {
+                    await Signal(".restore");
+                }
+                var restored = await cloud.GetLatestAsync(scope, default);
+                Assert.IsTrue(restored.Succeeded);
+                Assert.AreEqual(1, restored.Value.Version);
+                Assert.AreEqual(payload, restored.Value.PayloadBase64);
+                var current = await session.EnsureScopeTokenAsync(scope);
+                Assert.IsTrue(original == current, "Storage outage replaced a valid session");
+            });
+        }
+
+        [UnityTest]
         public IEnumerator LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation()
         {
             var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");
