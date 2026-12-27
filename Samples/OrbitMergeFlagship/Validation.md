@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-27 更新。已修复并[验证模拟提供者发布检查](#发布组合根复验)。两端开发包与本地 Go 的运行记录仍取自 9fd81c31。2cebbf1e 为生成器修复后的 Editor 输入，小游戏仅复验组合根编译。**可按已验证路径开展开发集成，正式发布未通过。**
+2026-12-27 更新。已修复[模拟提供者发布检查](#发布组合根复验)和[平台选择导致 Editor 编译失败](#双端非开发脚本复验)。两端开发包与本地 Go 运行记录仍取自 9fd81c31。2cebbf1e 验证组合根，9cc0889d 补测两端 Unity 非开发 WebGL 脚本编译。**可按已验证路径开展开发集成，正式发布未通过。**
 
 2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
@@ -30,6 +30,23 @@
 | 图形与设备 | 部分通过 | [T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组为 3 通过（含本机）、1 部分、1 项 P1 待确认。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
+
+## 双端非开发脚本复验
+
+[离线门禁](ValidationEvidence/9cc0889d/Gates-summary.txt)通过 217 项 .NET、26 项 Go 测试。[Editor 回归](ValidationEvidence/9cc0889d/Editor-summary.txt)主工程 13+2、独立样本 50、跨进程恢复三阶段通过。Go 仍只有一次发奖，余额 7。[Editor 差异记录](ValidationEvidence/9cc0889d/Editor.json)对应本轮隔离工程。与 2cebbf1e 对照，输入变化限于 ModulePlanEngine、TransactionalPlanExecutor、重建的分析器和新增预检脚本。
+
+完成验证并核对路径与占用后，两次清理本轮隔离项目的 6 份 PackageCache 及两个 SDK 副本的 Library/Artifacts。卷可用空间 5,384,132 → 5,544,132 和 5,715,592 → 5,730,512 KiB，两次观测净增约 171 MiB，受共享块和同期写入影响。保留 Player 程序集、失败日志、最新导出和开发者工具项目。未清理其他仍有活动或保留复现材料的工程。
+
+源码 `7628975`。使用已有 SDK 工程的独立副本，保留原导出与 IDE 工程。执行[预检步骤](README.md#小游戏非开发脚本预检)。Unity 2022.3.62f3 先编译 Editor，再通过 PlayerBuildInterface 编译 WebGL Player 脚本。见[两端日志摘要与程序集指纹](ValidationEvidence/9cc0889d/Player.txt)。
+
+| 对照 | 微信 | 抖音 |
+| --- | --- | --- |
+| 未选平台实现 | Player 报 HCGF004，平台与震动冲突 | Player 报 HCGF004，另有录屏、侧边栏冲突 |
+| 老版 CLI 对上述契约直接切换 | Editor 报 HCGF005，未进入 Player 编译 | Editor 同样拒绝全部四项。此前独立 Stage B 编译未覆盖此步骤 |
+| 新版 CLI 对旧选择重新预览、逐项应用 | Editor 和 Player 均通过。只含微信 Bridge | 均通过。只含抖音 Bridge |
+| 修复后再次提交旧预览令牌 | 拒绝，生成文件与锁文件哈希未变 | 同样拒绝。两端 lock --verify、doctor --release 均通过 |
+
+两端最终复验使用与 [Editor 输入](ValidationEvidence/9cc0889d/Editor-inputs.json) 相同的分析器和预检脚本。Game 下除平台装配生成代码外的 C# 一致。SDK、场景、程序集引用和导入元数据存在平台差异。两端 Player 编译参数均含对应渠道宏和 UNITY_WEBGL，均未定义 DEVELOPMENT_BUILD 或 UNITY_EDITOR。输出含 Game.Core、Game.Features 和 Game.Bootstrap，未含 Online、Monetization 的 Simulation 程序集。DLL 中的渠道标识仅用于核对静态选择。此步骤没有执行 IL2CPP、首包、真机或平台服务验证，未改开发者工具域名校验。
 
 ## 发布组合根复验
 
@@ -2492,6 +2509,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | 源码与入口 | 在隔离副本操作与预期 | 证据边界 |
 | --- | --- | --- |
 | [Codegen](../../Tools/DotNet/HCGF.Codegen)、[门禁](../../Tools/DotNet/HCGF.BaselineGate) | verify_all.sh 重建分析器，注入循环依赖、跨层引用，预期诊断，恢复后重新编译 | N Codegen、BaselineGate。E 启动读生成注册表。其他 IDE 不适用 |
+| [平台选择](../../Packages/com.hcgf.framework/Tools/ToolingCore/Modules/TransactionalPlanExecutor.cs)、[预检脚本](../../Tools/Verification/WebGL/OrbitPlayerPreflight.cs) | 隔离 SDK 工程缺选择时复现 HCGF004，旧版全局选择触发 Editor HCGF005。重新预览并应用带条件的选择，核对编译参数与输出 | [9cc0889d 双端非开发脚本](#双端非开发脚本复验)通过。仅验证 Unity 编译，不涉及开发者工具运行或 Go 网络 |
 | [CLI](../../Tools/DotNet/HCGF.Cli/Program.cs)、[ToolingCore](../../Packages/com.hcgf.framework/Tools/ToolingCore) | 对副本运行 scan、modules、config check、lock --verify、ownership、doctor、platform validate。篡改锁和配置应阻断，恢复后再验 | 本轮脚本验证 Samples 锁、归属、配置、Doctor、平台。N GenericModuleEngine、LockManifest、Platforms_FourProfiles。未逐个执行 CLI 子命令 |
 | [建项与升级](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding) | create-game、create-feature 后检查模板与归属。upgrade 制造冲突应停止，回滚后检查用户文件。平台同步不得覆盖受保护内容 | N Scaffolding、Upgrade_Shadow、Platforms_FourProfiles。未验用户工程原地升级 |
 | [Studio](../../Packages/com.hcgf.framework/Tools/Editor) | 在隔离工程打开建项和模块窗口，对照 CLI 计划。验证构建预处理拒绝 Release 模拟渠道，再用正式配置复验 | 见[Studio 和资源预算](#studio-和资源预算)。主工程可视化预览，Samples 菜单和发布预检已验，签名与平台后处理待验 |

@@ -1,0 +1,30 @@
+Orbit baseline Editor 9cc0889dc247be8878ca33567fa3521b86bf077727c3e1f722dcbba3c1894769
+  Result (Host/EditMode): <test-run id="2" testcasecount="13" result="Passed" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 00:46:14Z" end-time="2026-12-27 00:46:15Z" duration="0.7721045">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 00:46:25Z" end-time="2026-12-27 00:46:25Z" duration="0.1711454">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="50" result="Passed" total="50" passed="50" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 00:47:01Z" end-time="2026-12-27 00:47:35Z" duration="33.207483">
+  Confirmed BFF board recovery and conflict protection
+  Confirmed Network_StalledLoopback_Timeout_And_Cancel_While_Paused
+  Confirmed EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas
+  Confirmed Duel_WinOnce_Restart_AndReturn_ThroughHud
+  Confirmed Expedition_RefreshesWhileOpen_StopsWhenCached
+  Confirmed Expedition_Suspend_Settle_Upgrade_AndDailyChest
+  Confirmed Expedition_Reload_Rollback_AndOfflineStamina
+  Confirmed Prism_Mirrors_BurstThrottle_And_Three_Stages
+  Confirmed Prism_AllMirrorLayouts_HaveOneSolutionPerStage
+  Confirmed Pulse_Chain_Loss_Retry_And_Three_Stages
+  Confirmed Pulse_Exhaustive_Budget_And_Ring_History
+  Confirmed Stages_Switch_Clears_Action_And_Resets_The_Previous_Game
+  Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 00:47:43Z" end-time="2026-12-27 00:47:43Z" duration="0.2867176">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 00:47:50Z" end-time="2026-12-27 00:47:50Z" duration="0.2944402">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 00:47:57Z" end-time="2026-12-27 00:47:57Z" duration="0.2697761">
+  GrantDone grant operations|gems|sessions = 1|7|2
+Orbit evidence Editor changed paths: 23 output files: 6
+=== ALL ISOLATED UNITY TESTS PASSED ===
