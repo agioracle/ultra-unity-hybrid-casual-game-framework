@@ -1,0 +1,45 @@
+2026-12-27. c9a42f3. Changes since bec5cb5a:
+Tools/Scripts/export_sample_douyin.sh
+Tools/Verification/Douyin/check-export.cjs
+Tools/Verification/Douyin/check-export.test.cjs
+Input count 931
+
+Offline Douyin SDK export tests. No launch, no IDE configuration edits.
+Isolated clone of bf25b091 BuildTT with only tt-minigame/game.js replaced
+by a previous SDK export. Expected rejection before copying to the IDE.
+Loader refers to 874ba3805e3d8fc2 / ccb5bf9e33fd2e5d.
+Actual WASM and data prefixes 1413995f62130410 / 1636d4b74de63251.
+Before (bbd4dae): exit 0, false positive.
+wasmcode 64454285 bytes, player matches
+data-package 7931308 bytes, player matches
+Main folder excluding subpackages: 854532 bytes
+After: exit 1, game.js does not reference the exported subpackage: wasmcode
+Unmodified bf25b091, test ID supplied: exit 0. IDE manifest byte-matched prior 12-file record.
+wasmcode 64454285 bytes, player matches
+data-package 7931308 bytes, player matches
+Main folder excluding subpackages: 854532 bytes
+Non-development 7c6bb8f2: orbit-release.cjs report byte-matched Douyin-stage-proof.json.
+Archived temporary stage with WASM bytes 34652749 vs 34652471 in Player:
+exit 1, Stale or incomplete player: webgl.wasm. Retained for comparison.
+Matched fixed copy and its Player: 34652749, data 7914068, main 510538 bytes.
+No inference about signed size, device memory, or effective runtime loader cache.
+
+node --test Tools/Verification/Douyin/check-export.test.cjs
+Before: 1 pass, 8 failures. After:
+ok 1 - current TTSDK package matches its loader
+ok 2 - reject stale wasm
+ok 3 - reject stale data
+ok 4 - reject wrong size
+ok 5 - reject wrong game
+ok 6 - reject wrong identity
+ok 7 - reject remote data
+ok 8 - reject commented out
+ok 9 - reject duplicate
+# tests 47
+# suites 0
+# pass 47
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 846.197791
