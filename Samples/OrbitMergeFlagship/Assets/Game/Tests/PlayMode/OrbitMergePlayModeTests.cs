@@ -2459,6 +2459,42 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator LocalGoBff_MigrationPreservesConflictingOrders()
+        {
+            var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");
+            if (string.IsNullOrEmpty(port)) Assert.Ignore("Run Tools/Scripts/run_unity_tests.sh sample");
+            Assert.IsTrue(ushort.TryParse(port, out var number) && number > 0);
+            return UniTask.ToCoroutine(async () =>
+            {
+                var client = new BffSessionClient(new UnityHttpService(DevelopmentBff.EditorOrigin(number)));
+                var cloud = new HttpCloudSaveTransport(client);
+                var gateway = new HCGF.Monetization.Purchases.Gateways.HttpPurchaseVerificationGateway(client);
+                var run = System.Guid.NewGuid().ToString("N");
+                var guest = "com.studio.savelab__memory__guest_" + run;
+                var member = "com.studio.savelab__memory__member_" + run;
+                const string sku = "gems_500";
+                const string store = "wechat_midas";
+                var first = await gateway.PrecreateOrderAsync(guest, sku, store, run, default);
+                var second = await gateway.PrecreateOrderAsync(member, sku, store, run, default);
+                Assert.IsTrue(first.Succeeded && second.Succeeded);
+                Assert.AreNotEqual(first.Value, second.Value);
+                var result = await cloud.MigrateGuestAsync(guest, member, run, default);
+                Assert.AreEqual(HCGF.Kernel.Results.OperationStatus.Rejected, result.Status);
+                Assert.AreEqual(HCGF.Kernel.Results.ErrorCode.VerificationFailed, result.Reason);
+                var original = await gateway.PollOrderStatusAsync(guest, first.Value, sku, store, default);
+                var target = await gateway.PollOrderStatusAsync(member, second.Value, sku, store, default);
+                Assert.IsTrue(original.Succeeded && original.Value.IsPendingServerPush);
+                Assert.IsTrue(target.Succeeded && target.Value.IsPendingServerPush);
+                // A separate, empty test account proves that the failed attempt rolled back the migration ID.
+                var clean = member + "_clean";
+                Assert.IsTrue((await cloud.MigrateGuestAsync(guest, clean, run, default)).Succeeded);
+                Assert.IsTrue((await cloud.MigrateGuestAsync(guest, clean, run, default)).Succeeded);
+                var moved = await gateway.PollOrderStatusAsync(clean, first.Value, sku, store, default);
+                Assert.IsTrue(moved.Succeeded && moved.Value.IsPendingServerPush);
+            });
+        }
+
+        [UnityTest]
         public IEnumerator LocalGoBff_RetiredGuest_CannotResumeCommerce()
         {
             var port = System.Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT");

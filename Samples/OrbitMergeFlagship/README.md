@@ -851,6 +851,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 - **Move A to B** 只在内存执行。Seed → Device → Archive → Ledger → Move A to B。B 应读到 v2、10 分、1 星，设备、归档、账本各 1。再次执行不加分。切回 User A，设备仍为 1，进度、归档和账本为 0。
 - **目标保护**。Seed → Upgrade → +10 → User B → +10 → Move A to B。B 仍为 10 分。Seed → Damage → Move A to B 应显示 Kept A。Seed → Ledger → User B → Ledger 两次 → Move A to B 也应保留 A。两份冲突的账本不自动合并。
 - **Cloud Move** 在开发包使用独立云端测试账号对，首次点击写入固定测试载荷，再执行两次同编号迁移，用旧游客身份按版本 0 尝试写回，然后读回双方数据。成功显示 guest v0、member v1、replay OK 和 stale blocked。旧版服务缺少双方身份回执时，先升级服务端，再按相同编号重试。Sim 使用开发模拟，BFF 使用隔离本机服务。重复点击沿用同一编号，关闭重开样本会新建账号对。Seed 仅重置本地内存，不会清理云账号。云迁移不传送面板上的本地计数。
+- **迁移前有同号订单**。在仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`。用例 [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 用两个实验账号分别以相同幂等键预下单，确认两笔订单不同。迁移应返回 Rejected / VerificationFailed，双方仍可查到原单。另用空白测试账号证明失败未占用编号，随后重放仍只有一笔迁移。这里更换目标只用于隔离实验。正式玩家需要对账，不要把资产转给其他人。另运行 [双进程脚本](../../Tools/Verification/orbit-bff.test.cjs) 检查两笔已支付订单冲突，重启后核对原档、权益与钱包，再退款核实归属。Cloud Move 默认不创建订单。
 - **迁移后旧设备的交易**。Cloud Move 面板只检查存档。运行 `./Tools/Scripts/run_unity_tests.sh sample` 查看 [LocalGoBff_RetiredGuest_CannotResumeCommerce](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。测试使用本机开发服务，在游客预下单后迁移，保持旧会话。旧端发起新订单应被拒绝，旧单轮询、验单及权威奖励应提示 owner_changed，目标账号仍可查询迁移前的待支付订单。没有调用支付 SDK。详见[交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复)。
 - [SaveLab.cs](Assets/Game/Bootstrap/SaveLab.cs) 展示作用域、操作编号和读回检查，[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注入迁移服务工厂和传输。真实项目须持久化未完成操作的编号和来源、目标，使用真实身份凭据。
 
