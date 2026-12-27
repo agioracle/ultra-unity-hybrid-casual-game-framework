@@ -1,0 +1,19 @@
+Douyin Order Lab — final database (development identities and simulated callbacks)
+BFF HTTPS enabled
+HCGF Standard Go+Gin BFF listening on 127.0.0.1:49690
+BFF HTTPS enabled
+HCGF Standard Go+Gin BFF listening on 127.0.0.1:54333
+store_id|product_id|status|orders
+apple|gems_500|PAID|1
+douyin_pay|gems_500|REFUNDED|1
+owners
+1
+item_id|balance
+gems|500
+reversals
+1
+store_id|status|same_owner
+douyin_pay|REFUNDED|1
+integrity_check
+ok
+project.config.json unchanged (byte comparison), urlCheck=true

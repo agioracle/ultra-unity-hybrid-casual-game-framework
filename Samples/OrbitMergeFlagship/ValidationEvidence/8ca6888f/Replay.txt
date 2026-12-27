@@ -1,0 +1,36 @@
+Before b9341b0 with one endpoint raced at a time
+    POST iap/verify-receipt returned 500
+    POST iap/precreate returned 500
+    POST iap/webhook/push returned 500
+    POST iap/refund returned 500
+After 02239b4, node --test Tools/Verification/orbit-bff.test.cjs
+Run 1
+# 16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# pass 1
+# fail 0
+# duration_ms 2774.121125
+Run 2
+# 16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# pass 1
+# fail 0
+# duration_ms 2735.037208
+Run 3
+# 16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# pass 1
+# fail 0
+# duration_ms 2738.55075
+Run 4
+# 16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# pass 1
+# fail 0
+# duration_ms 2755.294625
+Run 5
+# 16 cross-channel races: one reservation, other pending conflict. Push vs refund settled without residual credit or rights
+# 16 receipt and 16 push orders: concurrent replay, single credit and refund, restart, late push, both entitlement views and wallet verified
+# pass 1
+# fail 0
+# duration_ms 2791.953792
