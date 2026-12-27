@@ -27,6 +27,7 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- platfor
 
 - [ ] **隐私门控（Fail-Closed）**：冷启动未点击同意前抓包验证，0 次三方广告、归因、埋点 SDK 请求发出；同意后 `ResumeConsentGatedStepsAsync` 正常恢复并到达 `CommercialReadyReached == true`。
 - [ ] **Simulation 零残留**：确认 `HCGF.Monetization.Simulation` / `HCGF.Online.Simulation` 未打入 Release 包，且 `CompositionSelection.g.cs` 中全部能力均绑定 `ProviderKind.Production`（`HCGF003` 0 报错）。
+- [ ] **历史订单** 在完整备份上执行[编号兼容性与冲突检查](../modules/monetization-sdk.md#订单与撤销编号兼容性)。两项查询均成功且无异常行。涉及历史冲突时须完成对账及补单、退款、迁移重放复验。
 - [ ] **双协议 IAP 与补单**：
   - [ ] App（iOS/Android）：沙盒实测购买 → 杀进程重进 → Confirm-Only 补单不重复发货 → 退款扣回 `Paid` 余额。
   - [ ] 小游戏（微信米大师 / 抖音）：实测预下单 → S2S Webhook（`X-Webhook-Secret` Fail-Closed）→ 轮询发货；微信 iOS 端遵守客服跳转支付合规策略。
