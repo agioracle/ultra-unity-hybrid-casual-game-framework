@@ -44,6 +44,7 @@ namespace HCGF.PlatformStudio.Tests
             Run(nameof(Debug_ReleaseInstallerRejectsLiveBindings), Debug_ReleaseInstallerRejectsLiveBindings);
             Run(nameof(Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook), Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook);
             Run(nameof(Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities), Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities);
+            Run(nameof(Platforms_RebaseExternalPackagesAndPreserveTargetLock), Platforms_RebaseExternalPackagesAndPreserveTargetLock);
             Run(nameof(Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles), Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles);
             Run(nameof(Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects), Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects);
             Run(nameof(Upgrade_LocalPackageVersionAndShadowCatalog), Upgrade_LocalPackageVersionAndShadowCatalog);
@@ -452,6 +453,55 @@ namespace HCGF.PlatformStudio.Tests
             var ttAds = new DouyinAdMediationProvider(
                 rewardedBridge: (p, op, ct) => Cysharp.Threading.Tasks.UniTask.FromResult(HCGF.Kernel.Results.OperationResult.Completed($"tt_rv:{p}")));
             Assert(ttAds.CheckReadiness().IsReady && ttAds.ShowRewardedAsync("bonus", HCGF.Kernel.Identity.OperationId.Parse("op_tt_rv_1")).GetAwaiter().GetResult().Succeeded, "DouyinAdMediationProvider failed");
+        }
+
+        private static void Platforms_RebaseExternalPackagesAndPreserveTargetLock()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "hcgf-upm-" + Guid.NewGuid().ToString("N"));
+            var game = Path.Combine(root, "Samples", "Game");
+            try
+            {
+                CopyFile(RepoRoot, game, "Assets/Settings/Platforms/WeChatMiniGame.profile.json");
+                var packages = Path.Combine(game, "Packages");
+                Directory.CreateDirectory(packages);
+                var source = Path.Combine(root, "Shared Packages", "Core");
+                Directory.CreateDirectory(source);
+                File.WriteAllText(Path.Combine(source, "package.json"), "{\"name\":\"com.hcgf.framework\"}");
+                const string spec = "file:../../../Shared Packages/Core";
+                const string manifest = "{\"dependencies\":{\"com.hcgf.framework\":\"" + spec + "\",\"embedded\":\"file:my-lib\"}}";
+                File.WriteAllText(Path.Combine(packages, "manifest.json"), manifest);
+                File.WriteAllText(Path.Combine(packages, "packages-lock.json"),
+                    "{\"dependencies\":{\"com.hcgf.framework\":{\"version\":\"" + spec + "\"}}}");
+                var first = TargetPlatformSyncEngine.SyncToTargetPlatform(game, "Orbit", "WeChatMiniGame");
+                Assert(first.Succeeded, string.Join("; ", first.Errors));
+                var output = Path.Combine(first.TargetDirectory, "Packages");
+                var targetManifest = Path.Combine(output, "manifest.json");
+                var targetLock = Path.Combine(output, "packages-lock.json");
+                const string rebased = "file:../../../../../Shared Packages/Core";
+                Assert(File.ReadAllText(targetManifest) == manifest.Replace(spec, rebased), "UPM manifest relative path drift");
+                Assert(File.ReadAllText(targetLock).Contains(rebased), "UPM lock relative path drift");
+                Assert(File.ReadAllText(Path.Combine(packages, "manifest.json")) == manifest, "Source manifest changed");
+
+                var custom = File.ReadAllText(targetManifest) + "\n";
+                File.WriteAllText(targetManifest, custom);
+                File.WriteAllText(targetLock, "platform-owned");
+                var second = TargetPlatformSyncEngine.SyncToTargetPlatform(game, "Orbit", "WeChatMiniGame");
+                Assert(second.Succeeded && File.ReadAllText(targetManifest) == custom &&
+                    File.ReadAllText(targetLock) == "platform-owned", "Target dependency state overwritten");
+
+                File.WriteAllText(targetManifest, manifest);
+                var marker = Path.Combine(first.TargetDirectory, "Assets/Game/Core/Probe.cs");
+                Directory.CreateDirectory(Path.GetDirectoryName(marker));
+                File.WriteAllText(marker, "existing");
+                CopyFile(RepoRoot, game, "Assets/Game/Core/Game.Core.asmdef");
+                var stale = TargetPlatformSyncEngine.SyncToTargetPlatform(game, "Orbit", "WeChatMiniGame");
+                Assert(!stale.Succeeded && stale.CopiedFiles == 0 && File.Exists(marker) &&
+                    File.ReadAllText(targetManifest) == manifest, "Broken protected references must stop sync before writes");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
         }
 
         private static void Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles()

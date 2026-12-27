@@ -5,6 +5,38 @@
 
 使用 Unity 2022.3.62f3 打开 `Samples/OrbitMergeFlagship`。干净检出自带 Roslyn 分析器，可直接运行。若旧工作区出现 DebugLab 的 `CS0117`，缺少 `GetSelectedProviders()`，先检查本地分析器改动。在仓库根运行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh` 可核对随包版本。需要重建时见[分析器复核步骤](../../Docs/runbooks/verification-and-ci.md)。运行验收记录见 [Validation.md](Validation.md)。
 
+## 核对四端同步
+
+在干净仓库副本的根目录执行。首次使用全新 slug，避免覆盖已有目标的业务文件。
+
+```bash
+set -e
+s=Samples/OrbitMergeFlagship
+cli() { dotnet run -c Release --project Tools/DotNet/HCGF.Cli -- "$@"; }
+for p in Android iOS WeChatMiniGame DouyinMiniGame; do
+  t="$s/TargetPlatforms/OrbitCheck_$p"
+  test ! -e "$t"
+  cli platform sync OrbitCheck "$p" --project "$s"
+  cli scan --project "$t"
+  cli lock --verify --project "$t"
+  cli platform validate --project "$t"
+done
+```
+
+每端预期发现 13 个模块、30 个提供者，锁和四份平台配置通过检查。若发现 0 个模块，即使 Doctor 未报依赖错误也要停止，按[本地包路径规则](../../Docs/modules/platform-matrix.md#独立工程的-upm-引用)排查。重复同步会清理受管子树中的过期文件，保留平台 manifest 和对应的 UPM 锁。
+
+同步仅覆盖图中[五个目录](../../Docs/modules/platform-matrix.md)。要用 Editor 打开新目标，还需初始化同版本 Unity 工程。下例仅适用于刚生成且未打开的空白微信目标，补充样本依赖、字体和项目设置。已有工程请核对差异，保留其平台配置。
+
+```bash
+t="$s/TargetPlatforms/OrbitCheck_WeChatMiniGame"
+test ! -e "$t/Assets/Packages" && test ! -e "$t/Assets/TextMesh Pro" || exit 1
+cp -R "$s/Assets/Packages" "$s/Assets/TextMesh Pro" "$t/Assets/"
+cp -n "$s/Assets/Packages.meta" "$s/Assets/Game.meta" "$s/Assets/Settings.meta" "$t/Assets/"
+rsync -a --ignore-existing --exclude HCGF "$s/ProjectSettings/" "$t/ProjectSettings/"
+```
+
+用 Unity 2022.3.62f3 打开目标并运行 OrbitMergeFlagship 场景。平台 SDK 安装、IL2CPP 导出、开发者工具联调和真机验收另行执行。
+
 ## 核对独立工程升级
 
 OrbitMergeFlagship 用相对路径引用仓库中的八个包。复制时保留目录层级。依照[升级与恢复](../../Docs/recipes/manage-modules-and-platforms.md#独立工程的升级与恢复)在副本上操作，目标目录为 `Samples/OrbitMergeFlagship`。当前包与锁均为 1.0.0。直接指定 1.1.0 应被拒绝，不能只改锁中的版本。验收时先执行 `scan`，再对比升级前后的模块与存档声明，并运行 `./Tools/Scripts/run_unity_tests.sh sample`。本次[隔离演练](Validation.md#独立工程升级演练)只模拟旧版锁，不代表已验证真实旧客户端数据。

@@ -42,6 +42,12 @@ flowchart LR
 - **WeChatMiniGame**：`Packages/manifest.json`、`minigame.json`、`game.json`、`project.config.json`、`Assets/WX-WASM-SDK-V2`
 - **DouyinMiniGame**：`Packages/manifest.json`、`game.json`、`project.config.json`、`Assets/ByteGame`
 
+### 独立工程的 UPM 引用
+
+`file:` 相对路径以所属工程的 `Packages` 目录为起点。首次同步时，工具将指向源工程外的相对路径换算到目标位置，保持工程内相对路径和绝对路径不变。若源工程有 `Packages/packages-lock.json`，首次同步同样处理。保护 manifest 的配置也保护对应的锁文件。已有平台 manifest 时，缺失的锁由平台工程的 Unity 生成，不能用主工程的锁补齐。
+
+同步前会检查目标 manifest 中指向工程外的本地 `com.hcgf.*` 包目录及其 package.json 名称。若出现 `Unresolved local package`，检查源工程依赖是否完整，再用新 slug 生成目标，按平台接入流程迁移 SDK。保留原目标供核对。该检查不覆盖第三方包和未同步的工程内资源。见[独立样本步骤](../../Samples/OrbitMergeFlagship/README.md#核对四端同步)。
+
 ## 4. 网络与桥接编译防腐契约
 
 - **请求时限**。内置 UnityWebRequest 传输按单次尝试设置 timeout，并在 PlayerLoop 中按真实时间复核。部分小游戏桥会忽略原生超时。即使 timeScale 为 0，也会在到期后的首个运行帧拒绝迟到结果。客户端兜底返回状态 0、错误 transport_timeout，原生先失败时保留其错误。调用方取消仍抛 OperationCanceledException。挂起或同步阻塞期间无法执行检查。重试、退避、鉴权和业务请求分别计时。超时不能证明服务端未执行，非幂等操作应先按原订单或操作 ID 查证。隔离 PlayMode 的 Network_StalledLoopback 用无响应的回环服务检查超时和取消。

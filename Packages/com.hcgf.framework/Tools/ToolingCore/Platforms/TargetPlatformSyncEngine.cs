@@ -115,12 +115,32 @@ namespace HCGF.Tooling.Core.Platforms
 
             var safeGame = string.IsNullOrWhiteSpace(gameSlug) ? "Game" : Regex.Replace(gameSlug.Trim(), @"[^A-Za-z0-9_-]", "");
             var targetDir = Path.Combine(projectRoot, "TargetPlatforms", $"{safeGame}_{profile.Platform}");
-            Directory.CreateDirectory(targetDir);
             report.TargetDirectory = targetDir;
 
             var protectedSet = new HashSet<string>(
                 profile.ProtectedPlatformFiles.Select(FileOwnershipClassifier.Normalize),
                 StringComparer.OrdinalIgnoreCase);
+
+            const string manifest = "Packages/manifest.json";
+            const string packageLock = "Packages/packages-lock.json";
+            var preserveManifest = IsProtected(manifest, protectedSet) && File.Exists(Path.Combine(targetDir, manifest));
+            if (IsProtected(manifest, protectedSet)) protectedSet.Add(packageLock);
+            var seeds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rel in new[] { manifest, packageLock })
+            {
+                var src = Path.Combine(projectRoot, rel);
+                var dst = Path.Combine(targetDir, rel);
+                if (IsProtected(rel, protectedSet) && File.Exists(dst))
+                {
+                    if (rel == manifest) CheckExternalPackages(File.ReadAllText(dst), targetDir, report);
+                    continue;
+                }
+                if (!File.Exists(src) || preserveManifest) continue;
+                seeds[rel] = RebaseLocalPackages(File.ReadAllText(src), projectRoot, targetDir);
+                if (rel == manifest) CheckExternalPackages(seeds[rel], targetDir, report);
+            }
+            if (report.Errors.Count != 0) return report;
+            Directory.CreateDirectory(targetDir);
 
             foreach (var pf in protectedSet)
             {
@@ -142,6 +162,17 @@ namespace HCGF.Tooling.Core.Platforms
                     if (rel.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 || rel.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
                     var dstFile = Path.Combine(targetDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                    if (preserveManifest && rel == packageLock) continue;
+                    if (seeds.TryGetValue(rel, out var content))
+                    {
+                        expectedRelFiles.Add(rel);
+                        Directory.CreateDirectory(Path.GetDirectoryName(dstFile));
+                        using (var writer = new StreamWriter(new FileStream(dstFile,
+                            IsProtected(rel, protectedSet) ? FileMode.CreateNew : FileMode.Create, FileAccess.Write)))
+                            writer.Write(content);
+                        report.CopiedFiles++;
+                        continue;
+                    }
                     if (IsProtected(rel, protectedSet))
                     {
                         // Copy seed protected file ONLY on initial target creation (when destination does not exist yet);
@@ -180,6 +211,41 @@ namespace HCGF.Tooling.Core.Platforms
 
             report.Succeeded = true;
             return report;
+        }
+
+        // Resolve UPM file: values from the original Packages folder. Paths
+        // internal to the project move with it. Preserve other JSON verbatim.
+        private static string RebaseLocalPackages(string json, string source, string target)
+        {
+            var root = Path.GetFullPath(source).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return Regex.Replace(json, @"""file:(?:[^""\\]|\\.)*""", match =>
+            {
+                var path = ((string)ToolingJson.Parse(match.Value)).Substring(5);
+                if (string.IsNullOrEmpty(path) || Path.IsPathRooted(path)) return match.Value;
+                var absolute = Path.GetFullPath(Path.Combine(root, "Packages", path));
+                if (absolute.StartsWith(root, StringComparison.Ordinal)) return match.Value;
+                var relative = FileOwnershipClassifier.GetRelativePathCompat(Path.Combine(target, "Packages"), absolute);
+                return "\"file:" + ToolingJson.Escape(relative) + "\"";
+            });
+        }
+
+        private static void CheckExternalPackages(string manifest, string target, PlatformSyncReport report)
+        {
+            var json = ToolingJson.ParseObject(manifest);
+            if (!json.TryGetValue("dependencies", out var value) ||
+                !(value is Dictionary<string, object> dependencies)) return;
+            var root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
+            foreach (var pair in dependencies)
+            {
+                if (!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) ||
+                    !(pair.Value is string spec) || !spec.StartsWith("file:", StringComparison.Ordinal)) continue;
+                var dir = Path.GetFullPath(Path.Combine(root, "Packages", spec.Substring(5)));
+                if (dir.StartsWith(root, StringComparison.Ordinal)) continue;
+                var descriptor = Path.Combine(dir, "package.json");
+                if (!File.Exists(descriptor) ||
+                    ToolingJson.GetString(ToolingJson.ParseObject(File.ReadAllText(descriptor)), "name") != pair.Key)
+                    report.Errors.Add($"Unresolved local package {pair.Key} in target Packages/manifest.json. Check the source or sync to a fresh target.");
+            }
         }
 
         private static bool IsProtected(string relPath, HashSet<string> protectedSet)
