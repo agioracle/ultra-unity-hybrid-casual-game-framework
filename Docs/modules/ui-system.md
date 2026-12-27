@@ -80,3 +80,11 @@ sequenceDiagram
 参见 [GuideTour](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/GuideView.cs)。在独占调度时先 Pause，集中 Enqueue 后在 finally 中 Resume。优先级大的先显示，同级按入队顺序显示。展示委托需要一直等待窗口关闭，返回 OpenAsync 只意味着打开完成。每张卡片出队前重新检查 canShow，所以跳过一组提示无需清空其他业务的消息。
 
 Clear 会丢弃待展示项，并请求取消执行中的委托。委托必须响应取消并释放窗口。清空后立即加入的新项使用新的取消令牌，等旧委托退出后才开始。回归用例见 HCGF.Engine.Tests 的 UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue。
+
+## 可选转场与组件复验
+
+从组合根解析 `IViewTransition`。需要动效的窗口挂 `CanvasGroup`，向 ShowAsync / HideAsync 传窗口取消令牌。直接调用 Close 会关闭窗口，需要退场动画时先等待 HideAsync。全屏覆盖时检查底层 Canvas 和射线开关，关闭覆盖层后应恢复。
+
+`HCGF.UI` 通过程序集名引用 `PrimeTween.Runtime`，包版本定义控制适配器编译。无需在核心包清单加入 PrimeTween。仅有版本定义而缺少程序集引用会导致安装后出现 CS0246，离线桩编译无法发现该问题。
+
+在两个隔离 Samples 副本中分别不安装、安装 `com.kyrylokuzyk.primetween@1.5.3`，用 PlayMode Test Runner 运行 [IntegrationCoverageTests](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs)。核对日志分别为 FadeScaleViewTransition、PrimeTweenViewTransition，暂停时仍可完成隐藏、取消和再次显示。另测外置 Profile、实际 View 挂接和错误类型拒绝、红点改绑、语言刷新及安全区回退。面板加载用内存替身，屏幕安全区取自 Editor。
