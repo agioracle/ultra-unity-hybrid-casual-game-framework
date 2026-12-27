@@ -5,6 +5,28 @@
 
 使用 Unity 2022.3.62f3 打开 `Samples/OrbitMergeFlagship`。干净检出自带 Roslyn 分析器，可直接运行。若旧工作区出现 DebugLab 的 `CS0117`，缺少 `GetSelectedProviders()`，先检查本地分析器改动。在仓库根运行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh` 可核对随包版本。需要重建时见[分析器复核步骤](../../Docs/runbooks/verification-and-ci.md)。运行验收记录见 [Validation.md](Validation.md)。
 
+## 在样本副本增加功能
+
+从仓库根运行。下面的命令只在临时副本中操作，要求当前提交包含框架包和独立 Samples。请先安装 .NET 9、Go 与 Unity 2022.3.62f3。新建游戏请参阅[建项流程](../../Docs/recipes/manage-modules-and-platforms.md)，已有样本应使用 create-feature。
+
+```bash
+set -eo pipefail
+scratch=$(mktemp -d)
+echo "$scratch"
+git archive HEAD | tar -x -C "$scratch"
+(
+  cd "$scratch"
+  cli=Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj
+  sample=Samples/OrbitMergeFlagship
+  dotnet run --project "$cli" -c Release -- create-feature DailyBonus --with-ui --project "$sample"
+  dotnet run --project "$cli" -c Release -- create-feature DailyStreak --project "$sample"
+  dotnet run --project "$cli" -c Release -- ownership --project "$sample"
+  ./Tools/Scripts/run_unity_tests.sh sample
+)
+```
+
+在副本的 `Assets/Game/Features` 检查 DailyBonus 的 UseCase、View 接口、ViewBehaviour 和 Presenter，以及 DailyStreak 的 UseCase。在 `Assets/Game/Tests/PlayMode` 应多出两个测试类。当前基线为 52 项，增加后为 54 项。可在 Unity Test Runner 分别筛选 DailyBonusPlayTests 和 DailyStreakPlayTests。两个测试只验证有效操作号，未接入奖励或 UI 交互。修改 Presenter 后重复执行同名生成命令，已存在的文件应保留。要显示窗口还需依照[接线步骤](../../Docs/recipes/add-ui-feature.md)完成组合根注册、视图绑定和入口。用完后仅清理自己创建的临时目录。
+
 ## Forge Expedition 综合示例
 
 点 Samples 底部的 **Play Forge Expedition**。每场消耗 1 点体力，上限 3，每分钟恢复 1 点。开战后停留一分钟，无需点击即可看到体力回升，战况不变。窗口打开时每秒检查一次体力和日期，关闭时取消检查，重开按当前时钟重新计算。战斗中可返回大厅，下次进入继续上一步。每做 3 个动作，首领反击一次。Charge 回 2 能量，Cut 花 1 点打 4，Fire 花 3 点打 10，Shield 抵挡本轮 5 点伤害。

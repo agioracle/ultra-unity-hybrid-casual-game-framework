@@ -180,14 +180,26 @@ namespace HCGF.Cli
 
         private static int RunCreateGame(string root, string[] args, List<string> pos)
         {
+            if (!Enum.TryParse<GamePresetKind>(GetOptionValue(args, "--preset") ?? "Casual", true, out var preset) ||
+                !Enum.IsDefined(typeof(GamePresetKind), preset) ||
+                !Enum.TryParse<ConfigSourceKind>(GetOptionValue(args, "--config") ?? "Json", true, out var config) ||
+                !Enum.IsDefined(typeof(ConfigSourceKind), config) ||
+                ValueFlags.Contains(args[args.Length - 1]))
+            {
+                Console.WriteLine("[FAIL] Expected --preset Minimal|Casual|Iaa|Hybrid|Custom and --config None|Json|Luban.");
+                return 2;
+            }
             var req = new CreateGameRequest
             {
                 GameId = pos.Count > 1 ? pos[1] : "com.studio.game",
                 DisplayName = pos.Count > 2 ? pos[2] : "New HCGF Game",
-                Preset = Enum.TryParse<GamePresetKind>(GetOptionValue(args, "--preset") ?? "Casual", true, out var p) ? p : GamePresetKind.Casual,
-                ConfigSource = Enum.TryParse<ConfigSourceKind>(GetOptionValue(args, "--config") ?? "Json", true, out var c) ? c : ConfigSourceKind.Json
+                Preset = preset,
+                ConfigSource = config
             };
-            var res = GameScaffoldingEngine.ApplyCreateGame(root, req);
+            var templates = Path.Combine(root, "Tools", "Templates", "ConfigSource");
+            if (!Directory.Exists(templates))
+                templates = Path.Combine(ResolveProjectRoot(Array.Empty<string>()), "Tools", "Templates", "ConfigSource");
+            var res = GameScaffoldingEngine.ApplyCreateGame(root, req, templates);
             foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
             if (!res.Succeeded) return 1;
             Console.WriteLine($"[OK] Created game '{req.GameId}' ({req.Preset}, config={req.ConfigSource}, files={res.CreatedFiles.Count}).");

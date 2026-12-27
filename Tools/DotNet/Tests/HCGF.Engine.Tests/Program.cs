@@ -61,6 +61,7 @@ namespace HCGF.Engine.Tests
             Run(nameof(YooAsset_InitProfileSelector_And_TagPreloadPauseResume), YooAsset_InitProfileSelector_And_TagPreloadPauseResume);
             Run(nameof(ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck), ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck);
             Run(nameof(ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation), ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation);
+            Run(nameof(Scaffolding_RejectsExistingGameAndIncompleteTemplatesBeforeWrites), Scaffolding_RejectsExistingGameAndIncompleteTemplatesBeforeWrites);
             Run(nameof(Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice), Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice);
             Run(nameof(RejectDuplicatePopupWhileOpening), RejectDuplicatePopupWhileOpening);
             Run(nameof(BackCancelsPendingPopupAndReleasesFirstView), BackCancelsPendingPopupAndReleasesFirstView);
@@ -900,6 +901,49 @@ namespace HCGF.Engine.Tests
             }
         }
 
+        private static void Scaffolding_RejectsExistingGameAndIncompleteTemplatesBeforeWrites()
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "hcgf-create-" + Guid.NewGuid().ToString("N"));
+            var templates = Path.Combine(RepoRoot, "Tools/Templates/ConfigSource");
+            var req = new CreateGameRequest();
+            try
+            {
+                var missing = GameScaffoldingEngine.ApplyCreateGame(tmp, req);
+                Assert(!missing.Succeeded && !Directory.Exists(tmp), "Missing JSON template must fail before writing");
+                req.FeatureTemplates.AddRange(new[] { "Quest", "MissingExample" });
+                Assert(!GameScaffoldingEngine.ApplyCreateGame(tmp, req, templates).Succeeded && !Directory.Exists(tmp),
+                    "All selected feature templates must be available before initialization");
+                req.FeatureTemplates.Clear();
+                var json = Path.Combine(tmp, "Sources/ConfigSource/JSON");
+                Directory.CreateDirectory(json);
+                var schema = Path.Combine(json, "schema.json");
+                File.WriteAllText(schema, "custom");
+                Assert(!GameScaffoldingEngine.ApplyCreateGame(tmp, req, templates).Succeeded &&
+                    File.ReadAllText(schema) == "custom" && !Directory.Exists(Path.Combine(tmp, "Assets")),
+                    "Existing configuration must not be replaced");
+                File.Delete(schema);
+                Assert(GameScaffoldingEngine.ApplyCreateGame(tmp, req, templates).Succeeded, "Fresh initialization failed");
+                var manifest = Path.Combine(tmp, "ProjectSettings/HCGF/game-profile.json");
+                var before = File.ReadAllText(manifest);
+                req.GameId = "com.other.game";
+                req.ConfigSource = ConfigSourceKind.None;
+                Assert(!GameScaffoldingEngine.PreviewCreateGame(tmp, req).CanApply &&
+                    !GameScaffoldingEngine.ApplyCreateGame(tmp, req, templates).Succeeded &&
+                    File.ReadAllText(manifest) == before, "Existing game must not be reinitialized");
+                var features = Path.Combine(RepoRoot, "Tools/Templates/Features");
+                var file = Path.Combine(tmp, "Assets/Game/Features/Quest/QuestFeature.cs");
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(file, "user code");
+                var result = GameScaffoldingEngine.ImportFeatureTemplates(tmp, new[] { "CheckIn", "Quest" }, features);
+                Assert(!result.Succeeded && File.ReadAllText(file) == "user code" &&
+                    !Directory.Exists(Path.Combine(tmp, "Assets/Game/Features/CheckIn")), "Partial or destructive template import");
+            }
+            finally
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            }
+        }
+
         private static void Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice()
         {
             var tmp = Path.Combine(Path.GetTempPath(), "hcgf-scaff-" + Guid.NewGuid().ToString("N"));
@@ -912,7 +956,7 @@ namespace HCGF.Engine.Tests
                     Preset = GamePresetKind.Casual,
                     ConfigSource = ConfigSourceKind.Json
                 };
-                var preview = GameScaffoldingEngine.PreviewCreateGame(tmp, req);
+                var preview = GameScaffoldingEngine.PreviewCreateGame(tmp, req, Path.Combine(RepoRoot, "Tools/Templates/ConfigSource"));
                 Assert(preview.CanApply && preview.SelectedModules.Contains("hcgf.ui") && preview.SelectedModules.Contains("hcgf.config"), "Casual preset preview mismatch");
 
                 var tplRoot = Path.Combine(RepoRoot, "Tools/Templates/ConfigSource");

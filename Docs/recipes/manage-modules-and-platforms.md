@@ -65,9 +65,18 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 
 ## 4. 新建游戏工程与跨版本框架升级
 
+[建项引擎](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding/GameScaffoldingEngine.cs)初始化游戏目录、程序集、模块选择、配置源和锁。它不会安装 Unity、复制八个框架包或创建可玩的场景。目标应为已准备好包引用与四份平台配置的新工程。参考 [Samples 的依赖](../../Samples/OrbitMergeFlagship/Packages/manifest.json)和[平台配置](../../Samples/OrbitMergeFlagship/Assets/Settings/Platforms)，按目标目录调整依赖相对路径。裸目录可用于查看脚手架输出，缺少平台配置时 Doctor 会报告四项错误。准备好平台配置后若仍看到 DI 警告，需在 Bootstrap 接入 VContainer LifetimeScope。参见[样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)。
+
+CLI 先找目标内的 `Tools/Templates/ConfigSource`，该目录不存在时使用 CLI 所属框架仓库的模板。Unity 向导使用工程内的模板。选择 JSON 需有 JSON/schema.json，Luban 需有 Luban/luban.conf。已有游戏清单、组合选择或配置数据时，建项会在写入前停止。使用现有工程时请按需求执行 create-feature、模块管理或升级。导入多个功能模板时，任一模板缺失或目标文件重名都会阻止整批复制。保留现有文件，先在独立目录比较差异。
+
 ```bash
 # 脚手架初始化新游戏（Preset: Minimal / Casual / Iaa / Hybrid / Custom；Config: None / Json / Luban）
 <HCGF_CLI> create-game com.studio.mygame "My Game" --preset Casual --config Json --project <targetDir>
+<HCGF_CLI> config export --project <targetDir>
+<HCGF_CLI> config check --project <targetDir>
+<HCGF_CLI> lock --verify --project <targetDir>
+<HCGF_CLI> platform validate --project <targetDir>
+<HCGF_CLI> doctor --project <targetDir>
 
 # 跨版本升级预演（检查业务文件冲突）与执行
 <HCGF_CLI> upgrade plan 1.1.0 --project .
