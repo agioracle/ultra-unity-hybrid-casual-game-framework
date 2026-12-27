@@ -5,6 +5,10 @@
 
 使用 Unity 2022.3.62f3 打开 `Samples/OrbitMergeFlagship`。干净检出自带 Roslyn 分析器，可直接运行。若旧工作区出现 DebugLab 的 `CS0117`，缺少 `GetSelectedProviders()`，先检查本地分析器改动。在仓库根运行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh` 可核对随包版本。需要重建时见[分析器复核步骤](../../Docs/runbooks/verification-and-ci.md)。运行验收记录见 [Validation.md](Validation.md)。
 
+## 核对独立工程升级
+
+OrbitMergeFlagship 用相对路径引用仓库中的八个包。复制时保留目录层级。依照[升级与恢复](../../Docs/recipes/manage-modules-and-platforms.md#独立工程的升级与恢复)在副本上操作，目标目录为 `Samples/OrbitMergeFlagship`。当前包与锁均为 1.0.0。直接指定 1.1.0 应被拒绝，不能只改锁中的版本。验收时先执行 `scan`，再对比升级前后的模块与存档声明，并运行 `./Tools/Scripts/run_unity_tests.sh sample`。本次[隔离演练](Validation.md#独立工程升级演练)只模拟旧版锁，不代表已验证真实旧客户端数据。
+
 ## 在样本副本增加功能
 
 从仓库根运行。下面的命令只在临时副本中操作，要求当前提交包含框架包和独立 Samples。请先安装 .NET 9、Go 与 Unity 2022.3.62f3。新建游戏请参阅[建项流程](../../Docs/recipes/manage-modules-and-platforms.md)，已有样本应使用 create-feature。
