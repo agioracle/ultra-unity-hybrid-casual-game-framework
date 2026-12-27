@@ -1,0 +1,259 @@
+--- HCGF.Codegen.Tests ---
+  [PASS] StageAB_UnifiedProviderAndModuleCapabilities_AndGranularTopoOrder
+  [PASS] StageAB_ThirdPartyInternalModule_And_RegisteredWindowsMetadata
+  [PASS] StageAB_InactiveManifestNotInstantiated
+  [PASS] HCGF003_ReleaseBuildRejectsSimulationProvider
+  [PASS] HCGF004_AmbiguousSingleProviderRejected
+  [PASS] HCGF005_InvalidProviderSelectionRejected
+  [PASS] HCGF006_MissingRequiredCapabilityRejected
+  [PASS] HCGF013_CircularModuleDependencyRejected
+  [PASS] HCGF001_PureGameCoreForbidsUnityEngine
+  [PASS] HCGF002_KitForbidsVContainer
+  [PASS] HCGF007_CrossFeatureInternalAccessForbidden
+  [PASS] HCGF008_PlatformDirectiveInFeaturesWarned
+  [PASS] HCGF009_RuntimeReflectionForbidden_And_ToolingCoreAllowed
+  [PASS] HCGF010_WallClockInPureCoreForbidden
+  [PASS] HCGF011_SystemRandomInPureCoreForbidden
+  [PASS] HCGF012_ModuleMissingParameterlessCtorForbidden
+  [PASS] Benchmark_1001Files_IncrementalStageA_Under150ms
+  [PASS] L4_MinimalOfflineZeroTax_RealRuntimeStageAB_And_ZeroOptionalLeaks
+  [PASS] DeactivateModule_ExcludesFromInstall_And_BlocksBrokenDependentWithHCGF006
+  [PASS] MultipleCardinalityProvider_InstallsAllWithoutHCGF004
+  [PASS] ScenarioD_ExternalBattlePass_ZeroFrameworkChanges_And_ZeroEconomyCoupling
+  [PASS] ScenarioB_IaaToHybrid_ZeroGameCodeAndAsmdefChanges
+  [PASS] DevSimulationProviders_EditorReady_And_ReleaseBlocked
+  [PASS] AndroidDevelopmentBuild_MatchesDevSimProvider
+  [PASS] SwitchProviderPriorityMinus10_OverridesDefaultPriorityZeroSelection
+  [PASS] GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught
+  [PASS] HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures
+  [PASS] ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses
+--- HCGF.Engine.Tests ---
+  [PASS] Config_CanceledReloadPreservesSnapshot
+  [PASS] Config_AtomicLoadAndCrossTableRefValidation
+  [PASS] Localization_FallbackChainAndChangeEvent
+  [PASS] RemoteConfig_InvalidValuesAndEligibilityChanges
+  [PASS] RemoteConfig_ReplayKeepsLastDistinctSnapshot
+  [PASS] ConfigFetch_MissingSource
+  [PASS] ConfigFetch_Cancel
+  [PASS] ConfigFetch_NewerWins
+  [PASS] ConfigFetch_PlayerReset
+  [PASS] RemoteConfig_FiveLayers_NaNRejection_And_DeterministicExperiments
+  [PASS] RemoteConfig_ExperimentSaveModel_PersistsAcrossRestart_And_FirstExposure
+  [PASS] Network_SameOriginCredentialGuard_CrLfReject_RetryAndNoPostRetry
+  [PASS] Network_UnityHttpService_HonorsLiveSimulationFaultSource
+  [PASS] Platform_MiniGame_EncodedQuotaAndSilentLoss
+  [PASS] Platform_MiniGameSyncBucketStore_RoundTripAndHostError
+  [PASS] Platform_DelegateSyncStorageBridge_RoundTrip_And_HostErrorPreservation
+  [PASS] UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue
+  [PASS] UI_FullscreenCulling_InputBlockerHooks_And_DescriptorRegistration
+  [PASS] Assets_OwnerTagLeakDiagnostics_TracksAndClearsOnDispose
+  [PASS] Audio_DualFlagInterruptGuard_PrefsBucket_ThrottleAndLowMemory
+  [PASS] Haptics_PrefsBucket_Throttle_And_StrengthMapping
+  [PASS] YooAsset_InitProfileSelector_And_TagPreloadPauseResume
+  [PASS] ConfigPipeline_JsonExport_Projection_RefCheck_LocParity_And_DriftCheck
+  [PASS] ConfigPipeline_LubanNet10Probe_And_SingleSourceViolation
+  [PASS] Scaffolding_CreateGameFiveSteps_And_CreateFeatureVerticalSlice
+  [PASS] RejectDuplicatePopupWhileOpening
+  [PASS] BackCancelsPendingPopupAndReleasesFirstView
+  [PASS] RefreshPopupResetsScopeAndCanBeCanceled
+  [PASS] DisposeDuringPopupOpenRejectsLateCallback
+  [PASS] Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute
+--- HCGF.FitnessAndConsumers.Tests ---
+  [PASS] GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks
+  [PASS] GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles
+  [PASS] GameplayKit_RewindSeekBranch_And_UndoRedoHistory
+  [PASS] LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay
+  [PASS] ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime
+  [PASS] ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges
+  [PASS] StandaloneSample_OrbitMergeBoard_RewindAndScoringInvariants
+  [PASS] Performance_ShardedSaveP95P99_RealDiskFileBucketStore
+  [PASS] WindowCloseDoesNotCancelCommercialTransaction
+  [PASS] PurchaseAckFailureRetry_NeverReVerifiesOrDoubleGrants
+  [PASS] CloudSyncAuthorityModes_And_LocalGuestMigration
+  [PASS] ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults
+  [PASS] ToolingCore_PreservesProfile_ConditionalIf_And_Upgrade
+  [PASS] ReconcilerOver64_RestartCooldown_OwnerFence_PoisonPill_And_ToolingJsonBraces
+--- HCGF.Kernel.Tests ---
+  [PASS] OperationResult_FiveStatesAndEquality
+  [PASS] IdentityTypes_ValidationAndPlatformIsolation
+  [PASS] TimeRange_HalfOpenSemantics
+  [PASS] OfflineRegenClock_AllBoundaryCases
+  [PASS] SafeMath_OverflowAndSaturating
+  [PASS] DeterministicRng_SeedAndSnapshotReplay
+  [PASS] BoundedRingBuffer_WrapAroundAndDrops
+  [PASS] AssetLease_IdempotentDisposeAndGuard
+  [PASS] SaveBinaryIO_RoundTripAndTruncationGuard
+  [PASS] MiniJsonReader_NestedObjects_Escapes_Numbers_And_Malformed
+  [PASS] Contracts_CapabilityCardinalityAndMetadata
+  [PASS] Contracts_ZeroUnityEngineAndZeroVContainerReferences
+--- HCGF.Monetization.Tests ---
+  [PASS] RefundSync_PaidBundle
+  [PASS] RefundSync_PendingGrant
+  [PASS] RefundSync_MatchesLocalOrder
+  [PASS] RefundSync_StopsOnSwitch
+  [PASS] RefundSync_RejectsForeignState
+  [PASS] Mixed_HttpReceiptMustMatchBeforeLocalCommit
+  [PASS] Mixed_AccountSwitch
+  [PASS] Mixed_MissingPort
+  [PASS] Mixed_RemoteRetry
+  [PASS] Mixed_IsolateCallbacks
+  [PASS] Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate
+  [PASS] Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange
+  [PASS] AdDispatch_ConsentAndOwnerAtAudioBoundary
+  [PASS] Banner_Unsupported_Withdrawal_And_Disposal
+  [PASS] Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt
+  [PASS] Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed
+  [PASS] IAP_CatalogSku_DualProtocol_FamilyA_FamilyB_OwnerFence_And_RefundRevocation
+  [PASS] CloudFence_BusyCancellation
+  [PASS] CloudFence_Repeat
+  [PASS] CloudFence_Owner
+  [PASS] CloudFence_PullSwitch
+  [PASS] CloudOffline_ReportsOnlyTheRequestedBucketVersion
+  [PASS] CloudFence_LegacyBucket
+  [PASS] CloudFence_Retry409
+  [PASS] Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration
+  [PASS] Attribution_WithdrawalStopsSiblingProviders
+  [PASS] Trace_HeadersAndReceiptsAreRedacted
+  [PASS] Analytics_RevocationDuringDispatchStopsFanout
+  [PASS] Analytics_RevocationPurgesPersistedQueue
+  [PASS] Analytics_RestoreRechecksPrivacyAndFilter
+  [PASS] Analytics_RetryStorageFailureOnQuit
+  [PASS] Analytics_Schema_Consent_PiiRedaction_OfflineBuffer_And_FaultIsolation
+  [PASS] Regen_RollbackSpend
+  [PASS] Regen_ClawbackFromFull
+  [PASS] Regen_ClawbackAfterIdle
+  [PASS] Economy_DualLedger_AtomicBundle_CapOverflow_UniqueExpiring_And_OfflineRegen
+  [PASS] LiveOps_FiveDecoupledKits_StandaloneAndWithOptionalEconomy
+  [PASS] TrustedClock_ServerAnchor_RollbackDetection_And_DevOffset
+  [PASS] LifecycleScopes_WindowCloseNeverCancelsTransaction_And_RunReset
+  [PASS] Ads_NoviceProtection_PostRewardedCooldown_AttributionFanout_And_LiveFaults
+  [PASS] FaultPlaybook_PurchaseLost_CrashReload_SwitchB_SwitchA_RecoverOnce
+  [PASS] Iap_PrecreateRequiresBinding
+  [PASS] Iap_ReceiptRequiresBinding
+  [PASS] Iap_PollRejectsPartialGrants
+  [PASS] BffSession_HttpCloud_And_HttpPurchaseGateway_OverUnityHttpService
+  [PASS] Bff_UnconfiguredOriginFailsWithoutTransport
+  [PASS] Bff_LateTimeResponseDoesNotRewindClock
+  [PASS] Bff_MigrationProof
+  [PASS] Bff_CloudDocumentsRequireMatchingOwnerBucketAndVersion
+  [PASS] Bff_RejectsUnboundSessionBeforeDataAccess
+  [PASS] Bff_CancelledLoginCannotSeedCache
+  [PASS] Bff_PostHeadersBoundBeforeAuthentication
+  [PASS] Bff_RefreshRejectsForeignOwner
+  [PASS] Bff_ParallelSessionMisses_ShareOneReservationPerScope
+  [PASS] Privacy_LatePromptCannotOverrideDecision
+  [PASS] Privacy_CancelledPromptCannotGrant
+  [PASS] Privacy_FailClosedConsent_StandalonePersistence_And_AnalyticsAutoFlush
+  [PASS] BffAndGateway_StatusSemantics_PerScopeTokens_And_JsonUnescape
+  [PASS] PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency
+  [PASS] ReviewFixes_P0_P1_P2_Regressions
+  [PASS] ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep
+  [PASS] RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration
+--- HCGF.PlatformStudio.Tests ---
+  [PASS] WeChatHostStorage
+  [PASS] NativeReceiptConfirmation
+  [PASS] WeChatPaymentBinding
+  [PASS] DouyinSidebar_LatestShowOnly
+  [PASS] DouyinPaymentBinding
+  [PASS] PlatformAdReadiness
+  [PASS] WeChatRewarded
+  [PASS] WeChatInterstitial
+  [PASS] DouyinRewarded
+  [PASS] DouyinInterstitial
+  [PASS] AdCallbacks_FirstSignalAndTimeout
+  [PASS] Recorder_SessionCallbacks
+  [PASS] Recorder_DuplicateStartAndMissingBridge
+  [PASS] Debug_ReleaseInstallerRejectsLiveBindings
+  [PASS] Debug_CommandRegistry_NullRelease_And_LiveSimulationPlaybook
+  [PASS] Adapters_Native_WeChat_Douyin_ProtocolFamiliesAndCapabilities
+  [PASS] Platforms_FourProfilesValid_And_IsolatedSyncPreservesProtectedFiles
+  [PASS] Doctor_TenDimensionsPassOnUltraRepo_And_CatchInjectedDefects
+  [PASS] Upgrade_ShadowStagedUpgrade_ConflictGate_And_Rollback
+--- HCGF.Runtime.Tests ---
+  [PASS] Save_DualSlotCorruptionSelfHeals
+  [PASS] Save_UnknownModuleKeyPreservedVerbatim
+  [PASS] Save_FailedAccountLoadBlocksWrites
+  [PASS] Save_MigrationBeyondTargetRejected
+  [PASS] Save_SchemaMigrationChainV1ToV3
+  [PASS] Save_BatchRollbackOnDisposeAndCapacityExceeded
+  [PASS] Assets_TrimPreservesReacquiredEntry
+  [PASS] Pressure_FaultIsolation
+  [PASS] Pressure_TeardownStopsFanout
+  [PASS] Bus_DuplicateHandlersKeepOrder
+  [PASS] Bus_BrokenDiagnosticsDoNotBreakPublish
+  [PASS] Queue_DisposeSuppressesLateFailure
+  [PASS] Queue_BrokenObserverDoesNotHideFailure
+  [PASS] Session_DisposeFencesPendingSave
+  [PASS] Session_RejectReentrantSignIn
+  [PASS] Save_OwnerSwitchFencesStaleBatch
+  [PASS] Save_IndeterminateLockAndExactRetryRecovery
+  [PASS] Save_FileBucketStoreRoundTripOnDisk
+  [PASS] StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate
+  [PASS] WindowScope_100CyclesZeroSubscriptionLeak
+  [PASS] ObjectPool_GenerationFencingAndLowMemoryTrim
+  [PASS] ObjectPool_CallbackFailure
+  [PASS] LocalAssets_CancellationAndRecovery
+  [PASS] LocalAssetService_CoalescingLeaseAndEviction
+  [PASS] OperationTracer_CorrelatesByIdAndBoundsCapacity
+  [PASS] SteadyState_ZeroGcAllocationAcross1000Frames
+  [PASS] CapabilityReadiness_FivePlusOneStates_And_Gate
+  [PASS] MultiProviderFanout_FaultIsolationSyncAndAsync
+  [PASS] L3_BehavioralContracts_BucketStores_AssetAndScene
+  [PASS] ScenarioD_BattlePass_RuntimeLifecycle_Migration_And_DeactivatePreserve
+  [PASS] ShutdownCoordinator_PriorityOrder_FaultIsolation_And_Idempotence
+  [PASS] SerialAsyncQueue_FifoOrder_FaultIsolation_And_Cancel
+  [PASS] TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc
+  [PASS] BootProgressEvent_MainThreadGuard_And_HcgfLog
+  [PASS] RuntimeSettingsRegistry_BasePlatformOverrides_Specificity_And_DevFlag
+  [PASS] Wave1_PoolDiscard_SaveResetProgress_Rollback_And_SerialQueueCancelReenqueue
+  [PASS] Commands_LastStepCancellationRollsBack
+  [PASS] Commands_ThrowingGuardIsIsolated
+  [PASS] Commands_FailingListenersCannotChangeOutcome
+  [PASS] Commands_Composite_HistoryTransactions_Queue_And_Buffer
+  [PASS] Commands_MixedExpiry
+--- HCGF.Tooling.Tests ---
+  [PASS] Ownership_EightClassesClassifiedDeterministically
+  [PASS] Ownership_CurrentRepoGeneratedFilesPassAudit
+  [PASS] Scanner_FindsCoreRuntimeModuleAndDefaultProviders
+  [PASS] LockManifest_GenerateVerifyAndDetectManualTampering
+  [PASS] GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover
+  [PASS] GenericModuleEngine_PlanSwitchProvider_UpdatesCompositionSelection
+  [PASS] ToolingJson_RejectsMalformedInputsWithoutInfiniteLoop
+  [PASS] StandaloneSample_ResolvesLocalUpmSources
+  [PASS] StandaloneSample_TracksFeatureTemplates
+  [PASS] SampleIndex_TracksModuleAndProviderSources
+  [PASS] MiniGameSelection_SwitchesIsolatedBridge
+  [PASS] SwitchProvider_ScopesMiniGameBridgesToPlayer
+--- PASS: TestBffTLS (0.06s)
+--- PASS: TestTrailFallback (0.00s)
+--- PASS: TestMigrationOrderKeys (0.23s)
+--- PASS: TestRefundOperationKeys (0.04s)
+--- PASS: TestRewardEligibilityOverTLS (0.12s)
+--- PASS: TestRouterModeIsolation (0.13s)
+--- PASS: TestSaveAuthorityUnconfigured (0.03s)
+--- PASS: TestSaveAuthorityBoundWrite (0.03s)
+--- PASS: TestCloudSaveCAS_And_409Conflict (0.02s)
+--- PASS: TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected (0.04s)
+--- PASS: TestGuestMigrationDuringVerificationPreventsLateWrites (0.07s)
+--- PASS: TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush (0.03s)
+--- PASS: TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat (0.04s)
+--- PASS: TestDualProtocolIAP_FamilyA_FamilyB_And_RefundRevocation (0.03s)
+--- PASS: TestSQLitePersistenceAcrossRestart (0.04s)
+--- PASS: TestSecurityHardening_FailClosedWebhook_CrossAccountReplay_RefundStateMachine_And_MigrationGuards (0.09s)
+--- PASS: TestMonetizationV2_Catalog_MultiGrant_SkuGuard_PrecreateIdempotency_RevocationSync_And_AuthoritativeRewards (0.05s)
+--- PASS: TestReceiptBoundToFirstClientOrder (0.03s)
+--- PASS: TestDevMeteorConfig (0.05s)
+--- PASS: TestRefundIdentityAndRepurchase (0.04s)
+--- PASS: TestRefundUsesOriginalPaidLocalItems (0.03s)
+--- PASS: TestWalletOverflowRollsBackWholeRewardAndMigration (0.04s)
+--- PASS: TestEmptyBucketConflictIncludesOwner (0.03s)
+--- PASS: TestStorageErrorsNeverReportEmptyWalletOrState (0.16s)
+--- PASS: TestPrecreateReservation (0.05s)
+--- PASS: TestPrecreateReservationRestart (0.04s)
+--- PASS: TestSaveRequiredFieldsPreserveLastGoodVersion (0.06s)
+--- PASS: TestSQLiteEnvironmentLegacyAdoption (0.10s)
+--- PASS: TestSQLiteEnvironmentRejectsUnrelatedFile (0.00s)
+--- PASS: TestSQLiteEnvironmentConcurrentFirstOpen (0.03s)
+--- PASS: TestRewardCommittedDuringVerification (0.04s)
+--- PASS: TestIssueSessionPrunesAbandonedSessionsAcrossRestart (0.04s)
+--- PASS: TestIssueSessionBoundedExpiryAndRollback (0.03s)

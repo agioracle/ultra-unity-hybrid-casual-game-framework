@@ -1,0 +1,30 @@
+Before (ee231ba plus TestMigrationOrderKeys)
+--- FAIL: TestMigrationOrderKeys (0.19s)
+    --- FAIL: TestMigrationOrderKeys/client (0.04s)
+        migration_orders_test.go:75: conflicting migration returned 200, want 409
+    --- FAIL: TestMigrationOrderKeys/guest-alias (0.03s)
+        migration_orders_test.go:75: conflicting migration returned 200, want 409
+    --- FAIL: TestMigrationOrderKeys/member-alias (0.03s)
+        migration_orders_test.go:75: conflicting migration returned 200, want 409
+    --- FAIL: TestMigrationOrderKeys/precreate (0.03s)
+        migration_orders_test.go:75: conflicting migration returned 500, want 409
+FAIL
+FAIL	github.com/hcgf/hcgf-bff/internal/httpapi	1.118s
+FAIL
+After (bcdea76)
+=== RUN   TestMigrationOrderKeys
+=== RUN   TestMigrationOrderKeys/client
+=== RUN   TestMigrationOrderKeys/guest-alias
+=== RUN   TestMigrationOrderKeys/member-alias
+=== RUN   TestMigrationOrderKeys/precreate
+=== RUN   TestMigrationOrderKeys/separate-namespaces
+=== RUN   TestMigrationOrderKeys/empty
+--- PASS: TestMigrationOrderKeys (0.21s)
+    --- PASS: TestMigrationOrderKeys/client (0.05s)
+    --- PASS: TestMigrationOrderKeys/guest-alias (0.04s)
+    --- PASS: TestMigrationOrderKeys/member-alias (0.03s)
+    --- PASS: TestMigrationOrderKeys/precreate (0.03s)
+    --- PASS: TestMigrationOrderKeys/separate-namespaces (0.03s)
+    --- PASS: TestMigrationOrderKeys/empty (0.03s)
+PASS
+ok  	github.com/hcgf/hcgf-bff/internal/httpapi	1.837s

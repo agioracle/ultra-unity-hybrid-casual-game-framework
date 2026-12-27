@@ -1,0 +1,35 @@
+2026-12-27. Transcribed Douyin IDE Save Lab and Network observations with SQLite query output.
+Client bf25b091, runtime manifest matched; BFF bcdea76 loopback development HTTPS.
+Project domain exemption off -> on -> off, reopened to verify, recompiled. Original project config matched.
+Isolated empty test DB. Synthetic pending order pair inserted on first Save Lab guest HotProgress write.
+No checkout, payment, real account, production data or store callback.
+Cloud Move twice: BFF guest write failed. Late session HTTP 200 after 23.46 s and 9.67 s.
+Retry: session 200, save 200, session 200, migrate-guest 409. HUD BFF move: verification_failed.
+Read-only query after rejection: two owners, one shared precreate key.
+order_id|owner|status
+fixture_g|guest|PENDING
+fixture_m|member|PENDING
+owner|bucket|version|payload_base64
+guest|HotProgress|1|b3JiaXQ=
+migrations
+0
+retired
+0
+integrity_check
+ok
+Backed up rejected state. Removed fixture trigger and changed only the synthetic member precreate key to a distinct test value.
+The guest save and two orders remained with their original owners. Never apply fixture edits to real orders.
+Same Save Lab instance, Cloud Move: migrate-guest HTTP 200/200, stale write 409, reads 200/200.
+HUD guest v0, member v1, replay OK, stale blocked. Main board still 105, coins 1530, paid 100.
+Read-only query after recovery:
+order_id|owner|status
+fixture_g|member|PENDING
+fixture_m|member|PENDING
+owner|bucket|version|payload_base64
+member|HotProgress|1|b3JiaXQ=
+migrations
+1
+retired
+1
+integrity_check
+ok
