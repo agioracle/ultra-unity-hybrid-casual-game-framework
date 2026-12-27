@@ -154,6 +154,12 @@ go -C Server/hcgf-bff run ./cmd/trail-assets "$PWD/Samples/OrbitMergeFlagship/Li
 - 录屏不可用时显示 Rec N/A。抖音允许录屏时，点 Record 主动申请最多 30 秒的静音游戏录制，再体验数字挑战。点 Stop 后用 Status 刷新，只有 Ready 表示收到了非空片段路径。若 SDK 没有返回停止回调，10 秒后再点 Status 应显示 Failed (-4)。Discard 或退出会放弃该路径，不保证删除平台文件。示例不会分享视频。
 - [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入三个平台契约。[面板](Assets/Game/Features/OrbitMerge/DevicePanel.cs)只调用契约。[录屏适配器](../../Packages/com.hcgf.adapter.douyin/Runtime/DouyinMiniGameAdapters.cs)按会话隔离回调。
 
+### 登录和分享的接入边界
+
+Device 不提供授权和分享按钮。需要接入时，按组合根示例注入 [IPlatformService](../../Packages/com.hcgf.framework/Contracts/PlatformContracts.cs)，用调用方的取消令牌分别调用 `await platform.LoginAsync(ct)` 和 `await platform.ShareAsync(title, imageUrl, ct)`。两者均应由对应的玩家操作触发。先检查返回状态，取消、不可用或拒绝时停止，不在界面显示或记录登录码。登录码需在服务端核验，微信分享仅返回已发起，不能据此发奖。
+
+在仓库根执行 `dotnet run --project Tools/DotNet/Tests/HCGF.PlatformStudio.Tests -c Release`。[两个双端示例](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PlatformRequestTests.cs)演示预取消、等待期间关闭、重新发起，以及旧回调迟到。宿主为测试替身，无需真实账号，不会实际分享。平台实测要求见[发布待办](ReleaseGates.md)。
+
 ## 架构与核心切片索引
 
 本工程作为独立 Unity 2022.3 LTS 项目通过 `Packages/manifest.json` 引用仓库内 `com.hcgf.*` 包，100% 遵循组合根与契约隔离铁律（0 手动 `new` 服务旁路、0 业务层商业具体类强转）：
@@ -306,6 +312,15 @@ node Tools/Verification/orbit-runtime.cjs "$ORBIT_EVIDENCE_DIR" Douyin "$TT_EXPO
 可分别通过 WECHAT_APP_ID、DOUYIN_APP_ID 指定测试项目。未提供时微信默认游客配置，不能加载需要授权的 UnityPlugin。抖音开发脚本优先读取 DOUYIN_APP_ID，其次读取仓库根目录下已忽略的 `.local/orbit/douyin-appid` 单行文本，均未指定时可在导入时选择测试号。指定后核对项目配置与启动脚本中的测试身份。脚本只构建本地开发包，默认模拟广告和购买。未验证渠道服务的构建不可用于发布。
 
 抖音脚本在启动 Unity 前运行[导出检查测试](../../Tools/Verification/Douyin/check-export.test.cjs)。已有导出物可在仓库根设置预期的 `DOUYIN_APP_ID`，执行 `node Tools/Verification/Douyin/check-export.cjs /绝对路径/BuildTT`。使用同一次构建的完整 BuildTT，包含 tt-minigame 和 webgl/Build。不要把新分包单独覆盖到旧工程上。
+
+TTSDK 6.9.4 在首次导入时若出现 `ttsdk_tools.dll` 的 AssemblyUpdater Error 131，并提示缺少 Newtonsoft.Json 13，可只在抖音临时工程给 Editor 提供已验证的 DLL。使用 Unity 官方 `com.unity.nuget.newtonsoft-json@3.2.1` 的 Runtime 目录，勿用 AOT 版本。若项目已经通过 UPM 或其他插件提供该程序集，则不设置此变量。
+
+```bash
+ORBIT_TT_EDITOR_JSON_DLL=/path/to/com.unity.nuget.newtonsoft-json@3.2.1/Runtime/Newtonsoft.Json.dll \
+  ./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk
+```
+
+脚本校验 DLL 的 SHA-256 并仅写入副本的 Assets/Editor。未知版本、目标文件已存在或 UPM 已锁定同包时停止。Configure 应出现 `[OrbitTT] Newtonsoft.Json verified for Editor, excluded from WebGL.`。未设置变量时保留原导出行为。见[导入与桥接复验](ValidationEvidence/DevelopmentIntegration/Bridge.txt)。此选项未做完整 IL2CPP 包体复测。
 
 - 报 APPID 时核对测试环境变量、project.config.json 和 game.js。不要改正式配置。
 - 报 wasmcode 或 data-package 时对照 game.js 的 CODE_FILE_MD5 和 DATA_FILE_MD5 与相应文件名前缀，核对 GAME_NAME、分包加载开关和 DATA_FILE_SIZE。若提示 Stale or incomplete player，说明分包内容与 Unity Player 不匹配。请从同一次构建重新复制完整目录再检查。

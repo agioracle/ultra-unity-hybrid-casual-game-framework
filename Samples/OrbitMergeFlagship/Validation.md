@@ -2947,7 +2947,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 源码能力追踪
 
-2026-12-28 增量基线 `0cecc25`。按[137 项行为](DevelopmentCoverage.md)核对用法与断言，按[185 个文件](CapabilitySources.md)反查公开类与方法。[CLI 实录](ValidationEvidence/DevelopmentIntegration/CLI.txt)含建项、功能生成、规划、令牌校验、恢复、升级拒绝、同步、导表与锁校验。以下旧表的时间与平台范围不扩大。
+2026-12-28 桥接基线 `d7fff3a`，抖音导出配置 `7fb4b90`。按[137 项行为](DevelopmentCoverage.md)核对用法与断言，按[185 个文件](CapabilitySources.md)反查公开类与方法。[CLI 实录](ValidationEvidence/DevelopmentIntegration/CLI.txt)含建项、功能生成、规划、令牌校验、恢复、升级拒绝、同步、导表与锁校验。以下旧表的时间与平台范围不扩大。
 
 [c7fd8ed4 迁移保护](#基线-c7fd8ed4)补测旧账号商业写入、待处理订单和迟到回调。[520d52e2 回执修复](#基线-520d52e2)补测权威奖励与本地提交顺序。[0e4b1e3f 补测](#基线-0e4b1e3f)覆盖 Studio、资源预检、默认门禁、双端首触、三连棋、Trail 和微信本地服务故障恢复。下表保留 10e32b5 / fd11fbb1 的逐项记录，未列入补测的路径不算本轮通过。
 
@@ -2990,7 +2990,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [广告策略与报价](SourceIndex.md#monetization) | [Ad Lab](Assets/Game/Bootstrap/AdLab.cs) → 拒绝 Watch，授权后 Lost、Retry、Replay | E AdLab 模拟报价与横幅，N AdDispatch。撤权不得开始展示，重复回调只领一次。缺真实广告位 |
 | [机会编排](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | Summit → 选择补给后改选，余额不足时重试 | E Summit 验证互斥与预算，商店结算为模拟。未证明平台购买闭环 |
 | [双账本](Assets/Game/Bootstrap/VaultLab.cs) | Vault 双路径见文首，另试 Paid only 超余额、Gift 4 溢出、Key 重复和 Prune | E Vault，W/T 复验扣回后重载。N Regen_Clawback。真实付费余额必须经远端权威接口 |
-| [录制、侧边栏、登录与分享](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Record、Stop、Status、Discard、Sidebar，检查不支持时返回和退出清理 | E Device 为不支持路径。[T 模拟器录制、侧边栏跳转与回流通过，W 不可用降级](#基线-a2966ca3)。缺真实登录、分享与真机文件复验 |
+| [录制、侧边栏、登录与分享](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Device → Record、Stop、Status、Discard、Sidebar，检查不支持时返回和退出清理 | E Device 为不支持路径。[T 模拟器录制、侧边栏跳转与回流通过，W 不可用降级](#基线-a2966ca3)。[双端桥接专项](ValidationEvidence/DevelopmentIntegration/Bridge.txt)验证已取消的登录与分享不发起宿主请求，迟到回调不影响重试。[调用代码](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PlatformRequestTests.cs)使用替身，缺真实登录、分享与真机文件复验 |
 | [原生渠道](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) | [可选实验](#原生收据确认回归)使用模拟商店委托，默认未装配 Android/iOS 商店和平台委托。注入前查登录、分享、商品元数据、购买就绪状态，再接测试商店 | 无委托应返回 NotReady 或 NotInstalled。N Adapters_Native 只覆盖协议与能力。需原生构建、签名、授权账号、渠道 SDK 与回执验证 |
 | [HTTP 与会话](SourceIndex.md#network) | [本机 Go 联调](README.md#本机-go-联调)，检查 /healthz、/v1/time、/v1/auth/session 和 /v1/dev/meteor。切号再请求，禁用开发接口后重试 | E+G LocalGoBff_Session、ConfigLab，W+G 回环测试，[T+G 调试通过，正式域名受阻](#抖音本机联调补测)。N Network_SameOrigin、TestDevMeteorConfig。G 另验健康检查和缺验证器拒绝，未验生产身份和公网配置 |
 | [云存档](SourceIndex.md#cloudsave) | [Race](Assets/Game/Bootstrap/CloudRace.cs) 经 /v1/save 读写，旧版本提交后合并再读。Save Lab → Cloud Move 经 /v1/account/migrate-guest 重放 | E+G 冲突及隔离通过，[W/T 同版迁移、冲突与恢复](#基线-6c29a99f)通过。N TestGuestMigration、TestCloudSaveCAS。[本轮](#基线-7f0c7b45)补验 C/D 拒绝。[PUT/POST 对照](#go-存档必填字段与权益对照)通过，正式凭证、完整迁移仍待验 |
