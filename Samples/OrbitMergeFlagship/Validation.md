@@ -42,6 +42,9 @@
 | E/G [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，两边用相同幂等键预下单再迁移 | 客户端收到 Rejected / VerificationFailed，双方均能查到自己的待支付单 | [Unity](ValidationEvidence/ea6b97f2/Editor.txt)新旧迁移用例均通过，宿主 13+2、独立样本 52，三进程发奖最终 1/7/2。[门禁](ValidationEvidence/ea6b97f2/Gates.txt)通过 218 项 .NET 与 33 项 Go |
 | T/G Live Ops → Save Lab → Cloud Move。临时空库首次写游客档时以测试触发器生成同幂等键、不同账号的两笔模拟待支付订单 | 拒绝后原档完整，无成功迁移或游客停用记录 | [抖音与只读查询](ValidationEvidence/ea6b97f2/Douyin.txt)。前两次会话 23.46 秒、9.67 秒迟到。重试后存档 200，迁移 409，界面 verification_failed。各持一单，游客 v1，迁移和停用均为零 |
 | T/G 备份后移除测试触发器，仅使模拟目标订单的键不再冲突。同一界面和账号对再点 Cloud Move | 原迁移编号可重试，重放不重复转移，旧端写入拒绝 | [恢复记录](ValidationEvidence/ea6b97f2/Douyin.txt)。迁移 200/200，旧写 409，双方读回 200/200。游客 v0、目标 v1。两单归目标，迁移和停用各一条 |
+| G 升级前按[商业接入说明](../../Docs/modules/monetization-sdk.md#订单与撤销编号兼容性)查历史订单，并运行[内存样例](../../Tools/Verification/orbit-order-collisions.test.sql) | 同账号不同订单共用编号时列出所有相关行，跨账号重号不误报，快照保持不变 | [只读检查](ValidationEvidence/ea6b97f2/OrderAudit.txt)。复用上面两份开发库快照，拒绝与恢复状态均无账号内冲突。独立副本注入同号和交叉引用，均只命中预期两行。未检查正式库 |
+
+[本次空间清理明细](ValidationEvidence/ea6b97f2/Cleanup.txt)。只删除 25 份无占用的历史本地测试服务程序，卷可用量从 3231892 增至 4044312 KiB，保留最新程序、诊断副本、所有数据库和证据。
 
 仅开发身份和模拟订单。正式账本冲突必须[先对账](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复)，不能照搬测试数据调整或改绑玩家。抖音项目临时豁免从关到开，结束后关闭、复核并重编，配置与备份一致。已停服并移除测试私钥。确认进程退出且无占用后，清理 orbit-movekeys.PLokHgX6/src 的两个 PackageCache 副本和 .NET bin、obj。保留构建、日志和冲突前后证据。卷可用量 3203464 → 3220656 KiB，净增 17192 KiB。
 
