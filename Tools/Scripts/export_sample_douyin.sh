@@ -18,6 +18,7 @@ if [[ -n "${DOUYIN_APP_ID:-}" ]]; then
   export DOUYIN_APP_ID
 fi
 command -v node >/dev/null || { echo "Node.js required to check the development export" >&2; exit 1; }
+node --test "$repo/Tools/Verification/Douyin/check-export.test.cjs"
 node --test "$repo/Tools/Verification/WebGL/texture-depth.test.cjs"
 root=$(mktemp -d /tmp/orbit-douyin.XXXXXXXX)
 sample=Samples/OrbitMergeFlagship

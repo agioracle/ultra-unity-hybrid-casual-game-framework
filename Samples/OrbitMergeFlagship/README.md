@@ -237,7 +237,13 @@ node Tools/Verification/orbit-runtime.cjs "$ORBIT_EVIDENCE_DIR" Douyin "$TT_EXPO
 
 微信开发包导出脚本在启动 Unity 前先运行 Node.js 校验器测试（需支持 node --test）。已有导出物可用 `node Tools/Verification/WeChat/check-export.cjs /绝对路径/BuildWX` 复核。脚本比对 game.js、project.config.json 与环境变量中的测试 AppID，检查未压缩数据包的 DATA_FILE_SIZE、旧文件残留及 Unity 二进制内容。若磁盘校验通过而微信仍报 mismatch data size，请对照控制台 fileSize、defaultSize 与本次导出的 data-package 字节数，仅清理编译缓存后重编译。保留存档，以便验证升级。首屏响应问题见[微信首触对照](Validation.md)。
 
-可分别通过 WECHAT_APP_ID、DOUYIN_APP_ID 指定测试项目。未提供时微信默认游客配置，不能加载需要授权的 UnityPlugin。抖音开发脚本优先读取 DOUYIN_APP_ID，其次读取仓库根目录下已忽略的 `.local/orbit/douyin-appid` 单行文本，均未指定时可在导入时选择测试号。已指定时，导出后自动核对 project.config.json，若账号不符则失败。脚本只构建本地开发包，默认模拟广告和购买。未验证渠道服务的构建不可用于发布。
+可分别通过 WECHAT_APP_ID、DOUYIN_APP_ID 指定测试项目。未提供时微信默认游客配置，不能加载需要授权的 UnityPlugin。抖音开发脚本优先读取 DOUYIN_APP_ID，其次读取仓库根目录下已忽略的 `.local/orbit/douyin-appid` 单行文本，均未指定时可在导入时选择测试号。指定后核对项目配置与启动脚本中的测试身份。脚本只构建本地开发包，默认模拟广告和购买。未验证渠道服务的构建不可用于发布。
+
+抖音脚本在启动 Unity 前运行[导出检查测试](../../Tools/Verification/Douyin/check-export.test.cjs)。已有导出物可在仓库根设置预期的 `DOUYIN_APP_ID`，执行 `node Tools/Verification/Douyin/check-export.cjs /绝对路径/BuildTT`。使用同一次构建的完整 BuildTT，包含 tt-minigame 和 webgl/Build。不要把新分包单独覆盖到旧工程上。
+
+- 报 APPID 时核对测试环境变量、project.config.json 和 game.js。不要改正式配置。
+- 报 wasmcode 或 data-package 时对照 game.js 的 CODE_FILE_MD5 和 DATA_FILE_MD5 与相应文件名前缀，核对 GAME_NAME、分包加载开关和 DATA_FILE_SIZE。若提示 Stale or incomplete player，说明分包内容与 Unity Player 不匹配。请从同一次构建重新复制完整目录再检查。
+- [校验器](../../Tools/Verification/Douyin/check-export.cjs)只读取当前 TTSDK 样板中的静态字段，不执行 game.js。更换 SDK 后若字段格式变化，先复核新模板和加载行为。导入工具后仍需核对实际请求、启动和存档。
 
 ### 平台广告开发包
 
