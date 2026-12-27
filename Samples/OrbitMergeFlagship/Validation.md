@@ -6,7 +6,7 @@
 
 ## 验收状态与退出条件
 
-2026-12-26，以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
+2026-12-27，补测[自然跨日远征](#抖音跨日远征复验)。以 [9fd81c31](#基线-9fd81c31) 同版验证请求头隔离与两端会话续期，[82789233](#基线-82789233) 验证双进程存档与抖音棋盘恢复，[809a35a5](#基线-809a35a5) 验证并发奖励与抖音停服补发，[6e7fa710](#基线-6e7fa710) 验证 Go 会话回收与续期，[eeb14372](#基线-eeb14372) 验证网络超时，[77ec2e4a](#基线-77ec2e4a) 验证配置失败提示，其余联调沿用 [7ef1a6d6](#基线-7ef1a6d6) 等标注版本。**开发集成可继续，三端验收未关闭，生产发布阻塞。** [逐项矩阵](#模块与提供者源码索引) 的 13 个模块和 30 个提供者各计一次。主状态只描述所列路径，不能据此计算框架通过率。底层机制、算法、模板和工具另见[源码追踪](#源码能力追踪)与[缺口](#框架能力缺口)，不重复计入 43 项。
 
 | 主状态 | 数量 | 认定范围 |
 | --- | ---: | --- |
@@ -64,6 +64,21 @@ T 胶囊仍连续触发 onHide 与 onShow，未取得足够长的隐藏窗口，
 | FQJJjkyy 两份隔离 PackageCache | 3,453,676 → 3,463,888 |
 | 抖音 10ep1KtV 的 PackageCache、Bee、Artifacts | 3,463,812 → 5,909,304 |
 | 微信 egkXTtKh 同上 | 3,144,812 → 5,413,184 |
+
+### 抖音跨日远征复验
+
+2026-12-27 00:29–00:31 UTC。运行前后核对 [T](ValidationEvidence/9fd81c31/Douyin-runtime.json) 与 [W](ValidationEvidence/9fd81c31/WeChat-runtime.json)，磁盘文件报告与 9fd81c31 归档一致。沿用上一个 UTC 日的宿主本地存档，未修改设备时间，未清缓存。观察的是跨日后再进入的状态，不是午夜时刻保持窗口打开的刷新。
+
+Samples → [Play Forge Expedition](README.md#forge-expedition-综合示例)。对照 [每日进度与结算](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)、[持久化字段](Assets/Game/Features/Expedition/ExpeditionProgress.cs)、[界面交互](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) 和[同版 Editor 三项回归](ValidationEvidence/9fd81c31/Editor-summary.txt)。
+
+| 操作 | 抖音开发者工具实测 |
+| --- | --- |
+| 跨日进入。累计进度应保留，今日胜场归零 | 第 9 轮第 1 关，24 胜，1285 免费币，护甲 3/3，体力 3/3，Daily hunt 0/2。点未解锁宝箱及满级 Armor，余额不变 |
+| 按攻略打前两关。未达两胜不发奖，达标后仅领一次 | 第一关后 1305 币、25 胜，1/2 时点宝箱余额不变。第二关后 1345 币、26 胜。领取后 1395，重复点仍 1395 |
+| 第三关 Fight → Charge → Fire → Shield，点工具 Refresh，再次进入 | 刷新前后 Boss 20、HP 13、能量 0、体力 0、1395 币，显示 Battle resumed 和 Daily chest collected |
+| 两次 Charge → Shield → Fire → Charge → Fire，再点宝箱。Compile 后重新进入再点宝箱 | 通关加 60 至 1455，第 10 轮第 1 关、27 胜、护甲 3/3。两次均未重复发放，今日总增 170。Compile 后体力 0/3，窗口中随后回升至 1/3 |
+
+W 普通编译后主界面仍为 1735 币，点击 Samples 未进入远征。W 本轮未验证跨日和结算，沿用[旧版续战记录](#基线-6d64a876)，首触 P1 保留。未触发视频或支付，未验证真机、跨设备同步或服务端防重。
 
 ### 抖音同版恢复复验
 
@@ -2542,7 +2557,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.audio`](../../Packages/com.hcgf.framework/Modules/Audio/AudioServices.cs) | 模块 | 实 E 主工程暂停恢复，[T 告警中播放](#抖音宿主内存告警)，真机听感待验 | E 主工程 AudioService 双重暂停与恢复 | E 中断配对、循环播放和静音 | [SoundBindings](Assets/Game/Bootstrap/SoundBindings.cs) | Sound Lab 切换静音和音量并重启，核对缓存释放与偏好恢复 | [历史](#sound-lab-解码回归) |
 | [`hcgf.config`](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) | 模块 | 实 E/G ConfigLab [故障重试](#基线-77ec2e4a)，远端发布待验 | E ConfigLab，E+G 失败重试与冻结 | E 冻结、停用及回滚，E+G 故障重试 | [ConfigPanel](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | 标题切换中英文，合成目标分取自关卡表。E、W、T 已见中文，分层覆盖见 Config Lab | [W+G 与 T 域名拒绝](#宿主存档与换设备恢复) · [T+G 历史](#https-1-本机联调与首触) |
 | [`hcgf.debug`](../../Packages/com.hcgf.framework/Modules/Debug/DebugCommandRegistry.cs) | 模块 | 实 E/G DebugLab 命令隔离与校时 | E DebugLab，E+G 校时 | E 设置覆盖和校时，W/T 实装输入缓冲 | [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab。非开发装配见 PlatformStudio.Tests，实际发布包待验 | [历史](#debug-lab-模块就绪与授权) |
-| [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 实 E Vault、Expedition，[W/T 远征](#基线-6d64a876)，付费权威账待验 | E Vault，E/W/T Expedition 结算 | E/W/T Vault，E 远征成长 | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [历史](#vault-双账本与离线恢复) |
+| [`hcgf.economy`](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) | 模块 | 实 E Vault、Expedition，[T 跨日与防重](#抖音跨日远征复验)、[W/T 远征](#基线-6d64a876)，付费权威账待验 | E Vault，E/W/T Expedition 结算 | E/W/T Vault，E 远征成长 | [VaultLab](Assets/Game/Bootstrap/VaultLab.cs) | 合成、撤销、重放后只领一次。E、T 已验，W 验证合成，付费钻石为模拟。双账本操作另见 Vault | [历史](#vault-双账本与离线恢复) |
 | [`hcgf.haptics`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | 模块 | 实 E Prism 节流，真机振感待验 | E Prism 节流，未验真机 | E Prism 节流，真机待验 | [PrismUseCase](Assets/Game/Features/Stages/PrismUseCase.cs) | 解谜落子和胜利调用不同强度。T 收到成功回调，W、T 重启保留强度，Prism 展示节流 | [历史](#prism-镜面光路与触感节流) |
 | [`hcgf.haptics.driver.default`](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) | IHapticsDriver | 实 E EditorDefaults 降级 | E EditorDefaults 降级 | E 默认驱动 None、Heavy，未验振感 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E 落子走默认驱动，未证明设备振动 | [E默认](#device-与-number-rush) |
 | [`hcgf.haptics.driver.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IHapticsDriver | 实 T [短振回执与关闭](#双端触感回归)，振感待验 | T 未单验振动 | T 多次 vibrateShort:ok，真机未验 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | T 落子收到 vibrateShort:ok，待真机强弱对照 | [T回调](#prism-镜面光路与触感节流) |
