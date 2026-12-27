@@ -5,20 +5,21 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 
 function adapt(source, unity) {
-  const original = 'heap, pixels >> heapAccessShiftForWebGLHeap(heap)';
+  // Release output can be a single line. Match just the heap upload, never the
+  // overloads that pass a pixel-buffer offset or allocate with null data.
+  const uploads = [...unity.matchAll(/GLctx\[(["'])(tex(?:Sub)?Image3D)\1\]\((?:\w+,\s*)+(heap,\s*pixels\s*>>\s*heapAccessShiftForWebGLHeap\(heap\))\)/g)];
   const flat = 'emscriptenWebGLGetTexPixelData(type, format, width, height, pixels, 0)';
   const layered = flat.replace('height,', 'height * depth,');
   for (const op of ['texImage3D', 'texSubImage3D']) {
-    const prefix = "GLctx['" + op + "'](";
-    const calls = unity.split('\n').filter(line => line.includes(prefix) && line.endsWith(original + ');'));
+    const calls = uploads.filter(match => match[2] === op);
     assert.equal(calls.length, 1, 'Review Unity upload for ' + op);
-    const native = calls[0].trim();
+    const [native, , , original] = calls[0];
     const truncated = native.replace(original, flat);
     const fixed = native.replace(original, layered);
     const matches = [native, truncated, fixed].map(call => source.split(call).length - 1);
     assert.equal(matches.reduce((a, b) => a + b), 1, 'Review mini-game upload for ' + op);
     if (matches[1]) {
-      assert.ok(source.includes('computeUnpackAlignedImageSize(width, height, sizePerPixel, GL.unpackAlignment)'),
+      assert.ok(/computeUnpackAlignedImageSize\(width,\s*height,\s*sizePerPixel,\s*GL\.unpackAlignment\)/.test(source),
         'Review mini-game pixel view sizing');
       source = source.replace(truncated, fixed);
     }
