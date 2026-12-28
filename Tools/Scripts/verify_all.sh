@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# Keep MSBuild project paths identical to NuGet restore paths, including /tmp symlinks.
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 if [ -z "${UNITY_CONTENTS:-}" ]; then
   if [ -d "/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents" ]; then
     UNITY_CONTENTS="/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents"
