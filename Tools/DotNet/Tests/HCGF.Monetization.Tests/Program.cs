@@ -57,7 +57,7 @@ using HCGF.Runtime.Time;
 
 namespace HCGF.Monetization.Tests
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static int _passed;
         private static int _failed;
@@ -80,6 +80,9 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate), Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate);
             Run(nameof(Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange), Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange);
             Run(nameof(AdDispatch_ConsentAndOwnerAtAudioBoundary), AdDispatch_ConsentAndOwnerAtAudioBoundary);
+            Run(nameof(Consent_NestedWithdrawal), Consent_NestedWithdrawal);
+            Run(nameof(Consent_ObserverFailure), Consent_ObserverFailure);
+            Run(nameof(Banner_RetireOldPlacement), Banner_RetireOldPlacement);
             Run(nameof(Withdrawal_SaveFaults_BlockAndRetry), Withdrawal_SaveFaults_BlockAndRetry);
             Run(nameof(Banner_Unsupported_Withdrawal_And_Disposal), Banner_Unsupported_Withdrawal_And_Disposal);
             Run(nameof(Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt), Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt);
@@ -2758,7 +2761,7 @@ namespace HCGF.Monetization.Tests
 
         private sealed class FakeClock : IClock { public long UtcMs; public long MonoMs; public long UtcNowMilliseconds => UtcMs; public long MonotonicMilliseconds => MonoMs; }
 
-        private sealed class FakeAdProvider : IAdMediationProvider
+        private class FakeAdProvider : IAdMediationProvider
         {
             public event Action<AdRevenueInfo> RevenueObserved { add { } remove { } }
             public int Shows { get; private set; }

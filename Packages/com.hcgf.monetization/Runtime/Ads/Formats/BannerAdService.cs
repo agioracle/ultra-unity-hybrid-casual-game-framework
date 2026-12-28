@@ -45,7 +45,11 @@ namespace HCGF.Monetization.Ads.Formats
             }
             if (_presentation.Provider is IBannerAdProvider banner)
             {
+                // A missing placement can fail without hiding the provider's previous banner.
+                Hide();
+                if (_disposed || HasNoAds() || !_presentation.CheckBaseReadiness("banner").IsReady) return false;
                 IsVisible = banner.ShowBanner(placement ?? "banner_default");
+                if (_disposed || HasNoAds() || !_presentation.Consent.AllowsThirdPartySdks) Hide();
                 return IsVisible;
             }
             return false;

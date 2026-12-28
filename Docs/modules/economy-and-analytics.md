@@ -72,3 +72,7 @@ Vault 使用手动毫秒值复现边界，Reload 只重载内存档。游戏实�
 | `RejectedSchemaEvents > 0` | 事件名不符合规范（空串或非法字符） | 检查事件命名，改为小写蛇形强类型事件定义 |
 | `Paid` 余额在退款后需要扣回却误扣了免费币 | 发放时未正确标注 `CurrencyOrigin.Paid` | 检查 `RewardSpec` 与 `ItemAmount` 的 `CurrencyOrigin` 构造参数 |
 | `OfflineRegenTracker` 体力计算异常 | 未校时或错误注入了非受信任时钟 | 联网启动时经 `BffSessionClient` 同步 `IServerTimeSyncSink` |
+
+### 撤权与广告清理
+
+LocalConsentService 以最近一次决策为准。存档成功事件内再次撤权，即使内层写入失败，外层完成也不能重新授权。HasUnsavedDecision 为真时仍限制 SDK，恢复存储后再次明确提交撤权。ConsentChanged 按订阅顺序隔离异常并交给 HcgfLog，监听器读取实时状态。BannerAdService 切换广告位时先隐藏旧广告，缺少新广告位不会保留旧实例。见 [ConsentLifecycleTests](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/ConsentLifecycleTests.cs)。平台广告位和 SDK 清理仍须在真机复验。

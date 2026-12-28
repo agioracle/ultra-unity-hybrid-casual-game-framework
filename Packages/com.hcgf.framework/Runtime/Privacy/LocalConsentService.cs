@@ -4,6 +4,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
+using HCGF.Runtime.Diagnostics;
 
 namespace HCGF.Runtime.Privacy
 {
@@ -57,6 +58,7 @@ namespace HCGF.Runtime.Privacy
 
         // A decision (including resetting Unknown to Unknown) supersedes outstanding prompts.
         private int _decisionVersion;
+        private ConsentState? _beforeCommit;
 
         public event Action ConsentChanged;
 
@@ -81,8 +83,9 @@ namespace HCGF.Runtime.Privacy
 
         public void ApplyDecision(ConsentState state)
         {
-            unchecked { _decisionVersion++; }
+            var version = unchecked(++_decisionVersion);
             var before = CurrentState;
+            _beforeCommit ??= before;
             if (_save == null)
             {
                 _model.SetState(new MemoryPrefsBatch(), state);
@@ -94,23 +97,39 @@ namespace HCGF.Runtime.Privacy
                     ? ConsentState.Denied : ConsentState.Unknown;
                 try
                 {
-                    if (_save.IsLoaded && TryPersist(state)) _restriction = null;
+                    if (_save.IsLoaded && TryPersist(state, version) && version == _decisionVersion)
+                        _restriction = null;
                 }
                 catch (InvalidOperationException) { /* Save busy or owner changed. Retry on explicit decision. */ }
                 catch (System.IO.IOException) { /* Storage unavailable. Keep the restriction. */ }
             }
-            if (CurrentState != before) ConsentChanged?.Invoke();
+            if (version != _decisionVersion) return;
+            before = _beforeCommit.Value;
+            _beforeCommit = null;
+            var observers = ConsentChanged;
+            if (CurrentState == before || observers == null) return;
+            foreach (Action notify in observers.GetInvocationList())
+            {
+                try { notify(); }
+                catch (Exception ex)
+                {
+                    try { HcgfLog.Error("privacy", "Consent observer failed.", ex); }
+                    catch (Exception) { /* Even a broken log sink must not stop withdrawal cleanup. */ }
+                }
+            }
         }
 
-        private bool TryPersist(ConsentState state)
+        private bool TryPersist(ConsentState state, int version)
         {
             if (_needsRecovery && _save.RecoveryRequired && !_save.RetryPendingRecovery().Succeeded)
                 return false;
+            if (version != _decisionVersion) return false;
             _needsRecovery = false;
             using var batch = _save.BeginBatch(SaveBucket.Prefs);
             _model.SetState(batch, state);
             var result = _save.Commit(batch);
-            _needsRecovery = result.Status == SaveCommitStatus.Indeterminate;
+            // Commit may synchronously publish a newer decision with its own recovery state.
+            if (version == _decisionVersion) _needsRecovery = result.Status == SaveCommitStatus.Indeterminate;
             return result.Succeeded;
         }
 
