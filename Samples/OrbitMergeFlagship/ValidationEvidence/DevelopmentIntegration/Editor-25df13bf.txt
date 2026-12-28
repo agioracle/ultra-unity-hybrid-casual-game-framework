@@ -74,3 +74,8 @@ Orbit evidence Editor changed paths: 1 output files: 4
     "Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset": "5bceaa300b47d3c4faec3d9176832d8a6a24f7625c03e76ba91a97252ac3328a"
   }
 }
+
+TestResults-SampleFlagship-PlayMode.xml 节选，文件摘要见上方 artifacts。
+<test-case id="1038" name="Trail_Buttons_Restart_Win_Unload_Reenter_AndExit" fullname="Game.Tests.PlayMode.OrbitMergePlayModeTests.Trail_Buttons_Restart_Win_Unload_Reenter_AndExit" methodname="Trail_Buttons_Restart_Win_Unload_Reenter_AndExit" classname="Game.Tests.PlayMode.OrbitMergePlayModeTests" runstate="Runnable" seed="2027277291" result="Passed" start-time="2026-12-28 02:18:27Z" end-time="2026-12-28 02:18:27Z" duration="0.141938" asserts="0">
+<test-case id="1041" name="EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas" fullname="Game.Tests.PlayMode.OrbitMergePlayModeTests.EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas" methodname="EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas" classname="Game.Tests.PlayMode.OrbitMergePlayModeTests" runstate="Runnable" seed="752622394" result="Passed" start-time="2026-12-28 02:17:54Z" end-time="2026-12-28 02:17:54Z" duration="0.122502" asserts="0">
+<test-case id="1042" name="Device_UnsupportedRecording_AndNumberRush" fullname="Game.Tests.PlayMode.OrbitMergePlayModeTests.Device_UnsupportedRecording_AndNumberRush" methodname="Device_UnsupportedRecording_AndNumberRush" classname="Game.Tests.PlayMode.OrbitMergePlayModeTests" runstate="Runnable" seed="1596444184" result="Passed" start-time="2026-12-28 02:17:54Z" end-time="2026-12-28 02:17:54Z" duration="0.120662" asserts="0">
