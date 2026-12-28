@@ -1,0 +1,47 @@
+=== Copying isolated Unity workspace to /tmp/hcgf-ultra-unity-test.46qjA4WH ===
+Orbit baseline Editor 5fdfec5a72dbfdb9000e6f65086dc03986c76792e619f2b9cbc71f32e4656be2
+=== Running Unity Batchmode [SampleFlagship] PlayMode Tests (timeout=300s) ===
+  Confirmed invalid refund keys rejected (400), order still PAID
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="57" result="Passed" total="57" passed="57" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:47:54Z" end-time="2026-12-27 16:48:37Z" duration="42.7142287">
+[OrbitMerge] Debug Lab inspected 13 registered and 0 disabled modules
+[OrbitMerge] Final ledger write retried without duplicate payment or grant
+[OrbitMerge] Unpaid cancellation preserved repurchase without refund callback
+[OrbitMerge] Push replay settled three orders once
+[OrbitMerge] Storage outage preserved paid balance and rights
+[OrbitMerge] Incomplete refund retained both items and entitlement
+[OrbitMerge] Detached refund retained both items and entitlement
+[OrbitMerge] Missing reversal retained both items and entitlement
+[OrbitMerge] Refund replay retained repurchase and wallet matched
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: Local
+  Confirmed BFF board recovery and conflict protection
+  Confirmed Network_StalledLoopback_Timeout_And_Cancel_While_Paused
+  Confirmed EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas
+  Confirmed Duel_WinOnce_Restart_AndReturn_ThroughHud
+  Confirmed Expedition_RefreshesWhileOpen_StopsWhenCached
+  Confirmed Expedition_Suspend_Settle_Upgrade_AndDailyChest
+  Confirmed Expedition_Reload_Rollback_AndOfflineStamina
+  Confirmed Prism_Mirrors_BurstThrottle_And_Three_Stages
+  Confirmed Prism_AllMirrorLayouts_HaveOneSolutionPerStage
+  Confirmed Pulse_Chain_Loss_Retry_And_Three_Stages
+  Confirmed Pulse_Exhaustive_Budget_And_Ring_History
+  Confirmed Stages_Switch_Clears_Action_And_Resets_The_Previous_Game
+  Session storage outage issued sessions = 1
+  Confirmed LocalGoBff_MigrationPreservesConflictingOrders
+  Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+  Confirmed LocalGoBff_SessionStorageOutage_RetainsTokenAndSave
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+=== Running Unity Batchmode [GrantStart] PlayMode Tests (timeout=300s) ===
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:48:48Z" end-time="2026-12-27 16:48:49Z" duration="0.420924">
+  GrantStart grant operations|gems|sessions = 1|7|1
+=== Running Unity Batchmode [GrantResume] PlayMode Tests (timeout=300s) ===
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:48:58Z" end-time="2026-12-27 16:48:59Z" duration="0.5862793">
+  GrantResume grant operations|gems|sessions = 1|7|2
+=== Running Unity Batchmode [GrantDone] PlayMode Tests (timeout=300s) ===
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 16:49:11Z" end-time="2026-12-27 16:49:12Z" duration="0.4604662">
+  GrantDone grant operations|gems|sessions = 1|7|2
+Orbit evidence Editor changed paths: 1 output files: 4
+=== ALL ISOLATED UNITY TESTS PASSED ===

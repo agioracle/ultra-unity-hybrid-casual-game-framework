@@ -2947,6 +2947,8 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 源码能力追踪
 
+[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。抖音进入大厅，微信工具窗口超时，微信本版仅核对磁盘副本。未重测小游戏网络、正式登录和分享。
+
 2026-12-28 桥接基线 `d7fff3a`，抖音导出配置 `7fb4b90`。按[137 项行为](DevelopmentCoverage.md)核对用法与断言，按[185 个文件](CapabilitySources.md)反查公开类与方法。[CLI 实录](ValidationEvidence/DevelopmentIntegration/CLI.txt)含建项、功能生成、规划、令牌校验、恢复、升级拒绝、同步、导表与锁校验。以下旧表的时间与平台范围不扩大。
 
 [c7fd8ed4 迁移保护](#基线-c7fd8ed4)补测旧账号商业写入、待处理订单和迟到回调。[520d52e2 回执修复](#基线-520d52e2)补测权威奖励与本地提交顺序。[0e4b1e3f 补测](#基线-0e4b1e3f)覆盖 Studio、资源预检、默认门禁、双端首触、三连棋、Trail 和微信本地服务故障恢复。下表保留 10e32b5 / fd11fbb1 的逐项记录，未列入补测的路径不算本轮通过。

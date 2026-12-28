@@ -23,7 +23,9 @@
 
 `d7fff3a` 修复两个平台收到已取消请求后仍初始化、登录，以及抖音仍发送普通和录屏分享的问题。[修复前后记录](ValidationEvidence/DevelopmentIntegration/Bridge.txt)包括两个新增测试，平台套件 23/23，整套门禁更新为 228 项 .NET 和 39 项 Go 顶层测试通过。两个隔离 Samples 分别加载微信、抖音 SDK，在 Unity Editor 中各通过 1 项预取消 PlayMode 测试。零调用和迟到回调隔离由 SDK 替身验证。已提交给 SDK 的操作不能靠取消令牌撤回。
 
-此修复未重新导出 IL2CPP，双端开发者工具的已有结论仅适用于各自原始版本。抖音首次导入编辑器工具出现 Newtonsoft.Json 13 解析错误。`7fb4b90` 提供[可选 Editor 依赖](README.md#导出开发包)，在 TTSDK 6.9.4 隔离副本复验后更新器通过，Configure 确认插件对 WebGL 禁用，UPM 清单和锁文件未变。缺该依赖时原错误仍可能出现。TT.Vibrate 的弃用提示仍在，未改变振动行为。生产依赖仍按发布待办单列。
+[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。抖音进入大厅，微信工具窗口超时，微信本版仅核对磁盘副本。未重测小游戏网络、正式登录和分享。
+
+抖音首次导入编辑器工具出现 Newtonsoft.Json 13 解析错误。`7fb4b90` 提供[可选 Editor 依赖](README.md#导出开发包)，在 TTSDK 6.9.4 隔离副本复验后更新器通过，Configure 确认插件对 WebGL 禁用，UPM 清单和锁文件未变。缺该依赖时原错误仍可能出现。TT.Vibrate 的弃用提示仍在，未改变振动行为。生产依赖仍按发布待办单列。
 
 ## 可复现版本
 

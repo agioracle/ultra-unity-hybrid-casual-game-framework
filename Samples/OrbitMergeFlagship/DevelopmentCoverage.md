@@ -2,6 +2,8 @@
 
 2026-12-28 · `codex/samples-runtime-validation` · 桥接基线 `d7fff3a` · 导出配置 `7fb4b90` · [总报告](Acceptance.md) · [原矩阵](Validation.md#源码能力追踪) · [按源码找用法](CapabilitySources.md)
 
+[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。抖音进入大厅，微信工具窗口超时，微信本版仅核对磁盘副本。未重测小游戏网络、正式登录和分享。
+
 ## 计数与边界
 
 按下表 137 项独立开发行为，展示 137/137，验证 137/137，两者同时满足 137/137。计入条件是存在可运行示例或明确操作入口，并有对应断言通过或人工观察记录。132 行含本次执行证据，另 5 行仅复用历史记录（D034、D038、D069、D105、D132）。行内动作是复验条件，✓ 表示证据覆盖该条件。范围是**本地开发行为**，不表示每个参数、分支、设备组合或真实渠道均已通过。
