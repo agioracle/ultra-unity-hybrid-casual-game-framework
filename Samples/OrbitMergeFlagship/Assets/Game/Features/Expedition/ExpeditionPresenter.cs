@@ -57,6 +57,7 @@ namespace Game.Features.Expedition
         {
             if (key == 8) { _back(); return; }
             if (_busy) return;
+            if (_game.Recover() is string notice) { Render(notice); _walletChanged?.Invoke(); return; }
             if (key == 7) { WatchAsync(_window).Forget(); return; }
             long before = _game.Coins;
             Render(key < 4 ? _game.Move((ForgeMove)(key + 1)) :

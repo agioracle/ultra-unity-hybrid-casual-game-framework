@@ -136,7 +136,9 @@ namespace Game.Features.OrbitMerge
                 while (!replay.TryMergeFirstMatchingPair(out _, out _))
                     if (--remaining == 0) return false;
             }
-            if (Encode(replay) != payload) return false;
+            // A checkpoint may end immediately after one deterministic refill.
+            if (Encode(replay) != payload &&
+                (replay.TryMergeFirstMatchingPair(out _, out _) || Encode(replay) != payload)) return false;
             checkpoint = replay;
             return true;
         }
@@ -246,13 +248,14 @@ namespace Game.Features.OrbitMerge
         public bool StageWon { get; }
         public int StageNumber { get; }
         public string RoundStats { get; }
+        public bool TrailTransition { get; }
         public int[] Cells { get; }
 
         public OrbitMergeHudState(
             string title, int score, int targetScore, long coins, long paidGems,
             bool hasNoAds, bool consentGranted, bool canUndo, string language, string status, int[] cells,
             BoardMode mode, bool beaconPaused, bool finished, bool stageWon, int stageNumber, string roundStats,
-            bool vibrate, HapticStrength strength, int inbox, int news, int unread)
+            bool vibrate, HapticStrength strength, int inbox, int news, int unread, bool trailTransition)
         {
             Vibrate = vibrate;
             Strength = strength;
@@ -276,6 +279,7 @@ namespace Game.Features.OrbitMerge
             StageWon = stageWon;
             StageNumber = stageNumber;
             RoundStats = roundStats;
+            TrailTransition = trailTransition;
         }
     }
 
@@ -433,6 +437,7 @@ namespace Game.Features.OrbitMerge
         private readonly ITrailStage _trailStage;
         private readonly IMemoryPressureService _pressure;
         private TrailRound _trail;
+        private bool _trailTransition;
         private int _trailVersion;
         private readonly IBeaconSession _beacon;
         private readonly IDisposable _pauseSubscription;
@@ -474,6 +479,7 @@ namespace Game.Features.OrbitMerge
 
         public void SelectMode(BoardMode mode)
         {
+            if (RecoverBeforeAction()) return;
             if (mode == BoardMode.Meteor && _mode != BoardMode.Meteor && _tuning.Stopped)
             {
                 PublishState("Meteor disabled. Open Config Lab and tap Allow.");
@@ -524,7 +530,7 @@ namespace Game.Features.OrbitMerge
                     PublishState("Tap next to H. Eat five F. Avoid your body.");
                     break;
                 case BoardMode.Trail:
-                    if (_trail != null) _trail = _trailStage.CreateRound();
+                    if (_trail != null && _trailStage.Loaded && !_trailStage.Busy) _trail = _trailStage.CreateRound();
                     PublishState(_trail != null ? "Cover every dot, then reach EXIT." : "Load: Trail. Abort: cancel. Slide: new scene.");
                     break;
                 case BoardMode.Device:
@@ -602,7 +608,7 @@ namespace Game.Features.OrbitMerge
 
         private async UniTask TrailAsync(int index, CancellationToken ct)
         {
-            if (_trailStage.Busy) { PublishState("Scene transition in progress."); return; }
+            if (_trailTransition || _trailStage.Busy) { PublishState("Scene transition in progress."); return; }
             if (_trail != null && index != 16)
             {
                 if (index == 17)
@@ -634,9 +640,19 @@ namespace Game.Features.OrbitMerge
             }
             if (index != 0 && index != 1 && index != 16) return;
             int version = _trailVersion;
-            PublishState(index == 16 ? "Unloading..." : "Loading...");
-            string result = index == 16 ? await _trailStage.CloseAsync() : await _trailStage.OpenAsync(index == 1, ct);
-            if (version != _trailVersion || ct.IsCancellationRequested) return;
+            _trailTransition = true;
+            string result;
+            try
+            {
+                PublishState(index == 16 ? "Unloading..." : "Loading...");
+                result = index == 16 ? await _trailStage.CloseAsync() : await _trailStage.OpenAsync(index == 1, ct);
+            }
+            finally { _trailTransition = false; }
+            if (version != _trailVersion || ct.IsCancellationRequested)
+            {
+                if (_mode == BoardMode.Trail && !ct.IsCancellationRequested) PublishState("Ready");
+                return;
+            }
             if (!_trailStage.Loaded) _trail = null;
             else if (_trail == null)
             {
@@ -685,6 +701,7 @@ namespace Game.Features.OrbitMerge
 
         public async UniTask TapAsync(int index, CancellationToken ct)
         {
+            if (RecoverBeforeAction()) return;
             if (index == 18 && (_mode == BoardMode.Sound || _mode == BoardMode.Trail))
             {
                 var mode = _mode;
@@ -783,6 +800,7 @@ namespace Game.Features.OrbitMerge
 
         public void PlayCell(int index)
         {
+            if (RecoverBeforeAction()) return;
             string message;
             if (_mode == BoardMode.Beacon)
             {
@@ -816,13 +834,48 @@ namespace Game.Features.OrbitMerge
 
         public void PrimaryAction()
         {
+            if (RecoverBeforeAction()) return;
+            if (_mode == BoardMode.Trail && (_trailTransition || _trailStage.Busy || (_trail != null && !_trailStage.Loaded))) return;
             if ((_mode == BoardMode.Trail && _trail == null) || _mode == BoardMode.Device || _mode == BoardMode.Vault || _mode == BoardMode.Rail || _mode == BoardMode.SessionLab || _mode == BoardMode.EventLab || _mode == BoardMode.Summit || _mode == BoardMode.OrderLab || _mode == BoardMode.AdLab || _mode == BoardMode.DebugLab || _mode == BoardMode.SaveLab || _mode == BoardMode.Live || _mode == BoardMode.Sound || _mode == BoardMode.Config) SelectMode(_mode);
             else if (_mode == BoardMode.Merge) MergePair();
             else StartRound();
         }
 
+        // A recovery tap never doubles as a second gameplay command.
+        private bool _pendingBoard;
+        private bool RecoverBeforeAction()
+        {
+            if (!_pendingBoard && !_save.RecoveryRequired) return false;
+            if (_save.RecoveryRequired) _save.RetryPendingRecovery();
+            if (_save.RecoveryRequired)
+            {
+                PublishState("Save pending. Retry after storage recovers.");
+                return true;
+            }
+            if (_pendingBoard)
+            {
+                _pendingBoard = false;
+                _board.LoadState(_saveModel.Score, _saveModel.TotalMerges, _saveModel.Cells);
+            }
+            PublishState("Save recovered. Ready to play.");
+            return true;
+        }
+
+        private bool CommitBoard(ISaveBatch batch)
+        {
+            var result = _save.Commit(batch);
+            if (result.Status == SaveCommitStatus.Indeterminate)
+            {
+                _pendingBoard = true;
+                RecoverBeforeAction();
+                return !_pendingBoard;
+            }
+            return result.Succeeded;
+        }
+
         public bool MergePair()
         {
+            if (RecoverBeforeAction()) return false;
             if (!_board.TryMergeFirstMatchingPair(out var tier, out var pts))
             {
                 PublishState("No matching pair — spawned new tile");
@@ -839,10 +892,11 @@ namespace Game.Features.OrbitMerge
                 rewarded = _claims.TryReserveOnce(batch, opId);
                 var prepared = !rewarded || (_fulfillment != null &&
                     _fulfillment.PrepareGrantLocal(batch, RewardSpec.Local("coins", pts), "merge:t" + tier, opId).Succeeded);
-                committed = prepared && _save.Commit(batch).Succeeded;
+                committed = prepared && CommitBoard(batch);
             }
             if (!committed)
             {
+                if (_pendingBoard) return false;
                 _board.TryUndo();
                 PublishState("Could not save merge");
                 return false;
@@ -854,6 +908,7 @@ namespace Game.Features.OrbitMerge
 
         public bool UndoLastMerge()
         {
+            if (RecoverBeforeAction()) return false;
             if (!_board.TryUndo())
             {
                 PublishState("Nothing to undo");
@@ -863,10 +918,11 @@ namespace Game.Features.OrbitMerge
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
                 _saveModel.SaveFrom(batch, _board);
-                committed = _save.Commit(batch).Succeeded;
+                committed = CommitBoard(batch);
             }
             if (!committed)
             {
+                if (_pendingBoard) return false;
                 HydrateFromSave();
                 PublishState("Could not save undo");
                 return false;
@@ -929,6 +985,7 @@ namespace Game.Features.OrbitMerge
 
         public async UniTask<OperationResult> WatchRewardedDoubleCoinsAsync(CancellationToken ct = default)
         {
+            if (RecoverBeforeAction()) return OperationResult.Unavailable(ErrorCode.SaveRecoveryRequired);
             var opId = OperationId.Compose("rv", Guid.NewGuid().ToString("N"));
             var req = RewardedAdRequest.Single("rv_bonus", opId, "coins", 100, multiplierPercent: 200, extraAmount: 0);
             var res = await _ads.Rewarded.ShowQuotedAsync(req, ct);
@@ -947,6 +1004,7 @@ namespace Game.Features.OrbitMerge
         public async UniTask<OperationResult> BuyNoAdsPackAsync(CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (RecoverBeforeAction()) return OperationResult.Unavailable(ErrorCode.SaveRecoveryRequired);
             if (_entitlements == null) return OperationResult.Unavailable(ErrorCode.NotReady);
             if (_entitlements.HasEntitlement("no_ads"))
             {
@@ -1013,8 +1071,9 @@ namespace Game.Features.OrbitMerge
                 using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
                 {
                     _saveModel.SaveFrom(batch, remote);
-                    if (!_save.Commit(batch).Succeeded)
+                    if (!CommitBoard(batch))
                     {
+                        if (_pendingBoard) return;
                         PublishState("Board save failed. Check local save.");
                         return;
                     }
@@ -1052,6 +1111,7 @@ namespace Game.Features.OrbitMerge
 
         public void ToggleLanguage()
         {
+            if (RecoverBeforeAction()) return;
             using var batch = _save.BeginBatch(SaveBucket.Prefs);
             _prefs.Toggle(batch);
             var result = _save.Commit(batch);
@@ -1114,6 +1174,7 @@ namespace Game.Features.OrbitMerge
                 canUndo: _mode == BoardMode.Trail ? _trail != null : _cargo != null ? _moves.CanUndo : _board.CanUndo,
                 language: _loc?.CurrentLanguage ?? "en",
                 status: _status,
+                trailTransition: _trailTransition,
                 cells: cellsCopy,
                 mode: _mode,
                 beaconPaused: _beacon.Paused,

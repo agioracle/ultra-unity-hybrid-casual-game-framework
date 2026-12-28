@@ -127,9 +127,9 @@ namespace Game.Tests.PlayMode
             InstallDevice(_saveDir);
         }
 
-        private void InstallDevice(string path, bool useTestServer = true)
+        private void InstallDevice(string path, bool useTestServer = true, ISaveBucketStore device = null)
         {
-            var store = new FileBucketStore(path);
+            var store = device ?? new FileBucketStore(path);
             _override = LifetimeScope.Enqueue(builder =>
             {
                 builder.Register<ISaveBucketStore>(_ => store, Lifetime.Transient);
@@ -212,6 +212,76 @@ namespace Game.Tests.PlayMode
             CheckDisk(first, true, 1);
             CheckDisk(next, false, 1);
             Debug.Log("[OrbitMerge] Disk claim rollback 0, exact recovery 1, full rollback locked, retry preserved only first claim");
+        }
+
+        private sealed class UncertainStore : ISaveBucketStore
+        {
+            private readonly InMemoryBucketStore _device = new InMemoryBucketStore();
+            public bool Offline, LostAck;
+            public byte[] ReadSlotBytes(string scope, SaveBucket bucket, int slot) => _device.ReadSlotBytes(scope, bucket, slot);
+            public void DeleteScope(string scope) => _device.DeleteScope(scope);
+            public long? GetRemainingCapacityBytes() => null;
+            public BucketWriteOutcome WriteSlotBytes(string scope, SaveBucket bucket, int slot, System.ReadOnlySpan<byte> data)
+            {
+                if (bucket != SaveBucket.HotProgress || (!Offline && !LostAck))
+                    return _device.WriteSlotBytes(scope, bucket, slot, data);
+                if (LostAck) _device.WriteSlotBytes(scope, bucket, slot, data);
+                return BucketWriteOutcome.Indeterminate;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator MergeAndExpedition_RecoverOriginalFrameBeforeAnotherAction()
+        {
+            _override.Dispose();
+            var device = new UncertainStore();
+            InstallDevice(_saveDir, false, device);
+            long initialCoins = 0;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+                var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+                var boot = services.Resolve<OrbitMergeBootEntry>();
+                for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+                Assert.IsTrue(boot.CommercialReadyReached);
+                var game = services.Resolve<OrbitMergeUseCase>();
+                var battle = services.Resolve<ExpeditionUseCase>();
+                var save = services.Resolve<ISaveService>();
+                if (pass == 1)
+                {
+                    Assert.AreEqual(2, game.Board.TotalMerges);
+                    Assert.AreEqual(game.Board.Score + 20, battle.Coins - initialCoins);
+                    Assert.AreEqual("Battle in progress", battle.Start());
+                    break;
+                }
+                initialCoins = battle.Coins;
+                device.Offline = true;
+                Assert.IsFalse(game.MergePair());
+                Assert.IsTrue(save.RecoveryRequired);
+                Assert.IsFalse(game.MergePair());
+                Assert.IsFalse(game.UndoLastMerge());
+                StringAssert.Contains("pending", battle.Start());
+                device.Offline = false;
+                Assert.IsFalse(game.MergePair(), "The recovery tap must not advance the board.");
+                Assert.AreEqual(1, game.Board.TotalMerges);
+                device.LostAck = true;
+                Assert.IsTrue(game.MergePair());
+                Assert.IsFalse(save.RecoveryRequired);
+                Assert.AreEqual(initialCoins + game.Board.Score, battle.Coins);
+                StringAssert.Contains("Choose", battle.Start());
+                battle.Move(Game.Core.ForgeMove.Charge);
+                battle.Move(Game.Core.ForgeMove.Fire);
+                battle.Move(Game.Core.ForgeMove.Charge);
+                battle.Move(Game.Core.ForgeMove.Charge);
+                device.LostAck = false;
+                device.Offline = true;
+                StringAssert.Contains("pending", battle.Move(Game.Core.ForgeMove.Fire));
+                StringAssert.Contains("pending", battle.Start());
+                device.Offline = false;
+                StringAssert.Contains("recovered", battle.Start());
+                Assert.AreEqual(initialCoins + game.Board.Score + 20, battle.Coins);
+                StringAssert.Contains("Choose", battle.Start());
+            }
         }
 
         [Test]
@@ -1679,6 +1749,65 @@ namespace Game.Tests.PlayMode
             }
         }
 
+        private sealed class SlowTrim : HCGF.Contracts.Assets.IAssetService
+        {
+            public readonly HCGF.Runtime.Assets.LocalAssetService Local = new HCGF.Runtime.Assets.LocalAssetService();
+            public readonly UniTaskCompletionSource Gate = new UniTaskCompletionSource();
+            public bool Waiting;
+            public bool ContainsAddress(string address) => Local.ContainsAddress(address);
+            public UniTask<HCGF.Contracts.Assets.AssetLease<T>> LoadAsync<T>(string address, System.Threading.CancellationToken ct = default) where T : class
+                => Local.LoadAsync<T>(address, ct);
+            public UniTask PreloadGroupAsync(string groupId, System.Threading.CancellationToken ct = default) => Local.PreloadGroupAsync(groupId, ct);
+            public async UniTask UnloadUnusedAsync(System.Threading.CancellationToken ct = default)
+            {
+                Waiting = true;
+                await Gate.Task;
+                await Local.UnloadUnusedAsync(ct);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Trail_RestartCannotRaceDelayedTrim() => UniTask.ToCoroutine(async () =>
+        {
+            var factory = TrailContent.Create;
+            var slow = new SlowTrim();
+            slow.Local.RegisterLogicalAddress<GameObject>("marker", _ => UniTask.FromResult(Resources.Load<GameObject>("OrbitTrailMarker")));
+            TrailContent.Create = _ => new TrailContent
+            {
+                Scenes = new HCGF.Runtime.Assets.LocalSceneService(), Assets = slow, Marker = "marker",
+                Prepare = token => UniTask.CompletedTask, LeaseCount = () => slow.Local.GetActiveLeaseDiagnostics().Count
+            };
+            try
+            {
+                await SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+                var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+                var boot = services.Resolve<OrbitMergeBootEntry>();
+                for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) await UniTask.Yield();
+                Assert.IsTrue(boot.CommercialReadyReached);
+                var game = services.Resolve<OrbitMergeUseCase>();
+                var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+                game.SelectMode(Game.Core.BoardMode.Trail);
+                await game.TapAsync(0, default);
+                Assert.IsNotNull(Object.FindObjectOfType<TrailMap>());
+                var closing = game.TapAsync(16, default);
+                for (int i = 0; i < 240 && !slow.Waiting; i++) await UniTask.Yield();
+                Assert.IsTrue(slow.Waiting);
+                Assert.IsNull(Object.FindObjectOfType<TrailMap>());
+                Assert.IsFalse(view.MergeButton.interactable);
+                game.PrimaryAction();
+                Assert.AreEqual(0, slow.Local.GetActiveLeaseDiagnostics().Count);
+                slow.Gate.TrySetResult();
+                await closing;
+                Assert.IsTrue(view.MergeButton.interactable);
+                await game.TapAsync(0, default);
+                game.PrimaryAction();
+                Assert.IsNotNull(Object.FindObjectOfType<TrailMap>());
+                await game.TapAsync(16, default);
+                Assert.AreEqual(0, slow.Local.GetActiveLeaseDiagnostics().Count);
+            }
+            finally { slow.Gate.TrySetResult(); TrailContent.Create = factory; }
+        });
+
         [UnityTest]
         public IEnumerator Trail_Buttons_Restart_Win_Unload_Reenter_AndExit()
         {
@@ -2034,6 +2163,11 @@ namespace Game.Tests.PlayMode
             var cloud = services.Resolve<ICloudSaveTransport>();
             Assert.AreEqual("HCGF.Online.Simulation.DevSimCloudSaveTransport", cloud.GetType().FullName);
             var id = services.Resolve<IPlayerSession>().Current.Scope.StorageId;
+            var game = services.Resolve<OrbitMergeUseCase>();
+            for (int i = 0; i < 10; i++) Assert.IsTrue(game.MergePair());
+            var beforeRefill = services.Resolve<ExpeditionUseCase>().Coins;
+            Assert.IsFalse(game.MergePair());
+            Assert.AreEqual(beforeRefill, services.Resolve<ExpeditionUseCase>().Coins);
             var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
             Click(view.CloudSyncButton);
             for (int i = 0; i < 120 && !view.RenderedStatusText.StartsWith("Cloud synced"); i++) yield return null;
@@ -2043,7 +2177,16 @@ namespace Game.Tests.PlayMode
                 var first = await cloud.GetLatestAsync(id, default);
                 Assert.IsTrue(first.Succeeded);
                 Assert.AreEqual(1, first.Value.Version);
-                Assert.IsTrue(OrbitBoardCheckpoint.TryRead(first.Value.PayloadBase64, out _));
+                Assert.IsTrue(OrbitBoardCheckpoint.TryRead(first.Value.PayloadBase64, out var refill));
+                Assert.AreEqual(10, refill.TotalMerges);
+                Assert.AreEqual(OrbitBoardCheckpoint.Encode(game.Board), first.Value.PayloadBase64);
+                Assert.IsTrue(game.MergePair());
+                var awarded = services.Resolve<ExpeditionUseCase>().Coins;
+                Assert.Greater(awarded, beforeRefill);
+                Assert.IsTrue(game.UndoLastMerge());
+                Assert.IsFalse(game.MergePair());
+                Assert.IsTrue(game.MergePair());
+                Assert.AreEqual(awarded, services.Resolve<ExpeditionUseCase>().Coins);
                 var stale = await cloud.PutCasAsync(id, 0, "AQ==", default);
                 Assert.IsTrue(stale.Succeeded);
                 Assert.IsTrue(stale.Value.Conflict);
@@ -2857,7 +3000,13 @@ namespace Game.Tests.PlayMode
         public void CloudBoard_RejectsLegacyTruncatedTamperedAndOversizedPayloads()
         {
             var board = new Game.Core.OrbitMergeBoard();
-            for (int i = 0; i < 100; i++) board.TryMergeFirstMatchingPair(out _, out _);
+            for (int i = 0; i < 100; i++)
+            {
+                board.TryMergeFirstMatchingPair(out _, out _);
+                var frame = OrbitBoardCheckpoint.Encode(board);
+                Assert.IsTrue(OrbitBoardCheckpoint.TryRead(frame, out var copy), "tap " + (i + 1));
+                Assert.AreEqual(frame, OrbitBoardCheckpoint.Encode(copy));
+            }
             var payload = OrbitBoardCheckpoint.Encode(board);
             Assert.IsTrue(OrbitBoardCheckpoint.TryRead(payload, out var restored));
             for (int i = 0; i < 16; i++) Assert.AreEqual(board.GetCell(i), restored.GetCell(i));

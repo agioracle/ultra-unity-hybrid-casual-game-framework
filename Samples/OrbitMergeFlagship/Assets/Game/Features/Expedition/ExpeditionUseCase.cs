@@ -50,8 +50,17 @@ namespace Game.Features.Expedition
             return s;
         }
 
+        internal const string Pending = "Save pending. Retry after storage recovers.";
+        internal string Recover()
+        {
+            if (!_save.RecoveryRequired) return null;
+            _save.RetryPendingRecovery();
+            return _save.RecoveryRequired ? Pending : "Save recovered. Ready to play.";
+        }
+
         public string Start()
         {
+            if (Recover() is string notice) return notice;
             var s = Read();
             if (s.Active) return "Battle in progress";
             if (s.Spent >= 3) return Resting;
@@ -64,6 +73,7 @@ namespace Game.Features.Expedition
 
         public string Move(ForgeMove move)
         {
+            if (Recover() is string notice) return notice;
             var s = Read();
             if (!s.Active) return "Start a battle first";
             var round = new ForgeRound(s.Stage);
@@ -86,6 +96,7 @@ namespace Game.Features.Expedition
 
         public string Claim()
         {
+            if (Recover() is string notice) return notice;
             var s = Read();
             if (s.DailyWins < 2 || s.ClaimedDay >= s.Day) return "No chest available";
             s.ClaimedDay = s.Day;
@@ -94,6 +105,7 @@ namespace Game.Features.Expedition
 
         public string Upgrade()
         {
+            if (Recover() is string notice) return notice;
             if (Read().Active || Armor >= 3) return "Shop closed";
             var result = _shop.TryAtomicExchange(new[] { new ItemAmount("coins", 20) },
                 SpendOrder.FreeOnly, RewardSpec.Local(ArmorItem, 1), "forge.shop",
@@ -107,7 +119,10 @@ namespace Game.Features.Expedition
             _progress.Store(batch, s);
             if (coins > 0 && !_grant.PrepareGrantLocal(batch, RewardSpec.Local("coins", coins),
                 source, OperationId.Compose(source, id.ToString())).Succeeded) return "Reward failed";
-            return _save.Commit(batch).Succeeded ? message : "Save failed. Check storage.";
+            var result = _save.Commit(batch);
+            if (result.Status == SaveCommitStatus.Indeterminate)
+                return Recover() == Pending ? Pending : message;
+            return result.Succeeded ? message : "Save failed. Check storage.";
         }
     }
 }

@@ -413,6 +413,7 @@ namespace Game.Features.OrbitMerge
                 _buyNoAdsButton.interactable = _rewardedAdButton.interactable = !adLab && !orderLab && !eventLab && !_sessionLab && !rail && !pulse && !prism;
             var trail = state.Mode == BoardMode.Trail;
             _trailActive = trail && state.CanUndo;
+            _mergeButton.interactable = !trail || !state.TrailTransition;
             _vaultPanel = state.Mode == BoardMode.Vault;
             _flushLabel.text = _vaultPanel ? "User B" : saveLab ? "Race" : config ? "BFF 503" : eventLab ? "Revenue" : debugLab ? "Events" : live ? "Trail" : "Flush";
             var vault = _vaultPanel;
