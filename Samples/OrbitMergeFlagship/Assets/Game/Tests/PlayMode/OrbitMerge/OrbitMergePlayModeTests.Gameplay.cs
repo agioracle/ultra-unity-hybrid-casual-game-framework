@@ -2,6 +2,8 @@ using System.Collections;
 using HCGF.Contracts.Lifecycle;
 using Game.Bootstrap;
 using Game.Features.OrbitMerge;
+using Game.Features.Stages;
+using Game.Features.Stages.Contracts;
 using HCGF.Contracts.Platform;
 using NUnit.Framework;
 using UnityEngine;
@@ -587,6 +589,33 @@ namespace Game.Tests.PlayMode
             Assert.AreEqual(baseline, clock.ActiveCount);
             clock.Tick(10, 10);
             StringAssert.Contains("Quest 1/2", view.RenderedStatsText);
+        }
+
+        [UnityTest]
+        public IEnumerator StageGames_RejectMissingFeedbackAndIgnoreInputBeforeStart()
+        {
+            Assert.Throws<System.ArgumentNullException>(() => new MemoryUseCase(null));
+            Assert.Throws<System.ArgumentNullException>(() => new LightsUseCase(null));
+            Assert.Throws<System.ArgumentNullException>(() => new PulseUseCase(null));
+            Assert.Throws<System.ArgumentNullException>(() => new PrismUseCase(null));
+
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var haptics = services.Resolve<IHapticsService>();
+            var games = new IStageGame[]
+            {
+                new MemoryUseCase(haptics),
+                new LightsUseCase(haptics),
+                new PulseUseCase(haptics),
+                new PrismUseCase(haptics)
+            };
+            foreach (var game in games)
+            {
+                Assert.IsFalse(game.Tap(0));
+                game.StartRound();
+                Assert.IsFalse(game.Finished);
+                Assert.IsNotEmpty(game.Status);
+            }
         }
     }
 }

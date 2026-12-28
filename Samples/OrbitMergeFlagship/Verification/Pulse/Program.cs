@@ -9,6 +9,7 @@ internal static class Program
     {
         var feedback = new RecordingHaptics();
         IStageGame game = new PulseUseCase(feedback);
+        Check(!game.Tap(0) && feedback.Count == 0, "input before start");
         game.StartRound();
         Check(game.Stage == 1 && !game.Finished && game[0] == 2, "initial board");
         Check(!game.Tap(-1) && !game.Tap(16) && feedback.Count == 0, "invalid input");

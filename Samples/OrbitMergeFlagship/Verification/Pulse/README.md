@@ -14,7 +14,7 @@ dotnet run --project Samples/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj 
 | 复用开局、重试、状态和触感 | 加入 [IStageGame](../../Assets/Game/Features/Stages/Contracts/IStageGame.cs) 与 [PulseUseCase](../../Assets/Game/Features/Stages/PulseUseCase.cs)，从 HCGF.Contracts 注入 IHapticsService |
 | 实际游戏中接入 | 在自己的组合根创建用例，第一次读棋盘前调用 StartRound。用 Tap 的返回值判断是否刷新，胜负从 Won 和 Finished 读取。胜利后 StartRound 进入下一关，失败后重开本关。退出时丢弃该实例，触感服务仍由提供方持有 |
 
-[Program.cs](Program.cs) 是最小调用方。格号从 0 开始。先验证越界输入不消耗操作，再点 0、1 失败，重试后点 2、2、7。第二次点 2 已失效，最后点 7 获胜。胜负后再次点击均无效。四次有效操作各产生一次反馈。
+[Program.cs](Program.cs) 是最小调用方。格号从 0 开始。先验证开局前点击不触发反馈，开局后越界输入不消耗操作，再点 0、1 失败，重试后点 2、2、7。第二次点 2 已失效，最后点 7 获胜。胜负后再次点击均无效。四次有效操作各产生一次反馈。
 
 ## 隔离复验
 

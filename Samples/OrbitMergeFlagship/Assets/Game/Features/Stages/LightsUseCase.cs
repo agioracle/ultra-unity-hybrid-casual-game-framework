@@ -1,3 +1,4 @@
+using System;
 using Game.Core;
 using Game.Features.Stages.Contracts;
 using HCGF.Contracts.Platform;
@@ -9,7 +10,10 @@ namespace Game.Features.Stages
         private readonly IHapticsService _haptics;
         private SwitchGrid _board;
 
-        public LightsUseCase(IHapticsService haptics) => _haptics = haptics;
+        public LightsUseCase(IHapticsService haptics)
+        {
+            _haptics = haptics ?? throw new ArgumentNullException(nameof(haptics));
+        }
 
         public int this[int index] => _board[index];
         public int Stage { get; private set; } = 1;
@@ -34,6 +38,7 @@ namespace Game.Features.Stages
 
         public bool Tap(int index)
         {
+            if (_board == null) return false;
             if (!_board.Press(index)) return false;
             Status = Won ? "All lights off!" : "Tap a tile to flip it and its neighbors.";
             _haptics.Play(Won ? HapticIntensity.Success : HapticIntensity.Light);

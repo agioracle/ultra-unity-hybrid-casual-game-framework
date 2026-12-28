@@ -13,15 +13,16 @@ namespace Game.Features.SampleMenu
     {
         private readonly IUIService _ui;
         private readonly Action<BoardMode> _navigate;
-        private int _page;
         private readonly Action _expedition;
+        private int _page;
+
         public override bool CacheOnClose => true;
 
         public SampleMenuPresenter(IUIService ui, Action<BoardMode> navigate, Action expedition)
         {
-            _ui = ui;
-            _navigate = navigate;
-            _expedition = expedition;
+            _ui = ui ?? throw new ArgumentNullException(nameof(ui));
+            _navigate = navigate ?? throw new ArgumentNullException(nameof(navigate));
+            _expedition = expedition ?? throw new ArgumentNullException(nameof(expedition));
         }
 
         protected override UniTask OnOpenAsync(object args, CancellationToken windowCt)

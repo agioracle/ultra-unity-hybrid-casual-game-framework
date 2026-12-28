@@ -1,3 +1,4 @@
+using System;
 using Game.Core;
 using Game.Features.Stages.Contracts;
 using HCGF.Contracts.Platform;
@@ -9,7 +10,11 @@ namespace Game.Features.Stages
         private readonly IHapticsService _haptics;
         private PrismRound _board;
         private string _buzz;
-        public PrismUseCase(IHapticsService haptics) => _haptics = haptics;
+
+        public PrismUseCase(IHapticsService haptics)
+        {
+            _haptics = haptics ?? throw new ArgumentNullException(nameof(haptics));
+        }
 
         public int this[int index] => _board[index] + (_board.Lit(index) ? 10 : 0);
         public int Stage => _board.Stage;
@@ -27,6 +32,7 @@ namespace Game.Features.Stages
 
         public bool Tap(int index)
         {
+            if (_board == null) return false;
             if (index != 0)
             {
                 if (!_board.Rotate(index)) return false;
