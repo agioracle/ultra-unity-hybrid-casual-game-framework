@@ -80,7 +80,8 @@ namespace HCGF.Contracts.Save
     {
         Succeeded = 0,
         Failed = 1,
-        Indeterminate = 2
+        Indeterminate = 2,
+        CapacityExceeded = 3
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
@@ -90,6 +91,18 @@ namespace HCGF.Contracts.Save
         BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data);
         void DeleteScope(string scopeId);
         long? GetRemainingCapacityBytes();
+    }
+
+    /// <summary>WriteSlotBytes checks the final encoded cost before mutating storage.</summary>
+    public interface ICapacityCheckedBucketStore : ISaveBucketStore { }
+
+    /// <summary>
+    /// Optional additive contract for HotProgress models carrying commercial state (e.g. Paid currency
+    /// or pinned commercial dedup keys) that must survive ResetProgress(preserveCommercialLedger: true).
+    /// </summary>
+    public interface ICommercialPreservingSaveModel
+    {
+        void ResetNonCommercialState();
     }
 
     public interface ISaveService

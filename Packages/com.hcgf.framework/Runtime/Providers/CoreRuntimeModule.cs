@@ -24,6 +24,7 @@ using HCGF.Runtime.Time;
 
 namespace HCGF.Runtime.Providers
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class RuntimeSystemClock : IClock
     {
         public long UtcNowMilliseconds => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -46,11 +47,11 @@ namespace HCGF.Runtime.Providers
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterFactory<LocalAssetService>(_ =>
+            registrar.RegisterFactory<LocalAssetService>(resolver =>
             {
                 var svc = new LocalAssetService();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                HcgfLiveDiagnosticsBridge.QueryAssetLeases = () =>
+                Func<IReadOnlyList<string>> query = () =>
                 {
                     var active = svc.GetActiveLeaseDiagnostics();
                     var lines = new List<string>(active.Count);
@@ -61,6 +62,13 @@ namespace HCGF.Runtime.Providers
                     }
                     return lines;
                 };
+                HcgfLiveDiagnosticsBridge.QueryAssetLeases = query;
+                if (resolver.TryResolve<LifecycleScopeRegistry>(out var scopes))
+                    scopes.ApplicationScope.Track(new DiagnosticsHookDetach(() =>
+                    {
+                        if (ReferenceEquals(HcgfLiveDiagnosticsBridge.QueryAssetLeases, query))
+                            HcgfLiveDiagnosticsBridge.QueryAssetLeases = null;
+                    }));
 #endif
                 return svc;
             });
@@ -104,7 +112,7 @@ namespace HCGF.Runtime.Providers
     [HcgfModule(Id = "hcgf.runtime.core", DisplayName = "HCGF Core Runtime", Order = 10, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Core)]
     [HcgfModuleSave(LocalClaimLedgerModel.Key, 1)]
-    [HcgfModuleSave(ConsentPrefsModel.Key, 1)]
+    [HcgfModuleSave(ConsentPrefsModel.Key, 2)]
     [HcgfRequiresCapability(typeof(ISaveBucketStore))]
     [HcgfProvidesCapability(typeof(IClock))]
     [HcgfProvidesCapability(typeof(IEventBus))]
@@ -121,6 +129,21 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(LifecycleScopeRegistry))]
     internal sealed class CoreRuntimeModule : IHcgfModuleInstaller
     {
+        // A decision without a grant epoch cannot authorize SDKs. Reset only
+        // this record, leaving the rest of the device preference bucket intact.
+        private sealed class ResetUnversionedConsent : ISaveMigrator
+        {
+            public string SaveKey => ConsentPrefsModel.Key;
+            public int FromVersion => 1;
+            public int ToVersion => 2;
+            public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
+            {
+                var buffer = new SaveByteBufferWriter(16);
+                new ConsentPrefsModel().Serialize(buffer);
+                return buffer.ToArray();
+            }
+        }
+
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingleton<RuntimeSystemClock, IClock>();
@@ -144,6 +167,7 @@ namespace HCGF.Runtime.Providers
             registrar.RegisterSingletonAsSelfAnd<CapabilityReadinessService, IModuleReadinessRegistry>();
             registrar.RegisterSingletonAsSelfAnd<LocalClaimLedgerModel, ISaveableModel, ILocalClaimLedger>();
             registrar.RegisterSingletonAsSelfAnd<ConsentPrefsModel, ISaveableModel>();
+            registrar.RegisterFactory<ISaveMigrator>(_ => new ResetUnversionedConsent());
             registrar.RegisterFactory<LocalConsentService>(resolver =>
             {
                 var model = resolver.Resolve<ConsentPrefsModel>();
@@ -157,7 +181,7 @@ namespace HCGF.Runtime.Providers
                 resolver.TryResolve<IClock>(out var clock);
                 var tracer = new OperationTracer(clock);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                HcgfLiveDiagnosticsBridge.QueryOperationTraces = filter =>
+                Func<string, IReadOnlyList<string>> query = filter =>
                 {
                     var entries = !string.IsNullOrWhiteSpace(filter) && HCGF.Kernel.Identity.OperationId.TryParse(filter, out var opId)
                         ? tracer.GetEntries(opId)
@@ -170,6 +194,13 @@ namespace HCGF.Runtime.Providers
                     }
                     return lines;
                 };
+                HcgfLiveDiagnosticsBridge.QueryOperationTraces = query;
+                if (resolver.TryResolve<LifecycleScopeRegistry>(out var scopes))
+                    scopes.ApplicationScope.Track(new DiagnosticsHookDetach(() =>
+                    {
+                        if (ReferenceEquals(HcgfLiveDiagnosticsBridge.QueryOperationTraces, query))
+                            HcgfLiveDiagnosticsBridge.QueryOperationTraces = null;
+                    }));
 #endif
                 return tracer;
             });
@@ -201,4 +232,18 @@ namespace HCGF.Runtime.Providers
             });
         }
     }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    internal sealed class DiagnosticsHookDetach : IDisposable
+    {
+        private Action _detach;
+        public DiagnosticsHookDetach(Action detach) => _detach = detach;
+        public void Dispose()
+        {
+            var act = _detach;
+            _detach = null;
+            act?.Invoke();
+        }
+    }
+#endif
 }

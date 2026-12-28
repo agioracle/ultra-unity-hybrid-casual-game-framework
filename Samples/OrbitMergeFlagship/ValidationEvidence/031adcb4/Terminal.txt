@@ -1,0 +1,48 @@
+2026-12-27 | 031adcb4 | 68f8ffa | isolated Unity PlayMode and loopback Go | synthetic purchases
+red.log:  [FAIL] Order_FinalWriteFailure: lost terminal write reported as Completed
+red.log:  [FAIL] Order_CancelWriteFailure: lost terminal write reported as Rejected verification_failed
+gates.log:  [PASS] Order_FinalWriteFailure
+gates.log:  [PASS] Order_CancelWriteFailure
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 65 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 21 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 13 passed, 0 failed.
+  [OK] Public API verified: HCGF.Contracts=790, HCGF.Kernel=170 (breaking=0, additive=29).
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+Go -race passed 39
+Orbit baseline Editor 031adcb4fefce1005a84bfba621848369a974c839290087052aeb82f07b9a21d
+  Result (Host/EditMode): <test-run id="2" testcasecount="13" result="Passed" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 05:37:13Z" end-time="2026-12-27 05:37:14Z" duration="1.2632015">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 05:37:25Z" end-time="2026-12-27 05:37:25Z" duration="0.1811992">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="54" result="Passed" total="54" passed="54" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 05:38:07Z" end-time="2026-12-27 05:38:48Z" duration="40.3319217">
+[OrbitMerge] Final ledger write retried without duplicate payment or grant
+[OrbitMerge] Unpaid cancellation preserved repurchase without refund callback
+[OrbitMerge] Push replay settled three orders once
+[OrbitMerge] Refund replay retained repurchase and wallet matched
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 05:38:57Z" end-time="2026-12-27 05:38:57Z" duration="0.3173727">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 05:39:05Z" end-time="2026-12-27 05:39:05Z" duration="0.3174591">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-27 05:39:13Z" end-time="2026-12-27 05:39:14Z" duration="0.2949758">
+  GrantDone grant operations|gems|sessions = 1|7|2
+Orbit evidence Editor changed paths: 1 output files: 6
+=== ALL ISOLATED UNITY TESTS PASSED ===
+SQLite | lab_unpaid scope after post-ACK retry
+starter_pack|apple|REFUNDED
+starter_pack|apple|PAID
+gems_500|douyin_pay|CANCELLED
+gems_500|apple|PAID
+coins|2000
+gems|550
+
+历史抖音临时导出按 f2a5e42b/Cleanup.txt 保留包哈希复查，核实成功退出、真实路径、锁、进程与打开文件。
+仅清理以下 Library 的 ScriptAssemblies、ShaderCache、SourceAssetDB、ArtifactDB、PlayerDataCache、SplashScreenCache、BuildPlayerData、APIUpdater。保留报告和导出。可用 1202016 → 1530428 KiB。
+10ep1KtV 9fd81c31
+LVkDF8jJ f0e2ad0c
+dONuIsL3 bf25b091
+qdS0rdYV eeb14372
+w3w1D6Ne 6c29a99f

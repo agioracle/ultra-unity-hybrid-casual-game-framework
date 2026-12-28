@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using HCGF.Contracts.Save;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -27,8 +29,23 @@ namespace HCGF.Contracts.Monetization
         public string OrderId { get; }
         public OperationId RevocationId { get; }
 
+        public RewardSpec LocalPaid { get; }
+
         public EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId = null)
+            : this(entitlementId, revocationId, orderId, null) { }
+
+        public EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId, RewardSpec localPaid)
+            : this(entitlementId, revocationId, orderId, localPaid, false) { }
+
+        public bool IsUnpaidCancellation { get; }
+
+        public static EntitlementRevocationContext UnpaidCancellation(OperationId revocationId, string orderId)
+            => new EntitlementRevocationContext(null, revocationId, orderId, null, true);
+
+        private EntitlementRevocationContext(string entitlementId, OperationId revocationId, string orderId, RewardSpec localPaid, bool cancelled)
         {
+            IsUnpaidCancellation = cancelled;
+            LocalPaid = localPaid;
             EntitlementId = entitlementId ?? string.Empty;
             RevocationId = revocationId;
             OrderId = orderId ?? string.Empty;
@@ -417,6 +434,8 @@ namespace HCGF.Contracts.Monetization
         UniTask<OperationResult> RefreshStoreMetadataAsync(CancellationToken ct = default);
     }
 
+    /// <summary>Paid orders carry the full frozen receipt. The verifier must have already
+    /// settled Authoritative items. Purchase processing delivers only Local items.</summary>
     public sealed class VerifiedOrderGrant
     {
         public string OrderId { get; set; }
@@ -425,6 +444,12 @@ namespace HCGF.Contracts.Monetization
         public bool IsPendingServerPush { get; set; }
         public double PriceUsd { get; set; }
         public string CurrencyCode { get; set; } = "USD";
+    }
+
+    /// <summary>Optional side-effect-free SKU check before reserving an order. Never gates recovery.</summary>
+    public interface IStoreCheckoutPreflight
+    {
+        CapabilityReadiness CheckCheckout(string storeSku);
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
@@ -437,12 +462,127 @@ namespace HCGF.Contracts.Monetization
         UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default);
     }
 
+    /// <summary>
+    /// Optional additive store query interface allowing Family A (ReceiptPull) channels to reconcile
+    /// interrupted orders that lack a persisted StoreToken.
+    /// Return Completed(storeToken) when found, Completed(null/empty) when the store confirms no pending
+    /// transaction exists, or Unavailable/PendingRecovery when the store cannot be reached.
+    /// </summary>
+    public interface IStorePendingTransactionQuery
+    {
+        UniTask<OperationResult<string>> TryQueryPendingReceiptAsync(string productId, string storeSku, string orderId, CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// Optional additive gateway interface allowing Family B (OrderPrecreatePushPoll) recovery to query
+    /// whether a local idempotency reservation key actually created a server order.
+    /// Return Completed(orderId) when created, Rejected(NotFound) when confirmed never created,
+    /// or Unavailable/PendingRecovery on transient failures.
+    /// </summary>
+    public interface IOrderReservationQuery
+    {
+        UniTask<OperationResult<string>> LookupReservationAsync(string ownerStorageId, string idempotencyKey, string productId, string storeId, CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// Optional additive recovery surface implemented by PurchaseService so interrupted Family A orders
+    /// can attach late receipts and unverified/abandoned orders can converge cleanly without wedging migration.
+    /// </summary>
+    public interface IPurchaseOrderRecoveryService
+    {
+        UniTask<OperationResult> AttachRecoveredReceiptAsync(string orderId, string storeTransactionToken, CancellationToken ct = default);
+        UniTask<OperationResult> AbandonUnverifiedOrderAsync(string orderId, CancellationToken ct = default);
+    }
+
     [HcgfCapability(ProviderCardinality.Single)]
     public interface IPurchaseVerificationGateway
     {
-        UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, CancellationToken ct);
+        /// <summary>Replay the same owner/store/product/request key without creating a second order. Only return an undispatched PENDING order.</summary>
+        UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, string idempotencyKey, CancellationToken ct);
         UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string ownerStorageId, string orderId, string productId, string storeId, string storeToken, CancellationToken ct);
         UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string ownerStorageId, string orderId, CancellationToken ct);
+    }
+
+    public sealed class PendingPurchaseOrder
+    {
+        public string OrderId { get; set; }
+        public string ProductId { get; set; }
+        public string StoreId { get; set; }
+        public string OwnerStorageId { get; set; }
+        public PurchaseProtocolFamily ProtocolFamily { get; set; }
+        public string StoreToken { get; set; }
+        public PurchaseOrderState State { get; set; } = PurchaseOrderState.Created;
+        public bool Verified { get; set; }
+        public bool Acknowledged { get; set; }
+        public double PriceUsd { get; set; }
+        public string CurrencyCode { get; set; } = "USD";
+
+        public PendingPurchaseOrder Copy() => (PendingPurchaseOrder)MemberwiseClone();
+
+        public PurchaseOrderSnapshot ToSnapshot()
+            => new PurchaseOrderSnapshot(OrderId, ProductId, StoreId, State, Verified, Acknowledged);
+
+        public const string LedgerKey = "hcgf.monetization.pending_orders";
+        public bool IsTerminal => Acknowledged || State == PurchaseOrderState.Completed ||
+            State == PurchaseOrderState.Cancelled || State == PurchaseOrderState.Refunded;
+
+        public void WriteTo(IBufferWriter<byte> w)
+        {
+            SaveBinaryIO.WriteString(w, OrderId);
+            SaveBinaryIO.WriteString(w, ProductId);
+            SaveBinaryIO.WriteString(w, OwnerStorageId);
+            SaveBinaryIO.WriteByte(w, (byte)ProtocolFamily);
+            SaveBinaryIO.WriteString(w, StoreToken);
+            SaveBinaryIO.WriteBool(w, Verified);
+            SaveBinaryIO.WriteBool(w, Acknowledged);
+            SaveBinaryIO.WriteByte(w, (byte)State);
+            SaveBinaryIO.WriteString(w, StoreId ?? string.Empty);
+            SaveBinaryIO.WriteString(w, CurrencyCode ?? "USD");
+            SaveBinaryIO.WriteInt64(w, BitConverter.DoubleToInt64Bits(PriceUsd));
+        }
+
+        /// <summary>Shared lossless ledger reader for purchase recovery and guest migration preflight.</summary>
+        public static bool TryReadLedger(ReadOnlySpan<byte> p, int schemaVersion, List<PendingPurchaseOrder> orders)
+        {
+            if (orders == null || schemaVersion != 1) return false;
+            var off = 0;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var count) || count < 0) return false;
+            var parsed = new List<PendingPurchaseOrder>(count);
+            for (var i = 0; i < count; i++)
+            {
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var oid)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var pid)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var owner)) return false;
+                if (!SaveBinaryIO.TryReadByte(p, ref off, out var fam)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var tok)) return false;
+                if (!SaveBinaryIO.TryReadBool(p, ref off, out var ver)) return false;
+                if (!SaveBinaryIO.TryReadBool(p, ref off, out var ack)) return false;
+                if (!SaveBinaryIO.TryReadByte(p, ref off, out var stByte)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var sid)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var cur)) return false;
+                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var bits)) return false;
+
+                if (fam > (byte)PurchaseProtocolFamily.OrderPrecreatePushPoll) return false;
+                if (stByte > (byte)PurchaseOrderState.Refunded) return false;
+                parsed.Add(new PendingPurchaseOrder
+                {
+                    OrderId = oid,
+                    ProductId = pid,
+                    StoreId = sid,
+                    OwnerStorageId = owner,
+                    ProtocolFamily = (PurchaseProtocolFamily)fam,
+                    StoreToken = tok,
+                    Verified = ver,
+                    Acknowledged = ack,
+                    State = (PurchaseOrderState)stByte,
+                    PriceUsd = BitConverter.Int64BitsToDouble(bits),
+                    CurrencyCode = string.IsNullOrEmpty(cur) ? "USD" : cur
+                });
+            }
+            if (off != p.Length) return false;
+            orders.AddRange(parsed);
+            return true;
+        }
     }
 
     public readonly struct PurchaseOrderSnapshot

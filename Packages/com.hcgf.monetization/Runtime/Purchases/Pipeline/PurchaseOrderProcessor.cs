@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
+using HCGF.Contracts.Economy;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Lifecycle;
@@ -12,6 +14,7 @@ using HCGF.Monetization.Core.Fencing;
 using HCGF.Monetization.Core.Fulfillment;
 using HCGF.Monetization.Core.Revenue;
 using HCGF.Monetization.Purchases.Ledger;
+using HCGF.Monetization.Purchases.Gateways;
 
 namespace HCGF.Monetization.Purchases.Pipeline
 {
@@ -57,33 +60,44 @@ namespace HCGF.Monetization.Purchases.Pipeline
             _catalog = catalog;
         }
 
-        public async UniTask<OperationResult> ProcessAsync(PendingPurchaseOrder order, PlayerSessionSnapshot ownerSnapshot, CancellationToken txCt)
+        public async UniTask<OperationResult> ProcessAsync(PendingPurchaseOrder order, PlayerSessionSnapshot ownerSnapshot, CancellationToken txCt,
+            IPlayerSession session = null)
         {
+            bool Current() => order.OwnerStorageId == ownerSnapshot.Scope.StorageId &&
+                (session == null || session.IsCurrent(ownerSnapshot)) && _guard.IsOwnerStillCurrent(in ownerSnapshot);
+            OperationResult Changed() => OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
+            if (!Current()) return Changed();
+            // Do not mutate the ledger's live instance before the save batch captures it.
+            order = order.Copy();
             var opId = OperationId.Compose("iap", order.OrderId);
 
             // Confirm-only retry barrier: if already verified & fulfilled, skip directly to store acknowledge!
             if (!order.Verified && order.State < PurchaseOrderState.Fulfilled)
             {
                 var verifyRes = order.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll
-                    ? await _gateway.PollOrderStatusAsync(order.OwnerStorageId, order.OrderId, txCt)
+                    ? _gateway is IBoundOrderPoll bound
+                        ? await bound.PollOrderStatusAsync(order.OwnerStorageId, order.OrderId, order.ProductId, order.StoreId, txCt)
+                        : await _gateway.PollOrderStatusAsync(order.OwnerStorageId, order.OrderId, txCt)
                     : await _gateway.VerifyReceiptAsync(order.OwnerStorageId, order.OrderId, order.ProductId, order.StoreId, order.StoreToken, txCt);
 
                 if (!verifyRes.Succeeded)
                 {
-                    if (verifyRes.Status == OperationStatus.Rejected && _guard.IsOwnerStillCurrent(in ownerSnapshot))
+                    if (verifyRes.Status == OperationStatus.Rejected && Current())
                     {
                         var receiptTag = verifyRes.Receipt;
-                        order.State = string.Equals(receiptTag, "order_refunded", StringComparison.OrdinalIgnoreCase)
+                        var terminal = order.Copy();
+                        terminal.State = string.Equals(receiptTag, "order_refunded", StringComparison.OrdinalIgnoreCase)
                             ? PurchaseOrderState.Refunded
                             : PurchaseOrderState.Cancelled;
-                        order.Acknowledged = true;
-                        PersistOrder(order);
+                        terminal.Acknowledged = true;
+                        var rejectedCommit = PersistOrder(terminal);
+                        if (!rejectedCommit.Succeeded) return OperationResult.PendingRecovery(rejectedCommit.ToOperationResult().Reason, order.OrderId);
                         _tracer?.Record(opId, "order_terminated", verifyRes.Reason.ToString());
                     }
                     return verifyRes.WithoutValue();
                 }
 
-                if (!_guard.IsOwnerStillCurrent(in ownerSnapshot))
+                if (!Current())
                     return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
 
                 var grant = verifyRes.Value;
@@ -109,17 +123,26 @@ namespace HCGF.Monetization.Purchases.Pipeline
                 }
                 _tracer?.Record(opId, "verified", order.ProductId);
 
+                if (!Current()) return Changed();
                 if (!string.IsNullOrWhiteSpace(grant.EntitlementId))
                 {
                     var entRes = _entitlements.Grant(grant.EntitlementId);
                     if (!entRes.Succeeded) return entRes;
+                    // Entitlement notifications may synchronously sign into another account.
+                    if (!Current()) return Changed();
                 }
 
-                if (grant.Rewards != null && grant.Rewards.Items.Count > 0)
+                // PAID means the order transaction has settled every authoritative item.
+                // Keep the full verification receipt, but only stage its device-owned portion.
+                var local = new List<ItemAmount>();
+                if (grant.Rewards != null)
+                    foreach (var item in grant.Rewards.Items)
+                        if (item.Authority == AssetAuthority.Local) local.Add(item);
+                if (local.Count > 0)
                 {
-                    var fulfillRes = await _fulfillment.FulfillRewardAsync(opId, "iap:" + order.ProductId, grant.Rewards, txCt);
+                    var fulfillRes = await _fulfillment.FulfillRewardAsync(opId, "iap:" + order.ProductId, new RewardSpec(local), txCt);
                     if (!fulfillRes.Succeeded) return fulfillRes;
-                    if (!_guard.IsOwnerStillCurrent(in ownerSnapshot))
+                    if (!Current())
                         return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
                 }
 
@@ -131,21 +154,26 @@ namespace HCGF.Monetization.Purchases.Pipeline
                 _tracer?.Record(opId, "fulfilled", order.ProductId);
             }
 
+            if (!Current()) return Changed();
             if (!string.IsNullOrEmpty(order.StoreToken))
             {
                 var ack = await _channel.AcknowledgeOrConsumeAsync(order.StoreToken, txCt);
                 if (!ack.Succeeded) return ack;
-                if (!_guard.IsOwnerStillCurrent(in ownerSnapshot))
+                if (!Current())
                     return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
             }
 
-            order.State = PurchaseOrderState.Confirmed;
             _tracer?.Record(opId, "confirmed", order.OrderId);
 
-            order.Acknowledged = true;
-            order.State = PurchaseOrderState.Completed;
-            PersistOrder(order);
+            // The ledger may own this instance. Keep its retry state until the batch commits.
+            if (!Current()) return Changed();
+            var completed = order.Copy();
+            completed.Acknowledged = true;
+            completed.State = PurchaseOrderState.Completed;
+            var finalCommit = PersistOrder(completed);
+            if (!finalCommit.Succeeded) return OperationResult.PendingRecovery(finalCommit.ToOperationResult().Reason, order.OrderId);
 
+            if (!Current()) return Changed();
             _revenueBridge?.ReportPurchaseRevenue(order.ProductId, order.PriceUsd, order.CurrencyCode ?? "USD", order.OrderId);
             _tracer?.Record(opId, "order_completed", order.ProductId);
             return OperationResult.Completed(order.OrderId);

@@ -14,11 +14,34 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: |
+            8.0.x
+            9.0.x
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Server/hcgf-bff/go.mod
+          cache-dependency-path: Server/hcgf-bff/go.sum
+      # Compile the generator tests against the pinned Roslyn API, not the SDK's own compiler.
+      # No package references or analyzer binaries are added to the Unity projects.
+      - name: Prepare Roslyn 4.3.1 for the Linux runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            -o roslyn.nupkg https://api.nuget.org/v3-flatcontainer/microsoft.net.compilers.toolset/4.3.1/microsoft.net.compilers.toolset.4.3.1.nupkg
+          echo "ccbb7f75ba7271f5fad020e8b1b4eeffe5c56da5dd3a17797c2943aacf29ef78  roslyn.nupkg" | sha256sum -c -
+          unzip -q -o roslyn.nupkg tasks/net6.0/bincore/Microsoft.CodeAnalysis{,.CSharp}.dll
+          echo "UnityRoslynDir=$RUNNER_TEMP/tasks/net6.0/bincore" >> "$GITHUB_ENV"
       - name: Build netstandard2.1 Kernel & Contracts (-warnaserror)
         run: |
           dotnet build Tools/DotNet/HCGF.Kernel/HCGF.Kernel.csproj -c Release -warnaserror
           dotnet build Tools/DotNet/HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj -c Release -warnaserror
+      # The loopback test starts this package with go run. Populate the non-race
+      # build cache before its 25-second service readiness deadline starts.
+      - name: Build Go BFF for .NET loopback tests
+        working-directory: Server/hcgf-bff
+        run: go build -o "$RUNNER_TEMP/hcgf-bff" ./cmd/hcgf-bff
       - name: Run Pure .NET Verification Suites
         run: |
           for csproj in $(find Tools/DotNet/Tests -maxdepth 2 -name '*.csproj' 2>/dev/null | sort); do
@@ -33,6 +56,28 @@ jobs:
           dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- lock --verify --project .
           dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- doctor --release --project .
 
+      - name: Validate standalone Samples and require both simulation release blocks
+        shell: bash
+        run: |
+          set -euo pipefail
+          sample=Samples/OrbitMergeFlagship
+          check_sample() {
+            dotnet run --no-build --project Tools/DotNet/HCGF.Cli -c Release -- "$@" --project "$sample"
+          }
+          check_sample ownership
+          check_sample lock --verify
+          check_sample config check
+          check_sample doctor
+          check_sample platform validate
+          result=0
+          check_sample doctor --release > "$RUNNER_TEMP/sample-release.log" 2>&1 || result=$?
+          cat "$RUNNER_TEMP/sample-release.log"
+          test "$result" -eq 1
+          test "$(grep -cF '[Error' "$RUNNER_TEMP/sample-release.log")" -eq 2
+          for provider in hcgf.monetization.ads.sim hcgf.monetization.iap.channel.sim; do
+            grep -F '[CommercialReadiness]' "$RUNNER_TEMP/sample-release.log" | grep -F "DevelopmentSimulation provider '$provider'"
+          done
+
   go-bff:
     name: Go + Gin + SQLite Standard BFF Verification
     runs-on: ubuntu-latest
@@ -40,7 +85,36 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version-file: Server/hcgf-bff/go.mod
+          cache-dependency-path: Server/hcgf-bff/go.sum
       - name: Run Go BFF Unit & Persistence Tests (with Race Detector)
         working-directory: Server/hcgf-bff
         run: go test -race -v ./...
+
+  node-and-sql-verification:
+    name: Node Export/Runtime/BFF & SQLite Collision Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Server/hcgf-bff/go.mod
+          cache-dependency-path: Server/hcgf-bff/go.sum
+      - name: Run All Node Verification Suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t suites < <(find Tools/Verification -maxdepth 3 -name '*.test.cjs' | sort)
+          test "${#suites[@]}" -gt 0
+          for s in "${suites[@]}"; do
+            echo "=== Running $s ==="
+            node --test "$s"
+          done
+      - name: Run SQLite Order Collision Verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          sqlite3 :memory: < Tools/Verification/orbit-order-collisions.test.sql

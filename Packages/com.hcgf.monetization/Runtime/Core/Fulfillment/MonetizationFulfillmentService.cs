@@ -4,6 +4,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Save;
+using HCGF.Contracts.Lifecycle;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 
@@ -24,18 +25,46 @@ namespace HCGF.Monetization.Core.Fulfillment
         private readonly IRewardFulfillmentPort _localFulfillment;
         private readonly IRemoteRewardFulfillmentPort _remoteFulfillment;
 
+        private readonly IPlayerSession _session;
+
         public MonetizationFulfillmentService(
             ISaveService save,
             PendingFulfillmentLedgerModel pending,
             ILocalClaimLedger localClaims,
             IRewardFulfillmentPort localFulfillment,
-            IRemoteRewardFulfillmentPort remoteFulfillment = null)
+            IRemoteRewardFulfillmentPort remoteFulfillment = null,
+            IPlayerSession session = null)
         {
             _save = save ?? throw new ArgumentNullException(nameof(save));
             _pending = pending ?? throw new ArgumentNullException(nameof(pending));
             _localClaims = localClaims ?? throw new ArgumentNullException(nameof(localClaims));
             _localFulfillment = localFulfillment;
             _remoteFulfillment = remoteFulfillment;
+            _session = session;
+        }
+
+        public OperationResult ReversePaidOrder(string orderId, RewardSpec localPaid)
+        {
+            if (string.IsNullOrWhiteSpace(orderId) || localPaid == null || localPaid.Items.Count == 0 ||
+                !OperationId.TryParse("iap:" + orderId, out var purchase) ||
+                !OperationId.TryParse("refund:" + orderId, out var refund))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+
+            if (_localClaims.HasClaimed(refund)) return OperationResult.Completed(refund.Value);
+            using var batch = _save.BeginBatch(SaveBucket.HotProgress);
+            if (!_localClaims.TryReserveOnce(batch, refund)) return OperationResult.Unavailable(ErrorCode.Busy);
+            if (_localClaims.HasClaimed(purchase))
+            {
+                if (!(_localFulfillment is ILocalRefundPort refunds))
+                    return OperationResult.Unavailable(ErrorCode.NotReady);
+                var prepared = refunds.PrepareRefund(batch, localPaid, refund);
+                if (!prepared.Succeeded) return prepared;
+            }
+            // Refund before delivery: block a later pending grant without debiting another purchase.
+            else if (!_localClaims.TryReserveOnce(batch, purchase))
+                return OperationResult.Unavailable(ErrorCode.Busy);
+
+            return _save.Commit(batch).ToOperationResult(refund.Value);
         }
 
         public OperationResult StageLocalRewards(OperationId opId, string source, RewardSpec reward)
@@ -50,9 +79,24 @@ namespace HCGF.Monetization.Core.Fulfillment
             Action<ISaveBatch> onHotProgressBatch = null,
             Action<ISaveBatch> onMarkAppliedBatch = null)
         {
+            return Reconcile(null, afterStep2BeforeStep3Hook, onHotProgressBatch, onMarkAppliedBatch);
+        }
+
+        public bool HasPending(string operationId)
+        {
+            if (string.IsNullOrWhiteSpace(operationId)) return false;
+            for (var i = 0; i < _pending.Entries.Count; i++)
+                if (!_pending.Entries[i].Applied && string.Equals(_pending.Entries[i].OperationId, operationId, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        private OperationResult Reconcile(string onlyOperation, Action afterStep2BeforeStep3Hook,
+            Action<ISaveBatch> onHotProgressBatch, Action<ISaveBatch> onMarkAppliedBatch)
+        {
             var pendingOpIds = new List<string>();
             for (var i = 0; i < _pending.Entries.Count; i++)
-                if (!_pending.Entries[i].Applied)
+                if (!_pending.Entries[i].Applied && (onlyOperation == null || _pending.Entries[i].OperationId == onlyOperation))
                     pendingOpIds.Add(_pending.Entries[i].OperationId);
 
             for (var p = 0; p < pendingOpIds.Count; p++)
@@ -103,7 +147,7 @@ namespace HCGF.Monetization.Core.Fulfillment
             RewardSpec reward,
             CancellationToken ct = default)
         {
-            if (reward == null || _remoteFulfillment == null)
+            if (reward == null)
                 return UniTask.FromResult(OperationResult.Completed(opId.Value));
 
             var authItems = new List<ItemAmount>();
@@ -114,6 +158,7 @@ namespace HCGF.Monetization.Core.Fulfillment
             if (authItems.Count == 0)
                 return UniTask.FromResult(OperationResult.Completed(opId.Value));
 
+            if (_remoteFulfillment == null) return UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
             return _remoteFulfillment.FulfillAuthoritativeAsync(new RewardSpec(authItems.ToArray()), source, opId, ct);
         }
 
@@ -128,28 +173,32 @@ namespace HCGF.Monetization.Core.Fulfillment
             if (reward == null || reward.Items.Count == 0)
                 return OperationResult.Completed(opId.Value);
 
-            var hasLocal = false;
-            for (var i = 0; i < reward.Items.Count; i++)
+            if (!opId.IsValid) return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            bool hasLocal = false, hasRemote = false;
+            foreach (var item in reward.Items)
             {
-                if (reward.Items[i].Authority == AssetAuthority.Local)
-                {
-                    hasLocal = true;
-                    break;
-                }
+                if (item.Authority == AssetAuthority.Local) hasLocal = true;
+                else if (item.Authority == AssetAuthority.Authoritative) hasRemote = true;
+                else return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            }
+            if (hasLocal && _localFulfillment == null) return OperationResult.Unavailable(ErrorCode.NotReady);
+            if (hasRemote)
+            {
+                // An applied local claim can finalize a quote during restart. Require remote confirmation first.
+                if (hasLocal && _session == null) return OperationResult.Unavailable(ErrorCode.NotReady);
+                var owner = _session != null ? _session.Current : default;
+                if (_session != null && !owner.IsReady) return OperationResult.Unavailable(ErrorCode.NotReady);
+                var remote = await FulfillAuthoritativeIfNeededAsync(opId, source, reward, ct);
+                if (_session != null && !_session.IsCurrent(owner))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, opId.Value);
+                if (!remote.Succeeded || !hasLocal) return remote;
             }
 
-            if (hasLocal)
-            {
-                var st = StageLocalRewards(opId, source, reward);
-                if (!st.Succeeded) return st;
-                var rec = ReconcileAllPending(
-                    afterStep2BeforeStep3Hook: null,
-                    onHotProgressBatch: onHotProgressBatch,
-                    onMarkAppliedBatch: onMarkAppliedBatch);
-                if (!rec.Succeeded) return rec;
-            }
-
-            return await FulfillAuthoritativeIfNeededAsync(opId, source, reward, ct);
+            var staged = StageLocalRewards(opId, source, reward);
+            if (!staged.Succeeded) return staged;
+            // The callbacks close over this operation's quote. Other staged entries belong to recovery.
+            var result = Reconcile(opId.Value, null, onHotProgressBatch, onMarkAppliedBatch);
+            return result.Succeeded ? OperationResult.Completed(opId.Value) : result;
         }
     }
 }

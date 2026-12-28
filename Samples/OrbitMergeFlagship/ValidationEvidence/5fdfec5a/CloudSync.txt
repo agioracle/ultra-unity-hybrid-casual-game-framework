@@ -1,0 +1,31 @@
+2026-12-28 CST · 5f03bf4 · 5fdfec5a · 微信、抖音开发者工具与同一 Go BFF
+范围为开发身份、真实本机 HTTPS、同一棋盘的版本冲突及读回。服务仅监听 127.0.0.1:49690，独立 SQLite，未设置 webhook，未接正式身份或支付。未上传测试包。
+
+1. 重启前核对原微信进程的程序路径、启动时间、账号和父进程，未见其他工程打开文件。仅结束获授权的无响应主进程。重启自动打开 orbit-ide.TbkXzgHC/OrbitWeChat，未开启 CLI 服务端口。
+2. Stable 2.01.2510280，基础库 3.18.1，模拟 iPhone 12/13 (Pro)，75%。10:03:22.970 开始下载 wasm，10:03:25.462 removeRunDependency wasm-instantiate，10:03:25.466 数据 fileSize=8010466、defaultSize=8010466。控制台未打印完整代码文件名。磁盘唯一代码分包 4e004ea91e3fe4b2，运行前后均与导出清单一致。出现 Cloud transport: loopback BFF、Platform ready: WeChatMiniGame。仍有 worker not support 和 WX.ReportGameStart 开发提示。
+3. 经 Unity 启动画面到 Home 3、Loaded。105 分、1735 金币、200 PaidGems，棋盘首行 T1 T1 T3 T2。Samples 一次打开 Sample Library，Puzzles 页展示 Orbit Merge 至 Pulse 及源码路径，Back 返回棋盘。未重放触摸或做坐标补偿。单次命中不能排除 P1。
+4. 同版 Server/hcgf-bff 执行 go build ./cmd/hcgf-bff，按 README 本机 HTTPS 流程用临时证书启动，10:04:26 BFF HTTPS enabled。/healthz 返回 ok。初始 sessions 和 cloud_saves_v2 均为 0。微信点 Cloud Sync CAS，显示 Cloud synced v1。10:04:43 SQLite 1 会话、HotProgress v1、Base64 长度 104。
+5. 抖音工具 4.5.6 打开 orbit-tt.w4ZHdT 中 tt-minigame。仅本测试项目临时勾选忽略域名，重编后 Home 3、105 分、1530 金币、100 PaidGems，棋盘首行相同。Cloud Sync CAS 首次 network_unavailable，Network 中 session 19.61 秒后返回 200，未发起保存。重试显示 cloud_version_conflict。Live Ops → Save Lab → Restore Board 显示 Board matches v1。确认版本及内容后 Back to Merge → Cloud Sync CAS 显示 Cloud synced v2。未合并两端余额，未覆盖不同棋盘。
+6. 以下为 SQLite 只读结果，依次为会话数和不同 scope 数、桶名和版本及 Base64 长度与写入时间、订单数、完整性、去掉换行的 payload_base64 字符串 SHA-256。前后各只有一条存档，内容相同。
+读回后、再同步前
+3|1
+HotProgress|1|104|2026-12-28 10:04:43
+0
+ok
+5d5741bc9e210d51e47aece86ab8cbf875991163ac9b88aedd48df511c49e7a5  -
+抖音再次同步后
+3|1
+HotProgress|2|104|2026-12-28 10:06:49
+0
+ok
+5d5741bc9e210d51e47aece86ab8cbf875991163ac9b88aedd48df511c49e7a5  -
+7. 抖音忽略域名从 0 到 1 再恢复 0，重编并重开详情确认 0，正常关闭测试工程。微信公共及私有 urlCheck 均保持原值 false，保留 OrbitWeChat 窗口。两端项目配置与备份逐字节一致，orbit-runtime.cjs 报告与启动前一致，微信 65、抖音 12 个非工程配置文件匹配。专用 Go 已停止，私钥已移除，未改系统信任。正式域名、受信证书和真机另验。
+
+8. 同库重启后反向读回。10:08:54 使用原二进制和 test.db 重启 HTTPS 服务，启动前 3 会话、1 scope、HotProgress v2。微信普通重编后显示 Loaded，自动点击 Live Ops 和 Samples 未切页。用户用鼠标在 OrbitWeChat 执行 Live Ops → Save Lab → Restore Board，确认显示 Board matches v2。预期只读匹配版本，不增加版本或改写内容。此处 UI 结果来自用户确认，不代表自动化首触或真机通过。
+9. 10:11:57 本地只读核对 sessions.created_at_ms，新增会话时间 10:11:50，仍仅一个 scope。按第 6 步相同顺序查询，写入时间、版本和摘要均不变。
+4|1
+HotProgress|2|104|2026-12-28 10:06:49
+0
+ok
+5d5741bc9e210d51e47aece86ab8cbf875991163ac9b88aedd48df511c49e7a5  -
+10. 三端 compare、两个 IDE 的 runtime 报告与项目配置再次比对一致。核对进程路径后仅停止本轮 BFF，移除临时私钥，停服后 SQLite integrity_check 为 ok。保留微信工程和两端最新导出。

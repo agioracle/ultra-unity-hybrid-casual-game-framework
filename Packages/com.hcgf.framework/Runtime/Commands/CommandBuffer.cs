@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using HCGF.Kernel.Math;
 using HCGF.Kernel.Time;
 
 namespace HCGF.Runtime.Commands
@@ -24,7 +26,12 @@ namespace HCGF.Runtime.Commands
         public int Capacity => _ring.Length;
         public int Count => _count;
 
-        public event Action<CommandExecutionEvent> Observed;
+        private CommandObservers _observers;
+        public event Action<CommandExecutionEvent> Observed
+        {
+            add => _observers.Add(value);
+            remove => _observers.Remove(value);
+        }
 
         public CommandBuffer(IClock clock, int capacity = 8)
         {
@@ -40,7 +47,7 @@ namespace HCGF.Runtime.Commands
             if (ttlMs <= 0) return;
 
             PruneExpired();
-            var expiresAt = _clock.MonotonicMilliseconds + ttlMs;
+            var expiresAt = SafeMath.SaturatingAdd(_clock.MonotonicMilliseconds, ttlMs);
             var entry = new Entry { Command = command, ExpiresAtMs = expiresAt };
 
             if (_count < _ring.Length)
@@ -67,12 +74,12 @@ namespace HCGF.Runtime.Commands
             try
             {
                 cmd.Execute();
-                Observed?.Invoke(new CommandExecutionEvent(cmd, CommandExecutionKind.Executed));
+                _observers.Publish(new CommandExecutionEvent(cmd, CommandExecutionKind.Executed));
                 return true;
             }
             catch (Exception ex)
             {
-                Observed?.Invoke(new CommandExecutionEvent(cmd, CommandExecutionKind.Faulted, ex));
+                _observers.Publish(new CommandExecutionEvent(cmd, CommandExecutionKind.Faulted, ex));
                 throw;
             }
         }
@@ -89,7 +96,7 @@ namespace HCGF.Runtime.Commands
 
                 if (entry.Command is IConditionalCommand cond && !cond.CanExecute())
                 {
-                    Observed?.Invoke(new CommandExecutionEvent(entry.Command, CommandExecutionKind.Skipped));
+                    _observers.Publish(new CommandExecutionEvent(entry.Command, CommandExecutionKind.Skipped));
                     continue;
                 }
 
@@ -104,14 +111,39 @@ namespace HCGF.Runtime.Commands
         public void PruneExpired()
         {
             var now = _clock.MonotonicMilliseconds;
-            while (_count > 0 && _ring[_head].ExpiresAtMs <= now)
+            // TTL varies per input. A live head does not imply a live tail.
+            int kept = 0;
+            ICommand[] expired = null;
+            var observer = _observers;
+            for (int i = 0; i < _count; i++)
             {
-                var expired = _ring[_head].Command;
-                _ring[_head] = default;
-                _head = (_head + 1) % _ring.Length;
-                _count--;
-                if (expired != null)
-                    Observed?.Invoke(new CommandExecutionEvent(expired, CommandExecutionKind.Skipped));
+                var entry = _ring[(_head + i) % Capacity];
+                if (entry.ExpiresAtMs <= now)
+                {
+                    if (observer.HasListeners)
+                    {
+                        expired ??= ArrayPool<ICommand>.Shared.Rent(_count);
+                        expired[i - kept] = entry.Command;
+                    }
+                    continue;
+                }
+                if (i != kept) _ring[(_head + kept) % Capacity] = entry;
+                kept++;
+            }
+
+            // Publish only after the ring is coherent, including for reentrant observers.
+            int removed = _count - kept;
+            for (int i = kept; i < _count; i++) _ring[(_head + i) % Capacity] = default;
+            _count = kept;
+            if (expired == null) return;
+            try
+            {
+                for (int i = 0; i < removed; i++)
+                    observer.Publish(new CommandExecutionEvent(expired[i], CommandExecutionKind.Skipped));
+            }
+            finally
+            {
+                ArrayPool<ICommand>.Shared.Return(expired, clearArray: true);
             }
         }
 

@@ -50,6 +50,7 @@ namespace HCGF.Codegen.Tests
             Run(nameof(GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught), GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught);
             Run(nameof(HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures), HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures);
             Run(nameof(ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses), ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses);
+            Run(nameof(Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014), Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -178,8 +179,19 @@ namespace Test.Sim
     [HcgfProvider(Contract = typeof(IAssetService), Id = ""sim.assets"", Kind = ProviderKind.DevelopmentSimulation)]
     internal sealed class SimProv : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }");
-            var (_, diags) = RunStageB("Game.Bootstrap", "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]", new[] { simAsm }, new[] { "UNITY_ANDROID" });
-            AssertHasDiag(diags, "HCGF003");
+            const string bootstrap = "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]";
+            foreach (var platform in new[] { "UNITY_ANDROID", "UNITY_IOS", "WECHAT_MINIGAME", "DOUYIN_MINIGAME" })
+            {
+                foreach (var symbols in new[] { new[] { platform }, new[] { platform, "HCGF_DEV_TEST" } })
+                {
+                    var (_, release) = RunStageB("Game.Bootstrap", bootstrap, new[] { simAsm }, symbols);
+                    AssertHasDiag(release, "HCGF003");
+                }
+                var (_, dev) = RunStageB("Game.Bootstrap", bootstrap, new[] { simAsm }, new[] { platform, "DEVELOPMENT_BUILD" });
+                AssertNoErrors(dev);
+            }
+            var (_, editor) = RunStageB("Game.Bootstrap", bootstrap, new[] { simAsm }, new[] { "UNITY_EDITOR" });
+            AssertNoErrors(editor);
         }
 
         private static void HCGF004_AmbiguousSingleProviderRejected()
@@ -495,6 +507,8 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 ", new[] { multiAsm }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(diags);
+            Assert(genSrc.Contains("GetSelectedProviders()") && genSrc.Contains("\"sink.a\"") && genSrc.Contains("\"sink.b\""),
+                "Diagnostics must expose both selected multi providers");
             Assert(genSrc.Contains("InstallProvider_sink_a("), "Expected sink.a");
             Assert(genSrc.Contains("InstallProvider_sink_b("), "Expected sink.b");
         }
@@ -534,8 +548,10 @@ using HCGF.Contracts.Modules;
             Assert(idxCore > 0 && idxBp > idxCore, $"Expected hcgf.runtime.core installed before acme.battlepass:\n{genSrc}");
         }
 
-        private static MetadataReference CompileDirWithStageA(string asmName, string dirPath, IEnumerable<MetadataReference> extraRefs, string excludeSubdir = null)
+        private static MetadataReference CompileDirWithStageA(string asmName, string dirPath, IEnumerable<MetadataReference> extraRefs, string excludeSubdir = null,
+            Dictionary<string, (long bytes, double ms)> costs = null)
         {
+            var watch = Stopwatch.StartNew();
             var files = Directory.GetFiles(dirPath, "*.cs", SearchOption.AllDirectories)
                 .Where(f => string.IsNullOrEmpty(excludeSubdir) || f.Replace('\\', '/').IndexOf("/" + excludeSubdir + "/", StringComparison.OrdinalIgnoreCase) < 0)
                 .ToArray();
@@ -548,6 +564,7 @@ using HCGF.Contracts.Modules;
             using var ms = new MemoryStream();
             var emit = outComp.Emit(ms);
             Assert(emit.Success, $"{asmName} emit failed:\n" + string.Join("\n", emit.Diagnostics));
+            if (costs != null) costs.Add(asmName, (ms.Length, watch.Elapsed.TotalMilliseconds));
             return MetadataReference.CreateFromImage(ms.ToArray());
         }
 
@@ -559,14 +576,30 @@ using HCGF.Contracts.Modules;
             Assert(dir != null, "Could not locate repo root");
             var repoRoot = dir.FullName;
 
-            var rtRef = CompileDirWithStageA("HCGF.Runtime", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), null);
-            var netRef = CompileDirWithStageA("HCGF.Network", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Network"), null);
-            var ecoRef = CompileDirWithStageA("HCGF.Economy", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Economy"), new[] { rtRef });
-            var onlineRef = CompileDirWithStageA("HCGF.Online", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime"), new[] { rtRef }, excludeSubdir: "Simulation");
-            var monCoreRef = CompileDirWithStageA("HCGF.Monetization.Core", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Core"), new[] { rtRef });
-            var monAdsRef = CompileDirWithStageA("HCGF.Monetization.Ads", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Ads"), new[] { rtRef, monCoreRef });
-            var monIapRef = CompileDirWithStageA("HCGF.Monetization.Purchases", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Purchases"), new[] { rtRef, monCoreRef });
-            var monOppRef = CompileDirWithStageA("HCGF.Monetization.Opportunities", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Opportunities"), null);
+            var costs = new Dictionary<string, (long bytes, double ms)>();
+            var rtRef = CompileDirWithStageA("HCGF.Runtime", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), null, costs: costs);
+            var netRef = CompileDirWithStageA("HCGF.Network", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Network"), null, costs: costs);
+            var ecoRef = CompileDirWithStageA("HCGF.Economy", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Economy"), new[] { rtRef }, costs: costs);
+            var onlineRef = CompileDirWithStageA("HCGF.Online", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime"), new[] { rtRef }, excludeSubdir: "Simulation", costs: costs);
+            var monCoreRef = CompileDirWithStageA("HCGF.Monetization.Core", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Core"), new[] { rtRef }, costs: costs);
+            var monAdsRef = CompileDirWithStageA("HCGF.Monetization.Ads", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Ads"), new[] { rtRef, monCoreRef }, costs: costs);
+            var monIapRef = CompileDirWithStageA("HCGF.Monetization.Purchases", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Purchases"), new[] { rtRef, monCoreRef }, costs: costs);
+            var monOppRef = CompileDirWithStageA("HCGF.Monetization.Opportunities", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Opportunities"), null, costs: costs);
+
+            // Actual Stage A images, excluding platform SDKs, fixtures and simulation providers.
+            long shared = new FileInfo(typeof(OperationResult).Assembly.Location).Length +
+                new FileInfo(typeof(IHcgfModuleInstaller).Assembly.Location).Length;
+            foreach (var pair in costs)
+                Console.WriteLine($"[PERF] {pair.Key} IL={pair.Value.bytes} compileMs={pair.Value.ms:F2}");
+            void Report(string profile, params string[] modules)
+            {
+                long il = shared + modules.Sum(name => costs[name].bytes);
+                double ms = modules.Sum(name => costs[name].ms);
+                Console.WriteLine($"[PERF] {profile} IL={il} stageAMs={ms:F2} sharedIL={shared}");
+            }
+            Report("Minimal", "HCGF.Runtime");
+            Report("IAA", "HCGF.Runtime", "HCGF.Monetization.Core", "HCGF.Monetization.Ads");
+            Report("Hybrid", costs.Keys.ToArray());
 
             // Production ad + IAP providers (BFF HTTP, Cloud HTTP, & IAP HTTP Gateway are built-in production providers!)
             var prodAdapters = CompileWithStageA("Test.ProdAdapters", @"
@@ -633,6 +666,8 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 ", allRefs, new[] { "UNITY_EDITOR" });
             AssertNoErrors(edDiags);
+            Assert(edSrc.Contains("(\"HCGF.Contracts.Monetization.IAdMediationProvider\", \"hcgf.monetization.ads.sim\", (ProviderKind)1)"),
+                "Diagnostics must distinguish simulated advertising");
             Assert(edSrc.Contains("InstallProvider_hcgf_monetization_ads_sim("), "Editor missing hcgf.monetization.ads.sim");
             Assert(edSrc.Contains("InstallProvider_hcgf_monetization_iap_channel_sim("), "Editor missing hcgf.monetization.iap.channel.sim");
             Assert(edSrc.Contains("InstallProvider_hcgf_monetization_iap_gateway_sim("), "Editor missing hcgf.monetization.iap.gateway.sim");
@@ -687,6 +722,8 @@ using HCGF.Contracts.Platform;
 [assembly: HcgfSelectProvider(typeof(IPlatformService), ""plat.override"", -10)]
 ", new[] { provAsm }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(diags);
+            Assert(src.Contains("(\"HCGF.Contracts.Platform.IPlatformService\", \"plat.override\", (ProviderKind)0)") && !src.Contains("\"plat.default\""),
+                "Diagnostics must include only the selected production provider");
             Assert(src.Contains("InstallProvider_plat_override(") && !src.Contains("InstallProvider_plat_default("),
                 "Priority -10 switch-provider must beat priority 0 default selection:\n" + src);
         }
@@ -822,6 +859,27 @@ namespace Test.IapChan
             AssertNoErrors(okDiags);
             Assert(okSrc.Contains("InstallProvider_hcgf_online_bff_http("), "Expected hcgf.online.bff.http");
             Assert(okSrc.Contains("InstallProvider_hcgf_monetization_iap_http("), "Expected hcgf.monetization.iap.http");
+        }
+
+        private static void Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014()
+        {
+            var d1 = RunAnalyzer("HCGF.Algorithms", @"
+namespace UnityEngine { public class MonoBehaviour { } }
+namespace HCGF.Algorithms { public class Bad : UnityEngine.MonoBehaviour { } }
+");
+            AssertHasDiag(d1, "HCGF001");
+
+            var d2 = RunAnalyzer("HCGF.Algorithms", @"
+namespace VContainer { public interface IContainerBuilder { } }
+namespace HCGF.Algorithms { public class Bad { public VContainer.IContainerBuilder B; } }
+");
+            AssertHasDiag(d2, "HCGF002");
+
+            var d3 = RunAnalyzer("HCGF.Algorithms", @"
+namespace R3 { public class ReactiveProperty<T> { } }
+namespace HCGF.Algorithms { public class Bad { public R3.ReactiveProperty<int> P; } }
+");
+            AssertHasDiag(d3, "HCGF014");
         }
 
         private static void AssertNoErrors(ImmutableArray<Diagnostic> diags)

@@ -2,7 +2,7 @@
   "name": "HCGF.Adapter.WeChat.Bridge",
   "rootNamespace": "HCGF.Adapter.WeChat",
   "references": [
-    "wx-runtime",
+    "Wx",
     "HCGF.Kernel",
     "HCGF.Contracts",
     "HCGF.Runtime",

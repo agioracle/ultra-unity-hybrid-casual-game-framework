@@ -8,6 +8,7 @@ namespace HCGF.Monetization.Ads.Policy
     /// Persisted daily ad cap and cooldown timestamps in SaveBucket.HotProgress so daily limits
     /// and post-rewarded suppression survive app restarts.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class AdPolicyStateModel : ISaveableModel
     {
         public const string Key = "hcgf.monetization.ad_policy_state";

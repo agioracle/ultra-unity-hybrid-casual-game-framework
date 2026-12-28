@@ -9,6 +9,7 @@ namespace HCGF.UI
     /// <summary>
     /// Priority-ordered sequential popup scheduler with condition re-evaluation and pause/resume control.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class PopupQueueService : IPopupQueue, IDisposable
     {
         private readonly struct Entry
@@ -61,14 +62,20 @@ namespace HCGF.UI
         {
             _queue.Clear();
             if (_disposed) return;
-            _cts.Cancel();
-            _cts.Dispose();
+            var previous = _cts;
             _cts = new CancellationTokenSource();
+            try { previous.Cancel(); }
+            finally { previous.Dispose(); }
         }
 
         public async UniTask DrainNowAsync(CancellationToken ct = default)
         {
             if (_disposed || _running || _paused) return;
+            if (ct.IsCancellationRequested) return;
+            var generation = _cts;
+            using var linked = ct.CanBeCanceled && ct != generation.Token
+                ? CancellationTokenSource.CreateLinkedTokenSource(generation.Token, ct) : null;
+            ct = linked?.Token ?? generation.Token;
             _running = true;
             try
             {
@@ -95,7 +102,8 @@ namespace HCGF.UI
             finally
             {
                 _running = false;
-                if (!_disposed && !_paused && _queue.Count > 0 && !ct.IsCancellationRequested && !_cts.IsCancellationRequested)
+                // Clear may have queued a new generation while the previous action was unwinding.
+                if (!_disposed && !_paused && _queue.Count > 0 && !_cts.IsCancellationRequested)
                     PumpAsync().Forget();
             }
         }

@@ -1,4 +1,5 @@
 using System;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Monetization;
 using HCGF.Monetization.Ads.Policy;
 using HCGF.Monetization.Ads.Presentation;
@@ -15,6 +16,7 @@ namespace HCGF.Monetization.Ads.Formats
         private readonly IEntitlementQuery _entitlements;
         private readonly AdPolicySettings _settings;
 
+        private bool _disposed;
         public bool IsVisible { get; private set; }
 
         public BannerAdService(
@@ -24,6 +26,8 @@ namespace HCGF.Monetization.Ads.Formats
         {
             _presentation = presentation ?? throw new ArgumentNullException(nameof(presentation));
             _entitlements = entitlements;
+            if (_presentation.Consent is IConsentChangeSource source)
+                source.ConsentChanged += OnConsentChanged;
             _settings = settings ?? new AdPolicySettings();
             if (_entitlements != null)
             {
@@ -34,25 +38,34 @@ namespace HCGF.Monetization.Ads.Formats
 
         public bool TryShow(string placement = "banner_default")
         {
-            if (HasNoAds() || !_presentation.CheckBaseReadiness("banner").IsReady)
+            if (_disposed || HasNoAds() || !_presentation.CheckBaseReadiness("banner").IsReady)
             {
                 Hide();
                 return false;
             }
             if (_presentation.Provider is IBannerAdProvider banner)
             {
+                // A missing placement can fail without hiding the provider's previous banner.
+                Hide();
+                if (_disposed || HasNoAds() || !_presentation.CheckBaseReadiness("banner").IsReady) return false;
                 IsVisible = banner.ShowBanner(placement ?? "banner_default");
+                if (_disposed || HasNoAds() || !_presentation.Consent.AllowsThirdPartySdks) Hide();
                 return IsVisible;
             }
-            IsVisible = true;
-            return true;
+            return false;
         }
 
         public void Hide()
         {
+            if (!IsVisible) return;
             IsVisible = false;
             if (_presentation.Provider is IBannerAdProvider banner)
                 banner.HideBanner();
+        }
+
+        private void OnConsentChanged()
+        {
+            if (!_presentation.Consent.AllowsThirdPartySdks) Hide();
         }
 
         private bool HasNoAds()
@@ -72,11 +85,16 @@ namespace HCGF.Monetization.Ads.Formats
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
+            if (_presentation.Consent is IConsentChangeSource source)
+                source.ConsentChanged -= OnConsentChanged;
             if (_entitlements != null)
             {
                 _entitlements.EntitlementChanged -= OnEntitlementChanged;
                 _entitlements.EntitlementsReloaded -= OnEntitlementsReloaded;
             }
+            Hide();
         }
     }
 }

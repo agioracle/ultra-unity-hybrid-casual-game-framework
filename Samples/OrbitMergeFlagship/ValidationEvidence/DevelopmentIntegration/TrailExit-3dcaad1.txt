@@ -1,0 +1,67 @@
+2026-12-28 CST · D034 / D036 / D038 · macOS Editor 2022.3.62f3 · Test Framework 1.1.33 · YooAsset 2.3.18
+原始记录见 YooAsset-f707c6c.txt。复现基线 c6098df，修复 3dcaad1c556145a9a875d48b7000b46a528a8dd4。
+范围为独立 Samples 的附加场景和 Editor 批处理退出。未改框架包、SDK、微信或抖音配置。未验证真机或公网 CDN。
+
+结论与反证
+1. 首次故障发生于远程组的第三次资源验证 TrailRepair，已写出通过 XML，进程退出 134。原始 PID 15479 和无并发 Studio 探针的 PID 53387 对应 macOS 报告 Unity-2026-12-28-102518.ips、Unity-2026-12-28-103530.ips。
+   主线程在退出时进入 CleanupMono / mono_domain_try_unload。Finalizer 线程 SIGABRT，Unity 日志与报告的关键调用顺序如下。
+   AsyncOperation.Finalize → AsyncOperationBindings::InternalDestroy → LoadSceneOperation::~LoadSceneOperation
+   → UnityScene::~UnityScene → PhysicsModule::GetDefaultPhysicsSceneHandle → GetManagerFromContext
+   Fatal Error! GetManagerFromContext: pointer to object of manager 'PhysicsManager' is NULL (table index 9)
+   Test Framework 的 ExitCallbacks.RunFinished 直接调用 EditorApplication.Exit。失败出现在引擎关闭时，XML 通过不能替代进程退出码。
+2. 旧测试点击 Live 返回，只等场景数。PID 53387 第 52333 帧发起关闭，第 52336 帧结束，Busy=True、Loaded=False、Yoo 0、Pool 0/0、Refs 0，第二次卸载尚未从适配器返回。只增加断言、保留旧等待时失败，消息为 Trail exit returned before scene unload completed。改等 Busy 及场景数后两次句柄都归零，PID 57176 仍然崩溃。
+3. 场景包确有残留。旧 TrailMarkers.ReleaseAsync 在卸载场景之前调用 UnloadUnusedAsync，场景当时仍引用资源包。三次探针均观察到场景卸载后还存在 assets_game_scenes_orbittrail.bundle，再清理时消失。把新版测试配回旧版 TrailStage 和 TrailMarkers，在首次显式 Unload 后准确失败，消息为 Trail bundle still loaded: assets_game_scenes_orbittrail.bundle。
+   修复后 ReleaseStageAsync 先归还对象并释放租约，等场景卸载完成，再清理未使用资源。正常退出和附加成功后的初始化失败共用此路径。后者通过代码审查，未单独注入地图缺失。检查内存中的场景和标记包，保留磁盘缓存。
+4. 只修正释放和等待仍会出现 134。PID 66626 和未加探针的远程套件 PID 89471 均已通过场景、池、引用及包检查后才崩溃。在隔离测试中另加 Resources.UnloadUnusedAssets 也在第 3 次复现，PID 69643。两者均不足以消除原生退出异常。
+5. 仅在批处理远程测试的实际释放断言之后执行 GC.Collect 和 GC.WaitForPendingFinalizers。独立探针通过 SceneManagerAPI 转发原始加载，弱引用顺序为 OrbitMergeFlagship、OrbitTrail、OrbitTrail。回收前 alive,alive,alive，回收后 gone,gone,gone。没有发现框架持续强引用这些加载操作。未证明原生堆栈具体属于三者中的哪一个，也不能断言是所有项目都会触发的引擎缺陷。无框架及 SDK 的空场景包对照，512 次附加与卸载并持有 1024 个操作对象，正常退出。
+   这项测试收尾措施只针对已观察到的终结时序。不要在玩家退出场景时强制 GC 或阻塞等待终结线程。没有放宽脚本对进程退出码的检查。
+
+复验方法
+从修复提交解包一次性副本，执行 ./Tools/Scripts/verify_all.sh 及 HCGF_CLONE_PACKAGE_CACHE=1 ./Tools/Scripts/run_unity_tests.sh all。用独立 ORBIT_EVIDENCE_DIR 记录输入，UPM 缓存只作写时复制。
+在一次性副本应用 git apply Samples/OrbitMergeFlagship/YooAssetProviders.patch，指定 HCGF_YOOASSET_SOURCE 为本机 YooAsset 2.3.18 根目录。HCGF_YOOASSET_REMOTE=1 ./Tools/Scripts/run_unity_tests.sh sample。另用 HCGF_YOOASSET_OFFLINE=1 单独运行离线组。测试脚本副本仅在退出清理前留存 XML、日志及回环请求记录。
+检查 Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs 中 Trail_Buttons_Restart_Win_Unload_Reenter_AndExit、Trail_Slide_Single_RoundTrip 和 Trail_PathCancellation_Retry_Duplicate_Unload。按脚本保留场景缓存，按内容移走标记包，主备 503 后恢复，只允许补回标记包。每次同时核对 XML、进程退出值、服务日志。
+专项重复使用脚本的 run_platform 单用例过滤和同一临时构建，逐次重启 Unity 与本地 Go 资源服务。四轮带计数探针通过。移除探针后六轮均使用修复提交的三个文件，无重试。以下为无探针单用例记录。XML 起始时间为 UTC，摘要为 SHA-256。
+final1 OnlyRepair-PlayMode 82514 2026-12-28 02:44:02Z 1 exit=0 f4b0f75fc1e2c88ee04cf96d71ee67c1ff8439d01cc4e94ff6ce064e1ce93b05
+final2 OnlyRepair-PlayMode 85572 2026-12-28 02:44:16Z 1 exit=0 e14437bc5edfaed13521d8ce3cd1801b0fe9138a048ffb83eff3456b2abce5e6
+final3 OnlyRepair-PlayMode 86405 2026-12-28 02:44:29Z 1 exit=0 f5a7d622dd1f1a4a61e243f0d6e00231e73d12a21f8760a86478d468314abe70
+final4 OnlyRepair-PlayMode 87264 2026-12-28 02:44:41Z 1 exit=0 0b677d11a90507a9d3acce0f60c3c4366350ff3139dfd914a9ee7578e10bb2fa
+final5 OnlyRepair-PlayMode 87988 2026-12-28 02:44:53Z 1 exit=0 5837b89d8580a193080d2b6055546b56142ac3ddb57e2eb792f12674339e42cf
+final6 OnlyRepair-PlayMode 88801 2026-12-28 02:45:05Z 1 exit=0 a94a2acb8c2207d0f9c98d88955e6def20a6e133b062bf19d8f12197b7f17628
+
+套件证据
+verify_all.sh 全部通过。.NET 228，Go -race 39。一次开发中默认组运行期间更新了输入副本，基线核对拒绝 7b4e9e5e → 03e2c3dc，已排除。下列各组均使用各自固定快照并通过开始和结束的输入检查。
+offline 使用已修复资源顺序的快照。与 confirmed-remote 的 949 项输入逐一比较，唯一差异为 PlayMode 测试文件中后来加入的 8 行远程批处理终结逻辑，离线不执行。离线组验证标记缺包拒绝、还原后实体加载、场景及资源包回收。未将该组标作相同源码。
+confirmed-remote 使用 3dcaad1 加可选提供者补丁。首次从备用源取得场景包和标记包，重启未请求分包，故障恢复只下载一次标记包。完整套件中 SampleFlagship、TrailWarm、TrailRepair 均检查到收尾日志并正常退出。另列本机 Go 资源服务 .bundle 原始请求，时间为 CST。
+confirmed-default 为 3dcaad1 移除可选补丁的默认配置。与 confirmed-remote 的 949 项输入仅相差补丁对应的 Game.YooTrail.Editor.asmdef 和 YooTrail.cs。
+每组首行为组名与 Editor 输入基线。明细依次为组名、测试进程、PID、UTC 开始时间、通过数、退出码和 XML SHA-256。
+
+offline a3e5e19d793baaa4c8d81515ce4aeb693995b97b0c270ef6f2817e5befedea5b
+offline GrantDone-PlayMode 22005 2026-12-28 02:48:00Z 1 exit=0 6234c301013e32a61341d0c7ebb4a048ddf395e7510cad5893711474a3f049d3
+offline GrantResume-PlayMode 19076 2026-12-28 02:47:52Z 1 exit=0 bb7f6b74bb78195f009c64596cebf8aca9e7c1ae1a8439adc31e747f42ded830
+offline GrantStart-PlayMode 18166 2026-12-28 02:47:44Z 1 exit=0 ca8e9e8f59f7348c3e9cec3015ae7943ea28e52805cbfee5de1425cea4d65974
+offline SampleFlagship-PlayMode 9434 2026-12-28 02:46:55Z 57 exit=0 a46743d72ccf97856b0cfbceb9202019848756a07cdb8857efcd47729063b38f
+
+confirmed-remote 4fb1bea41982a402114101189a054f46d7b10d38bcbb5940590eea3731d9c1d8
+confirmed-remote GrantDone-PlayMode 19028 2026-12-28 02:47:51Z 1 exit=0 c4649ac87186f1fdc9fb8ad3aa5833b6e7eb0ff98e54464f6d855cf609446862
+confirmed-remote GrantResume-PlayMode 18191 2026-12-28 02:47:44Z 1 exit=0 5ffa1af4898e55120e148b56c9fef3f5c35623cfeef5903ea751b5dc4a981dd8
+confirmed-remote GrantStart-PlayMode 15482 2026-12-28 02:47:36Z 1 exit=0 232e8f96a5b8a8e878a2672fe86f9f477a63891cc57e7f227fd178749a832c1b
+confirmed-remote SampleFlagship-PlayMode 5616 2026-12-28 02:46:46Z 57 exit=0 f690b6b625a5de610be6f4275ad1beb357b8c25f4eb8206c9c5fd0efb1ca496a
+confirmed-remote TrailRepair-PlayMode 23605 2026-12-28 02:48:07Z 1 exit=0 ecc0d80ebbe72a9e05e9d0977b6e6136f19fdeda6be4f3b172148799614d97d1
+confirmed-remote TrailWarm-PlayMode 21929 2026-12-28 02:47:59Z 1 exit=0 4e34032cb7d99b8bed4f0ef1abdf437cae17c3f34bfff67dae368fb43e6024a0
+2026/12/28 10:47:26 primary 503 assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle
+2026/12/28 10:47:26 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:47:27 backup serve assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle bytes=5652
+2026/12/28 10:47:27 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+2026/12/28 10:48:08 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:48:09 backup 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:48:10 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:48:10 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:48:11 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+
+confirmed-default 5ae3b77dd03ff7bd456290716283cd7706beb174110dc78e858f925e1ea903b3
+confirmed-default GrantDone-PlayMode 50722 2026-12-28 02:51:09Z 1 exit=0 d3d100faf69984baa61f83c4a28ddeb022b3b908c8cff7ffa9cf08180bf71f98
+confirmed-default GrantResume-PlayMode 50532 2026-12-28 02:51:02Z 1 exit=0 be494a304c810af964bad4b5ef501f1e75d4d622e54fdc71d3b15ec5e00d7378
+confirmed-default GrantStart-PlayMode 49169 2026-12-28 02:50:55Z 1 exit=0 90ba2237bfbe89221674bba8b94be484aa43a55169f225f4a87e51b0afa9e28e
+confirmed-default Host-EditMode 26640 2026-12-28 02:48:55Z 13 exit=0 8447831d8c02f3bb2bfda1cefe28307e27f4b16cb0c2ebccfad68695d4f05892
+confirmed-default Host-PlayMode 29002 2026-12-28 02:49:06Z 2 exit=0 e9f5714f2147c9902e398f84b92422109f055b87a1466b721247a6b77cfe1203
+confirmed-default SampleFlagship-PlayMode 29247 2026-12-28 02:50:05Z 57 exit=0 92ac92d45b98026d588faa6c926cbf444d97b5a6f0700a5d59469d2bc1f67004

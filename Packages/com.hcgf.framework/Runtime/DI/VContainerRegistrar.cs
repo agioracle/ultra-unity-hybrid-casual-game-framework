@@ -1,6 +1,7 @@
 #if UNITY_5_3_OR_NEWER
 using System;
 using System.Collections.Generic;
+using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using VContainer;
 
@@ -22,7 +23,13 @@ namespace HCGF.Runtime.DI
             _builder = builder ?? throw new ArgumentNullException(nameof(builder));
             // Register via Lifetime.Singleton factory so VContainer automatically invokes Dispose() on LifetimeScope teardown
             _builder.Register(_ => _disposables, Lifetime.Singleton);
-            _builder.RegisterBuildCallback(r => r.Resolve<FactoryDisposableTracker>());
+            _builder.RegisterBuildCallback(r =>
+            {
+                r.Resolve<FactoryDisposableTracker>();
+                // Eagerly activate IMemoryPressureService (when registered) so Application.lowMemory is hooked
+                // automatically for every game project without requiring manual RegisterBuildCallback boilerplate.
+                r.TryResolve<IMemoryPressureService>(out _);
+            });
         }
 
         public void RegisterSingleton<TImpl>() where TImpl : class
@@ -73,6 +80,25 @@ namespace HCGF.Runtime.DI
                 return cached;
             }, Lifetime.Transient);
         }
+
+#if ENABLE_IL2CPP
+        // Generic interface calls alone can leave IL2CPP without a shared implementation
+        // for a registrar overload. Root each reference-type signature without executing it.
+        [UnityEngine.Scripting.Preserve]
+        private static void PreserveRegistrarMethods(VContainerRegistrar registrar, VContainerResolverAdapter resolver)
+        {
+            registrar.RegisterSingleton<object>();
+            registrar.RegisterSingleton<object, object>();
+            registrar.RegisterSingleton<object, object, object>();
+            registrar.RegisterSingletonAsSelfAnd<object, object>();
+            registrar.RegisterSingletonAsSelfAnd<object, object, object>();
+            registrar.RegisterTransient<object, object>();
+            registrar.RegisterInstance<object>(null);
+            registrar.RegisterFactory<object>(_ => null);
+            resolver.Resolve<object>();
+            resolver.TryResolve<object>(out _);
+        }
+#endif
 
         private sealed class FactoryDisposableTracker : IDisposable
         {

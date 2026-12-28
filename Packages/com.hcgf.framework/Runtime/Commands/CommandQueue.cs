@@ -22,7 +22,12 @@ namespace HCGF.Runtime.Commands
         public bool IsPaused => _isPaused;
         public bool ContinueOnFault { get; set; } = true;
 
-        public event Action<CommandExecutionEvent> Observed;
+        private CommandObservers _observers;
+        public event Action<CommandExecutionEvent> Observed
+        {
+            add => _observers.Add(value);
+            remove => _observers.Remove(value);
+        }
 
         public void Enqueue(ICommand command)
         {
@@ -61,14 +66,13 @@ namespace HCGF.Runtime.Commands
                     ct.ThrowIfCancellationRequested();
                     var item = _pending.Dequeue();
 
-                    if (item is IConditionalCommand cond && !cond.CanExecute())
-                    {
-                        Observed?.Invoke(new CommandExecutionEvent(item, CommandExecutionKind.Skipped));
-                        continue;
-                    }
-
                     try
                     {
+                        if (item is IConditionalCommand cond && !cond.CanExecute())
+                        {
+                            _observers.Publish(new CommandExecutionEvent(item, CommandExecutionKind.Skipped));
+                            continue;
+                        }
                         if (item is IAsyncCommand asyncCmd)
                         {
                             using (_currentCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -82,7 +86,7 @@ namespace HCGF.Runtime.Commands
                             syncCmd.Execute();
                         }
 
-                        Observed?.Invoke(new CommandExecutionEvent(item, CommandExecutionKind.Executed));
+                        _observers.Publish(new CommandExecutionEvent(item, CommandExecutionKind.Executed));
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposed)
                     {
@@ -93,13 +97,13 @@ namespace HCGF.Runtime.Commands
                     {
                         // Current command was individually cancelled via CancelCurrent()
                         _currentCts = null;
-                        Observed?.Invoke(new CommandExecutionEvent(item, CommandExecutionKind.Faulted, ex));
+                        _observers.Publish(new CommandExecutionEvent(item, CommandExecutionKind.Faulted, ex));
                         if (!ContinueOnFault) throw;
                     }
                     catch (Exception ex)
                     {
                         _currentCts = null;
-                        Observed?.Invoke(new CommandExecutionEvent(item, CommandExecutionKind.Faulted, ex));
+                        _observers.Publish(new CommandExecutionEvent(item, CommandExecutionKind.Faulted, ex));
                         if (!ContinueOnFault) throw;
                     }
                 }

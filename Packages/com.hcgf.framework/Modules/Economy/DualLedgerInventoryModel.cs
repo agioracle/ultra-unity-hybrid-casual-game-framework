@@ -14,7 +14,7 @@ namespace HCGF.Economy
     /// Delegates specialized sub-domains cleanly to CurrencyWalletStore, UniqueItemRegistry,
     /// OfflineRegenTracker, and a bounded EconomyLedgerEntry audit trail.
     /// </summary>
-    public sealed class DualLedgerInventoryModel : ISaveableModel, IEconomyQueryPort
+    public sealed class DualLedgerInventoryModel : ISaveableModel, IEconomyQueryPort, ICommercialPreservingSaveModel
     {
         public const string Key = "hcgf.economy.inventory";
         private readonly CurrencyWalletStore _wallet = new CurrencyWalletStore();
@@ -28,6 +28,19 @@ namespace HCGF.Economy
         public IReadOnlyList<UniqueItemInstance> UniqueItems => _uniqueItems.Items;
         public int LedgerCount => _ledger.Count;
         public EconomyLedgerEntry GetLedgerEntry(int index) => _ledger[index];
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal IReadOnlyList<string> ReadDiagnosticsLedger()
+        {
+            var rows = new List<string>(LedgerCount);
+            for (var i = 0; i < LedgerCount; i++)
+            {
+                var tx = GetLedgerEntry(i);
+                rows.Add($"[{tx.TimestampUtcMs}] {tx.ItemId} free={tx.DeltaFree:+#;-#;0} paid={tx.DeltaPaid:+#;-#;0} src={tx.Source} op={tx.OperationId}");
+            }
+            return rows;
+        }
+#endif
 
         public void SetDynamicCap(string itemId, long cap) => _wallet.SetDynamicCap(itemId, cap);
         public void ConfigureOfflineRegen(RegenResourceConfig cfg) => _regen.Configure(cfg);
@@ -59,9 +72,15 @@ namespace HCGF.Economy
         public long ClawbackPaid(ISaveBatch batch, string itemId, long amount, string source, OperationId revocationId, long nowUtcMs)
         {
             ValidateHotBatch(batch);
+            if (amount <= 0 || _wallet.GetBalance(itemId).Paid <= 0) return 0;
+            // Time spent at capacity cannot refill slots opened by this refund.
+            if (_regen.IsConfigured(itemId))
+                SyncOfflineRegen(batch, itemId, nowUtcMs);
+            var before = _wallet.GetTotal(itemId);
             var deducted = _wallet.ApplyClawbackPaid(itemId, amount);
             if (deducted <= 0) return 0;
             batch.MarkDirty(this);
+            _regen.ResetAnchorIfDroppedBelowCap(itemId, before, _wallet.GetTotal(itemId), nowUtcMs);
             PushAudit(itemId, 0, -deducted, source ?? "refund_clawback", revocationId.Value, "refund", nowUtcMs);
             return deducted;
         }
@@ -160,6 +179,14 @@ namespace HCGF.Economy
                 PushAudit(itemId, gained, 0, "offline_regen", "regen", "v1", nowUtcMs);
             }
             return gained;
+        }
+
+        public void ResetNonCommercialState()
+        {
+            _wallet.ClearFreePreservingPaid();
+            _regen.Clear();
+            _uniqueItems.Clear();
+            _ledger.Clear();
         }
 
         public void ResetToDefault()

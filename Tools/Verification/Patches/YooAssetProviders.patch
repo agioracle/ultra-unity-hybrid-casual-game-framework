@@ -1,0 +1,96 @@
+diff --git a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
+index 2cdeb19..c18366b 100644
+--- a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
++++ b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
+@@ -2,6 +2,7 @@
+   "name": "Game.YooTrail.Editor",
+   "references": [
+     "Game.Bootstrap",
++    "VContainer",
+     "HCGF.Adapter.YooAsset",
+     "HCGF.Adapter.YooAsset.Bridge",
+     "HCGF.Contracts",
+diff --git a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
+index beddc37..1ec85bd 100644
+--- a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
++++ b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
+@@ -6,6 +6,12 @@ using UnityEditor.Build.Player;
+ using System.Threading;
+ using Cysharp.Threading.Tasks;
+ using Game.Bootstrap;
++using HCGF.Contracts.Assets;
++using HCGF.Contracts.Lifecycle;
++using HCGF.Runtime.DI;
++using HCGF.Runtime.Settings;
++using VContainer;
++using Manifest = HCGF.Generated.Manifests._HCGF_Adapter_YooAsset_Bridge.__HcgfAssemblyManifest;
+ using HCGF.Runtime.Lifecycle;
+ using HCGF.Adapter.YooAsset;
+ using UnityEditor;
+@@ -173,18 +179,45 @@ namespace Game.YooTrail
+
+         private static TrailContent Create(LifecycleScopeRegistry scopes)
+         {
+-            var assets = new YooAssetService(Package);
++            bool offline = Offline;
++            var settings = new YooAssetRuntimeSettings
++            {
++                PackageName = Package, SetAsDefaultPackage = false,
++                EditorOfflinePackageRoot = offline ? OfflineRoot : string.Empty,
++                EditorRemoteCacheRoot = RemoteUrl == null ? string.Empty : Output + "/Cache/" + Package,
++                UseRemoteCdn = RemoteUrl != null,
++                RemoteBaseUrl = RemoteUrl == null ? "" : RemoteUrl + "/primary",
++                FallbackBaseUrl = RemoteUrl == null ? "" : RemoteUrl + "/backup"
++            };
++            var registry = new RuntimeSettingsRegistry().RegisterBase(settings);
++            var context = RuntimeModuleInstallContext.ForCurrentPlayer(registry);
++            var builder = new ContainerBuilder();
++            var registrar = new VContainerRegistrar(builder);
++            registrar.RegisterInstance(scopes);
++            Manifest.InstallProvider_hcgf_assets_yooasset(registrar, context);
++            Manifest.InstallProvider_hcgf_scenes_yooasset(registrar, context);
++            var container = builder.Build();
++            scopes.ApplicationScope.Track(container);
++            var assets = (YooAssetService)container.Resolve<IAssetService>();
++            var scenes = (YooSceneService)container.Resolve<ISceneService>();
++            var boot = (YooAssetBootStep)container.Resolve<IBootStep>();
++            if (!ReferenceEquals(assets, container.Resolve<IMemoryPressureResponder>()) ||
++                !ReferenceEquals(assets, container.Resolve<YooAssetService>()) ||
++                !ReferenceEquals(scenes, container.Resolve<YooSceneService>()) ||
++                !(container.Resolve<IPreloadService>() is TagPreloadService))
++                throw new InvalidOperationException("Unexpected YooAsset provider wiring.");
++            Debug.Log("[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases");
+             return new TrailContent
+             {
+                 Assets = assets,
+-                Scenes = new YooSceneService(scopes, Package),
++                Scenes = scenes,
+                 LeaseCount = () => assets.ActiveLeaseCount,
+                 Marker = Marker,
+-                Prepare = ct => PrepareAsync(assets, ct)
++                Prepare = ct => PrepareAsync(assets, boot, ct)
+             };
+         }
+
+-        private static async UniTask PrepareAsync(YooAssetService assets, CancellationToken ct)
++        private static async UniTask PrepareAsync(YooAssetService assets, YooAssetBootStep boot, CancellationToken ct)
+         {
+             ct.ThrowIfCancellationRequested();
+             if (Offline)
+@@ -202,16 +235,6 @@ namespace Game.YooTrail
+             if (!assets.ContainsAddress(Marker))
+             {
+                 bool offline = Offline;
+-                var settings = new YooAssetRuntimeSettings
+-                {
+-                    PackageName = Package, SetAsDefaultPackage = false,
+-                    EditorOfflinePackageRoot = offline ? OfflineRoot : string.Empty,
+-                    EditorRemoteCacheRoot = RemoteUrl == null ? string.Empty : Output + "/Cache/" + Package,
+-                    UseRemoteCdn = RemoteUrl != null,
+-                    RemoteBaseUrl = RemoteUrl == null ? "" : RemoteUrl + "/primary",
+-                    FallbackBaseUrl = RemoteUrl == null ? "" : RemoteUrl + "/backup"
+-                };
+-                var boot = new YooAssetBootStep(settings);
+                 if (offline || RemoteUrl != null)
+                 {
+                     await boot.ExecuteAsync(ct);

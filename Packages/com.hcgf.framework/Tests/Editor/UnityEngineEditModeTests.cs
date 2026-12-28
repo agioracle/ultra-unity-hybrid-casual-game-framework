@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.IO;
 using HCGF.Audio;
+using HCGF.Contracts.Debug;
+using HCGF.Runtime.DI;
+using VContainer;
 using HCGF.Config;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
@@ -23,6 +26,61 @@ namespace HCGF.Framework.Tests
     public sealed class UnityEngineEditModeTests
     {
         private sealed class SampleView : ViewBase { }
+
+        [Test]
+        public void Debug_LiveBridgeBelongsToLastResolvedContainer()
+        {
+            IObjectResolver Build()
+            {
+                var builder = new ContainerBuilder();
+                HCGF.Generated.Manifests._HCGF_Debug.__HcgfAssemblyManifest.InstallModule_hcgf_debug(
+                    new VContainerRegistrar(builder), new RuntimeModuleInstallContext(HcgfPlatforms.Editor, true));
+                return builder.Build();
+            }
+
+            var apply = HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot;
+            var read = HcgfLiveDiagnosticsBridge.ReadFaultSnapshot;
+            var clear = HcgfLiveDiagnosticsBridge.ClearFaults;
+            try
+            {
+                using var a = Build();
+                var first = a.Resolve<ISimulationFaultSource>();
+                Assert.AreSame(first, HcgfLiveDiagnosticsBridge.ReadFaultSnapshot.Target);
+                using (var b = Build())
+                {
+                    var second = b.Resolve<ISimulationFaultSource>();
+                    Assert.AreNotSame(first, second);
+                    a.Dispose();
+                    using (Build()) { } // An unresolved scope must not steal or detach B.
+                    Assert.AreSame(second, HcgfLiveDiagnosticsBridge.ReadFaultSnapshot.Target);
+                    Assert.AreSame(second, HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot.Target);
+                    Assert.AreSame(second, HcgfLiveDiagnosticsBridge.ClearFaults.Target);
+                }
+                Assert.IsNull(HcgfLiveDiagnosticsBridge.ReadFaultSnapshot);
+                Assert.IsNull(HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot);
+                Assert.IsNull(HcgfLiveDiagnosticsBridge.ClearFaults);
+            }
+            finally
+            {
+                HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = apply;
+                HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = read;
+                HcgfLiveDiagnosticsBridge.ClearFaults = clear;
+            }
+        }
+
+        [Test]
+        public void CloudSave_AuthorityHeaderStaysOnTrustedOrigin()
+        {
+            var origin = new System.Uri("https://game.example");
+            const string key = "x-server-authority-token";
+            var proof = new Dictionary<string, string> { [key] = "fixture" };
+            var same = HttpSecurityPolicy.BuildSafeHeaderSnapshot(origin, "https://game.example/v1/save", null, proof);
+            Assert.AreEqual("fixture", same["X-Server-Authority-Token"]);
+            const string other = "https://cdn.example/data";
+            Assert.IsFalse(HttpSecurityPolicy.BuildSafeHeaderSnapshot(origin, other, proof, null).ContainsKey(key));
+            Assert.Throws<System.InvalidOperationException>(() =>
+                HttpSecurityPolicy.BuildSafeHeaderSnapshot(origin, other, null, proof));
+        }
 
         [Test]
         public void ViewBase_TogglesCanvasAndCanvasGroupWithoutDeactivatingGameObject()
@@ -250,6 +308,25 @@ namespace HCGF.Framework.Tests
                 Assert.IsTrue(pauseStates[0]);
                 Assert.IsFalse(pauseStates[1]);
 
+                bus.Publish(new PlatformVisibilityEvent(true));
+                bus.Publish(new PlatformVisibilityEvent(true));
+                bridge.TriggerPause(true);
+                bridge.TriggerPause(false);
+                Assert.IsTrue(bridge.IsPaused);
+                bus.Publish(new PlatformVisibilityEvent(false));
+                Assert.IsFalse(bridge.IsPaused);
+                bridge.TriggerPause(true);
+                bus.Publish(new PlatformVisibilityEvent(true));
+                bus.Publish(new PlatformVisibilityEvent(false));
+                Assert.IsTrue(bridge.IsPaused);
+                bridge.TriggerPause(false);
+                CollectionAssert.AreEqual(new[] { true, false, true, false, true, false }, pauseStates);
+                var replacement = new StructEventBus();
+                bridge.Bind(replacement);
+                bus.Publish(new PlatformVisibilityEvent(true));
+                Assert.IsFalse(bridge.IsPaused);
+                bridge.Bind(bus, shutdown);
+
                 bridge.TriggerQuit();
                 bridge.TriggerQuit(); // idempotent
                 Assert.AreEqual(1, quitEvents);
@@ -277,6 +354,47 @@ namespace HCGF.Framework.Tests
                 Object.DestroyImmediate(prefabB);
                 Object.DestroyImmediate(prefabA);
                 Object.DestroyImmediate(bridgeGo);
+            }
+        }
+
+        [Test]
+        public void WebGL_ResourcesBudget_CombinesRuntimeFoldersAndRecovers()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "hcgf_budget_" + System.Guid.NewGuid().ToString("N"));
+            const int limit = 4 * 1024 * 1024;
+            void Write(string relative, int size)
+            {
+                var path = Path.Combine(root, "Assets", relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                using var stream = File.Create(path);
+                stream.SetLength(size);
+            }
+
+            BuildPreflightResult Check(BuildTarget target) =>
+                HcgfBuildPreprocessor.ValidateBuild(root, target, releaseMode: true);
+            int BudgetErrors(BuildPreflightResult result) =>
+                result.Errors.FindAll(e => e.StartsWith("[MiniGameAssets]")).Count;
+
+            try
+            {
+                Write("Resources/base.bytes", 1);
+                Write("Game/Resources/Art/title.OTF", limit - 1);
+                Write("Game/Resources/Art/title.OTF.meta", 1);
+                Write("Editor/Resources/tool.bytes", limit);
+                Write("Game/Resources/Editor/tool.ttf", limit);
+                Write("Game/ResourcesBackup/ignored.bytes", limit);
+                var atLimit = Check(BuildTarget.WebGL);
+                Assert.AreEqual(0, BudgetErrors(atLimit));
+                Write("TextMesh Pro/Resources/extra.bytes", 1);
+                Assert.AreEqual(1, BudgetErrors(Check(BuildTarget.WebGL)), "Nested Resources bypassed the 4 MiB limit");
+                Assert.AreEqual(1, atLimit.Warnings.FindAll(w => w.StartsWith("[MiniGameAssets]")).Count);
+                Assert.AreEqual(0, BudgetErrors(Check(BuildTarget.Android)));
+                Write("TextMesh Pro/Resources/extra.bytes", 0);
+                Assert.AreEqual(0, BudgetErrors(Check(BuildTarget.WebGL)));
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
             }
         }
 

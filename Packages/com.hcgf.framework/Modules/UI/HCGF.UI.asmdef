@@ -5,6 +5,7 @@
     "HCGF.Kernel",
     "HCGF.Contracts",
     "HCGF.Runtime",
+    "PrimeTween.Runtime",
     "UniTask",
     "UnityEngine.UI",
     "Unity.TextMeshPro"

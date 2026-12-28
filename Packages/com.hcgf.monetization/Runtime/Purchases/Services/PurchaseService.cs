@@ -27,7 +27,7 @@ namespace HCGF.Monetization.Purchases.Services
     /// - Permits RecoverPendingAsync even when RemoteConfig "kill_iap" blocks new sales
     /// - Delegates verification, fulfillment, confirm-only ack, and attribution to PurchaseOrderProcessor
     /// </summary>
-    public sealed class PurchaseService : IPurchaseService
+    public sealed class PurchaseService : IPurchaseService, IPurchaseOrderRecoveryService
     {
         private readonly IPurchaseChannel _channel;
         private readonly IPurchaseVerificationGateway _gateway;
@@ -46,6 +46,8 @@ namespace HCGF.Monetization.Purchases.Services
         private readonly Dictionary<(string OwnerId, string OrderId), string> _stashedOwnerTokens =
             new Dictionary<(string, string), string>();
         private bool _transactionBusy;
+        // An earlier refund snapshot must not race a repurchase or restored entitlement.
+        internal long PurchaseGeneration { get; private set; }
         private string _activeCheckoutOrderId;
 
         public StorePaymentCapability PaymentCapability =>
@@ -99,6 +101,8 @@ namespace HCGF.Monetization.Purchases.Services
 
         public async UniTask<OperationResult> PurchaseAsync(string productId, CancellationToken ct = default)
         {
+            // Reject abandoned UI requests before checkout. Once started, settlement uses the transaction token.
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             if (string.IsNullOrWhiteSpace(productId))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (_catalog.RequireRegisteredProducts && !_catalog.TryGetProduct(productId, out _))
@@ -110,6 +114,7 @@ namespace HCGF.Monetization.Purchases.Services
             if (!ready.IsReady) return OperationResult.Unavailable(ready.Reason);
 
             _transactionBusy = true;
+            PurchaseGeneration++;
             try
             {
                 var txCt = _guard.TransactionToken;
@@ -119,55 +124,104 @@ namespace HCGF.Monetization.Purchases.Services
                     ? def.ResolveStoreSku(_channel.StoreId)
                     : productId;
 
-                string orderId;
-                if (_channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
+                if (_channel is IStoreCheckoutPreflight preflight)
                 {
-                    var pre = await _gateway.PrecreateOrderAsync(ownerId, productId, _channel.StoreId, txCt);
-                    if (!pre.Succeeded) return pre.WithoutValue();
-                    if (!_session.IsCurrent(ownerSnapshot))
-                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, pre.Value);
-                    orderId = pre.Value;
-                }
-                else
-                {
-                    orderId = "ord_" + Guid.NewGuid().ToString("N");
+                    var checkoutReady = preflight.CheckCheckout(storeSku);
+                    if (!checkoutReady.IsReady) return OperationResult.Unavailable(checkoutReady.Reason);
                 }
 
+                if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+                var push = _channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll;
+                PendingPurchaseOrder intent = null;
+                if (push)
+                {
+                    foreach (var saved in _orders.Orders)
+                    {
+                        if (saved.State != PurchaseOrderState.Created || saved.ProtocolFamily != _channel.ProtocolFamily ||
+                            saved.OwnerStorageId != ownerId || saved.StoreId != _channel.StoreId || saved.ProductId != productId) continue;
+                        intent = saved;
+                        break;
+                    }
+                }
+
+                if (intent == null)
+                {
+                    intent = new PendingPurchaseOrder
+                    {
+                        OrderId = (push ? "req_" : "ord_") + Guid.NewGuid().ToString("N"),
+                        ProductId = productId,
+                        StoreId = _channel.StoreId,
+                        OwnerStorageId = ownerId,
+                        ProtocolFamily = _channel.ProtocolFamily,
+                        State = push ? PurchaseOrderState.Created : PurchaseOrderState.IntentPersisted
+                    };
+                    var intentCommit = _processor.PersistOrder(intent);
+                    if (!intentCommit.Succeeded) return intentCommit.ToOperationResult(intent.OrderId);
+                }
+
+                // Only another explicit purchase may resume an undispatched reservation.
+                // A background recovery pass must never open a payment UI.
+                var pending = intent.Copy();
+                if (push)
+                {
+                    if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+                    var pre = await _gateway.PrecreateOrderAsync(ownerId, productId, intent.StoreId, intent.OrderId, txCt);
+                    if (!_session.IsCurrent(ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, intent.OrderId);
+                    if (!pre.Succeeded)
+                    {
+                        if (pre.Status != OperationStatus.Rejected)
+                            return OperationResult.PendingRecovery(pre.Reason, intent.OrderId);
+                        pending.State = PurchaseOrderState.Cancelled;
+                        pending.Acknowledged = true;
+                        var cancelled = _processor.PersistOrder(pending);
+                        return cancelled.Succeeded ? pre.WithoutValue() : cancelled.ToOperationResult(intent.OrderId);
+                    }
+                    if (!OperationId.TryParse("refund:" + pre.Value, out _) || string.IsNullOrWhiteSpace(pre.Value) ||
+                        _orders.Find(pre.Value) != null)
+                        return OperationResult.PendingRecovery(ErrorCode.VerificationFailed, intent.OrderId);
+                    pending.OrderId = pre.Value;
+                }
+
+                var orderId = pending.OrderId;
                 _activeCheckoutOrderId = orderId;
                 var opId = OperationId.Compose("iap", orderId);
                 _tracer?.Record(opId, "order_created", $"{_channel.ProtocolFamily}:{productId}:{storeSku}");
-
-                var pending = new PendingPurchaseOrder
-                {
-                    OrderId = orderId,
-                    ProductId = productId,
-                    StoreId = _channel.StoreId,
-                    OwnerStorageId = ownerId,
-                    ProtocolFamily = _channel.ProtocolFamily,
-                    State = PurchaseOrderState.IntentPersisted
-                };
-                var intentCommit = _processor.PersistOrder(pending);
-                if (!intentCommit.Succeeded) return intentCommit.ToOperationResult(orderId);
-                _tracer?.Record(opId, "intent_persisted", orderId);
-
+                _tracer?.Record(opId, "intent_persisted", intent.OrderId);
+                if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
                 pending.State = PurchaseOrderState.Dispatched;
-                var dispCommit = _processor.PersistOrder(pending);
-                if (!dispCommit.Succeeded) return dispCommit.ToOperationResult(orderId);
+                using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
+                {
+                    if (push) _orders.BindReservation(batch, intent.OrderId, pending.Copy());
+                    else _orders.Upsert(batch, pending.Copy());
+                    var dispatch = _save.Commit(batch);
+                    if (!dispatch.Succeeded) return dispatch.ToOperationResult(orderId);
+                }
                 _tracer?.Record(opId, "dispatched", _channel.StoreId);
+                if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
 
                 var checkout = await _channel.ExecuteStoreCheckoutAsync(productId, storeSku, orderId, txCt);
-                if (checkout.IsPendingRecovery)
+                // A push bridge failure does not prove that payment failed. Await the server terminal state.
+                if (checkout.IsPendingRecovery || (push && !checkout.Succeeded))
                 {
                     pending.State = PurchaseOrderState.StorePending;
-                    if (_session.IsCurrent(ownerSnapshot)) _processor.PersistOrder(pending);
+                    if (_session.IsCurrent(ownerSnapshot))
+                    {
+                        var pendCommit = _processor.PersistOrder(pending);
+                        if (!pendCommit.Succeeded) return pendCommit.ToOperationResult(orderId);
+                    }
                     _tracer?.Record(opId, "store_pending", orderId);
-                    return checkout.WithoutValue();
+                    return OperationResult.PendingRecovery(checkout.Reason, orderId);
                 }
                 if (!checkout.Succeeded)
                 {
                     pending.State = PurchaseOrderState.Cancelled;
                     pending.Acknowledged = true;
-                    if (_session.IsCurrent(ownerSnapshot)) _processor.PersistOrder(pending);
+                    if (_session.IsCurrent(ownerSnapshot))
+                    {
+                        var cancelCommit = _processor.PersistOrder(pending);
+                        if (!cancelCommit.Succeeded) return cancelCommit.ToOperationResult(orderId);
+                    }
                     _tracer?.Record(opId, "order_cancelled", checkout.Reason.ToString());
                     return checkout.WithoutValue();
                 }
@@ -187,10 +241,11 @@ namespace HCGF.Monetization.Purchases.Services
                 var tokCommit = _processor.PersistOrder(pending);
                 if (!tokCommit.Succeeded) return tokCommit.ToOperationResult(orderId);
 
-                return await _processor.ProcessAsync(pending, ownerSnapshot, txCt);
+                return await _processor.ProcessAsync(pending, ownerSnapshot, txCt, _session);
             }
             finally
             {
+                PurchaseGeneration++;
                 _activeCheckoutOrderId = null;
                 _transactionBusy = false;
             }
@@ -202,6 +257,7 @@ namespace HCGF.Monetization.Purchases.Services
             if (!ownerSnapshot.IsReady) return OperationResult.Unavailable(ErrorCode.NotReady);
             if (_transactionBusy) return OperationResult.Unavailable(ErrorCode.Busy);
 
+            PurchaseGeneration++;
             // Intentionally runs even when "kill_iap" blocks new sales
             _transactionBusy = true;
             try
@@ -218,6 +274,7 @@ namespace HCGF.Monetization.Purchases.Services
                 }
 
                 OperationResult? firstFailure = null;
+                OperationResult? pendingFailure = null;
                 for (var i = 0; i < candidateIds.Count; i++)
                 {
                     if (!_session.IsCurrent(ownerSnapshot))
@@ -226,22 +283,130 @@ namespace HCGF.Monetization.Purchases.Services
                     var order = _orders.Find(candidateIds[i]);
                     if (order == null || order.Acknowledged) continue;
 
+                    if (order.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll &&
+                        order.State == PurchaseOrderState.Created)
+                    {
+                        if (_gateway is IOrderReservationQuery resQuery)
+                        {
+                            var lookup = await resQuery.LookupReservationAsync(
+                                ownerSnapshot.Scope.StorageId, order.OrderId, order.ProductId, order.StoreId, txCt);
+                            if (!_session.IsCurrent(ownerSnapshot))
+                                return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+                            if (lookup.IsPendingRecovery && lookup.Reason == ErrorCode.OwnerChanged)
+                                return lookup.WithoutValue();
+                            if (lookup.Status == OperationStatus.Rejected && lookup.Reason == ErrorCode.NotFound)
+                            {
+                                var cancelled = order.Copy();
+                                cancelled.State = PurchaseOrderState.Cancelled;
+                                cancelled.Acknowledged = true;
+                                var commit = _processor.PersistOrder(cancelled);
+                                if (!commit.Succeeded) return commit.ToOperationResult(order.OrderId);
+                                continue;
+                            }
+                            if (lookup.Succeeded && !string.IsNullOrWhiteSpace(lookup.Value) &&
+                                !string.Equals(lookup.Receipt, "PENDING", StringComparison.OrdinalIgnoreCase) &&
+                                OperationId.TryParse("refund:" + lookup.Value, out _) &&
+                                _orders.Find(lookup.Value) == null)
+                            {
+                                var bound = order.Copy();
+                                bound.OrderId = lookup.Value;
+                                bound.State = PurchaseOrderState.StorePending;
+                                using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
+                                {
+                                    _orders.BindReservation(batch, order.OrderId, bound.Copy());
+                                    var bindCommit = _save.Commit(batch);
+                                    if (!bindCommit.Succeeded) return bindCommit.ToOperationResult(bound.OrderId);
+                                }
+                                order = bound;
+                            }
+                            else
+                            {
+                                pendingFailure ??= OperationResult.PendingRecovery(new ErrorCode("checkout_retry_required"), order.OrderId);
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            pendingFailure ??= OperationResult.PendingRecovery(new ErrorCode("checkout_retry_required"), order.OrderId);
+                            continue;
+                        }
+                    }
+
                     var stashKey = (ownerSnapshot.Scope.StorageId, order.OrderId);
                     if (string.IsNullOrEmpty(order.StoreToken) && _stashedOwnerTokens.TryGetValue(stashKey, out var stashedToken))
                     {
-                        order.StoreToken = stashedToken;
-                        order.State = PurchaseOrderState.StorePending;
-                        _processor.PersistOrder(order);
+                        var restored = order.Copy();
+                        restored.StoreToken = stashedToken;
+                        restored.State = PurchaseOrderState.StorePending;
+                        var stashCommit = _processor.PersistOrder(restored);
+                        if (!stashCommit.Succeeded) return stashCommit.ToOperationResult(order.OrderId);
+                        order = restored;
                     }
 
                     // Protocol Family A orders without a receipt token (crashed before store returned) cannot be verified
                     if (order.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull &&
                         !order.Verified && string.IsNullOrEmpty(order.StoreToken))
-                        continue;
+                    {
+                        // Only this state proves the store was never invoked. After dispatch
+                        // a missing receipt must remain available for store reconciliation.
+                        if (order.State == PurchaseOrderState.IntentPersisted)
+                        {
+                            var abandoned = order.Copy();
+                            abandoned.State = PurchaseOrderState.Cancelled;
+                            abandoned.Acknowledged = true;
+                            var commit = _processor.PersistOrder(abandoned);
+                            if (!commit.Succeeded) return commit.ToOperationResult(order.OrderId);
+                            continue;
+                        }
 
-                    var r = await _processor.ProcessAsync(order, ownerSnapshot, txCt);
+                        if (_channel is IStorePendingTransactionQuery storeQuery)
+                        {
+                            var sku = _catalog.TryGetProduct(order.ProductId, out var prodDef)
+                                ? prodDef.ResolveStoreSku(order.StoreId)
+                                : order.ProductId;
+                            var queryRes = await storeQuery.TryQueryPendingReceiptAsync(order.ProductId, sku, order.OrderId, txCt);
+                            if (!_session.IsCurrent(ownerSnapshot))
+                                return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+                            if (queryRes.Succeeded)
+                            {
+                                if (string.IsNullOrEmpty(queryRes.Value))
+                                {
+                                    var confirmedUnpaid = order.Copy();
+                                    confirmedUnpaid.State = PurchaseOrderState.Cancelled;
+                                    confirmedUnpaid.Acknowledged = true;
+                                    var commit = _processor.PersistOrder(confirmedUnpaid);
+                                    if (!commit.Succeeded) return commit.ToOperationResult(order.OrderId);
+                                    continue;
+                                }
+                                var recovered = order.Copy();
+                                recovered.StoreToken = queryRes.Value;
+                                recovered.State = PurchaseOrderState.StorePending;
+                                var commitTok = _processor.PersistOrder(recovered);
+                                if (!commitTok.Succeeded) return commitTok.ToOperationResult(order.OrderId);
+                                order = recovered;
+                            }
+                            else
+                            {
+                                pendingFailure ??= OperationResult.PendingRecovery(new ErrorCode("receipt_required"), order.OrderId);
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            pendingFailure ??= OperationResult.PendingRecovery(new ErrorCode("receipt_required"), order.OrderId);
+                            continue;
+                        }
+                    }
+
+                    var r = await _processor.ProcessAsync(order, ownerSnapshot, txCt, _session);
                     if (r.Succeeded)
                         _stashedOwnerTokens.Remove(stashKey);
+                    else if (r.IsPendingRecovery && r.Reason == ErrorCode.OwnerChanged)
+                        return r; // Stop processing the retired account, including local reconciliation.
+                    // A confirmed PENDING response is normal. A failed poll is not.
+                    // Keep processing other orders, then report the retryable failure.
+                    else if (r.IsPendingRecovery && r.Reason != ErrorCode.NotReady && !pendingFailure.HasValue)
+                        pendingFailure = r;
                     else if (!r.IsPendingRecovery && !firstFailure.HasValue)
                         firstFailure = r; // Isolate poison-pill orders
                 }
@@ -251,10 +416,99 @@ namespace HCGF.Monetization.Purchases.Services
 
                 var reconcileRes = _fulfillment != null ? _fulfillment.ReconcileAllPending() : OperationResult.Completed();
                 if (!reconcileRes.Succeeded) return reconcileRes;
-                return firstFailure ?? OperationResult.Completed();
+                return firstFailure ?? pendingFailure ?? OperationResult.Completed();
             }
             finally
             {
+                PurchaseGeneration++;
+                _transactionBusy = false;
+            }
+        }
+
+        public async UniTask<OperationResult> AttachRecoveredReceiptAsync(string orderId, string storeTransactionToken, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(orderId) || string.IsNullOrWhiteSpace(storeTransactionToken))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            var ownerSnapshot = _session.Current;
+            if (!ownerSnapshot.IsReady) return OperationResult.Unavailable(ErrorCode.NotReady);
+            if (_transactionBusy) return OperationResult.Unavailable(ErrorCode.Busy);
+
+            _transactionBusy = true;
+            PurchaseGeneration++;
+            try
+            {
+                var order = _orders.Find(orderId);
+                if (order == null || !string.Equals(order.OwnerStorageId, ownerSnapshot.Scope.StorageId, StringComparison.Ordinal))
+                    return OperationResult.Rejected(ErrorCode.NotFound);
+                if (PendingOrderLedgerModel.IsTerminal(order))
+                    return OperationResult.Completed(order.OrderId);
+                if (order.ProtocolFamily != PurchaseProtocolFamily.ReceiptPull || order.Verified)
+                    return OperationResult.Rejected(ErrorCode.InvalidArgument);
+
+                var updated = order.Copy();
+                updated.StoreToken = storeTransactionToken;
+                updated.State = PurchaseOrderState.StorePending;
+                var commit = _processor.PersistOrder(updated);
+                if (!commit.Succeeded) return commit.ToOperationResult(order.OrderId);
+                return await _processor.ProcessAsync(updated, ownerSnapshot, _guard.TransactionToken, _session);
+            }
+            finally
+            {
+                PurchaseGeneration++;
+                _transactionBusy = false;
+            }
+        }
+
+        public async UniTask<OperationResult> AbandonUnverifiedOrderAsync(string orderId, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(orderId))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            var ownerSnapshot = _session.Current;
+            if (!ownerSnapshot.IsReady) return OperationResult.Unavailable(ErrorCode.NotReady);
+            if (_transactionBusy) return OperationResult.Unavailable(ErrorCode.Busy);
+
+            _transactionBusy = true;
+            PurchaseGeneration++;
+            try
+            {
+                var order = _orders.Find(orderId);
+                if (order == null || !string.Equals(order.OwnerStorageId, ownerSnapshot.Scope.StorageId, StringComparison.Ordinal))
+                    return OperationResult.Rejected(ErrorCode.NotFound);
+                if (PendingOrderLedgerModel.IsTerminal(order))
+                    return OperationResult.Completed(order.OrderId);
+                if (order.Verified || order.State >= PurchaseOrderState.Verified)
+                    return OperationResult.Rejected(ErrorCode.VerificationFailed);
+
+                if (order.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull)
+                {
+                    if (!string.IsNullOrEmpty(order.StoreToken))
+                        return OperationResult.Rejected(ErrorCode.VerificationFailed);
+                }
+                else
+                {
+                    if (order.State != PurchaseOrderState.Created)
+                        return OperationResult.Rejected(ErrorCode.VerificationFailed);
+                    if (_gateway is IOrderReservationQuery resQuery)
+                    {
+                        var lookup = await resQuery.LookupReservationAsync(
+                            ownerSnapshot.Scope.StorageId, order.OrderId, order.ProductId, order.StoreId, _guard.TransactionToken);
+                        if (!_session.IsCurrent(ownerSnapshot))
+                            return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, order.OrderId);
+                        if (lookup.IsPendingRecovery) return lookup.WithoutValue();
+                        if (lookup.Succeeded && !string.IsNullOrWhiteSpace(lookup.Value))
+                            return OperationResult.Rejected(new ErrorCode("order_pending"), lookup.Value);
+                    }
+                }
+
+                var cancelled = order.Copy();
+                cancelled.State = PurchaseOrderState.Cancelled;
+                cancelled.Acknowledged = true;
+                var commit = _processor.PersistOrder(cancelled);
+                return commit.Succeeded ? OperationResult.Completed(order.OrderId) : commit.ToOperationResult(order.OrderId);
+            }
+            finally
+            {
+                PurchaseGeneration++;
                 _transactionBusy = false;
             }
         }
@@ -275,6 +529,37 @@ namespace HCGF.Monetization.Purchases.Services
             _transactionBusy = true;
             try
             {
+                if (revocation.IsUnpaidCancellation)
+                {
+                    var prior = _orders.Find(revocation.OrderId);
+                    if (prior == null) return OperationResult.Completed(revocation.RevocationId.Value);
+                    // Already settled cancellations can be historical guest records after migration.
+                    if (prior.State == PurchaseOrderState.Cancelled && prior.Acknowledged && !prior.Verified &&
+                        prior.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
+                        return OperationResult.Completed(revocation.RevocationId.Value);
+                    // Old clients labelled even unpaid reversals Refunded. Correct them only
+                    // for unverified push orders, without touching paid grants or entitlements.
+                    if (prior.OwnerStorageId != ownerSnapshot.Scope.StorageId ||
+                        prior.ProtocolFamily != PurchaseProtocolFamily.OrderPrecreatePushPoll || prior.Verified ||
+                        (prior.State >= PurchaseOrderState.Verified && prior.State <= PurchaseOrderState.Completed))
+                        return OperationResult.Rejected(ErrorCode.VerificationFailed);
+                    var cancelled = prior.Copy();
+                    cancelled.State = PurchaseOrderState.Cancelled;
+                    cancelled.Acknowledged = true;
+                    return _processor.PersistOrder(cancelled).ToOperationResult(revocation.RevocationId.Value);
+                }
+
+                // Commit the paid reversal first. A commercial write failure can retry the
+                // same order without repeating its debit or losing the entitlement callback.
+                if (revocation.LocalPaid != null)
+                {
+                    if (_fulfillment == null) return OperationResult.Unavailable(ErrorCode.NotReady);
+                    var reversal = _fulfillment.ReversePaidOrder(revocation.OrderId, revocation.LocalPaid);
+                    if (!reversal.Succeeded) return reversal;
+                    if (!_session.IsCurrent(ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, revocation.RevocationId.Value);
+                }
+
                 bool newlyRevoked;
                 using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
                 {
@@ -284,9 +569,10 @@ namespace HCGF.Monetization.Purchases.Services
                         var ord = _orders.Find(revocation.OrderId);
                         if (ord != null && ord.State != PurchaseOrderState.Refunded)
                         {
-                            ord.State = PurchaseOrderState.Refunded;
-                            ord.Acknowledged = true;
-                            _orders.Upsert(batch, ord);
+                            var refunded = ord.Copy();
+                            refunded.State = PurchaseOrderState.Refunded;
+                            refunded.Acknowledged = true;
+                            _orders.Upsert(batch, refunded);
                             newlyRevoked = true;
                         }
                     }
@@ -295,12 +581,19 @@ namespace HCGF.Monetization.Purchases.Services
                     {
                         var commit = _save.Commit(batch);
                         if (!commit.Succeeded)
+                        {
+                            if (commit.Status == SaveCommitStatus.Indeterminate)
+                                _entitlements.MarkPendingSideEffects(revocation.RevocationId);
                             return commit.ToOperationResult(revocation.RevocationId.Value);
+                        }
                     }
                 }
 
-                if (newlyRevoked && _session.IsCurrent(ownerSnapshot))
-                    await _entitlements.DispatchRevocationSideEffectsAsync(revocation, _guard.TransactionToken);
+                if ((newlyRevoked || _entitlements.HasPendingSideEffects(revocation.RevocationId)) && _session.IsCurrent(ownerSnapshot))
+                    await _entitlements.DispatchRevocationSideEffectsAsync(revocation, _guard.TransactionToken,
+                        () => _session.IsCurrent(ownerSnapshot));
+                if (!_session.IsCurrent(ownerSnapshot))
+                    return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, revocation.RevocationId.Value);
 
                 return OperationResult.Completed(revocation.RevocationId.Value);
             }

@@ -9,6 +9,7 @@ using HCGF.Kernel.Time;
 
 namespace Game.Features.CheckIn
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class CheckInSaveModel : ISaveableModel
     {
         public const string Key = "game.feature.checkin.state";
@@ -33,10 +34,10 @@ namespace Game.Features.CheckIn
                 ClaimedDayMask = 0L;
                 CycleStartDayIndex = dayIndex;
             }
-            ClaimedDays = nextDays;
             LastClaimDayIndex = dayIndex;
             if (nextDays >= 1 && nextDays <= 62)
                 ClaimedDayMask |= 1L << (nextDays - 1);
+            ClaimedDays = CountBits(ClaimedDayMask);
         }
 
         public void RecordMakeUp(ISaveBatch batch, int dayNumber)
@@ -46,8 +47,20 @@ namespace Game.Features.CheckIn
             if (dayNumber >= 1 && dayNumber <= 62)
             {
                 ClaimedDayMask |= 1L << (dayNumber - 1);
-                if (dayNumber > ClaimedDays) ClaimedDays = dayNumber;
+                ClaimedDays = CountBits(ClaimedDayMask);
             }
+        }
+
+        private static int CountBits(long mask)
+        {
+            var count = 0;
+            var v = (ulong)mask;
+            while (v != 0)
+            {
+                v &= v - 1;
+                count++;
+            }
+            return count;
         }
 
         public void ResetToDefault() { ClaimedDays = 0; LastClaimDayIndex = -1; ClaimedDayMask = 0L; CycleStartDayIndex = -1; }
@@ -63,11 +76,18 @@ namespace Game.Features.CheckIn
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
+            if (v != SchemaVersion) return;
             var off = 0;
-            if (SaveBinaryIO.TryReadInt32(p, ref off, out var d)) ClaimedDays = d;
-            if (SaveBinaryIO.TryReadInt64(p, ref off, out var i)) LastClaimDayIndex = i;
-            if (SaveBinaryIO.TryReadInt64(p, ref off, out var m)) ClaimedDayMask = m;
-            if (SaveBinaryIO.TryReadInt64(p, ref off, out var csd)) CycleStartDayIndex = csd;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var d) ||
+                !SaveBinaryIO.TryReadInt64(p, ref off, out var i) ||
+                !SaveBinaryIO.TryReadInt64(p, ref off, out var m) ||
+                !SaveBinaryIO.TryReadInt64(p, ref off, out var csd) ||
+                off != p.Length)
+                return;
+            ClaimedDayMask = m;
+            ClaimedDays = m != 0L ? CountBits(m) : Math.Max(0, d);
+            LastClaimDayIndex = i;
+            CycleStartDayIndex = csd;
         }
     }
 

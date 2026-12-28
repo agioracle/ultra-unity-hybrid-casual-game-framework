@@ -93,6 +93,7 @@ namespace HCGF.Runtime.Lifecycle
     /// Central explicit scope holder for Application, GameSession, Run, Scene, and Transaction scopes.
     /// TransactionScope outlives Window/Run/Scene so closing UI never cancels in-flight commercial transactions (Ch 8).
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class LifecycleScopeRegistry : IDisposable
     {
         public ManagedLifetimeScope ApplicationScope { get; } = new ManagedLifetimeScope(LifetimeScopeKind.Application);

@@ -12,6 +12,7 @@ namespace HCGF.Monetization.Core.Entitlements
     /// Exposes IEntitlementQuery so Ads, UI, and Gameplay observe entitlements (e.g. no_ads) without
     /// coupling to Purchases.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class EntitlementLedgerModel : ISaveableModel, IEntitlementQuery
     {
         public const string Key = "hcgf.monetization.entitlements";

@@ -9,6 +9,7 @@ using HCGF.Kernel.Results;
 
 namespace Game.Features.Starter
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class StarterProgressModel : ISaveableModel
     {
         public const string Key = "game.starter.progress";
@@ -67,6 +68,7 @@ namespace Game.Features.Starter
         public int CurrentLevel => _progress.CurrentLevel;
         public long Coins => _progress.Coins;
 
+        [HCGF.Contracts.Modules.Preserve]
         public StarterSessionUseCase(
             StarterSessionRules rules,
             ISaveService save,

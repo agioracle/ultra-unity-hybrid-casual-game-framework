@@ -1,5 +1,7 @@
 # 配方：新增广告点位与幂等发奖（`add-ad-placement`）
 
+先用 [Ad Lab](../../Samples/OrbitMergeFlagship/README.md#ad-lab-广告与奖励)验证拒绝授权、失败和奖励恢复。该入口使用隔离的开发模拟。真实广告位、展示回调和收入上报按[生产发布待办](../../Samples/OrbitMergeFlagship/ReleaseGates.md)逐渠道复验。
+
 - **前置必读**：[Docs/modules/monetization-sdk.md](../modules/monetization-sdk.md)
 - **黄金样板**：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`（`WatchRewardedDoubleCoinsAsync`、`TryInterstitialAsync`、`GrantPrivacyConsent`）
 

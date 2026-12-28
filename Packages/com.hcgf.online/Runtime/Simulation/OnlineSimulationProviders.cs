@@ -22,6 +22,10 @@ namespace HCGF.Online.Simulation
         private readonly Dictionary<(string Scope, SaveBucket Bucket), CloudSaveDocument> _docs =
             new Dictionary<(string, SaveBucket), CloudSaveDocument>();
 
+        private readonly Dictionary<string, (string From, string To)> _migrations =
+            new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _destinations = new Dictionary<string, string>(StringComparer.Ordinal);
+
         public DevSimCloudSaveTransport(ISimulationFaultSource faults = null) => _faults = faults;
 
         public UniTask<OperationResult<CloudSaveDocument>> GetLatestAsync(string storageScopeId, CancellationToken ct)
@@ -45,6 +49,8 @@ namespace HCGF.Online.Simulation
             string serverAuthorityToken,
             CancellationToken ct)
         {
+            if (_destinations.ContainsKey(storageScopeId))
+                return UniTask.FromResult(OperationResult<CloudPutOutcome>.Rejected(ErrorCode.OwnerChanged));
             if (_faults != null && _faults.IsActive)
             {
                 if (_faults.Current.SimulateOffline)
@@ -69,10 +75,27 @@ namespace HCGF.Online.Simulation
 
         public UniTask<OperationResult> MigrateGuestAsync(string fromGuestScopeId, string toAuthScopeId, string migrationId, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
+            if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                return UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
+            if (string.IsNullOrWhiteSpace(fromGuestScopeId) || string.IsNullOrWhiteSpace(toAuthScopeId) ||
+                string.IsNullOrWhiteSpace(migrationId) || fromGuestScopeId == toAuthScopeId)
+                return UniTask.FromResult(OperationResult.Rejected(ErrorCode.InvalidArgument));
+            if (_migrations.TryGetValue(migrationId, out var previous))
+                return UniTask.FromResult(previous.From == fromGuestScopeId && previous.To == toAuthScopeId
+                    ? OperationResult.Completed(migrationId) : OperationResult.Rejected(ErrorCode.VerificationFailed));
+            if (_destinations.TryGetValue(fromGuestScopeId, out var target) && target != toAuthScopeId)
+                return UniTask.FromResult(OperationResult.Rejected(ErrorCode.VerificationFailed));
+            if (_destinations.ContainsKey(toAuthScopeId))
+                return UniTask.FromResult(OperationResult.Rejected(ErrorCode.OwnerChanged));
+            _migrations.Add(migrationId, (fromGuestScopeId, toAuthScopeId));
+            if (target != null) return UniTask.FromResult(OperationResult.Completed(migrationId));
+            _destinations.Add(fromGuestScopeId, toAuthScopeId);
             foreach (SaveBucket b in Enum.GetValues(typeof(SaveBucket)))
             {
                 if (_docs.TryGetValue((fromGuestScopeId, b), out var src) && !_docs.ContainsKey((toAuthScopeId, b)))
                     _docs[(toAuthScopeId, b)] = new CloudSaveDocument(1, src.PayloadBase64);
+                _docs.Remove((fromGuestScopeId, b));
             }
             return UniTask.FromResult(OperationResult.Completed(migrationId));
         }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# Keep MSBuild project paths identical to NuGet restore paths, including /tmp symlinks.
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 if [ -z "${UNITY_CONTENTS:-}" ]; then
   if [ -d "/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents" ]; then
     UNITY_CONTENTS="/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents"
@@ -21,19 +22,34 @@ export NUGET_PACKAGES="/tmp/nuget-pkgs"
 export GOCACHE="/tmp/go-build-cache"
 
 ANALYZER_DLL="$REPO_ROOT/Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll"
-CODEGEN_SRCS=$(find "$REPO_ROOT/Tools/DotNet/HCGF.Codegen" -maxdepth 1 -name '*.cs' 2>/dev/null || true)
+# Stable source ordering and deterministic PE metadata keep independent runners comparable.
+collect_codegen_sources() {
+  local LC_ALL=C
+  CODEGEN_SRCS=("$REPO_ROOT"/Tools/DotNet/HCGF.Codegen/*.cs)
+}
+collect_codegen_sources
 
-if [ -n "$CODEGEN_SRCS" ]; then
+if [ -f "${CODEGEN_SRCS[0]}" ]; then
   echo "=== [1/5] Rebuild Roslyn 4.3.1 HCGF.Codegen.dll ==="
   mkdir -p "$(dirname "$ANALYZER_DLL")"
-  dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+  dotnet "$CSC" -nologo -target:library -deterministic+ -langversion:9.0 -warnaserror -noconfig -nostdlib \
     -r:"$NET6/System.Private.CoreLib.dll" -r:"$NET6/System.Runtime.dll" \
     -r:"$NET6/System.Linq.dll" -r:"$NET6/System.Collections.dll" \
     -r:"$NET6/System.Collections.Immutable.dll" -r:"$NET6/netstandard.dll" \
     -r:"$UNITY_CONTENTS/DotNetSdkRoslyn/Microsoft.CodeAnalysis.dll" \
     -r:"$UNITY_CONTENTS/DotNetSdkRoslyn/Microsoft.CodeAnalysis.CSharp.dll" \
-    -out:"$ANALYZER_DLL" \
-    $CODEGEN_SRCS
+    -out:"$TMP_OUT/HCGF.Codegen.dll" \
+    "${CODEGEN_SRCS[@]}"
+  if ! cmp -s "$TMP_OUT/HCGF.Codegen.dll" "$ANALYZER_DLL"; then
+    if [ "${HCGF_CHECK_PACKAGED_ANALYZER:-0}" = 1 ]; then
+      echo "Packaged HCGF.Codegen.dll differs from source. Rebuild with the pinned Unity compiler before packaging." >&2
+      exit 1
+    fi
+    cp "$TMP_OUT/HCGF.Codegen.dll" "$ANALYZER_DLL"
+  fi
+elif [ "${HCGF_CHECK_PACKAGED_ANALYZER:-0}" = 1 ]; then
+  echo "Cannot verify packaged analyzer without HCGF.Codegen sources." >&2
+  exit 1
 else
   echo "=== [1/5] Roslyn HCGF.Codegen sources not found; skipping ==="
 fi
@@ -261,8 +277,28 @@ if [ -f "$CLI_CSPROJ" ]; then
   if [ -f "$REPO_ROOT/ProjectSettings/HCGF/hcgf-lock.json" ]; then
     dotnet "$CLI_DLL" lock --verify --project "$REPO_ROOT"
   fi
-  dotnet "$CLI_DLL" doctor --project "$REPO_ROOT"
+  dotnet "$CLI_DLL" doctor --release --project "$REPO_ROOT"
   dotnet "$CLI_DLL" platform validate --project "$REPO_ROOT"
+  SAMPLE="$REPO_ROOT/Samples/OrbitMergeFlagship"
+  echo "=== Check standalone sample package links, lock, tables and platform profiles ==="
+  dotnet "$CLI_DLL" ownership --project "$SAMPLE"
+  dotnet "$CLI_DLL" lock --verify --project "$SAMPLE"
+  dotnet "$CLI_DLL" config check --project "$SAMPLE"
+  dotnet "$CLI_DLL" doctor --project "$SAMPLE"
+  dotnet "$CLI_DLL" platform validate --project "$SAMPLE"
+fi
+
+if command -v node >/dev/null 2>&1; then
+  echo "=== [5a/5] Run Node Verification Suites ==="
+  for suite in $(find "$REPO_ROOT/Tools/Verification" -maxdepth 3 -name '*.test.cjs' | sort); do
+    echo "--- $(basename "$suite") ---"
+    node --test "$suite"
+  done
+fi
+
+if command -v sqlite3 >/dev/null 2>&1 && [ -f "$REPO_ROOT/Tools/Verification/orbit-order-collisions.test.sql" ]; then
+  echo "=== [5b/5] Run SQLite Order Collision Verification ==="
+  sqlite3 :memory: < "$REPO_ROOT/Tools/Verification/orbit-order-collisions.test.sql"
 fi
 
 if [ -f "$REPO_ROOT/Server/hcgf-bff/go.mod" ]; then

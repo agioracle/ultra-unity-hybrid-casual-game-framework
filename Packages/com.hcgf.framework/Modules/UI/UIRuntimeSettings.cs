@@ -10,6 +10,7 @@ namespace HCGF.UI
     {
         public float ReferenceWidth { get; set; } = 1080f;
         public float ReferenceHeight { get; set; } = 1920f;
+        public bool ExpandToFit { get; set; }
         public float MatchWidthOrHeight { get; set; } = 0f;
     }
 }

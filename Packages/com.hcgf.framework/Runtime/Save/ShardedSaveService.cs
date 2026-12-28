@@ -104,11 +104,24 @@ namespace HCGF.Runtime.Save
                 throw new InvalidOperationException("Cannot load save before PlayerSession is ready.");
 
             LastLoadHadCorruption = false;
-            _loadedOwner = owner;
-            foreach (var kv in _buckets)
-                LoadBucket(ResolveBucketScope(owner.Scope.StorageId, kv.Key), kv.Value);
-
-            IsLoaded = true;
+            IsLoaded = false;
+            _loadedOwner = default;
+            try
+            {
+                foreach (var kv in _buckets)
+                    LoadBucket(ResolveBucketScope(owner.Scope.StorageId, kv.Key), kv.Value);
+                if (!_session.IsCurrent(owner))
+                    throw new InvalidOperationException("PlayerSession changed during save load.");
+                _loadedOwner = owner;
+                IsLoaded = true;
+            }
+            catch
+            {
+                // Never expose a mix of two accounts or allow a partial load to be committed.
+                foreach (var state in _buckets.Values)
+                    ClearLoadedState(state);
+                throw;
+            }
         }
 
         /// <summary>
@@ -172,7 +185,7 @@ namespace HCGF.Runtime.Save
             BucketFrameCodec.Encode(_encodeScratch, state.Bucket, nextSequence, records);
             var encodedBytes = _encodeScratch.WrittenSpan;
 
-            var remaining = _store.GetRemainingCapacityBytes();
+            var remaining = _store is ICapacityCheckedBucketStore ? null : _store.GetRemainingCapacityBytes();
             var simStorageFull = _faults != null && _faults.IsActive && _faults.Current.StorageCapacity == SimulatedStorageCapacity.Full;
             if (simStorageFull || (remaining.HasValue && remaining.Value < encodedBytes.Length))
             {
@@ -194,12 +207,15 @@ namespace HCGF.Runtime.Save
                 outcome = _store.WriteSlotBytes(ResolveBucketScope(active.Owner.Scope.StorageId, state.Bucket), state.Bucket, nextSlot, encodedBytes);
             }
 
-            if (outcome == BucketWriteOutcome.Failed)
+            if (outcome != BucketWriteOutcome.Succeeded && outcome != BucketWriteOutcome.Indeterminate)
             {
                 active.RollbackInternal();
                 _activeBatch = null;
-                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_failed", state.Bucket.ToString());
-                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.Unknown, state.Sequence);
+                bool capacity = outcome == BucketWriteOutcome.CapacityExceeded;
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()),
+                    capacity ? "save_capacity_exceeded" : "save_failed", state.Bucket.ToString());
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted,
+                    capacity ? ErrorCode.StorageCapacityExceeded : ErrorCode.Unknown, state.Sequence);
             }
 
             if (outcome == BucketWriteOutcome.Indeterminate)
@@ -246,7 +262,19 @@ namespace HCGF.Runtime.Save
                 }
                 else
                 {
-                    outcome = _store.WriteSlotBytes(ResolveBucketScope(owner.Scope.StorageId, state.Bucket), state.Bucket, state.PendingSlot, state.PendingFrame);
+                    var scope = ResolveBucketScope(owner.Scope.StorageId, state.Bucket);
+                    try
+                    {
+                        // The last write may have consumed the remaining quota before its acknowledgement was lost.
+                        if (MatchesPending(scope, state, out _))
+                            outcome = BucketWriteOutcome.Succeeded;
+                        else
+                            outcome = _store.WriteSlotBytes(scope, state.Bucket, state.PendingSlot, state.PendingFrame);
+                    }
+                    catch (System.IO.IOException)
+                    {
+                        outcome = BucketWriteOutcome.Indeterminate;
+                    }
                 }
 
                 if (outcome != BucketWriteOutcome.Succeeded)
@@ -267,15 +295,53 @@ namespace HCGF.Runtime.Save
             return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
         }
 
+        private bool MatchesPending(string scope, BucketState state, out byte[] previous)
+        {
+            previous = _store.ReadSlotBytes(scope, state.Bucket, state.ActiveSlot);
+            if (previous != null && BucketFrameCodec.TryDecode(previous, state.Bucket, out var active))
+            {
+                if (active.Sequence != state.Sequence)
+                    throw new System.IO.IOException("Active save slot changed during recovery.");
+            }
+            else if (state.Sequence != 0)
+                throw new System.IO.IOException("Committed save slot is unavailable during recovery.");
+            else
+                previous = null;
+
+            var current = _store.ReadSlotBytes(scope, state.Bucket, state.PendingSlot);
+            if (current == null) return false;
+            if (current.AsSpan().SequenceEqual(state.PendingFrame)) return true;
+            if (BucketFrameCodec.TryDecode(current, state.Bucket, out var frame) && frame.Sequence >= state.PendingSequence)
+                throw new System.IO.IOException("Save slot changed during recovery. Reload before continuing.");
+            return false;
+        }
+
         /// <summary>
-        /// Explicitly rolls back all Indeterminate pending frames back to last committed snapshots and unlocks buckets.
+        /// Restore each pending bucket independently. A storage error leaves the affected bucket locked.
         /// </summary>
         public void RollbackPendingRecovery()
         {
+            if (!RecoveryRequired) return;
+            if (!_session.IsCurrent(_loadedOwner))
+                throw new InvalidOperationException("Cannot roll back a different save owner.");
             foreach (var kv in _buckets)
             {
                 var state = kv.Value;
                 if (state.PendingFrame == null) continue;
+                var scope = ResolveBucketScope(_loadedOwner.Scope.StorageId, state.Bucket);
+                if (MatchesPending(scope, state, out var previous))
+                {
+                    // Restore the inactive slot only. Keep the last committed slot intact even on failure.
+                    if (previous == null)
+                    {
+                        BucketFrameCodec.Encode(_encodeScratch, state.Bucket, 0, Array.Empty<BucketRecordFrame>());
+                        previous = _encodeScratch.ToArray();
+                    }
+                    var result = _store.WriteSlotBytes(scope, state.Bucket, state.PendingSlot, previous);
+                    if (result != BucketWriteOutcome.Succeeded &&
+                        !previous.AsSpan().SequenceEqual(_store.ReadSlotBytes(scope, state.Bucket, state.PendingSlot)))
+                        throw new System.IO.IOException("Save rollback not confirmed. Recovery remains required.");
+                }
                 for (var i = 0; i < state.Models.Count; i++)
                 {
                     var m = state.Models[i];
@@ -317,15 +383,25 @@ namespace HCGF.Runtime.Save
                 using var batch = BeginBatch(bucket);
                 for (var i = 0; i < state.Models.Count; i++)
                 {
-                    state.Models[i].ResetToDefault();
-                    batch.MarkDirty(state.Models[i]);
+                    var model = state.Models[i];
+                    if (preserveCommercialLedger && model is ICommercialPreservingSaveModel preserving)
+                        preserving.ResetNonCommercialState();
+                    else
+                        model.ResetToDefault();
+                    batch.MarkDirty(model);
                 }
                 state.UnknownRecords.Clear();
                 var res = Commit(batch);
                 if (!res.Succeeded)
                 {
-                    state.UnknownRecords.Clear();
-                    foreach (var kv in savedUnknown) state.UnknownRecords[kv.Key] = kv.Value;
+                    // Only restore UnknownRecords on a clean rollback (NotCommitted).
+                    // On Indeterminate, PendingFrame already dropped UnknownRecords so keeping them cleared
+                    // prevents resurrecting deleted unknown records on the next commit after recovery.
+                    if (res.Status != SaveCommitStatus.Indeterminate)
+                    {
+                        state.UnknownRecords.Clear();
+                        foreach (var kv in savedUnknown) state.UnknownRecords[kv.Key] = kv.Value;
+                    }
                     return res;
                 }
                 lastSeq = res.Sequence;
@@ -334,7 +410,7 @@ namespace HCGF.Runtime.Save
             return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
         }
 
-        private void LoadBucket(string scopeId, BucketState state)
+        private static void ClearLoadedState(BucketState state)
         {
             state.Sequence = 0;
             state.ActiveSlot = 0;
@@ -345,7 +421,11 @@ namespace HCGF.Runtime.Save
 
             for (var i = 0; i < state.Models.Count; i++)
                 state.Models[i].ResetToDefault();
+        }
 
+        private void LoadBucket(string scopeId, BucketState state)
+        {
+            ClearLoadedState(state);
             var raw0 = _store.ReadSlotBytes(scopeId, state.Bucket, 0);
             var raw1 = _store.ReadSlotBytes(scopeId, state.Bucket, 1);
 
@@ -354,11 +434,13 @@ namespace HCGF.Runtime.Save
             var ok0 = raw0 != null && BucketFrameCodec.TryDecode(raw0, state.Bucket, out f0);
             var ok1 = raw1 != null && BucketFrameCodec.TryDecode(raw1, state.Bucket, out f1);
 
+            if ((!ok0 && raw0 != null) || (!ok1 && raw1 != null))
+                LastLoadHadCorruption = true;
+
             if (!ok0 && !ok1)
             {
                 if (raw0 != null || raw1 != null)
                 {
-                    LastLoadHadCorruption = true;
                     _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_all_slots_corrupted", scopeId);
                 }
                 CaptureInitialModelSnapshots(state);
@@ -405,6 +487,8 @@ namespace HCGF.Runtime.Save
                     throw new InvalidOperationException($"Missing ISaveMigrator for '{saveKey}' from v{curVer} towards v{targetVersion}.");
                 if (migrator.ToVersion <= curVer)
                     throw new InvalidOperationException($"Invalid ISaveMigrator for '{saveKey}': ToVersion ({migrator.ToVersion}) must strictly exceed FromVersion ({curVer}).");
+                if (migrator.ToVersion > targetVersion)
+                    throw new InvalidOperationException($"Invalid ISaveMigrator for '{saveKey}': v{migrator.ToVersion} exceeds runtime v{targetVersion}.");
                 curBytes = migrator.Migrate(curBytes) ?? Array.Empty<byte>();
                 curVer = migrator.ToVersion;
             }

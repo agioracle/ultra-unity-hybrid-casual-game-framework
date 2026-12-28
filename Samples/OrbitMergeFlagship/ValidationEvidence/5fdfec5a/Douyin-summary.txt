@@ -1,0 +1,13 @@
+# pass 9
+# fail 0
+# pass 3
+# fail 0
+Orbit baseline Douyin 5fdfec5a72dbfdb9000e6f65086dc03986c76792e619f2b9cbc71f32e4656be2
+Adjusted Douyin 3D pixel views for depth
+wasmcode 64464267 bytes, player matches
+data-package 7932463 bytes, player matches
+Main folder excluding subpackages: 854532 bytes
+Orbit evidence Douyin changed paths: 178 output files: 13
+[API Updater] Update finished with success in 3081 ms (0/3 assembly(ies) updated).
+[OrbitTT] Newtonsoft.Json verified for Editor, excluded from WebGL.
+Exiting batchmode successfully now!

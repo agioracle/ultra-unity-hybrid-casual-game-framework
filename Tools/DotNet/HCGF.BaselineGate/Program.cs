@@ -114,6 +114,7 @@ namespace HCGF.BaselineGate
             CheckPackageTopology(errors);
             CheckAssemblyBoundaries(errors);
             CheckAntiStubAndBypass(errors);
+            CheckInjectionRoots(errors);
             CheckMetaGuids(guidBaselinePath, errors);
             CheckPublicApiSurface(apiDir, apiBaselinePath, errors);
             CheckRtmIntegrity(errors);
@@ -167,9 +168,19 @@ namespace HCGF.BaselineGate
                 if (Directory.Exists(root))
                     asmdefs.AddRange(Directory.GetFiles(root, "*.asmdef", SearchOption.AllDirectories));
             }
+            var samplesRoot = Path.Combine(RepoRoot, "Samples");
+            if (Directory.Exists(samplesRoot))
+            {
+                foreach (var sampleDir in Directory.GetDirectories(samplesRoot))
+                {
+                    var sampleAssets = Path.Combine(sampleDir, "Assets");
+                    if (Directory.Exists(sampleAssets))
+                        asmdefs.AddRange(Directory.GetFiles(sampleAssets, "*.asmdef", SearchOption.AllDirectories));
+                }
+            }
 
             var featuresRefCount = 0;
-            var kitCount = 0;
+            var algoCount = 0;
 
             foreach (var path in asmdefs.OrderBy(p => p, StringComparer.Ordinal))
             {
@@ -182,6 +193,17 @@ namespace HCGF.BaselineGate
                 var refs = root.TryGetProperty("references", out var rEl) && rEl.ValueKind == JsonValueKind.Array
                     ? rEl.EnumerateArray().Select(e => e.GetString() ?? string.Empty).ToList()
                     : new List<string>();
+                var defineConstraints = root.TryGetProperty("defineConstraints", out var dcEl) && dcEl.ValueKind == JsonValueKind.Array
+                    ? dcEl.EnumerateArray().Select(e => e.GetString() ?? string.Empty).ToList()
+                    : new List<string>();
+
+                if (name == "HCGF.Adapter.Douyin.Bridge" &&
+                    (!refs.Contains("com.bytedance.ttsdk.ref", StringComparer.Ordinal) ||
+                     !refs.Contains("TTLitJson", StringComparer.Ordinal)))
+                    errors.Add($"{rel} must reference com.bytedance.ttsdk.ref and TTLitJson (TTSDK 6.9.4).");
+
+                if (name == "HCGF.Adapter.WeChat.Bridge" && !refs.Contains("Wx", StringComparer.Ordinal))
+                    errors.Add($"{rel} must reference Wx (WX-WASM-SDK-V2 Runtime/WxWasmSDKRuntime.asmdef).");
 
                 if (name == "HCGF.Kernel")
                 {
@@ -243,22 +265,71 @@ namespace HCGF.BaselineGate
                         errors.Add($"Online assembly '{name}' ({rel}) must not reference Monetization assemblies.");
                 }
 
-                // All Kits MUST be pure C# and have 0 kit-to-kit compile coupling
-                if (rel.StartsWith("Packages/com.hcgf.kits.", StringComparison.Ordinal) && !isTest)
+                // Every *.Simulation.asmdef MUST exclude Release builds via defineConstraints
+                if (name.EndsWith(".Simulation", StringComparison.Ordinal) && !isTest)
                 {
-                    kitCount++;
-                    if (!noEngine)
-                        errors.Add($"Kit assembly '{name}' ({rel}) must set \"noEngineReferences\": true.");
-                    if (refs.Any(r => r.IndexOf("VContainer", StringComparison.OrdinalIgnoreCase) >= 0))
-                        errors.Add($"Kit assembly '{name}' ({rel}) must not reference VContainer.");
+                    var hasDevConstraint = defineConstraints.Any(c =>
+                        c.IndexOf("UNITY_EDITOR", StringComparison.Ordinal) >= 0 &&
+                        c.IndexOf("DEVELOPMENT_BUILD", StringComparison.Ordinal) >= 0);
+                    if (!hasDevConstraint)
+                        errors.Add($"Simulation assembly '{name}' ({rel}) must restrict defineConstraints to 'UNITY_EDITOR || DEVELOPMENT_BUILD'.");
+                }
 
-                    var peerKits = refs.Where(r => r.StartsWith("HCGF.Kit.", StringComparison.Ordinal) && !string.Equals(r, name, StringComparison.Ordinal)).ToList();
-                    if (peerKits.Count > 0)
-                        errors.Add($"Kit assembly '{name}' ({rel}) directly couples to peer kit(s): [{string.Join(", ", peerKits)}].");
+                // com.hcgf.algorithms MUST be pure C# (noEngineReferences:true, zero VContainer, zero R3)
+                if (rel.StartsWith("Packages/com.hcgf.algorithms/", StringComparison.Ordinal) && !isTest)
+                {
+                    algoCount++;
+                    if (!noEngine)
+                        errors.Add($"Algorithms assembly '{name}' ({rel}) must set \"noEngineReferences\": true.");
+                    if (refs.Any(r => r.IndexOf("VContainer", StringComparison.OrdinalIgnoreCase) >= 0))
+                        errors.Add($"Algorithms assembly '{name}' ({rel}) must not reference VContainer.");
+                    if (refs.Any(r => r == "R3" || r.StartsWith("R3.", StringComparison.Ordinal)))
+                        errors.Add($"Algorithms assembly '{name}' ({rel}) must not reference R3.");
                 }
             }
 
-            Console.WriteLine($"  [OK] Assembly boundaries audited: {asmdefs.Count} asmdef(s) (Game.Features refs={featuresRefCount}, kits={kitCount}).");
+            Console.WriteLine($"  [OK] Assembly boundaries audited: {asmdefs.Count} asmdef(s) (Game.Features refs={featuresRefCount}, algorithms={algoCount}).");
+        }
+
+        // Guard the concrete DI registration forms used by the framework and the starter.
+        // IL2CPP can strip an otherwise unused constructor even when typeof(T) survives.
+        private static void CheckInjectionRoots(List<string> errors)
+        {
+            var roots = ExpectedPackages.Select(p => Path.Combine(RepoRoot, "Packages", p))
+                .Concat(new[] { "Assets/Game", "Samples/OrbitMergeFlagship/Assets/Game", "Tools/Templates/Features" }
+                    .Select(p => Path.Combine(RepoRoot, p)));
+            var registration = new Regex(@"\b(?:\w+\s*\.\s*(?:RegisterSingleton(?:AsSelfAnd)?|RegisterTransient|RegisterEntryPoint)|builder\s*\.\s*Register)\s*<\s*([A-Za-z_][\w.]*)\s*[,>]");
+            var preserve = new Regex(@"\[(?:HCGF\.Contracts\.Modules\.)?Preserve\]\s*(?:public|internal)\s+(?:sealed\s+class\s+|class\s+)?(\w+)\s*(?:\(|:|\{)");
+            var protectedTypes = new HashSet<string>(StringComparer.Ordinal);
+            var registrations = new List<(string Type, string File)>();
+            foreach (var root in roots.Where(Directory.Exists))
+            foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+            {
+                var path = ToRepoRelative(file);
+                if (path.Contains("/Tests/") || path.Contains("/Editor/")) continue;
+                var source = File.ReadAllText(file);
+                foreach (Match match in preserve.Matches(source)) protectedTypes.Add(match.Groups[1].Value);
+                foreach (Match match in registration.Matches(source))
+                {
+                    var raw = match.Groups[1].Value;
+                    var dot = raw.LastIndexOf('.');
+                    var type = dot >= 0 ? raw.Substring(dot + 1) : raw;
+                    if (type != "object") registrations.Add((type, path));
+                }
+            }
+            foreach (var entry in registrations)
+                if (!protectedTypes.Contains(entry.Type))
+                    errors.Add($"Missing [HCGF.Contracts.Modules.Preserve] for DI type {entry.Type} in {entry.File}. Mark its constructor or register a factory.");
+            var bridge = File.ReadAllText(Path.Combine(RepoRoot, "Packages/com.hcgf.framework/Runtime/DI/VContainerRegistrar.cs"));
+            if (!Regex.IsMatch(bridge, @"\[UnityEngine\.Scripting\.Preserve\]\s+private static void PreserveRegistrarMethods"))
+                errors.Add("Missing IL2CPP registrar preservation method.");
+            var contracts = File.ReadAllText(Path.Combine(RepoRoot, "Packages/com.hcgf.framework/Contracts/ModuleContracts.cs"));
+            foreach (Match method in Regex.Matches(contracts, @"\bvoid (Register\w+)<([^>]+)>\("))
+            {
+                var args = string.Join(", ", method.Groups[2].Value.Split(',').Select(_ => "object"));
+                var call = $"registrar.{method.Groups[1].Value}<{args}>(";
+                if (!bridge.Contains(call)) errors.Add($"Missing IL2CPP generic registrar call: {call}");
+            }
         }
 
         private static void CheckAntiStubAndBypass(List<string> errors)
@@ -534,6 +605,8 @@ namespace HCGF.BaselineGate
                         symbols.Add($"C:{FormatType(type)}({string.Join(",", ctor.GetParameters().Select(p => FormatType(p.ParameterType)))})");
                     foreach (var prop in type.GetProperties(flags))
                         symbols.Add($"P:{FormatType(type)}.{prop.Name}:{FormatType(prop.PropertyType)}");
+                    foreach (var field in type.GetFields(flags))
+                        symbols.Add($"F:{FormatType(type)}.{field.Name}:{FormatType(field.FieldType)}");
                     foreach (var evt in type.GetEvents(flags))
                         symbols.Add($"E:{FormatType(type)}.{evt.Name}:{FormatType(evt.EventHandlerType)}");
                     foreach (var m in type.GetMethods(flags))
@@ -583,6 +656,9 @@ namespace HCGF.BaselineGate
         private static string FormatType(Type t)
         {
             if (t == null) return "void";
+            // Reflection's FullName embeds assembly versions for ref/out generic
+            // arguments. The Unity compiler and SDK builds use different versions.
+            if (t.IsByRef) return FormatType(t.GetElementType()) + "&";
             if (!t.IsGenericType) return t.FullName ?? t.Name;
             var def = t.GetGenericTypeDefinition().FullName ?? t.Name;
             var tick = def.IndexOf('`');

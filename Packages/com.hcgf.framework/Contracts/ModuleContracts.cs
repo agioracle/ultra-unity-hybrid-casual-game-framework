@@ -2,6 +2,11 @@ using System;
 
 namespace HCGF.Contracts.Modules
 {
+    /// <summary>UnityLinker recognizes PreserveAttribute by name, including in engine-free assemblies.
+    /// Apply to the default-constructible class or to the specific constructor used by DI.</summary>
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Constructor, Inherited = false)]
+    public sealed class PreserveAttribute : Attribute { }
+
     [Flags]
     public enum HcgfPlatforms
     {

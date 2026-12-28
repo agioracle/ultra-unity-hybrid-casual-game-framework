@@ -46,7 +46,7 @@ namespace HCGF.Network
     {
         private static readonly HashSet<string> SensitiveHeaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "Authorization", "Cookie", "X-Api-Key", "X-Auth-Token"
+            "Authorization", "Cookie", "X-Api-Key", "X-Auth-Token", "X-Server-Authority-Token"
         };
 
         public static void ValidateHeader(string name, string value)
@@ -58,6 +58,10 @@ namespace HCGF.Network
         }
 
         public static string ResolveUrl(Uri baseOrigin, string urlOrPath)
+            => ResolveUrlOrNull(baseOrigin, urlOrPath) ??
+                throw new InvalidOperationException("Relative URL requires a configured baseOrigin.");
+
+        internal static string ResolveUrlOrNull(Uri baseOrigin, string urlOrPath)
         {
             if (string.IsNullOrWhiteSpace(urlOrPath))
                 throw new ArgumentException("URL or path cannot be empty.", nameof(urlOrPath));
@@ -67,9 +71,7 @@ namespace HCGF.Network
             {
                 return abs.AbsoluteUri;
             }
-            if (baseOrigin == null)
-                throw new InvalidOperationException($"Relative URL '{urlOrPath}' requires a configured baseOrigin.");
-            return new Uri(baseOrigin, urlOrPath).AbsoluteUri;
+            return baseOrigin == null ? null : new Uri(baseOrigin, urlOrPath).AbsoluteUri;
         }
 
         public static Dictionary<string, string> BuildSafeHeaderSnapshot(
@@ -193,7 +195,11 @@ namespace HCGF.Network
             CancellationToken ct)
         {
             // Snapshot URL and sanitized headers BEFORE first await (prevents cross-account token bleed)
-            var url = HttpSecurityPolicy.ResolveUrl(_baseOrigin, urlOrPath);
+            ct.ThrowIfCancellationRequested();
+            var url = HttpSecurityPolicy.ResolveUrlOrNull(_baseOrigin, urlOrPath);
+            // Offline installations may have no service endpoint. Never transport or retry an unresolved path.
+            if (url == null)
+                return new HttpResponse(0, string.Empty, "base_origin_missing");
             var headerSnapshot = HttpSecurityPolicy.BuildSafeHeaderSnapshot(_baseOrigin, url, _defaultHeaders, headers);
 
             // Live Dev Simulation Fault Injection (zero-cost no-op when inactive / Release)
@@ -250,14 +256,23 @@ namespace HCGF.Network
                         foreach (var kv in req.Headers)
                             uwr.SetRequestHeader(kv.Key, kv.Value);
                     }
+                    // Some mini game bridges ignore UnityWebRequest.timeout. Bound each attempt
+                    // independently of timeScale, including a completion first seen after the deadline.
+                    var deadline = UnityEngine.Time.realtimeSinceStartupAsDouble + req.TimeoutSeconds;
                     var op = uwr.SendWebRequest();
-                    while (!op.isDone)
+                    while (true)
                     {
                         if (ct.IsCancellationRequested)
                         {
                             uwr.Abort();
                             ct.ThrowIfCancellationRequested();
                         }
+                        if (UnityEngine.Time.realtimeSinceStartupAsDouble >= deadline)
+                        {
+                            if (!op.isDone) uwr.Abort();
+                            return new HttpResponse(0, string.Empty, "transport_timeout");
+                        }
+                        if (op.isDone) break;
                         await UniTask.Yield();
                     }
                     var code = (int)uwr.responseCode;

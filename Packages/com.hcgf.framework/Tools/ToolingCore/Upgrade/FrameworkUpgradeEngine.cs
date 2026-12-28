@@ -65,19 +65,14 @@ namespace HCGF.Tooling.Core.Upgrade
                 plan.BusinessConflicts.Add($"Target version '{target}' must be strictly newer than current version '{plan.FromVersion}'.");
             }
 
-            var integrity = ProjectLockManager.VerifyLockIntegrity(projectRoot);
-            foreach (var err in integrity)
-            {
-                if (err.IndexOf("modified outside generator", StringComparison.OrdinalIgnoreCase) >= 0)
-                    plan.BusinessConflicts.Add(err);
-            }
+            // Installed packages can change the graph. Check the new catalog in the shadow project.
+            plan.BusinessConflicts.AddRange(ProjectLockManager.VerifyManagedFilesAndOwnership(projectRoot));
+            var core = ProjectLockManager.ValidateLocalPackages(projectRoot, plan.BusinessConflicts);
+            if (File.Exists(core) && ToolingJson.GetString(ToolingJson.ParseObject(File.ReadAllText(core)), "version") != target)
+                plan.BusinessConflicts.Add($"Install com.hcgf.framework {target} locally before upgrading its lock.");
 
-            var gameDir = Path.Combine(projectRoot, "Assets", "Game");
-            if (Directory.Exists(gameDir))
-            {
-                foreach (var g in Directory.GetFiles(gameDir, "*.g.cs", SearchOption.AllDirectories))
-                    plan.ManagedFilesToRefresh.Add(FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, g)));
-            }
+            if (Directory.Exists(Path.Combine(projectRoot, "Assets", "Game", "Tests", "PlayMode")))
+                plan.ManagedFilesToRefresh.Add("Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs");
 
             plan.Notes.Add($"Upgrade path: {plan.FromVersion} -> {plan.TargetVersion} (Starter, GameCode, game-profile.json, and game-platforms.json are strictly preserved).");
             return plan;
@@ -103,14 +98,22 @@ namespace HCGF.Tooling.Core.Upgrade
 
             var trackedRelPaths = new List<string>
             {
-                "Packages/manifest.json",
-                "ProjectSettings/HCGF/game-profile.json",
-                "ProjectSettings/HCGF/game-platforms.json",
-                "ProjectSettings/HCGF/hcgf-lock.json",
-                "Assets/Game/Tests/PlayMode/Generated/ModuleChecks.g.cs"
+                "ProjectSettings/HCGF/hcgf-lock.json"
             };
-            foreach (var mg in plan.ManagedFilesToRefresh)
-                if (!trackedRelPaths.Contains(mg)) trackedRelPaths.Add(mg);
+            trackedRelPaths.AddRange(plan.ManagedFilesToRefresh);
+            var manifestPath = Path.Combine(projectRoot, "Packages", "manifest.json");
+            string promotedManifest = null;
+            if (File.Exists(manifestPath))
+            {
+                var text = File.ReadAllText(manifestPath);
+                var updated = Regex.Replace(text, @"(""com\.hcgf\.[^""]+""\s*:\s*"")(\d+\.\d+\.\d+[^""]*)("")",
+                    m => m.Groups[1].Value + plan.TargetVersion + m.Groups[3].Value);
+                if (updated != text)
+                {
+                    promotedManifest = updated;
+                    trackedRelPaths.Add("Packages/manifest.json");
+                }
+            }
 
             var backupRecords = new List<string>();
             foreach (var rel in trackedRelPaths)
@@ -147,12 +150,19 @@ namespace HCGF.Tooling.Core.Upgrade
                 var shadowManifest = Path.Combine(shadowDir, "Packages", "manifest.json");
                 if (File.Exists(shadowManifest))
                 {
-                    var mText = File.ReadAllText(shadowManifest);
-                    var mUpdated = Regex.Replace(
-                        mText,
-                        @"(""com\.hcgf\.[^""]+""\s*:\s*"")(\d+\.\d+\.\d+[^""]*)("")",
-                        m => m.Groups[1].Value + plan.TargetVersion + m.Groups[3].Value);
-                    File.WriteAllText(shadowManifest, mUpdated, Utf8NoBom);
+                    var mUpdated = promotedManifest ?? File.ReadAllText(shadowManifest);
+
+                    // Relative UPM paths belong to the live Packages directory. Only the
+                    // temporary manifest may contain the resolved absolute locations.
+                    var local = SourceMetadataScanner.LocalHcgfPackages(projectRoot)
+                        .ToDictionary(p => p.Name, p => p.Dir, StringComparer.Ordinal);
+                    var staged = Regex.Replace(mUpdated, @"(""([^""]+)""\s*:\s*"")file:[^""]*("")",
+                        m => local.TryGetValue(m.Groups[2].Value, out var dir)
+                            ? m.Groups[1].Value + "file:" + ToolingJson.Escape(dir) + m.Groups[3].Value
+                            : m.Value);
+                    File.WriteAllText(shadowManifest, staged, Utf8NoBom);
+                    if (!SourceMetadataScanner.LocalHcgfPackages(shadowDir).SequenceEqual(SourceMetadataScanner.LocalHcgfPackages(projectRoot)))
+                        throw new InvalidOperationException("Local package resolution changed during shadow upgrade.");
                 }
 
                 var histEntry = $"{plan.FromVersion}->{plan.TargetVersion}@{DateTime.UtcNow:yyyyMMdd}";
@@ -177,7 +187,9 @@ namespace HCGF.Tooling.Core.Upgrade
                     return report;
                 }
 
-                // Stage 3: Atomic promotion from verified shadow copy to live project
+                // Promote only the lock, generated checks and any registry version edits.
+                if (promotedManifest != null)
+                    File.WriteAllText(shadowManifest, promotedManifest, Utf8NoBom);
                 foreach (var rel in trackedRelPaths)
                 {
                     var stagedFile = Path.Combine(shadowDir, rel.Replace('/', Path.DirectorySeparatorChar));
@@ -230,7 +242,10 @@ namespace HCGF.Tooling.Core.Upgrade
             if (string.IsNullOrWhiteSpace(raw)) return false;
             var m = SemverRx.Match(raw.Trim());
             if (!m.Success) return false;
-            ver = new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value));
+            if (!int.TryParse(m.Groups[1].Value, out var major) ||
+                !int.TryParse(m.Groups[2].Value, out var minor) ||
+                !int.TryParse(m.Groups[3].Value, out var patch)) return false;
+            ver = new Version(major, minor, patch);
             return true;
         }
     }

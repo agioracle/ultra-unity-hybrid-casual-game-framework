@@ -1,9 +1,13 @@
 package main
 
 import (
+	"crypto/tls"
+	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,7 +15,35 @@ import (
 	"github.com/hcgf/hcgf-bff/internal/store"
 )
 
+func serverTLS(cert, key string) (*tls.Config, error) {
+	if cert == "" && key == "" {
+		return nil, nil
+	}
+	if cert == "" || key == "" {
+		return nil, errors.New("set both HCGF_TLS_CERT_FILE and HCGF_TLS_KEY_FILE")
+	}
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		return nil, err
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}, nil
+}
+
+func serve(srv *http.Server, listener net.Listener) error {
+	if srv.TLSConfig != nil {
+		return srv.ServeTLS(listener, "", "")
+	}
+	return srv.Serve(listener)
+}
+
 func main() {
+	transport, err := serverTLS(os.Getenv("HCGF_TLS_CERT_FILE"), os.Getenv("HCGF_TLS_KEY_FILE"))
+	if err != nil {
+		log.Fatalf("cannot configure BFF TLS: %v", err)
+	}
+	if transport != nil {
+		log.Print("BFF HTTPS enabled")
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -30,7 +62,7 @@ func main() {
 
 	var repo store.Repository
 	if sqlitePath != "" {
-		sqlStore, err := store.NewSQLiteStore(sqlitePath)
+		sqlStore, err := store.OpenBFFSQLite(sqlitePath, allowDevAuth, os.Getenv("HCGF_ADOPT_LEGACY_SQLITE"))
 		if err != nil {
 			log.Fatalf("failed to open sqlite store %q: %v", sqlitePath, err)
 		}
@@ -55,12 +87,25 @@ func main() {
 		log.Printf("HCGF BFF loaded %d catalog product(s) from %s", len(items), catalogPath)
 	}
 
+	var meteorInterval int
+	if raw := os.Getenv("HCGF_DEV_METEOR_INTERVAL"); allowDevAuth && raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 2 || n > 6 {
+			log.Fatal("HCGF_DEV_METEOR_INTERVAL must be an integer from 2 to 6")
+		}
+		meteorInterval = n
+	}
 	router := httpapi.NewRouterWithConfig(repo, httpapi.RouterConfig{
 		WebhookSecret:        secret,
 		AllowInsecureDevAuth: allowDevAuth,
+		DevMeteorInterval:    meteorInterval,
 	})
 	bindHost := os.Getenv("HCGF_BIND_HOST")
+	if allowDevAuth && bindHost == "" {
+		bindHost = "127.0.0.1"
+	}
 	srv := &http.Server{
+		TLSConfig:         transport,
 		Addr:              bindHost + ":" + port,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -68,8 +113,12 @@ func main() {
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	log.Printf("HCGF Standard Go+Gin BFF listening on %s:%s", bindHost, port)
-	if err := srv.ListenAndServe(); err != nil {
+	listener, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("HCGF Standard Go+Gin BFF listening on %s", listener.Addr())
+	if err := serve(srv, listener); err != nil {
 		log.Fatal(err)
 	}
 }

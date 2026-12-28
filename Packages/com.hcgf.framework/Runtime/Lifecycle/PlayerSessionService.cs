@@ -8,6 +8,7 @@ namespace HCGF.Runtime.Lifecycle
     {
         private readonly LifecycleScopeRegistry _scopes;
         private PlayerSessionSnapshot _current;
+        private bool _changing, _disposed;
         private SessionEpoch _epoch = new SessionEpoch(0);
 
         /// <summary>Explicit Player-scoped lifetime (Ch 8); cancels & disposes subscriptions automatically on account switch or sign-out.</summary>
@@ -23,27 +24,54 @@ namespace HCGF.Runtime.Lifecycle
             if (!scope.IsValid)
                 throw new ArgumentException("PlatformScope must be valid.", nameof(scope));
 
-            // Advance epoch & update snapshot BEFORE cancelling previous scopes so callbacks observe IsCurrent(old) == false!
-            _epoch = _epoch.Next();
-            _current = new PlayerSessionSnapshot(scope, _epoch, isAuthenticated);
-            _scopes?.EndGameSession();
-            PlayerScope.Reset();
-            SessionChanged?.Invoke(_current);
-            return _current;
+            return Change(scope, isAuthenticated);
         }
 
-        public void SignOut()
+        public void SignOut() => Change(default, false);
+
+        private PlayerSessionSnapshot Change(PlatformScope scope, bool authenticated)
         {
-            _epoch = _epoch.Next();
-            _current = default;
-            _scopes?.EndGameSession();
-            PlayerScope.Reset();
-            SessionChanged?.Invoke(_current);
+            if (_disposed) throw new ObjectDisposedException(nameof(PlayerSessionService));
+            if (_changing) throw new InvalidOperationException("Cannot change owner during a session transition.");
+            _changing = true;
+            try
+            {
+                // Invalidate the old snapshot before any cancellation or disposal callbacks.
+                _epoch = _epoch.Next();
+                _current = scope.IsValid ? new PlayerSessionSnapshot(scope, _epoch, authenticated) : default;
+                _scopes?.EndGameSession();
+                PlayerScope.Reset();
+                var observers = SessionChanged;
+                if (observers != null)
+                {
+                    foreach (Action<PlayerSessionSnapshot> observer in observers.GetInvocationList())
+                    {
+                        if (_disposed) break;
+                        try { observer(_current); }
+                        catch (Exception ex)
+                        {
+                            try { HCGF.Runtime.Diagnostics.HcgfLog.Error("lifecycle", "SessionChanged observer failed.", ex); }
+                            catch (Exception) { }
+                        }
+                    }
+                }
+                if (_disposed) throw new ObjectDisposedException(nameof(PlayerSessionService));
+                return _current;
+            }
+            finally { _changing = false; }
         }
 
         public bool IsCurrent(PlayerSessionSnapshot snapshot)
             => _current.IsReady && _current.Equals(snapshot);
 
-        public void Dispose() => PlayerScope.Dispose();
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _current = default;
+            SessionChanged = null;
+            _scopes?.EndGameSession();
+            PlayerScope.Dispose();
+        }
     }
 }

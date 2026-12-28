@@ -37,12 +37,6 @@
       "source": "embedded",
       "dependencies": {}
     },
-    "com.hcgf.commerce": {
-      "version": "file:com.hcgf.commerce",
-      "depth": 0,
-      "source": "embedded",
-      "dependencies": {}
-    },
     "com.hcgf.framework": {
       "version": "file:com.hcgf.framework",
       "depth": 0,
@@ -51,6 +45,18 @@
         "com.cysharp.unitask": "2.5.10",
         "jp.hadashikick.vcontainer": "1.17.0"
       }
+    },
+    "com.hcgf.monetization": {
+      "version": "file:com.hcgf.monetization",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
+    },
+    "com.hcgf.online": {
+      "version": "file:com.hcgf.online",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
     },
     "com.unity.2d.animation": {
       "version": "9.2.0",

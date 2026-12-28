@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
@@ -12,6 +14,7 @@ using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 using HCGF.Platform;
 using TTSDK;
+using ErrorCode = HCGF.Kernel.Results.ErrorCode;
 using TTSDK.UNBridgeLib.LitJson;
 using UnityEngine;
 
@@ -24,21 +27,22 @@ namespace HCGF.Adapter.Douyin
     /// Zero custom .jslib files: every platform, storage, haptics, ad, payment, game recorder,
     /// and sidebar call goes directly through the official TTSDK C# API.
     /// </summary>
-    internal sealed class DouyinSdkBridge
+    internal sealed class DouyinSdkBridge : IDouyinRecorderBridge, IDisposable
     {
         private readonly DouyinAdapterConfig _config;
         private bool _initialized;
         private TTBannerAd _bannerAd;
         private string _bannerUnitId;
-        private string _lastRecordedVideoPath;
         private bool _enteredFromSidebar;
-        private bool _lifecycleHooked;
 
         public DouyinSdkBridge(DouyinAdapterConfig config)
             => _config = config ?? new DouyinAdapterConfig();
 
+        public void Dispose() => DestroyBanner();
+
         public async UniTask InitializeAsync(CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             if (_initialized) return;
             var tcs = new UniTaskCompletionSource();
             using (ct.Register(() => tcs.TrySetCanceled(ct)))
@@ -48,7 +52,7 @@ namespace HCGF.Adapter.Douyin
                     if (code == 0)
                     {
                         _initialized = true;
-                        HookSidebarLifecycle();
+                        _enteredFromSidebar = IsSidebarLaunch(env?.GetLaunchFrom(), env?.GetLocation());
                         tcs.TrySetResult();
                     }
                     else
@@ -60,36 +64,17 @@ namespace HCGF.Adapter.Douyin
             }
         }
 
-        private void HookSidebarLifecycle()
+        public void CheckSidebarReturn(Dictionary<string, object> query)
         {
-            if (_lifecycleHooked) return;
-            _lifecycleHooked = true;
-            var launch = TT.GetLaunchOptionsSync();
-            if (IsSidebarLaunch(launch?.Scene, launch?.LaunchFrom, launch?.Location))
-                _enteredFromSidebar = true;
-
-            var lc = TT.GetAppLifeCycle();
-            if (lc != null)
-            {
-                lc.OnShow += query =>
-                {
-                    if (query == null) return;
-                    query.TryGetValue("scene", out var sc);
-                    query.TryGetValue("launchFrom", out var lf);
-                    query.TryGetValue("location", out var loc);
-                    if (IsSidebarLaunch(sc?.ToString(), lf?.ToString(), loc?.ToString()))
-                        _enteredFromSidebar = true;
-                };
-            }
+            // Each show replaces the previous entry, including ordinary resumes.
+            _enteredFromSidebar = query != null &&
+                query.TryGetValue("launchFrom", out var from) &&
+                query.TryGetValue("location", out var location) &&
+                IsSidebarLaunch(from as string, location as string);
         }
 
-        private static bool IsSidebarLaunch(string scene, string launchFrom, string location)
-        {
-            if (string.Equals(scene, "021036", StringComparison.Ordinal)) return true;
-            if (!string.IsNullOrEmpty(launchFrom) && launchFrom.IndexOf("homepage", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (!string.IsNullOrEmpty(location) && location.IndexOf("sidebar", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            return false;
-        }
+        private static bool IsSidebarLaunch(string from, string location)
+            => from == "homepage" && (location == "sidebar_card" || location == "homepage_expand");
 
         public bool IsIosRuntime()
         {
@@ -99,15 +84,17 @@ namespace HCGF.Adapter.Douyin
 
         public async UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult<string>.Cancelled();
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
             {
                 TT.Login(
                     (code, anonymousCode, isLogin) =>
                     {
-                        var token = !string.IsNullOrEmpty(code) ? code : anonymousCode;
-                        if (!string.IsNullOrEmpty(token))
-                            tcs.TrySetResult(OperationResult<string>.Completed(token));
+                        if (!string.IsNullOrEmpty(code))
+                            tcs.TrySetResult(OperationResult<string>.Completed(code, "douyin_code"));
+                        else if (!string.IsNullOrEmpty(anonymousCode))
+                            tcs.TrySetResult(OperationResult<string>.Completed(anonymousCode, "douyin_anonymous_code"));
                         else
                             tcs.TrySetResult(OperationResult<string>.Rejected(ErrorCode.VerificationFailed));
                     },
@@ -123,6 +110,7 @@ namespace HCGF.Adapter.Douyin
 
         public async UniTask<OperationResult> ShareAsync(string title, string imageUrl, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             var tcs = new UniTaskCompletionSource<OperationResult>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
             {
@@ -145,17 +133,17 @@ namespace HCGF.Adapter.Douyin
         public SafeAreaRect GetSafeArea()
         {
             var info = TT.GetSystemInfo();
-            if (info != null && info.safeArea != null)
+            if (info != null && info.safeArea.width > 0 && info.safeArea.height > 0)
             {
                 var sa = info.safeArea;
                 var pr = info.pixelRatio > 0f ? info.pixelRatio : 1f;
-                var winH = info.windowHeight > 0f ? info.windowHeight : (Screen.height / pr);
+                var winH = info.screenHeight > 0f ? info.screenHeight : (Screen.height / pr);
                 // Convert CSS top-down logical pixels into Unity bottom-up physical pixels
                 var x = sa.left * pr;
                 var y = Math.Max(0f, (winH - (sa.top + sa.height)) * pr);
                 var w = sa.width * pr;
                 var h = sa.height * pr;
-                return new SafeAreaRect(x, y, w, h);
+                return new SafeAreaRect((float)x, (float)y, (float)w, (float)h);
             }
             var r = Screen.safeArea;
             return new SafeAreaRect(r.x, r.y, r.width, r.height);
@@ -206,8 +194,43 @@ namespace HCGF.Adapter.Douyin
                 getRemainingBytes: null);
         }
 
-        public async UniTask<OperationResult> ShowRewardedAdAsync(string placement, OperationId operationId, CancellationToken ct = default)
+        internal IAdMediationProvider CreateAdProvider(IConsentService consent)
         {
+            // A placement override may supply the unit even when the format has no default.
+            bool mapped = false;
+            if (_config.PlacementAdUnitOverrides != null)
+                foreach (var pair in _config.PlacementAdUnitOverrides)
+                    if (!string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+                    { mapped = true; break; }
+
+            Action onConsentChanged = null;
+            if (consent is IConsentChangeSource consentSource)
+            {
+                onConsentChanged = () =>
+                {
+                    if (consent?.AllowsThirdPartySdks != true)
+                        DestroyBanner();
+                };
+                consentSource.ConsentChanged += onConsentChanged;
+            }
+
+            return new DouyinAdMediationProvider(
+                rewardedBridge: mapped || !string.IsNullOrWhiteSpace(_config.RewardedAdUnitId) ? (slot, id, token) => ShowRewardedAdAsync(consent, slot, id, token) : null,
+                interstitialBridge: mapped || !string.IsNullOrWhiteSpace(_config.InterstitialAdUnitId) ? (slot, token) => ShowInterstitialAdAsync(consent, slot, token) : null,
+                showBannerBridge: mapped || !string.IsNullOrWhiteSpace(_config.BannerAdUnitId) ? slot => consent?.AllowsThirdPartySdks == true && ShowBanner(slot) : null,
+                hideBannerBridge: HideBanner,
+                disposeBridge: () =>
+                {
+                    if (onConsentChanged != null && consent is IConsentChangeSource src)
+                        src.ConsentChanged -= onConsentChanged;
+                    DestroyBanner();
+                });
+        }
+
+        private async UniTask<OperationResult> ShowRewardedAdAsync(IConsentService consent, string placement, OperationId operationId, CancellationToken ct = default)
+        {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.RewardedAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -216,14 +239,14 @@ namespace HCGF.Adapter.Douyin
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            var tcs = new UniTaskCompletionSource<OperationResult>();
-            Action<bool, int> onClose = (isEnded, _) =>
+            using var tcs = new AdCallback(OperationResult.PendingRecovery(new ErrorCode("ad_timeout"), operationId.Value), consent: consent);
+            RewardedAdClosedDelegate onClose = (isEnded, _) =>
             {
                 tcs.TrySetResult(isEnded
                     ? OperationResult.Completed($"tt_rv:{operationId}")
                     : OperationResult.Cancelled(ErrorCode.Cancelled));
             };
-            Action<int, string> onError = (_, __) =>
+            AdErrorDelegate onError = (_, __) =>
             {
                 tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
             };
@@ -234,7 +257,7 @@ namespace HCGF.Adapter.Douyin
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
-                    ad.Show();
+                    if (tcs.TryBeginShow()) ad.Show();
                     return await tcs.Task;
                 }
             }
@@ -245,8 +268,10 @@ namespace HCGF.Adapter.Douyin
             }
         }
 
-        public async UniTask<OperationResult> ShowInterstitialAdAsync(string placement, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowInterstitialAdAsync(IConsentService consent, string placement, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.InterstitialAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -255,14 +280,16 @@ namespace HCGF.Adapter.Douyin
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            var tcs = new UniTaskCompletionSource<OperationResult>();
-            Action onLoad = () =>
+            using var tcs = new AdCallback(OperationResult.Unavailable(new ErrorCode("ad_timeout")), consent: consent);
+            int showStarted = 0;
+            AdLoadDelegate onLoad = () =>
             {
-                if (!ct.IsCancellationRequested)
+                if (tcs.IsPending && !ct.IsCancellationRequested &&
+                    Interlocked.Exchange(ref showStarted, 1) == 0 && tcs.TryBeginShow())
                     ad.Show();
             };
-            Action onClose = () => tcs.TrySetResult(OperationResult.Completed($"tt_interstitial:{placement}"));
-            Action<int, string> onError = (_, __) => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
+            AdCloseDelegate onClose = () => tcs.TrySetResult(OperationResult.Completed($"tt_interstitial:{placement}"));
+            AdErrorDelegate onError = (_, __) => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
 
             ad.OnLoad += onLoad;
             ad.OnClose += onClose;
@@ -271,7 +298,7 @@ namespace HCGF.Adapter.Douyin
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
-                    ad.Load();
+                    if (tcs.TryBeginLoad()) ad.Load();
                     return await tcs.Task;
                 }
             }
@@ -314,55 +341,93 @@ namespace HCGF.Adapter.Douyin
 
         public void HideBanner() => _bannerAd?.Hide();
 
+        public void DestroyBanner()
+        {
+            if (_bannerAd == null) return;
+            var banner = _bannerAd;
+            _bannerAd = null;
+            _bannerUnitId = null;
+            try { banner.Hide(); } catch (Exception) { }
+            try { banner.Destroy(); } catch (Exception) { }
+        }
+
+        internal IPurchaseChannel CreatePurchaseChannel()
+            => new DouyinPurchaseChannel(_config, IsIosRuntime, ExecuteGamePaymentAsync);
+
         public async UniTask<OperationResult<string>> ExecuteGamePaymentAsync(string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {
-            if (IsIosRuntime())
-                return OperationResult<string>.Unavailable(ErrorCode.PlatformUnsupported);
-            if (ct.IsCancellationRequested)
-                return OperationResult<string>.Cancelled();
+            if (ct.IsCancellationRequested) return OperationResult<string>.Cancelled();
+            if (string.IsNullOrWhiteSpace(serverOrderIdOrNonce) || string.IsNullOrWhiteSpace(storeSku))
+                return OperationResult<string>.Rejected(ErrorCode.InvalidArgument);
+            if (IsIosRuntime()) return OperationResult<string>.Unavailable(ErrorCode.PlatformUnsupported);
+            if (!_config.CanCheckout(storeSku)) return OperationResult<string>.Unavailable(ErrorCode.NotReady);
 
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
+            var timeoutMs = _config.PaymentCallbackTimeoutMs > 0 ? _config.PaymentCallbackTimeoutMs : 120000;
+            using var timerCts = new CancellationTokenSource();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
             {
-                var orderInfo = new Dictionary<string, object>
+                try
                 {
-                    { "mode", "game" },
-                    { "env", _config.PayEnv },
-                    { "currencyType", _config.CurrencyType },
-                    { "buyQuantity", _config.ResolveBuyQuantity(storeSku) },
-                    { "zoneId", _config.ZoneId },
-                    { "customId", serverOrderIdOrNonce ?? string.Empty }
-                };
-
-                TT.RequestGamePayment(
-                    orderInfo,
-                    () => tcs.TrySetResult(OperationResult<string>.Completed(serverOrderIdOrNonce, serverOrderIdOrNonce)),
-                    (errCode, errMsg) =>
+                    var orderInfo = new Dictionary<string, object>
                     {
-                        var isCancel = errCode == -2;
-                        tcs.TrySetResult(isCancel
-                            ? OperationResult<string>.Cancelled(ErrorCode.Cancelled)
-                            : OperationResult<string>.Rejected(ErrorCode.VerificationFailed));
-                    });
-                return await tcs.Task;
+                        { "mode", "game" },
+                        { "env", _config.PayEnv },
+                        { "currencyType", _config.CurrencyType },
+                        { "buyQuantity", _config.ResolveBuyQuantity(storeSku) },
+                        { "zoneId", _config.ZoneId },
+                        { "customId", serverOrderIdOrNonce }
+                    };
+
+                    ExpirePaymentAsync(tcs, timeoutMs, serverOrderIdOrNonce, timerCts.Token).Forget();
+                    TT.RequestGamePayment(
+                        orderInfo,
+                        () => tcs.TrySetResult(OperationResult<string>.Completed(serverOrderIdOrNonce, serverOrderIdOrNonce)),
+                        (errCode, errMsg) =>
+                        {
+                            var isCancel = errCode == -2;
+                            tcs.TrySetResult(isCancel
+                                ? OperationResult<string>.Cancelled(ErrorCode.Cancelled)
+                                : OperationResult<string>.Rejected(ErrorCode.VerificationFailed));
+                        });
+                    return await tcs.Task;
+                }
+                finally
+                {
+                    timerCts.Cancel();
+                }
             }
         }
 
-        public void StartRecording()
+        private static async UniTaskVoid ExpirePaymentAsync(
+            UniTaskCompletionSource<OperationResult<string>> tcs,
+            int timeoutMs,
+            string orderId,
+            CancellationToken ct)
         {
-            var recorder = TT.GetGameRecorder();
-            recorder?.Start();
+            try
+            {
+                await UniTask.Delay(TimeSpan.FromMilliseconds(timeoutMs), ignoreTimeScale: true, cancellationToken: ct);
+                tcs.TrySetResult(OperationResult<string>.PendingRecovery(new ErrorCode("payment_callback_timeout"), orderId, orderId));
+            }
+            catch (OperationCanceledException) { }
         }
 
-        public void StopRecording()
-        {
-            var recorder = TT.GetGameRecorder();
-            recorder?.Stop(videoPath => _lastRecordedVideoPath = videoPath);
-        }
+        // TT devtools exposes a recorder but lacks the getGameRecorderEnabled native method.
+        // Only the Start callback confirms that capture is running.
+        public bool RecorderAvailable => _initialized && TT.GetGameRecorder() != null;
 
-        public async UniTask<OperationResult> ShareRecordingAsync(CancellationToken ct = default)
+        public bool StartRecording(bool audio, int seconds, Action started, Action<int> error, Action<string> complete)
+            => TT.GetGameRecorder()?.Start(audio, seconds, () => started(),
+                (code, _) => error(code), path => complete(path)) == true;
+
+        public bool StopRecording(Action<string> complete, Action<int> error)
+            => TT.GetGameRecorder()?.Stop(path => complete(path), (code, _) => error(code)) == true;
+
+        public async UniTask<OperationResult> ShareRecordingAsync(string videoPath, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(_lastRecordedVideoPath))
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (string.IsNullOrWhiteSpace(videoPath))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
             var tcs = new UniTaskCompletionSource<OperationResult>();
@@ -370,7 +435,7 @@ namespace HCGF.Adapter.Douyin
             {
                 var extra = new JsonData
                 {
-                    ["videoPath"] = _lastRecordedVideoPath
+                    ["videoPath"] = videoPath
                 };
                 var shareData = new JsonData
                 {
@@ -386,38 +451,91 @@ namespace HCGF.Adapter.Douyin
             }
         }
 
-        public async UniTask<bool> CheckEnteredFromSidebarAsync(CancellationToken ct = default)
-        {
-            HookSidebarLifecycle();
-            if (_enteredFromSidebar)
-                return true;
-
-            var tcs = new UniTaskCompletionSource<bool>();
-            using (ct.Register(() => tcs.TrySetResult(false)))
-            {
-                var data = new JsonData { ["scene"] = "sidebar" };
-                TT.CheckScene(
-                    data,
-                    success: _ => tcs.TrySetResult(_enteredFromSidebar),
-                    complete: () => { },
-                    fail: (_, __) => tcs.TrySetResult(false));
-                return await tcs.Task;
-            }
-        }
+        public UniTask<bool> CheckEnteredFromSidebarAsync(CancellationToken ct = default)
+            => UniTask.FromResult(!ct.IsCancellationRequested && _enteredFromSidebar);
 
         public async UniTask<OperationResult> NavigateToSidebarAsync(CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            var available = new UniTaskCompletionSource<bool>();
+            using (ct.Register(() => available.TrySetResult(false)))
+            {
+                TT.CheckScene(TTSideBar.SceneEnum.SideBar,
+                    success: supported => available.TrySetResult(supported),
+                    complete: () => { },
+                    error: (_, __) => available.TrySetResult(false));
+                bool supported = await available.Task;
+                if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+                if (!supported) return OperationResult.Unavailable(ErrorCode.PlatformUnsupported);
+            }
+
             var tcs = new UniTaskCompletionSource<OperationResult>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
             {
+                if (ct.IsCancellationRequested) return OperationResult.Cancelled();
                 var data = new JsonData { ["scene"] = "sidebar" };
                 TT.NavigateToScene(
                     data,
                     success: () => tcs.TrySetResult(OperationResult.Completed("tt_sidebar")),
                     complete: () => { },
-                    fail: (_, __) => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.PlatformUnsupported)));
+                    error: (_, __) => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.PlatformUnsupported)));
                 return await tcs.Task;
             }
+        }
+    }
+
+    // Attach after SDK initialization. The factory tracker tears down the binding with the root.
+    internal sealed class DouyinLifecycle : IDisposable
+    {
+        // TTSDK 6.9.4 has no OffMemoryWarning. Keep one SDK callback with no captured container.
+        private static bool _hooked;
+        private static DouyinLifecycle _active;
+        private readonly IMemoryPressureService _target;
+
+        private readonly TTAppLifeCycle _lifecycle;
+        private readonly IEventBus _bus;
+        private readonly DouyinSdkBridge _bridge;
+
+        public DouyinLifecycle(IMemoryPressureService target, IEventBus bus, DouyinSdkBridge bridge)
+        {
+            _target = target;
+            if (!_hooked)
+            {
+                TT.OnMemoryWarning(Handle);
+                _hooked = true;
+            }
+            _bus = bus;
+            _bridge = bridge;
+            _lifecycle = TT.GetAppLifeCycle();
+            if (_lifecycle != null)
+            {
+                _lifecycle.OnHide += OnHide;
+                _lifecycle.OnShow += OnShow;
+            }
+            _active = this;
+        }
+
+        private void OnHide() => _bus.Publish(new PlatformVisibilityEvent(true));
+
+        private void OnShow(Dictionary<string, object> query)
+        {
+            _bridge.CheckSidebarReturn(query);
+            _bus.Publish(new PlatformVisibilityEvent(false));
+        }
+
+        private static void Handle(OnMemoryWarningListenerResult warning)
+        {
+            if (_active != null) _active._target.TrimMemoryAsync(1).Forget();
+        }
+
+        public void Dispose()
+        {
+            if (_lifecycle != null)
+            {
+                _lifecycle.OnHide -= OnHide;
+                _lifecycle.OnShow -= OnShow;
+            }
+            if (ReferenceEquals(_active, this)) _active = null;
         }
     }
 
@@ -436,10 +554,17 @@ namespace HCGF.Adapter.Douyin
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IPlatformService>(_ => new DouyinPlatformService(
+            registrar.RegisterFactory<DouyinLifecycle>(r =>
+                new DouyinLifecycle(r.Resolve<IMemoryPressureService>(), r.Resolve<IEventBus>(), bridge));
+            registrar.RegisterFactory<IPlatformService>(r => new DouyinPlatformService(
                 loginBridge: bridge.LoginAsync,
                 shareBridge: bridge.ShareAsync,
-                initBridge: bridge.InitializeAsync,
+                initBridge: async ct =>
+                {
+                    await bridge.InitializeAsync(ct);
+                    ct.ThrowIfCancellationRequested();
+                    r.Resolve<DouyinLifecycle>();
+                },
                 safeAreaBridge: bridge.GetSafeArea,
                 triggerGcBridge: bridge.TriggerGC,
                 setFpsBridge: bridge.SetTargetFrameRate));
@@ -472,11 +597,7 @@ namespace HCGF.Adapter.Douyin
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IAdMediationProvider>(_ => new DouyinAdMediationProvider(
-                rewardedBridge: bridge.ShowRewardedAdAsync,
-                interstitialBridge: bridge.ShowInterstitialAdAsync,
-                showBannerBridge: bridge.ShowBanner,
-                hideBannerBridge: bridge.HideBanner));
+            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IConsentService>()));
         }
     }
 
@@ -486,9 +607,7 @@ namespace HCGF.Adapter.Douyin
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IPurchaseChannel>(_ => new DouyinPurchaseChannel(
-                ttBridge: bridge.ExecuteGamePaymentAsync,
-                isIosMiniGame: bridge.IsIosRuntime()));
+            registrar.RegisterFactory<IPurchaseChannel>(_ => bridge.CreatePurchaseChannel());
         }
     }
 
@@ -498,10 +617,7 @@ namespace HCGF.Adapter.Douyin
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IGameRecorderService>(_ => new DouyinGameRecorderService(
-                shareBridge: bridge.ShareRecordingAsync,
-                startBridge: bridge.StartRecording,
-                stopBridge: bridge.StopRecording));
+            registrar.RegisterFactory<IGameRecorderService>(_ => DouyinGameRecorderService.FromBridge(bridge));
         }
     }
 

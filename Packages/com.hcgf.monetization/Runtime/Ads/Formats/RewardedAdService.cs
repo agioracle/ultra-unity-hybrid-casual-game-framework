@@ -160,7 +160,9 @@ namespace HCGF.Monetization.Ads.Formats
         /// </summary>
         public int RecoverPendingQuotes()
         {
+            if (_save.RecoveryRequired) return 0;
             _fulfillment.ReconcileAllPending();
+            if (_save.RecoveryRequired) return 0;
 
             var recovered = 0;
             using var batch = _save.BeginBatch(SaveBucket.CommercialLedger);
@@ -178,13 +180,20 @@ namespace HCGF.Monetization.Ads.Formats
                 {
                     _quoteLedger.UpdateState(batch, opStr, FrozenQuoteState.Fulfilled);
                     _tracer?.Record(opId, "quote_recovered_fulfilled", opStr);
+                    recovered++;
+                }
+                else if (_fulfillment.HasPending(opStr))
+                {
+                    // Durably staged earned reward failed local reconciliation (e.g. HotProgress capacity).
+                    // Keep quote Pending so a subsequent recovery retries rather than mislabeling Unconfirmed.
+                    continue;
                 }
                 else
                 {
                     _quoteLedger.UpdateState(batch, opStr, FrozenQuoteState.Unconfirmed);
                     _tracer?.Record(opId, "quote_recovered_unconfirmed", opStr);
+                    recovered++;
                 }
-                recovered++;
             }
 
             if (recovered > 0) _save.Commit(batch);

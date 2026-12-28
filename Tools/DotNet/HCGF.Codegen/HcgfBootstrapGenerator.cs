@@ -12,7 +12,7 @@ namespace HCGF.Codegen
     /// - Unified capability resolution across both winning [HcgfProvider] bundles and active [HcgfModule] providers
     /// - Granular per-module Kahn topological sorting (Requires -> Provides) with HCGF013 cycle detection
     /// - Zero wasted manifest instantiation (only instantiates manifests with active providers/modules)
-    /// - Emits HcgfGeneratedBootstrap.InstallAll, RegisteredModuleIds, and RegisteredWindows metadata
+    /// - Emits HcgfGeneratedBootstrap.InstallAll, GetSelectedProviders, RegisteredModuleIds, and RegisteredWindows metadata
     /// </summary>
     [Generator(LanguageNames.CSharp)]
     public sealed class HcgfBootstrapGenerator : IIncrementalGenerator
@@ -454,6 +454,17 @@ namespace HCGF.Codegen
             sb.AppendLine("        };");
             sb.AppendLine();
 
+            // Materialize diagnostics only on request. No runtime discovery or new installer references.
+            sb.AppendLine("        public static (string Contract, string Id, ProviderKind Kind)[] GetSelectedProviders()");
+            sb.AppendLine("        {");
+            sb.AppendLine("            return new (string, string, ProviderKind)[]");
+            sb.AppendLine("            {");
+            foreach (var p in winningProviders)
+                sb.AppendLine($"                (\"{Escape(p.Contract.ToDisplayString())}\", \"{Escape(p.Id)}\", (ProviderKind){p.Kind}),");
+            sb.AppendLine("            };");
+            sb.AppendLine("        }");
+            sb.AppendLine();
+
             sb.AppendLine("        public static IReadOnlyList<RegisteredWindowDescriptor> GetRegisteredWindows()");
             sb.AppendLine("        {");
             sb.AppendLine("            var list = new List<RegisteredWindowDescriptor>();");
@@ -525,7 +536,7 @@ namespace HCGF.Codegen
         {
             var isEditor = defines.Contains("UNITY_EDITOR");
             var isDev = defines.Contains("DEVELOPMENT_BUILD");
-            isReleaseBuild = !isEditor && !isDev && !defines.Contains("HCGF_DEV_TEST");
+            isReleaseBuild = !isEditor && !isDev;
 
             var devBit = isDev ? (1 << 1) : 0;
             if (isEditor) { name = "Editor"; return (1 << 0) | devBit; }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
@@ -22,6 +23,13 @@ namespace HCGF.Contracts.Config
         void SetLanguage(string languageCode);
         string Get(string key);
         string Format(string key, params object[] args);
+    }
+
+    /// <summary>Optional game-owned transport. Return a full validated payload or throw on failure.</summary>
+    public interface IRemoteConfigSource
+    {
+        UniTask<(string Version, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, bool> Switches)>
+            LoadAsync(CancellationToken ct);
     }
 
     public interface IRemoteConfigService

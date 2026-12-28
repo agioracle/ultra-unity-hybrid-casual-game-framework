@@ -15,6 +15,7 @@ namespace HCGF.Tooling.Core
         public string Preset { get; set; } = "Minimal";
         public string ConfigSource { get; set; } = "none";
         public List<string> SelectedModules { get; set; } = new List<string> { "hcgf.runtime.core" };
+        public List<string> LocalModulePackages { get; set; } = new List<string>();
     }
 
     public sealed class GamePlatformsManifest
@@ -42,7 +43,7 @@ namespace HCGF.Tooling.Core
         public string FrameworkVersion { get; set; } = "1.0.0";
         public string ToolingVersion { get; set; } = "1.0.0";
         public List<string> ResolvedModules { get; set; } = new List<string>();
-        public Dictionary<string, string> SelectedProviders { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public List<string> SelectedProviders { get; set; } = new List<string>();
         public List<string> DependencyEdges { get; set; } = new List<string>();
         public List<string> MigrationHistory { get; set; } = new List<string>();
         public List<string> StarterFiles { get; set; } = new List<string>();
@@ -71,7 +72,8 @@ namespace HCGF.Tooling.Core
                 DisplayName = ToolingJson.GetString(obj, "displayName", "HCGF Ultra Starter"),
                 Preset = ToolingJson.GetString(obj, "preset", "Minimal"),
                 ConfigSource = ToolingJson.GetString(obj, "configSource", "none"),
-                SelectedModules = ToolingJson.GetStringArray(obj, "selectedModules")
+                SelectedModules = ToolingJson.GetStringArray(obj, "selectedModules"),
+                LocalModulePackages = ToolingJson.GetStringArray(obj, "localModulePackages")
             };
             if (prof.SelectedModules.Count == 0) prof.SelectedModules.Add("hcgf.runtime.core");
             return prof;
@@ -97,6 +99,9 @@ namespace HCGF.Tooling.Core
             string migrationHistoryEntry = null)
         {
             var dir = Path.Combine(projectRoot, "ProjectSettings", "HCGF");
+            var errors = new List<string>();
+            ValidateLocalPackages(projectRoot, errors);
+            if (errors.Count > 0) throw new InvalidDataException(string.Join(Environment.NewLine, errors));
             Directory.CreateDirectory(dir);
 
             // Preserve existing profile & platforms when callers pass null!
@@ -115,11 +120,7 @@ namespace HCGF.Tooling.Core
             if (!string.IsNullOrWhiteSpace(migrationHistoryEntry) && !prevHistory.Contains(migrationHistoryEntry))
                 prevHistory.Add(migrationHistoryEntry);
 
-            var catalog = ModuleCatalogDiscovery.Discover(projectRoot);
-            var hasBootstrap = File.Exists(Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "Game.Bootstrap.asmdef"));
-            var activeModules = hasBootstrap
-                ? catalog.Modules.Where(m => m.State == "Registered").OrderBy(m => m.Id, StringComparer.Ordinal).ToList()
-                : catalog.Modules.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+            var lockManifest = ResolveCatalog(projectRoot, out var activeModules);
 
             // Generate managed PlayMode ModuleChecks.g.cs when PlayMode test directory exists
             var playTestsDir = Path.Combine(projectRoot, "Assets", "Game", "Tests", "PlayMode");
@@ -130,24 +131,11 @@ namespace HCGF.Tooling.Core
                 WriteUtf8(genChecksPath, EmitModuleChecksTestFile(activeModules));
             }
 
-            var lockManifest = new HcgfLockManifest
-            {
-                FrameworkVersion = string.IsNullOrWhiteSpace(frameworkVersionOverride) ? prevFrameworkVer : frameworkVersionOverride.Trim(),
-                ToolingVersion = "1.0.0",
-                ResolvedModules = activeModules.Select(m => m.Id).ToList(),
-                SelectedProviders = new Dictionary<string, string>(catalog.SelectedProvidersByContract, StringComparer.Ordinal),
-                MigrationHistory = prevHistory,
-                StarterFiles = new List<string> { "Assets/Game/Tests/PlayMode/StarterPlayTests.cs" }
-            };
-
-            foreach (var m in activeModules)
-            {
-                foreach (var req in m.Requires)
-                    lockManifest.DependencyEdges.Add($"{m.Id}->{ModuleCatalogDiscovery.ShortTypeName(req)}");
-                foreach (var sv in m.SaveSchemas)
-                    lockManifest.SaveSchemas.Add(new ModuleSaveSchemaEntry { ModuleId = m.Id, SaveKey = sv.SaveKey, SchemaVersion = sv.SchemaVersion });
-            }
-            lockManifest.DependencyEdges.Sort(StringComparer.Ordinal);
+            lockManifest.FrameworkVersion = string.IsNullOrWhiteSpace(frameworkVersionOverride) ? prevFrameworkVer : frameworkVersionOverride.Trim();
+            lockManifest.ToolingVersion = "1.0.0";
+            lockManifest.MigrationHistory = prevHistory;
+            if (File.Exists(Path.Combine(playTestsDir, "StarterPlayTests.cs")))
+                lockManifest.StarterFiles.Add("Assets/Game/Tests/PlayMode/StarterPlayTests.cs");
 
             var gameRoot = Path.Combine(projectRoot, "Assets", "Game");
             if (Directory.Exists(gameRoot))
@@ -197,7 +185,103 @@ namespace HCGF.Tooling.Core
             return sb.ToString();
         }
 
+        internal static string ValidateLocalPackages(string projectRoot, List<string> errors)
+        {
+            var packages = Path.Combine(projectRoot, "Packages");
+            var manifest = Path.Combine(packages, "manifest.json");
+            var core = Path.Combine(packages, "com.hcgf.framework", "package.json");
+            var tracked = new HashSet<string>(ReadProfile(projectRoot)?.LocalModulePackages ?? new List<string>(), StringComparer.Ordinal);
+            if (File.Exists(manifest))
+            {
+                var json = ToolingJson.ParseObject(File.ReadAllText(manifest));
+                if (json.TryGetValue("dependencies", out var value) && value is Dictionary<string, object> dependencies)
+                {
+                    foreach (var pair in dependencies)
+                    {
+                        if ((!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) && !tracked.Contains(pair.Key)) ||
+                            !(pair.Value is string reference) || !reference.StartsWith("file:", StringComparison.Ordinal)) continue;
+                        tracked.Remove(pair.Key);
+                        var path = reference.Substring(5);
+                        if (string.IsNullOrWhiteSpace(path) || path.StartsWith("//", StringComparison.Ordinal) ||
+                            path.StartsWith(@"\\", StringComparison.Ordinal))
+                        {
+                            errors.Add($"Invalid local package path: {pair.Key}.");
+                            continue;
+                        }
+                        var descriptor = Path.Combine(packages, path, "package.json");
+                        if (!File.Exists(descriptor) ||
+                            ToolingJson.GetString(ToolingJson.ParseObject(File.ReadAllText(descriptor)), "name") != pair.Key)
+                            errors.Add($"Local package missing or mismatched: {pair.Key}.");
+                        if (pair.Key == "com.hcgf.framework") core = descriptor;
+                    }
+                }
+            }
+            foreach (var name in tracked) errors.Add($"Missing file: dependency for installed module package: {name}.");
+            return core;
+        }
+
+        private static HcgfLockManifest ResolveCatalog(string projectRoot, out List<CatalogModuleEntry> activeModules)
+        {
+            var catalog = ModuleCatalogDiscovery.Discover(projectRoot);
+            var hasBootstrap = File.Exists(Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "Game.Bootstrap.asmdef"));
+            activeModules = hasBootstrap
+                ? catalog.Modules.Where(m => m.State == "Registered").OrderBy(m => m.Id, StringComparer.Ordinal).ToList()
+                : catalog.Modules.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+
+            var lockManifest = new HcgfLockManifest
+            {
+                ResolvedModules = activeModules.Select(m => m.Id).ToList(),
+                SelectedProviders = catalog.Selections.Select(s =>
+                    FormattableString.Invariant($"{s.Contract} = {s.Id} @ {s.Priority} {s.Guard}").TrimEnd()).ToList()
+            };
+
+            foreach (var m in activeModules)
+            {
+                foreach (var req in m.Requires)
+                    lockManifest.DependencyEdges.Add($"{m.Id}->{ModuleCatalogDiscovery.ShortTypeName(req)}");
+                foreach (var sv in m.SaveSchemas)
+                    lockManifest.SaveSchemas.Add(new ModuleSaveSchemaEntry { ModuleId = m.Id, SaveKey = sv.SaveKey, SchemaVersion = sv.SchemaVersion });
+            }
+            lockManifest.DependencyEdges.Sort(StringComparer.Ordinal);
+
+            return lockManifest;
+        }
+
+        internal static List<string> CheckCatalogIntegrity(string projectRoot)
+        {
+            var errors = new List<string>();
+            ValidateLocalPackages(projectRoot, errors);
+            var path = Path.Combine(projectRoot, "ProjectSettings", "HCGF", "hcgf-lock.json");
+            if (errors.Count != 0 || !File.Exists(path)) return errors;
+
+            var locked = ToolingJson.ParseObject(File.ReadAllText(path));
+            var expected = ResolveCatalog(projectRoot, out _);
+            bool Matches(string key, List<string> values) =>
+                locked.TryGetValue(key, out var field) && field is List<object> items && items.SequenceEqual(values);
+            if (!Matches("resolvedModules", expected.ResolvedModules))
+                errors.Add("Lock resolvedModules differ from discovered modules.");
+            if (!Matches("dependencyEdges", expected.DependencyEdges))
+                errors.Add("Lock dependencyEdges differ from module requirements.");
+            if (!Matches("selectedProviders", expected.SelectedProviders))
+                errors.Add("Lock selectedProviders differ from composition selections.");
+            if (!locked.TryGetValue("saveSchemas", out var schemas) || !(schemas is List<object> rows) ||
+                rows.Count != expected.SaveSchemas.Count || expected.SaveSchemas.Where((s, i) =>
+                    !(rows[i] is Dictionary<string, object> row) ||
+                    ToolingJson.GetString(row, "moduleId") != s.ModuleId ||
+                    ToolingJson.GetString(row, "saveKey") != s.SaveKey ||
+                    ToolingJson.GetInt(row, "schemaVersion", -1) != s.SchemaVersion).Any())
+                errors.Add("Lock saveSchemas differ from discovered save schemas.");
+            return errors;
+        }
+
         public static List<string> VerifyLockIntegrity(string projectRoot)
+        {
+            var errors = CheckCatalogIntegrity(projectRoot);
+            errors.AddRange(VerifyManagedFilesAndOwnership(projectRoot));
+            return errors;
+        }
+
+        internal static List<string> VerifyManagedFilesAndOwnership(string projectRoot)
         {
             var errors = new List<string>();
             var dir = Path.Combine(projectRoot, "ProjectSettings", "HCGF");
@@ -251,7 +335,7 @@ namespace HCGF.Tooling.Core
             return map;
         }
 
-        private static string SerializeProfile(GameProfileManifest p)
+        internal static string SerializeProfile(GameProfileManifest p)
         {
             var sb = new StringBuilder(256);
             sb.AppendLine("{");
@@ -260,6 +344,8 @@ namespace HCGF.Tooling.Core
             sb.AppendLine($"  \"displayName\": \"{Esc(p.DisplayName)}\",");
             sb.AppendLine($"  \"preset\": \"{Esc(p.Preset)}\",");
             sb.AppendLine($"  \"configSource\": \"{Esc(p.ConfigSource)}\",");
+            if (p.LocalModulePackages.Count > 0)
+                sb.AppendLine($"  \"localModulePackages\": [{string.Join(", ", p.LocalModulePackages.Select(m => $"\"{Esc(m)}\""))}],");
             sb.AppendLine($"  \"selectedModules\": [{string.Join(", ", p.SelectedModules.Select(m => $"\"{Esc(m)}\""))}]");
             sb.AppendLine("}");
             return sb.ToString();
@@ -283,8 +369,7 @@ namespace HCGF.Tooling.Core
             sb.AppendLine($"  \"frameworkVersion\": \"{Esc(l.FrameworkVersion)}\",");
             sb.AppendLine($"  \"toolingVersion\": \"{Esc(l.ToolingVersion)}\",");
             sb.AppendLine($"  \"resolvedModules\": [{string.Join(", ", l.ResolvedModules.Select(m => $"\"{Esc(m)}\""))}],");
-            var selProvs = l.SelectedProviders.OrderBy(k => k.Key, StringComparer.Ordinal).ToList();
-            sb.AppendLine($"  \"selectedProviders\": {{ {string.Join(", ", selProvs.Select(kv => $"\"{Esc(kv.Key)}\": \"{Esc(kv.Value)}\""))} }},");
+            sb.AppendLine($"  \"selectedProviders\": [{string.Join(", ", l.SelectedProviders.Select(s => $"\"{Esc(s)}\""))}],");
             sb.AppendLine($"  \"dependencyEdges\": [{string.Join(", ", l.DependencyEdges.Select(e => $"\"{Esc(e)}\""))}],");
             sb.AppendLine($"  \"migrationHistory\": [{string.Join(", ", l.MigrationHistory.Select(h => $"\"{Esc(h)}\""))}],");
             sb.AppendLine($"  \"starterFiles\": [{string.Join(", ", l.StarterFiles.Select(s => $"\"{Esc(s)}\""))}],");

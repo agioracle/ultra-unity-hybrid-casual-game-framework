@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "gameId": "com.studio.orbitmerge",
+  "displayName": "Orbit Merge Flagship",
+  "preset": "Flagship",
+  "configSource": "json",
+  "selectedModules": ["hcgf.analytics", "hcgf.audio", "hcgf.config", "hcgf.debug", "hcgf.economy", "hcgf.haptics", "hcgf.monetization.ads", "hcgf.monetization.core", "hcgf.monetization.iap", "hcgf.monetization.opportunities", "hcgf.online.cloud", "hcgf.runtime.core", "hcgf.ui"]
+}

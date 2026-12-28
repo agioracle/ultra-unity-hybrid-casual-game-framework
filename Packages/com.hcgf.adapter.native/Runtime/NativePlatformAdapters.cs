@@ -32,6 +32,7 @@ namespace HCGF.Adapter.Native
 
         public bool IsMiniGame => false;
 
+        [HCGF.Contracts.Modules.Preserve]
         public NativePlatformService(
             Func<CancellationToken, UniTask<OperationResult<string>>> loginBridge = null,
             Func<string, string, CancellationToken, UniTask<OperationResult>> shareBridge = null)
@@ -80,7 +81,9 @@ namespace HCGF.Adapter.Native
         private readonly Func<IReadOnlyList<string>, CancellationToken, UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>>> _metadataBridge;
         public string StoreId { get; }
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.ReceiptPull;
-        public StorePaymentCapability PaymentCapability => StorePaymentCapability.DirectIap;
+        private bool CanCheckout => _storeBridge != null && _ackBridge != null;
+        public StorePaymentCapability PaymentCapability =>
+            CanCheckout ? StorePaymentCapability.DirectIap : StorePaymentCapability.Disabled;
 
         public NativeReceiptPullPurchaseChannel(
             string storeId = "google_play",
@@ -95,7 +98,7 @@ namespace HCGF.Adapter.Native
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
-            => _storeBridge != null ? CapabilityReadiness.Ready() : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+            => CanCheckout ? CapabilityReadiness.Ready() : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
 
         public UniTask<OperationResult<IReadOnlyList<StoreProductMetadata>>> FetchProductsAsync(
             IReadOnlyList<string> storeSkus,
@@ -108,7 +111,7 @@ namespace HCGF.Adapter.Native
 
         public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {
-            if (_storeBridge == null)
+            if (!CanCheckout)
                 return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady));
             return _storeBridge(storeSku, serverOrderIdOrNonce, ct);
         }
@@ -116,9 +119,7 @@ namespace HCGF.Adapter.Native
         public UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default)
             => _ackBridge != null
                 ? _ackBridge(storeTransactionToken, ct)
-                : (_storeBridge != null
-                    ? UniTask.FromResult(OperationResult.Completed(storeTransactionToken))
-                    : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady)));
+                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
     }
 
     [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.native", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.NativeApp)]

@@ -1,0 +1,57 @@
+2026-12-27 | 214fd34 | 031adcb4 | isolated, read only release checks
+Tools/DotNet, Packages, ProjectSettings, Samples/OrbitMergeFlagship/{Packages,ProjectSettings}: 596 tracked files matched git blobs. CLI rebuilt Release with zero warnings and errors.
+
+.
+doctor --release --project . | exit 0
+=== HCGF 10-Dimension Project Doctor (release=True, errors=0, warnings=0) ===
+  [Ok     ] [Architecture] Assets/Game/Core/Game.Core.asmdef: Pure Game.Core, kit isolation (autoReferenced=false, noEngineReferences=true), and 0 kit-to-kit coupling verified.
+  [Ok     ] [ModuleDeps] Packages/: All 1 active module(s) have satisfied dependencies.
+  [Ok     ] [DI] Assets/Game/Bootstrap/: Single LifetimeScope composition root and Roslyn bootstrap marker verified.
+  [Ok     ] [SaveSchema] ProjectSettings/HCGF/hcgf-lock.json: Managed file digests and ownership verified. Catalog and save schemas checked under ModuleDeps.
+  [Ok     ] [ConfigRef] Sources/ConfigSource/: Config source 'None' verified with 0 drift.
+  [Ok     ] [AssetAddress] Packages/com.hcgf.adapter.yooasset: YooAsset adapter assembly definition found; 0 [HcgfWindow] address(es) & 0 runtime table JSON(s) verified.
+  [Ok     ] [Platform] Assets/Settings/Platforms/: 4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.
+  [Ok     ] [CommercialReadiness] Assets/Game/Bootstrap/: Zero DevelopmentSimulation providers active without Production replacement.
+  [Ok     ] [UIRegistration] Assets/Game/Features/: UI window registrations verified (0 window(s), 0 duplicate addresses).
+  [Ok     ] [MemoryBudget] Assets/Settings/Platforms/: All 4 platform memory budgets within safe limits (Assets/Art=0.00 MB).
+config check --project . | exit 0
+[OK] ConfigPipeline (None, checkOnly=True): 0 file(s).
+lock --verify --project . | exit 0
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+ownership --project . | exit 0
+[OK] 8-class file ownership audit passed (0 issues).
+platform validate --project . | exit 0
+[OK] All 4 platform profiles validated.
+scan --project . | exit 0
+Discovered 13 module(s), 30 provider(s):
+
+Samples/OrbitMergeFlagship
+doctor --release --project Samples/OrbitMergeFlagship | exit 1
+=== HCGF 10-Dimension Project Doctor (release=True, errors=2, warnings=0) ===
+  [Ok     ] [Architecture] Assets/Game/Core/Game.Core.asmdef: Pure Game.Core, kit isolation (autoReferenced=false, noEngineReferences=true), and 0 kit-to-kit coupling verified.
+  [Ok     ] [ModuleDeps] Packages/: All 13 active module(s) have satisfied dependencies.
+  [Ok     ] [DI] Assets/Game/Bootstrap/: Single LifetimeScope composition root and Roslyn bootstrap marker verified.
+  [Ok     ] [SaveSchema] ProjectSettings/HCGF/hcgf-lock.json: Managed file digests and ownership verified. Catalog and save schemas checked under ModuleDeps.
+  [Ok     ] [ConfigRef] Sources/ConfigSource/: Config source 'Json' verified with 0 drift.
+  [Ok     ] [AssetAddress] Packages/com.hcgf.adapter.yooasset: YooAsset adapter assembly definition found; 1 [HcgfWindow] address(es) & 3 runtime table JSON(s) verified.
+  [Ok     ] [Platform] Assets/Settings/Platforms/: 4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.
+  [Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IAdMediationProvider' only has DevelopmentSimulation provider 'hcgf.monetization.ads.sim' active.
+  [Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IPurchaseChannel' only has DevelopmentSimulation provider 'hcgf.monetization.iap.channel.sim' active.
+  [Ok     ] [UIRegistration] Assets/Game/Features/: UI window registrations verified (1 window(s), 0 duplicate addresses).
+  [Ok     ] [MemoryBudget] Assets/Settings/Platforms/: All 4 platform memory budgets within safe limits (Assets/Art=0.00 MB).
+config check --project Samples/OrbitMergeFlagship | exit 0
+[OK] ConfigPipeline (Json, checkOnly=True): 10 file(s).
+lock --verify --project Samples/OrbitMergeFlagship | exit 0
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+ownership --project Samples/OrbitMergeFlagship | exit 0
+[OK] 8-class file ownership audit passed (0 issues).
+platform validate --project Samples/OrbitMergeFlagship | exit 0
+[OK] All 4 platform profiles validated.
+scan --project Samples/OrbitMergeFlagship | exit 0
+Discovered 13 module(s), 30 provider(s):
+
+WeChat b8c0bb0dd06d61cb.webgl.wasm.code.unityweb.wasm.br 7704091 bytes, SHA256 c2731a27c05272990ec07c6aee48988cff3cd47d78a75ae289dfdcf30b80a3fb
+after Brotli decode WASM v1, 37592667 bytes
+
+Douyin 56bcd7f8e1d5643c.webgl.wasm.code.unityweb.wasm 64462692 bytes, SHA256 886db437e327a5b20c8b2ace9ed201a75df45ecdcccb034a9d70f9c794626cd3
+uncompressed WASM v1, 64462692 bytes

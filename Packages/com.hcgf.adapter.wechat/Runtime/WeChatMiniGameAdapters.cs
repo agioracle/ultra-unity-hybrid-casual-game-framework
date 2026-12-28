@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Lifecycle;
@@ -31,6 +30,8 @@ namespace HCGF.Adapter.WeChat
 
         public bool ForceIosCustomerServiceRedirect { get; set; }
         public string CustomerServiceTitle { get; set; } = "Contact Customer Service";
+        /// <summary>Maximum time to wait for a WeChat Midas or Customer Service payment callback before returning PendingRecovery.</summary>
+        public int PaymentCallbackTimeoutMs { get; set; } = 120000;
 
         public Dictionary<string, string> PlacementAdUnitOverrides { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
         public Dictionary<string, int> SkuBuyQuantities { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -47,17 +48,14 @@ namespace HCGF.Adapter.WeChat
             return fallbackUnitId ?? string.Empty;
         }
 
+        // A numeric SKU is still an identifier, never a price or quantity.
         public int ResolveBuyQuantity(string storeSku)
-        {
-            if (!string.IsNullOrWhiteSpace(storeSku))
-            {
-                if (SkuBuyQuantities != null && SkuBuyQuantities.TryGetValue(storeSku, out var qty) && qty > 0)
-                    return qty;
-                if (int.TryParse(storeSku, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
-                    return parsed;
-            }
-            return 1;
-        }
+            => !string.IsNullOrWhiteSpace(storeSku) && SkuBuyQuantities != null &&
+                SkuBuyQuantities.TryGetValue(storeSku, out var qty) && qty > 0 ? qty : 0;
+
+        public bool CanCheckout(string storeSku)
+            => ResolveBuyQuantity(storeSku) > 0 && (MidasEnv == 0 || MidasEnv == 1) &&
+               !string.IsNullOrWhiteSpace(MidasOfferId) && !string.IsNullOrWhiteSpace(MidasZoneId);
     }
 
     public sealed class WeChatPlatformService : IPlatformService
@@ -129,9 +127,9 @@ namespace HCGF.Adapter.WeChat
     }
 
     /// <summary>
-    /// Synchronous storage bridge backed by official WeChatWASM.WX.Storage*Sync C# APIs (zero custom .jslib).
+    /// Synchronous storage bridge backed by official WeChatWASM.WX.CallJSFunctionWithReturn (zero custom .jslib).
     /// </summary>
-    public sealed class WeChatStorageBridge : DelegateSyncStorageBridge
+    public class WeChatStorageBridge : DelegateSyncStorageBridge
     {
         public WeChatStorageBridge(
             Func<string, bool> hasKey = null,
@@ -145,12 +143,14 @@ namespace HCGF.Adapter.WeChat
     }
 
     /// <summary>WeChat MiniGame ad provider covering Rewarded Video, Interstitial, and Banner formats.</summary>
-    public sealed class WeChatAdMediationProvider : IAdMediationProvider, IBannerAdProvider
+    public sealed class WeChatAdMediationProvider : IAdMediationProvider, IBannerAdProvider, IDisposable
     {
         private readonly Func<string, OperationId, CancellationToken, UniTask<OperationResult>> _rewardedBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _interstitialBridge;
         private readonly Func<string, bool> _showBannerBridge;
         private readonly Action _hideBannerBridge;
+        private readonly Action _disposeBridge;
+        private int _disposed;
 
         public event Action<AdRevenueInfo> RevenueObserved;
 
@@ -158,16 +158,27 @@ namespace HCGF.Adapter.WeChat
             Func<string, OperationId, CancellationToken, UniTask<OperationResult>> rewardedBridge = null,
             Func<string, CancellationToken, UniTask<OperationResult>> interstitialBridge = null,
             Func<string, bool> showBannerBridge = null,
-            Action hideBannerBridge = null)
+            Action hideBannerBridge = null,
+            Action disposeBridge = null)
         {
             _rewardedBridge = rewardedBridge;
             _interstitialBridge = interstitialBridge;
             _showBannerBridge = showBannerBridge;
             _hideBannerBridge = hideBannerBridge;
+            _disposeBridge = disposeBridge;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _disposeBridge?.Invoke();
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
-            => (_rewardedBridge != null || _interstitialBridge != null || _showBannerBridge != null)
+            => (string.Equals(operation, "rewarded", StringComparison.OrdinalIgnoreCase) ? _rewardedBridge != null
+                : string.Equals(operation, "interstitial", StringComparison.OrdinalIgnoreCase) ? _interstitialBridge != null
+                : string.Equals(operation, "banner", StringComparison.OrdinalIgnoreCase) ? _showBannerBridge != null
+                : _rewardedBridge != null || _interstitialBridge != null || _showBannerBridge != null)
                 ? CapabilityReadiness.Ready()
                 : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
 
@@ -192,22 +203,53 @@ namespace HCGF.Adapter.WeChat
     }
 
     /// <summary>Protocol Family B (OrderPrecreatePushPoll) WeChat Midas payment channel.</summary>
-    public sealed class WeChatMidasPurchaseChannel : IPurchaseChannel
+    public sealed class WeChatMidasPurchaseChannel : IPurchaseChannel, IStoreCheckoutPreflight
     {
-        private readonly bool _isIosMiniGame;
+        private readonly WeChatAdapterConfig _config;
+
+        public WeChatMidasPurchaseChannel(WeChatAdapterConfig config, bool isIosMiniGame,
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> checkout)
+            : this(config, () => isIosMiniGame, checkout)
+        {
+        }
+
+        public WeChatMidasPurchaseChannel(WeChatAdapterConfig config, Func<bool> isIosMiniGameProvider,
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> checkout)
+            : this(isIosMiniGameProvider, checkout, null)
+            => _config = config ?? throw new ArgumentNullException(nameof(config));
+
+        private bool IsIosMiniGame => _isIosProvider != null && _isIosProvider();
+
+        public CapabilityReadiness CheckCheckout(string storeSku)
+        {
+            var readiness = CheckReadiness();
+            if (!readiness.IsReady) return readiness;
+            return !string.IsNullOrWhiteSpace(storeSku) && (IsIosMiniGame || _config == null || _config.CanCheckout(storeSku))
+                ? readiness : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+        }
+
+        private readonly Func<bool> _isIosProvider;
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _midasBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
 
         public string StoreId => "wechat_midas";
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.OrderPrecreatePushPoll;
-        public StorePaymentCapability PaymentCapability => _isIosMiniGame ? StorePaymentCapability.CustomerServiceRedirect : StorePaymentCapability.DirectIap;
+        public StorePaymentCapability PaymentCapability => IsIosMiniGame ? StorePaymentCapability.CustomerServiceRedirect : StorePaymentCapability.DirectIap;
 
         public WeChatMidasPurchaseChannel(
             bool isIosMiniGame = false,
             Func<string, string, CancellationToken, UniTask<OperationResult<string>>> midasBridge = null,
             Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null)
+            : this(() => isIosMiniGame, midasBridge, ackBridge)
         {
-            _isIosMiniGame = isIosMiniGame;
+        }
+
+        public WeChatMidasPurchaseChannel(
+            Func<bool> isIosMiniGameProvider,
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> midasBridge = null,
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null)
+        {
+            _isIosProvider = isIosMiniGameProvider;
             _midasBridge = midasBridge;
             _ackBridge = ackBridge;
         }

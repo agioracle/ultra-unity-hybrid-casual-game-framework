@@ -164,6 +164,7 @@ namespace HCGF.Config
                 ct.ThrowIfCancellationRequested();
                 var loader = _loaders[i];
                 var table = await loader.LoadTableAsync(ct);
+                ct.ThrowIfCancellationRequested();
                 if (table == null)
                     throw new InvalidOperationException($"Config loader for '{loader.TableType.Name}' returned null.");
 
@@ -197,6 +198,7 @@ namespace HCGF.Config
                     selfValidator.ValidateReferences(ResolveStaged);
             }
 
+            ct.ThrowIfCancellationRequested();
             _tables = staged;
             IsLoaded = true;
         }
@@ -238,7 +240,9 @@ namespace HCGF.Config
                         new AnalyticsProperty("experiment_key", expKey),
                         new AnalyticsProperty("variant", variant),
                         new AnalyticsProperty("policy_version", policyVer));
+                r.TryResolve<IRemoteConfigSource>(out var source);
                 return new FiveLayerRemoteConfigService(
+                    remoteFetcher: source == null ? null : source.LoadAsync,
                     onExposure: onExposure,
                     experimentStore: expStore,
                     save: save,

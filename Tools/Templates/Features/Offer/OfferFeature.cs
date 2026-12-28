@@ -10,6 +10,7 @@ using HCGF.Kernel.Time;
 
 namespace Game.Features.Offer
 {
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class OfferSaveModel : ISaveableModel
     {
         public const string Key = "game.feature.offer.state";
@@ -57,16 +58,23 @@ namespace Game.Features.Offer
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
+            if (v != SchemaVersion) return;
             var off = 0;
-            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var c)) return;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var c) || c < 0) return;
+            var counts = new Dictionary<string, int>(c, StringComparer.Ordinal);
+            var buckets = new Dictionary<string, long>(StringComparer.Ordinal);
             for (var i = 0; i < c; i++)
             {
-                if (!SaveBinaryIO.TryReadString(p, ref off, out var k)) break;
-                if (!SaveBinaryIO.TryReadInt32(p, ref off, out var n)) break;
-                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var pb)) break;
-                _purchaseCounts[k] = n;
-                if (pb > 0) _periodBuckets[k] = pb;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var k) ||
+                    !SaveBinaryIO.TryReadInt32(p, ref off, out var n) ||
+                    !SaveBinaryIO.TryReadInt64(p, ref off, out var pb))
+                    return;
+                counts[k] = n;
+                if (pb > 0) buckets[k] = pb;
             }
+            if (off != p.Length) return;
+            foreach (var kv in counts) _purchaseCounts[kv.Key] = kv.Value;
+            foreach (var kv in buckets) _periodBuckets[kv.Key] = kv.Value;
         }
     }
 

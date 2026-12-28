@@ -1,0 +1,11 @@
+2026-12-28 CST  5f03bf4adc11a8ae4b70dee4519df346de6a60b0  5fdfec5a
+Unity 2022.3.62f3。git archive 后同一干净目录运行 run_unity_tests.sh sample 和两个 export_sample 脚本，ORBIT_EVIDENCE_DIR 独立。小游戏使用 HTTPS 49690，广告 sim，抖音指定 ORBIT_TT_EDITOR_JSON_DLL。仅 Editor 启动 Go。与 031adcb4 相比，949 项输入中变化或新增 8 项，两个桥、UI 和 PlayMode 程序集定义、抖音导出脚本和配置工具、IntegrationCoverageTests.cs 及其 meta。
+两端先用 orbit-runtime.cjs 复核旧副本与 031adcb4 记录一致。备份后只替换 game.js、平台 framework.js、wasmcode 和 data-package。操作前后核对两个测试 AppID、12 和 65 个非配置文件、项目配置与原备份。抖音 urlCheck true，微信公共和私有 false，未改动。
+抖音工具 4.5.6，iPhone 15 Pro，67%。从项目页打开，控制台加载 fc346d532603cf8a 数据和 20862de304ec08bd 代码，出现 Unity 启动画面，运行时 4.27.0.1。Home 3、105 分、1530 金币、Loaded，首行 T1 T1 T3 T2。点击 Samples 打开 Sample Library，Puzzles 列出 Orbit Merge 至 Pulse，含源码位置。点击 Back 后关闭测试工程。控制台有警告，未重新分析图形告警。
+微信 Stable 2.01.2510280。项目选择页 OrbitWeChat 未进入可观察的模拟器，关闭选择窗口后重新连接超时。CLI 端口关闭，未启用。WeChat-runtime.json 只证明磁盘内容，本版启动未验。复验时打开 OrbitWeChat，确认加载 4e004ea91e3fe4b2 代码分包、Unity 进入 Home 并显示棋盘和 Loaded。首触独立保留 P1。
+本次不含小游戏网络、真实登录或分享。预取消用例见 ../DevelopmentIntegration/Bridge.txt。旧版结论仅限各自版本。
+清理前检查路径、进程、打开文件和锁。删除两个新导出副本及归档副本的 Library、已比对的重复暂存内容。可用 25666520 → 30782456 KiB。保留原导出、测试目录、历史备份及日志，清理后复核 compare 和两个 runtime 报告。
+
+Git 输入及 IL2CPP 程序集复核见同目录 InputsAndLink.txt。
+
+2026-12-28 10:03 后续复验已通过微信启动、示例大厅与双端开发云存档。窗口超时为早先尝试，详见同目录 CloudSync.txt。

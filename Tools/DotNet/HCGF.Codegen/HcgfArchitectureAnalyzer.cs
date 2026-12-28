@@ -56,13 +56,18 @@ namespace HCGF.Codegen
                                  !asmName.StartsWith("HCGF.", StringComparison.Ordinal) &&
                                  !asmName.StartsWith("Unity.", StringComparison.Ordinal) &&
                                  !asmName.StartsWith("UnityEngine", StringComparison.Ordinal);
+                var isAlgorithms = asmName == "HCGF.Algorithms" ||
+                                   asmName.StartsWith("HCGF.Algorithms.", StringComparison.Ordinal);
                 var isPure = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || isGameCore ||
-                             asmName == "HCGF.Tooling.Core" || asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal);
+                             asmName == "HCGF.Tooling.Core" || isAlgorithms ||
+                             asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) ||
+                             asmName.StartsWith("HCGF.Monetization.", StringComparison.Ordinal) ||
+                             asmName == "HCGF.Online" || asmName.StartsWith("HCGF.Online.", StringComparison.Ordinal);
                 var isFeatures = !isEditorOrToolOrTest &&
                                  (asmName == "Game.Features" || asmName.EndsWith(".Features", StringComparison.Ordinal));
-                var forbidVContainer = asmName == "HCGF.Contracts" || isFeatures ||
+                var forbidVContainer = asmName == "HCGF.Contracts" || isFeatures || isAlgorithms ||
                                        asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) || asmName.Contains(".Kit.");
-                var forbidR3 = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || isGameCore ||
+                var forbidR3 = asmName == "HCGF.Kernel" || asmName == "HCGF.Contracts" || isGameCore || isAlgorithms ||
                                asmName.StartsWith("HCGF.Kit.", StringComparison.Ordinal) || asmName.Contains(".Kit.");
                 var isBusiness = isFeatures || isGameCore;
                 var isRuntimeAssembly = !isEditorOrToolOrTest &&

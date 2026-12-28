@@ -65,10 +65,31 @@ namespace HCGF.UI
 
         public async UniTask OpenInternalAsync(object args, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
+            if (IsOpen)
+            {
+                // A refresh keeps the view, but must not keep the previous open's listeners.
+                BeginClose();
+                IsOpen = false;
+                try
+                {
+                    Scope.CloseAndReset();
+                    OnClosed();
+                    ct.ThrowIfCancellationRequested();
+                }
+                catch
+                {
+                    // A synchronous Close from the old token leaves IsOpen false, so
+                    // CloseInternal will have nothing to do during stack rollback.
+                    View?.SetVisible(false);
+                    throw;
+                }
+            }
             var typed = args is TArgs t ? t : default;
             IsOpen = true;
             IsCulledByFullscreen = false;
             View?.SetVisible(true);
+            ct.ThrowIfCancellationRequested();
             if (ct.CanBeCanceled)
             {
                 using (ct.Register(() => Scope.CloseAndReset()))
@@ -106,8 +127,11 @@ namespace HCGF.UI
 
         public virtual void Dispose()
         {
+            BeginClose();
             CloseInternal();
             Scope.Dispose();
+            View?.DestroyView();
+            View = null;
         }
     }
 
@@ -124,6 +148,7 @@ namespace HCGF.UI
         private readonly IOperationTracer _tracer;
         private readonly IViewTransition _transition;
         private readonly UIRuntimeSettings _settings;
+        private bool _disposed;
         private Action _acquireInputBlock;
         private Action _releaseInputBlock;
 #if UNITY_5_3_OR_NEWER
@@ -201,20 +226,7 @@ namespace HCGF.UI
             ct.ThrowIfCancellationRequested();
             var type = typeof(TPresenter);
 
-            // Duplicate-open guard: if already open, re-open cleanly in place without duplicating stack entry
-            for (var i = 0; i < _openStack.Count; i++)
-            {
-                if (_openStack[i].GetType() == type)
-                {
-                    var existing = _openStack[i];
-                    _openStack.RemoveAt(i);
-                    _openStack.Add(existing);
-                    await existing.OpenInternalAsync(args, ct);
-                    RefreshFullscreenCulling();
-                    return (TPresenter)existing;
-                }
-            }
-
+            if (_disposed) throw new ObjectDisposedException(nameof(UIService));
             if (!_openingTypes.Add(type))
                 throw new InvalidOperationException($"Window presenter '{type.Name}' is already opening.");
 
@@ -225,13 +237,23 @@ namespace HCGF.UI
             _openingCts[type] = openCts;
             var effCt = openCts.Token;
 
-            _acquireInputBlock?.Invoke();
+            bool acquired = false;
             IWindowPresenter createdPresenter = null;
             IWindowPresenter presenter = null;
             var addedToStack = false;
             try
             {
-                if (!_cache.TryGetValue(type, out presenter))
+                _acquireInputBlock?.Invoke();
+                acquired = true;
+                effCt.ThrowIfCancellationRequested();
+                for (int i = 0; i < _openStack.Count; i++)
+                {
+                    if (_openStack[i].GetType() != type) continue;
+                    presenter = _openStack[i];
+                    _openStack.RemoveAt(i);
+                    break;
+                }
+                if (presenter == null && !_cache.TryGetValue(type, out presenter))
                 {
                     if (!_factories.TryGetValue(type, out var factory))
                         throw new KeyNotFoundException($"Window presenter '{type.Name}' has no registered factory.");
@@ -245,17 +267,33 @@ namespace HCGF.UI
                         _assets.ContainsAddress(desc.Address))
                     {
                         var lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, effCt);
-                        if (_pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                        if (_disposed || _pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
                         {
                             lease.Dispose();
                             throw new OperationCanceledException(effCt);
                         }
-                        if (lease.Asset != null)
+                        if (lease.Asset != null && _unityRoot != null)
                         {
-                            var parent = _unityRoot.GetLayerRoot(desc.Layer);
-                            var spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
-                            _spawnedWindowObjects[presenter] = spawned;
-                            _windowAssetLeases[presenter] = lease;
+                            UnityEngine.GameObject spawned = null;
+                            try
+                            {
+                                var parent = _unityRoot.GetLayerRoot(desc.Layer);
+                                spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
+                                _spawnedWindowObjects[presenter] = spawned;
+                                _windowAssetLeases[presenter] = lease;
+                            }
+                            catch
+                            {
+                                if (spawned != null)
+                                {
+                                    if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(spawned);
+                                    else UnityEngine.Object.DestroyImmediate(spawned);
+                                }
+                                _spawnedWindowObjects.Remove(presenter);
+                                _windowAssetLeases.Remove(presenter);
+                                lease.Dispose();
+                                throw;
+                            }
 
                             if (presenter is IViewAttachablePresenter attachable)
                             {
@@ -303,17 +341,12 @@ namespace HCGF.UI
             }
             catch
             {
-                if (addedToStack && presenter != null)
-                    _openStack.Remove(presenter);
-                if (createdPresenter != null)
+                // During shutdown the stack snapshot already owns the pending presenter.
+                if (presenter != null && !(_disposed && addedToStack))
                 {
-                    ClosePresenterInstance(createdPresenter);
-                    _cache.Remove(type);
-                }
-                else if (presenter != null && presenter.IsOpen)
-                {
-                    presenter.BeginClose();
-                    presenter.CloseInternal();
+                    if (addedToStack) _openStack.Remove(presenter);
+                    if (createdPresenter != null) _cache.Remove(type);
+                    ClosePresenterInstance(presenter, discard: createdPresenter != null);
                 }
                 RefreshFullscreenCulling();
                 throw;
@@ -324,7 +357,7 @@ namespace HCGF.UI
                 _pendingCancelOpen.Remove(type);
                 _openingCts.Remove(type);
                 openCts.Dispose();
-                _releaseInputBlock?.Invoke();
+                if (acquired) _releaseInputBlock?.Invoke();
             }
         }
 
@@ -332,14 +365,7 @@ namespace HCGF.UI
         {
             var type = typeof(TPresenter);
 
-            // Handle Close<T>() invoked while OpenAsync<T>() is still mid-flight (P0-12 race fix)
-            if (_openingTypes.Contains(type))
-            {
-                _pendingCancelOpen.Add(type);
-                if (_openingCts.TryGetValue(type, out var cts))
-                    cts.Cancel();
-                return true;
-            }
+            if (CancelOpening(type)) return true;
 
             for (var i = _openStack.Count - 1; i >= 0; i--)
             {
@@ -355,26 +381,46 @@ namespace HCGF.UI
             return false;
         }
 
+        private bool CancelOpening(Type type)
+        {
+            if (!_openingCts.TryGetValue(type, out var cts)) return false;
+            if (_pendingCancelOpen.Add(type)) cts.Cancel();
+            return true;
+        }
+
         public bool HandleBackPressed()
         {
+            if (_openStack.Count == 0) return false;
+            // Match RefreshFullscreenCulling(): close the visually topmost CloseOnBack window
+            // ordered by UILayer descending, then stack order descending.
+            var bestIndex = -1;
+            var bestLayer = int.MinValue;
             for (var i = _openStack.Count - 1; i >= 0; i--)
             {
                 var p = _openStack[i];
                 if (!p.CloseOnBack) continue;
-                _openStack.RemoveAt(i);
-                ClosePresenterInstance(p);
-                RefreshFullscreenCulling();
-                return true;
+                var layer = (int)p.Layer;
+                if (bestIndex < 0 || layer > bestLayer)
+                {
+                    bestIndex = i;
+                    bestLayer = layer;
+                }
             }
-            return false;
+            if (bestIndex < 0) return false;
+            var target = _openStack[bestIndex];
+            if (CancelOpening(target.GetType())) return true;
+            _openStack.RemoveAt(bestIndex);
+            ClosePresenterInstance(target);
+            RefreshFullscreenCulling();
+            return true;
         }
 
-        private void ClosePresenterInstance(IWindowPresenter p)
+        private void ClosePresenterInstance(IWindowPresenter p, bool discard = false)
         {
             p.BeginClose();
             p.CloseInternal();
             _tracer?.Record(OperationId.Compose("ui", p.GetType().Name), "ui_closed", p.GetType().Name);
-            if (!p.CacheOnClose)
+            if (discard || !p.CacheOnClose)
             {
                 p.Dispose();
 #if UNITY_5_3_OR_NEWER
@@ -424,13 +470,17 @@ namespace HCGF.UI
 
         public void Dispose()
         {
-            var disposed = new HashSet<IWindowPresenter>();
-            for (var i = _openStack.Count - 1; i >= 0; i--)
-                if (disposed.Add(_openStack[i])) _openStack[i].Dispose();
+            if (_disposed) return;
+            _disposed = true;
+            var owned = new List<IWindowPresenter>(_openStack);
+            owned.Reverse();
+            foreach (var p in _cache.Values)
+                if (!owned.Contains(p)) owned.Add(p);
             _openStack.Clear();
-            foreach (var kv in _cache)
-                if (disposed.Add(kv.Value)) kv.Value.Dispose();
             _cache.Clear();
+            // Cancellation may complete an await inline and mutate the dictionary.
+            foreach (var type in new List<Type>(_openingCts.Keys)) CancelOpening(type);
+            foreach (var p in owned) p.Dispose();
 #if UNITY_5_3_OR_NEWER
             foreach (var kv in _spawnedWindowObjects)
             {

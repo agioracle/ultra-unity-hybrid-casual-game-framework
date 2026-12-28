@@ -6,6 +6,10 @@
     "Game.Features",
     "Game.Bootstrap",
     "HCGF.UI",
+    "HCGF.Runtime",
+    "HCGF.Adapter.WeChat",
+    "HCGF.Adapter.Douyin",
+    "HCGF.Tooling.Core",
     "VContainer",
     "UnityEngine.UI",
     "Unity.TextMeshPro"

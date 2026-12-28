@@ -23,6 +23,7 @@ namespace HCGF.Runtime.Lifecycle
     /// Ensures save flushes, analytics drain, scene teardown, and SDK cleanup execute in order
     /// even if an individual step throws.
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class ShutdownCoordinator : IShutdownCoordinator
     {
         private readonly struct Registration

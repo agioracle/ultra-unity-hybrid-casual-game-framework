@@ -22,6 +22,15 @@ namespace HCGF.Cli
             var projectRoot = ResolveProjectRoot(args);
             var positional = CollectPositionalArgs(args);
             var cmd = positional.Count > 0 ? positional[0].ToLowerInvariant() : "help";
+            var helpRequested = Array.Exists(args, a =>
+                string.Equals(a, "--help", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "-h", StringComparison.OrdinalIgnoreCase));
+
+            if (helpRequested)
+            {
+                PrintCommandHelp(cmd);
+                return 0;
+            }
 
             switch (cmd)
             {
@@ -56,7 +65,13 @@ namespace HCGF.Cli
             var generate = Array.Exists(args, a => string.Equals(a, "--generate", StringComparison.OrdinalIgnoreCase));
             if (generate)
             {
-                var m = ProjectLockManager.GenerateAndWriteAll(root);
+                HcgfLockManifest m;
+                try { m = ProjectLockManager.GenerateAndWriteAll(root); }
+                catch (InvalidDataException ex)
+                {
+                    Console.WriteLine("[FAIL] " + ex.Message);
+                    return 1;
+                }
                 Console.WriteLine($"[OK] Generated ProjectSettings/HCGF manifests (modules={m.ResolvedModules.Count}, managed={m.ManagedGeneratedFiles.Count}, saveSchemas={m.SaveSchemas.Count}).");
                 return 0;
             }
@@ -180,18 +195,69 @@ namespace HCGF.Cli
 
         private static int RunCreateGame(string root, string[] args, List<string> pos)
         {
+            if (!Enum.TryParse<GamePresetKind>(GetOptionValue(args, "--preset") ?? "Casual", true, out var preset) ||
+                !Enum.IsDefined(typeof(GamePresetKind), preset) ||
+                !Enum.TryParse<ConfigSourceKind>(GetOptionValue(args, "--config") ?? "Json", true, out var config) ||
+                !Enum.IsDefined(typeof(ConfigSourceKind), config) ||
+                ValueFlags.Contains(args[args.Length - 1]))
+            {
+                Console.WriteLine("[FAIL] Expected --preset Minimal|Casual|Iaa|Hybrid|Custom and --config None|Json|Luban.");
+                return 2;
+            }
             var req = new CreateGameRequest
             {
                 GameId = pos.Count > 1 ? pos[1] : "com.studio.game",
                 DisplayName = pos.Count > 2 ? pos[2] : "New HCGF Game",
-                Preset = Enum.TryParse<GamePresetKind>(GetOptionValue(args, "--preset") ?? "Casual", true, out var p) ? p : GamePresetKind.Casual,
-                ConfigSource = Enum.TryParse<ConfigSourceKind>(GetOptionValue(args, "--config") ?? "Json", true, out var c) ? c : ConfigSourceKind.Json
+                Preset = preset,
+                ConfigSource = config
             };
-            var res = GameScaffoldingEngine.ApplyCreateGame(root, req);
+            var templates = Path.Combine(root, "Tools", "Templates", "ConfigSource");
+            if (!Directory.Exists(templates))
+                templates = Path.Combine(ResolveProjectRoot(Array.Empty<string>()), "Tools", "Templates", "ConfigSource");
+            var res = GameScaffoldingEngine.ApplyCreateGame(root, req, templates);
             foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
             if (!res.Succeeded) return 1;
             Console.WriteLine($"[OK] Created game '{req.GameId}' ({req.Preset}, config={req.ConfigSource}, files={res.CreatedFiles.Count}).");
+            Console.WriteLine("Next steps:");
+            if (req.ConfigSource != ConfigSourceKind.None)
+                Console.WriteLine($"  1. Export config tables: hcgf config export --project \"{root}\"");
+            Console.WriteLine($"  2. Ensure platform profiles exist under Assets/Settings/Platforms/ (copy from host template if starting from a blank folder).");
+            Console.WriteLine($"  3. Verify project health: hcgf doctor --project \"{root}\"");
             return 0;
+        }
+
+        private static void PrintCommandHelp(string cmd)
+        {
+            switch (cmd)
+            {
+                case "create-game":
+                    Console.WriteLine("Usage: hcgf create-game [gameId] [displayName] [--preset Minimal|Casual|Iaa|Hybrid|Custom] [--config None|Json|Luban] [--project <path>]");
+                    break;
+                case "create-feature":
+                    Console.WriteLine("Usage: hcgf create-feature <PascalFeatureName> [--with-ui] [--project <path>]");
+                    break;
+                case "modules":
+                    Console.WriteLine("Usage: hcgf modules <list | install <id> | switch-provider <contract> <providerId> | deactivate <id> | remove <id> [--confirm-data-impact] | upgrade <id> <version> | recover> [--extra-root <dir>] [--apply-token <token>] [--project <path>]");
+                    break;
+                case "doctor":
+                    Console.WriteLine("Usage: hcgf doctor [--release] [--fix] [--project <path>]");
+                    break;
+                case "config":
+                    Console.WriteLine("Usage: hcgf config <check | export> [--target client|server] [--project <path>]");
+                    break;
+                case "platform":
+                    Console.WriteLine("Usage: hcgf platform <validate | sync <gameSlug> <Android|iOS|WeChatMiniGame|DouyinMiniGame>> [--project <path>]");
+                    break;
+                case "lock":
+                    Console.WriteLine("Usage: hcgf lock [--generate | --verify] [--project <path>]");
+                    break;
+                case "upgrade":
+                    Console.WriteLine("Usage: hcgf upgrade <plan | apply> [targetVersion] [--project <path>]");
+                    break;
+                default:
+                    Console.WriteLine("Usage: hcgf <lock | ownership | scan | modules | config | create-game | create-feature | doctor | platform | upgrade> [--project <path>] [--help]");
+                    break;
+            }
         }
 
         private static int RunCreateFeature(string root, string[] args, List<string> pos)

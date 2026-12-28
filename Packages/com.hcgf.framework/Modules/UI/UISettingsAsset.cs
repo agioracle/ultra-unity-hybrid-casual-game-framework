@@ -10,6 +10,9 @@ namespace HCGF.UI
     {
         public Vector2 referenceResolution = new Vector2(1080f, 1920f);
 
+        [Tooltip("Keep the full reference resolution visible at any aspect ratio. Overrides match ratio.")]
+        public bool expandToFit;
+
         [Range(0f, 1f)]
         [Tooltip("0 = match width (portrait), 1 = match height (landscape).")]
         public float matchWidthOrHeight = 0f;
@@ -20,6 +23,7 @@ namespace HCGF.UI
         {
             ReferenceWidth = referenceResolution.x > 0f ? referenceResolution.x : 1080f,
             ReferenceHeight = referenceResolution.y > 0f ? referenceResolution.y : 1920f,
+            ExpandToFit = expandToFit,
             MatchWidthOrHeight = Mathf.Clamp01(matchWidthOrHeight)
         };
     }

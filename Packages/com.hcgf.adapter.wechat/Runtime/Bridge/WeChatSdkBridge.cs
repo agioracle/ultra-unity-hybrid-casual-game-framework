@@ -2,7 +2,9 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
@@ -22,7 +24,7 @@ namespace HCGF.Adapter.WeChat
     /// Zero custom .jslib files: every platform, storage, haptics, ad, and Midas payment call goes
     /// directly through the official WeChatWASM C# API.
     /// </summary>
-    internal sealed class WeChatSdkBridge
+    internal sealed class WeChatSdkBridge : IDisposable
     {
         private readonly WeChatAdapterConfig _config;
         private bool _initialized;
@@ -32,8 +34,11 @@ namespace HCGF.Adapter.WeChat
         public WeChatSdkBridge(WeChatAdapterConfig config)
             => _config = config ?? new WeChatAdapterConfig();
 
+        public void Dispose() => DestroyBanner();
+
         public async UniTask InitializeAsync(CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             if (_initialized) return;
             var tcs = new UniTaskCompletionSource();
             using (ct.Register(() => tcs.TrySetCanceled(ct)))
@@ -49,6 +54,7 @@ namespace HCGF.Adapter.WeChat
 
         public async UniTask<OperationResult<string>> LoginAsync(CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult<string>.Cancelled();
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
             {
@@ -128,20 +134,46 @@ namespace HCGF.Adapter.WeChat
             }
         }
 
-        public WeChatStorageBridge CreateStorageBridge()
+        public WeChatStorageBridge CreateStorageBridge() => new HostStorage();
+
+        private sealed class HostStorage : WeChatStorageBridge
         {
-            return new WeChatStorageBridge(
-                hasKey: key => WX.StorageHasKeySync(key),
-                getString: key => WX.StorageGetStringSync(key, string.Empty),
-                setString: (key, value) => WX.StorageSetStringSync(key, value),
-                deleteKey: key => WX.StorageDeleteKeySync(key),
+            public HostStorage() : base(
+                getString: ReadSlot,
+                setString: (key, value) => RequireSuccess(WX.CallJSFunctionWithReturn(StorageHost, "writeVerified", key, value)),
+                deleteKey: key => RequireSuccess(WX.CallJSFunctionWithReturn(StorageHost, "remove", key)),
                 getRemainingBytes: () =>
                 {
                     var info = WX.GetStorageInfoSync();
                     if (info == null || info.limitSize <= 0) return null;
                     var remKb = info.limitSize - info.currentSize;
                     return remKb > 0 ? (long)remKb * 1024L : 0L;
-                });
+                }) { }
+
+            public override SyncStorageStatus SetString(string key, string value)
+            {
+                var result = base.SetString(key, value);
+                return result == SyncStorageStatus.Ok ? SyncStorageStatus.VerifiedWrite : result;
+            }
+        }
+
+        // The SDK's Storage*Sync wrappers may read their own write queue before the host persists it.
+        // Use the SDK's synchronous call gate. The only strings crossing it are Base64 slot frames.
+        private const string StorageHost = "HcgfWeChatStorage";
+
+        private static string ReadSlot(string key)
+        {
+            string raw = WX.CallJSFunctionWithReturn(StorageHost, "read", key);
+            if (raw == "0") return null;
+            // JSON.stringify does not escape Base64 characters. Leave invalid data for the slot decoder.
+            if (raw != null && raw.Length >= 2 && raw[0] == '"' && raw[raw.Length - 1] == '"')
+                return raw.Substring(1, raw.Length - 2);
+            throw new System.IO.IOException("WeChat synchronous slot read failed.");
+        }
+
+        private static void RequireSuccess(string result)
+        {
+            if (result != "1") throw new System.IO.IOException("WeChat synchronous slot update failed.");
         }
 
         public bool IsIosRuntime()
@@ -151,8 +183,43 @@ namespace HCGF.Adapter.WeChat
             return device != null && string.Equals(device.platform, "ios", StringComparison.OrdinalIgnoreCase);
         }
 
-        public async UniTask<OperationResult> ShowRewardedAdAsync(string placement, OperationId operationId, CancellationToken ct = default)
+        internal IAdMediationProvider CreateAdProvider(IConsentService consent)
         {
+            // A placement override may supply the unit even when the format has no default.
+            bool mapped = false;
+            if (_config.PlacementAdUnitOverrides != null)
+                foreach (var pair in _config.PlacementAdUnitOverrides)
+                    if (!string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+                    { mapped = true; break; }
+
+            Action onConsentChanged = null;
+            if (consent is IConsentChangeSource consentSource)
+            {
+                onConsentChanged = () =>
+                {
+                    if (consent?.AllowsThirdPartySdks != true)
+                        DestroyBanner();
+                };
+                consentSource.ConsentChanged += onConsentChanged;
+            }
+
+            return new WeChatAdMediationProvider(
+                rewardedBridge: mapped || !string.IsNullOrWhiteSpace(_config.RewardedAdUnitId) ? (slot, id, token) => ShowRewardedAdAsync(consent, slot, id, token) : null,
+                interstitialBridge: mapped || !string.IsNullOrWhiteSpace(_config.InterstitialAdUnitId) ? (slot, token) => ShowInterstitialAdAsync(consent, slot, token) : null,
+                showBannerBridge: mapped || !string.IsNullOrWhiteSpace(_config.BannerAdUnitId) ? slot => consent?.AllowsThirdPartySdks == true && ShowBanner(slot) : null,
+                hideBannerBridge: HideBanner,
+                disposeBridge: () =>
+                {
+                    if (onConsentChanged != null && consent is IConsentChangeSource src)
+                        src.ConsentChanged -= onConsentChanged;
+                    DestroyBanner();
+                });
+        }
+
+        private async UniTask<OperationResult> ShowRewardedAdAsync(IConsentService consent, string placement, OperationId operationId, CancellationToken ct = default)
+        {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.RewardedAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -161,7 +228,26 @@ namespace HCGF.Adapter.WeChat
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            var tcs = new UniTaskCompletionSource<OperationResult>();
+            using var tcs = new AdCallback(OperationResult.PendingRecovery(new ErrorCode("ad_timeout"), operationId.Value), consent: consent);
+            // Initial show -> one load -> one retry, even if the SDK repeats a callback or emits onError during initial preload/show.
+            int retryStage = 0;
+            int showSucceeded = 0;
+            void TryRetryLoadAndShow()
+            {
+                if (!tcs.IsPending || ct.IsCancellationRequested ||
+                    Interlocked.CompareExchange(ref retryStage, 1, 0) != 0 || !tcs.TryBeginLoad()) return;
+                ad.Load(
+                    success: _2 =>
+                    {
+                        if (!tcs.IsPending || ct.IsCancellationRequested ||
+                            Interlocked.CompareExchange(ref retryStage, 2, 1) != 1 || !tcs.TryBeginShow()) return;
+                        ad.Show(
+                            success: _3 => Volatile.Write(ref showSucceeded, 1),
+                            failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+                    },
+                    failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+            }
+
             Action<WXRewardedVideoAdOnCloseResponse> onClose = res =>
             {
                 var ended = res != null && res.isEnded;
@@ -171,6 +257,13 @@ namespace HCGF.Adapter.WeChat
             };
             Action<WXADErrorResponse> onError = err =>
             {
+                if (Volatile.Read(ref showSucceeded) == 0 && Volatile.Read(ref retryStage) == 0)
+                {
+                    TryRetryLoadAndShow();
+                    return;
+                }
+                if (Volatile.Read(ref showSucceeded) == 0 && Volatile.Read(ref retryStage) == 1)
+                    return; // Retry Load() owns failure settlement via Load.failed or AdCallback timeout.
                 tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
             };
 
@@ -180,19 +273,10 @@ namespace HCGF.Adapter.WeChat
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
+                    if (!tcs.TryBeginShow()) return await tcs.Task;
                     ad.Show(
-                        success: null,
-                        failed: _ =>
-                        {
-                            if (ct.IsCancellationRequested) return;
-                            ad.Load(
-                                success: _2 =>
-                                {
-                                    if (ct.IsCancellationRequested) return;
-                                    ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
-                                },
-                                failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
-                        });
+                        success: _ => Volatile.Write(ref showSucceeded, 1),
+                        failed: _ => TryRetryLoadAndShow());
                     return await tcs.Task;
                 }
             }
@@ -203,8 +287,10 @@ namespace HCGF.Adapter.WeChat
             }
         }
 
-        public async UniTask<OperationResult> ShowInterstitialAdAsync(string placement, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowInterstitialAdAsync(IConsentService consent, string placement, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.InterstitialAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -213,9 +299,37 @@ namespace HCGF.Adapter.WeChat
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            var tcs = new UniTaskCompletionSource<OperationResult>();
+            using var tcs = new AdCallback(OperationResult.Unavailable(new ErrorCode("ad_timeout")), consent: consent);
+            int retryStage = 0;
+            int showSucceeded = 0;
+            void TryRetryLoadAndShow()
+            {
+                if (!tcs.IsPending || ct.IsCancellationRequested ||
+                    Interlocked.CompareExchange(ref retryStage, 1, 0) != 0 || !tcs.TryBeginLoad()) return;
+                ad.Load(
+                    success: _2 =>
+                    {
+                        if (!tcs.IsPending || ct.IsCancellationRequested ||
+                            Interlocked.CompareExchange(ref retryStage, 2, 1) != 1 || !tcs.TryBeginShow()) return;
+                        ad.Show(
+                            success: _3 => Volatile.Write(ref showSucceeded, 1),
+                            failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+                    },
+                    failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
+            }
+
             Action onClose = () => tcs.TrySetResult(OperationResult.Completed($"wx_interstitial:{placement}"));
-            Action<WXADErrorResponse> onError = _ => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
+            Action<WXADErrorResponse> onError = _ =>
+            {
+                if (Volatile.Read(ref showSucceeded) == 0 && Volatile.Read(ref retryStage) == 0)
+                {
+                    TryRetryLoadAndShow();
+                    return;
+                }
+                if (Volatile.Read(ref showSucceeded) == 0 && Volatile.Read(ref retryStage) == 1)
+                    return;
+                tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
+            };
 
             ad.OnClose(onClose);
             ad.OnError(onError);
@@ -223,19 +337,10 @@ namespace HCGF.Adapter.WeChat
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
+                    if (!tcs.TryBeginShow()) return await tcs.Task;
                     ad.Show(
-                        success: null,
-                        failed: _ =>
-                        {
-                            if (ct.IsCancellationRequested) return;
-                            ad.Load(
-                                success: _2 =>
-                                {
-                                    if (ct.IsCancellationRequested) return;
-                                    ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
-                                },
-                                failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
-                        });
+                        success: _ => Volatile.Write(ref showSucceeded, 1),
+                        failed: _ => TryRetryLoadAndShow());
                     return await tcs.Task;
                 }
             }
@@ -277,51 +382,114 @@ namespace HCGF.Adapter.WeChat
 
         public void HideBanner() => _bannerAd?.Hide();
 
+        public void DestroyBanner()
+        {
+            if (_bannerAd == null) return;
+            var banner = _bannerAd;
+            _bannerAd = null;
+            _bannerUnitId = null;
+            try { banner.Hide(); } catch (Exception) { }
+            try { banner.Destroy(); } catch (Exception) { }
+        }
+
+        internal IPurchaseChannel CreatePurchaseChannel()
+            => new WeChatMidasPurchaseChannel(_config, IsIosRuntime, ExecuteMidasPaymentAsync);
+
         public async UniTask<OperationResult<string>> ExecuteMidasPaymentAsync(string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {
-            if (ct.IsCancellationRequested)
-                return OperationResult<string>.Cancelled();
+            if (ct.IsCancellationRequested) return OperationResult<string>.Cancelled();
+            if (string.IsNullOrWhiteSpace(serverOrderIdOrNonce) || string.IsNullOrWhiteSpace(storeSku))
+                return OperationResult<string>.Rejected(ErrorCode.InvalidArgument);
 
             var tcs = new UniTaskCompletionSource<OperationResult<string>>();
+            var timeoutMs = _config.PaymentCallbackTimeoutMs > 0 ? _config.PaymentCallbackTimeoutMs : 120000;
+            using var timerCts = new CancellationTokenSource();
             using (ct.Register(() => tcs.TrySetResult(OperationResult<string>.Cancelled())))
             {
-                if (IsIosRuntime())
+                try
                 {
-                    WX.OpenCustomerServiceConversation(new OpenCustomerServiceConversationOption
+                    if (IsIosRuntime())
                     {
-                        sessionFrom = serverOrderIdOrNonce ?? string.Empty,
-                        showMessageCard = true,
-                        sendMessageTitle = _config.CustomerServiceTitle,
-                        sendMessagePath = serverOrderIdOrNonce ?? string.Empty,
-                        success = _ => tcs.TrySetResult(OperationResult<string>.PendingRecovery(ErrorCode.NotReady, serverOrderIdOrNonce, serverOrderIdOrNonce)),
-                        fail = _ => tcs.TrySetResult(OperationResult<string>.Cancelled(ErrorCode.Cancelled))
+                        ExpirePaymentAsync(tcs, timeoutMs, serverOrderIdOrNonce, timerCts.Token).Forget();
+                        WX.OpenCustomerServiceConversation(new OpenCustomerServiceConversationOption
+                        {
+                            sessionFrom = serverOrderIdOrNonce,
+                            showMessageCard = true,
+                            sendMessageTitle = _config.CustomerServiceTitle,
+                            sendMessagePath = serverOrderIdOrNonce,
+                            success = _ => tcs.TrySetResult(OperationResult<string>.PendingRecovery(ErrorCode.NotReady, serverOrderIdOrNonce, serverOrderIdOrNonce)),
+                            fail = _ => tcs.TrySetResult(OperationResult<string>.Cancelled(ErrorCode.Cancelled))
+                        });
+                        return await tcs.Task;
+                    }
+
+                    if (!_config.CanCheckout(storeSku))
+                        return OperationResult<string>.Unavailable(ErrorCode.NotReady);
+
+                    ExpirePaymentAsync(tcs, timeoutMs, serverOrderIdOrNonce, timerCts.Token).Forget();
+                    WX.RequestMidasPayment(new RequestMidasPaymentOption
+                    {
+                        mode = "game",
+                        env = _config.MidasEnv,
+                        offerId = _config.MidasOfferId,
+                        currencyType = "CNY",
+                        buyQuantity = _config.ResolveBuyQuantity(storeSku),
+                        zoneId = _config.MidasZoneId,
+                        outTradeNo = serverOrderIdOrNonce,
+                        success = _ => tcs.TrySetResult(OperationResult<string>.Completed(serverOrderIdOrNonce, serverOrderIdOrNonce)),
+                        fail = err =>
+                        {
+                            var isCancel = err != null && err.errCode == -2;
+                            tcs.TrySetResult(isCancel
+                                ? OperationResult<string>.Cancelled(ErrorCode.Cancelled)
+                                : OperationResult<string>.Rejected(ErrorCode.VerificationFailed));
+                        }
                     });
                     return await tcs.Task;
                 }
-
-                if (string.IsNullOrWhiteSpace(_config.MidasOfferId))
-                    return OperationResult<string>.Unavailable(ErrorCode.NotReady);
-
-                WX.RequestMidasPayment(new RequestMidasPaymentOption
+                finally
                 {
-                    mode = "game",
-                    env = _config.MidasEnv,
-                    offerId = _config.MidasOfferId,
-                    currencyType = "CNY",
-                    buyQuantity = _config.ResolveBuyQuantity(storeSku),
-                    zoneId = _config.MidasZoneId,
-                    outTradeNo = serverOrderIdOrNonce ?? string.Empty,
-                    success = _ => tcs.TrySetResult(OperationResult<string>.Completed(serverOrderIdOrNonce, serverOrderIdOrNonce)),
-                    fail = err =>
-                    {
-                        var isCancel = err != null && err.errCode == -2;
-                        tcs.TrySetResult(isCancel
-                            ? OperationResult<string>.Cancelled(ErrorCode.Cancelled)
-                            : OperationResult<string>.Rejected(ErrorCode.VerificationFailed));
-                    }
-                });
-                return await tcs.Task;
+                    timerCts.Cancel();
+                }
             }
+        }
+
+        private static async UniTaskVoid ExpirePaymentAsync(
+            UniTaskCompletionSource<OperationResult<string>> tcs,
+            int timeoutMs,
+            string orderId,
+            CancellationToken ct)
+        {
+            try
+            {
+                await UniTask.Delay(TimeSpan.FromMilliseconds(timeoutMs), ignoreTimeScale: true, cancellationToken: ct);
+                tcs.TrySetResult(OperationResult<string>.PendingRecovery(new ErrorCode("payment_callback_timeout"), orderId, orderId));
+            }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    // Attach after SDK initialization. The factory tracker tears down the binding with the root.
+    internal sealed class WeChatMemoryWarnings : IDisposable
+    {
+        private IMemoryPressureService _target;
+
+        public WeChatMemoryWarnings(IMemoryPressureService target)
+        {
+            _target = target;
+            WX.OnMemoryWarning(Handle);
+        }
+
+        private void Handle(OnMemoryWarningListenerResult warning)
+        {
+            if (_target != null) _target.TrimMemoryAsync(1).Forget();
+        }
+
+        public void Dispose()
+        {
+            if (_target == null) return;
+            _target = null;
+            WX.OffMemoryWarning(Handle);
         }
     }
 
@@ -340,10 +508,17 @@ namespace HCGF.Adapter.WeChat
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IPlatformService>(_ => new WeChatPlatformService(
+            registrar.RegisterFactory<WeChatMemoryWarnings>(r =>
+                new WeChatMemoryWarnings(r.Resolve<IMemoryPressureService>()));
+            registrar.RegisterFactory<IPlatformService>(r => new WeChatPlatformService(
                 loginBridge: bridge.LoginAsync,
                 shareBridge: bridge.ShareAsync,
-                initBridge: bridge.InitializeAsync,
+                initBridge: async ct =>
+                {
+                    await bridge.InitializeAsync(ct);
+                    ct.ThrowIfCancellationRequested();
+                    r.Resolve<WeChatMemoryWarnings>();
+                },
                 safeAreaBridge: bridge.GetSafeArea,
                 triggerGcBridge: bridge.TriggerGC,
                 setFpsBridge: bridge.SetTargetFrameRate));
@@ -376,11 +551,7 @@ namespace HCGF.Adapter.WeChat
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IAdMediationProvider>(_ => new WeChatAdMediationProvider(
-                rewardedBridge: bridge.ShowRewardedAdAsync,
-                interstitialBridge: bridge.ShowInterstitialAdAsync,
-                showBannerBridge: bridge.ShowBanner,
-                hideBannerBridge: bridge.HideBanner));
+            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IConsentService>()));
         }
     }
 
@@ -390,9 +561,7 @@ namespace HCGF.Adapter.WeChat
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IPurchaseChannel>(_ => new WeChatMidasPurchaseChannel(
-                isIosMiniGame: bridge.IsIosRuntime(),
-                midasBridge: bridge.ExecuteMidasPaymentAsync));
+            registrar.RegisterFactory<IPurchaseChannel>(_ => bridge.CreatePurchaseChannel());
         }
     }
 }

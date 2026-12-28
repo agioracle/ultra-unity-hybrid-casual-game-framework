@@ -1,3 +1,6 @@
+using Game.Features.Stages.Contracts;
+using Game.Features.Duel.Contracts;
+using Game.Core;
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -8,10 +11,17 @@ using R3;
 
 namespace Game.Features.OrbitMerge
 {
-    public interface IOrbitMergeHudView : IWindowView
+    public interface IOrbitMergeHudView : IWindowView, IDuelView, IStageView
     {
+        event Action<PreferenceAction> PreferenceClicked;
+        event Action<BoardMode> ModeClicked;
+        event Action<int> CellClicked;
+        event Action SamplesClicked;
+        event Action GuideClicked;
+        event Action ProbeClicked;
         event Action MergeClicked;
         event Action UndoClicked;
+        event Action RedoClicked;
         event Action ConsentClicked;
         event Action RewardedAdClicked;
         event Action InterstitialClicked;
@@ -35,8 +45,20 @@ namespace Game.Features.OrbitMerge
         public override bool Fullscreen => true;
         public override bool CloseOnBack => false;
 
-        public OrbitMergeHudPresenter(OrbitMergeUseCase useCase)
+        private readonly Action<CancellationToken> _openSamples;
+        private readonly GuideTour _tour;
+        private readonly IUIService _ui;
+        private readonly IStagePresenter _stages;
+        private readonly IDuelPresenter _duel;
+
+        public OrbitMergeHudPresenter(OrbitMergeUseCase useCase, GuideTour tour, IDuelPresenter duel, IStagePresenter stages,
+            Action<CancellationToken> openSamples, IUIService ui)
         {
+            _ui = ui ?? throw new ArgumentNullException(nameof(ui));
+            _tour = tour;
+            _openSamples = openSamples ?? throw new ArgumentNullException(nameof(openSamples));
+            _stages = stages ?? throw new ArgumentNullException(nameof(stages));
+            _duel = duel ?? throw new ArgumentNullException(nameof(duel));
             _useCase = useCase ?? throw new ArgumentNullException(nameof(useCase));
         }
 
@@ -45,22 +67,49 @@ namespace Game.Features.OrbitMerge
             var bag = new CompositeDisposable();
             BindDisposable(bag);
 
-            _useCase.HudState.Subscribe(state => View?.Render(in state)).AddTo(bag);
+            _useCase.HudState.Subscribe(state =>
+            {
+                var view = View;
+                if (view == null) return;
+                view.Render(in state);
+                if (state.Mode == BoardMode.Duel) _duel.Render(view, state.Cells, state.Finished);
+                if (state.StageNumber > 0)
+                    _stages.Render(view, state.Mode, state.StageNumber, state.RoundStats, state.Cells, state.Finished, state.StageWon);
+            }).AddTo(bag);
 
             if (View != null)
             {
-                Action onMerge = () => _useCase.MergePair();
-                Action onUndo = () => _useCase.UndoLastMerge();
-                Action onConsent = () => _useCase.GrantPrivacyConsent(personalized: false);
+                Action<int> onCell = i => _useCase.TapAsync(i, windowCt).Forget();
+                void OnSamples()
+                {
+                    _useCase.PrepareSampleMenu();
+                    _openSamples(windowCt);
+                }
+                Action onGuide = () => _tour.Start(windowCt);
+                Action onProbe = () => _tour.Probe(windowCt);
+                Action onMerge = _useCase.PrimaryAction;
+                Action onUndo = _useCase.UndoAction;
+                void OnConsent()
+                {
+                    if (_useCase.ConsentGranted) _useCase.DenyPrivacyConsent();
+                    else _ui.OpenAsync<PrivacyChoicePresenter>(windowCt).Forget();
+                }
                 Action onRv = () => _useCase.WatchRewardedDoubleCoinsAsync(windowCt).Forget();
                 Action onInter = () => _useCase.TryInterstitialAsync(windowCt).Forget();
                 Action onBuy = () => _useCase.BuyNoAdsPackAsync(windowCt).Forget();
                 Action onCloud = () => _useCase.SyncCloudAsync(windowCt).Forget();
                 Action onLang = () => _useCase.ToggleLanguage();
 
+                View.PreferenceClicked += _useCase.ChangePreference;
+                View.ModeClicked += _useCase.SelectMode;
+                View.CellClicked += onCell;
+                View.SamplesClicked += OnSamples;
+                View.GuideClicked += onGuide;
+                View.ProbeClicked += onProbe;
                 View.MergeClicked += onMerge;
                 View.UndoClicked += onUndo;
-                View.ConsentClicked += onConsent;
+                View.RedoClicked += _useCase.RedoAction;
+                View.ConsentClicked += OnConsent;
                 View.RewardedAdClicked += onRv;
                 View.InterstitialClicked += onInter;
                 View.BuyNoAdsClicked += onBuy;
@@ -70,9 +119,17 @@ namespace Game.Features.OrbitMerge
                 BindDisposable(new UnsubscribeAction(() =>
                 {
                     if (View == null) return;
+                    View.PreferenceClicked -= _useCase.ChangePreference;
+                    View.ModeClicked -= _useCase.SelectMode;
+                    View.CellClicked -= onCell;
+                    View.SamplesClicked -= OnSamples;
+                    View.GuideClicked -= onGuide;
+                    View.ProbeClicked -= onProbe;
                     View.MergeClicked -= onMerge;
                     View.UndoClicked -= onUndo;
-                    View.ConsentClicked -= onConsent;
+                    View.RedoClicked -= _useCase.RedoAction;
+                    View.ConsentClicked -= OnConsent;
+                    _ui.Close<PrivacyChoicePresenter>();
                     View.RewardedAdClicked -= onRv;
                     View.InterstitialClicked -= onInter;
                     View.BuyNoAdsClicked -= onBuy;

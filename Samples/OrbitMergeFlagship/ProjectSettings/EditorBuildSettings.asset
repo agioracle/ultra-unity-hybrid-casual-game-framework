@@ -8,4 +8,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Game/Scenes/OrbitMergeFlagship.unity
     guid: 3ef0bd58a83a34f5c97cfad2716fbb14
+  - enabled: 1
+    path: Assets/Game/Scenes/OrbitTrail.unity
+    guid: 0bd41bb7bcf46463b93abd7bfb938ff6
   m_configObjects: {}

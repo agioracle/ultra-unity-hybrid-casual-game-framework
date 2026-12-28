@@ -111,9 +111,11 @@ namespace HCGF.Studio.Editor
             EditorGUILayout.LabelField($"Capability Providers ({_catalog.Providers.Count}) — Switch Provider", EditorStyles.boldLabel);
             foreach (var group in _catalog.Providers.GroupBy(p => p.ContractName, StringComparer.Ordinal))
             {
-                _catalog.SelectedProvidersByContract.TryGetValue(group.Key, out var activeId);
+                var rules = _catalog.Selections.Where(s => s.Contract == group.Key).ToList();
+                foreach (var rule in rules)
+                    EditorGUILayout.LabelField($"{rule.Guard} {rule.Id} (priority {rule.Priority})", EditorStyles.miniLabel);
                 EditorGUILayout.BeginHorizontal("box");
-                EditorGUILayout.LabelField($"{group.Key} (active: {activeId ?? "auto"})", EditorStyles.boldLabel, GUILayout.Width(260));
+                EditorGUILayout.LabelField(rules.Count == 0 ? group.Key + " (auto)" : group.Key, EditorStyles.boldLabel, GUILayout.Width(260));
                 foreach (var p in group)
                 {
                     if (GUILayout.Button($"{p.ProviderId} [{p.Kind}]"))

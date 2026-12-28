@@ -10,5 +10,6 @@
 
   <ItemGroup>
     <ProjectReference Include="../../HCGF.Tooling.Core/HCGF.Tooling.Core.csproj" />
+    <ProjectReference Include="../../HCGF.Cli/HCGF.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

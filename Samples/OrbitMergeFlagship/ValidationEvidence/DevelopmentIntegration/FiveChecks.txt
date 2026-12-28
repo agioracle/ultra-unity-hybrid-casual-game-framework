@@ -1,0 +1,41 @@
+2026-12-28 · macOS · 分支 codex/samples-runtime-validation
+基线 9a7b285。两个独立 git archive 副本分别叠加下列两组文件，逐字节核对运行输入和提交。
+60083ec · Runtime 与 PlatformStudio 新增及扩展断言。93fee3e · 仅 Samples 测试程序集增加 HCGF.Config 引用及两项用例。
+两组互不依赖。没有修改生产程序集、场景、配置或启动路径。
+
+复验 N
+从仓库根目录运行以下两条命令。Debug / net9.0。两个进程均退出 0。
+dotnet run --project Tools/DotNet/Tests/HCGF.Runtime.Tests/HCGF.Runtime.Tests.csproj -p:UseSharedCompilation=false
+dotnet run --project Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/HCGF.PlatformStudio.Tests.csproj -p:UseSharedCompilation=false
+  [PASS] SessionChanged_SnapshotsSwitchSignOutAndDispose
+  [PASS] StagedBoot_DependentTopologicalOrder_CycleDetection_And_ConsentGate
+HCGF Ultra Runtime L2/L3/L6 Verification: 42 passed, 0 failed.
+  [PASS] TriggerGC_PlatformDelegatesAndFallback
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 24 passed, 0 failed.
+
+D012 · Platform 成功，Ads 跳过，Remote 降级且错误为 TimeoutException(net_down)。前四条含 Save。拒绝或取消恢复均不追加，授权后仅追加 Ads 成功，重复恢复返回 0。
+D016 · 快照与 Current 一致，来宾切账号导致旧快照和令牌失效，退出返回默认快照。退订后同账号重登不会复活旧快照，释放时无多余通知。
+D069 / D070 · 微信与抖音分别用计数委托验证单次分派。两个无委托实例和 DefaultPlatformService 分别检查 GC.CollectionCount(GC.MaxGeneration) 增加。仅验证 .NET 进程内行为，未调用真实小游戏 SDK。
+
+复验 E
+Unity 2022.3.62f3，Test Framework 1.1.33，独立 Samples，PlayMode。库内脚本未改。
+可在 Unity Test Runner 的 PlayMode 选 Game.Tests.PlayMode.IntegrationCoverageTests 下列两项。
+本次用隔离副本 Tools/Scripts/run_unity_tests.sh sample，克隆 UPM 包缓存。副本仅指定 AssetExamples 标签、以下过滤器及清理前留存日志和 XML。未启动 BFF 或发奖进程。
+-testFilter "AssetTable_ReloadPreservesPublishedRows;AssetLanguage_SwitchRefreshAndRelease"
+D044 · 经 LocalAssetService 加载实际 ItemConfig.json。缺文件、解析器拒绝无效文本、取消均保留同一表，重试换表成功。回收前无活动租约，清理后缓存为零。
+D047 · 加载 en.json 和 zh-CN.json，uGUI Text 实际属性按 Coins → 金币 → Coins 更新。缺地址、返回 null、空白、取消均不覆盖有效译文。断言租约清零和缓存回收。未做截图或真机视觉验收。
+以下为最终包含 null 分支的复验。仅执行筛选的两项，不据此认定完整 59 项已同版重跑。Unity 和脚本退出码均为 0。XML 时间为 UTC。
+<test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 03:30:50Z" end-time="2026-12-28 03:30:50Z" duration="0.0455657">
+<test-case id="1003" name="AssetLanguage_SwitchRefreshAndRelease" fullname="Game.Tests.PlayMode.IntegrationCoverageTests.AssetLanguage_SwitchRefreshAndRelease" methodname="AssetLanguage_SwitchRefreshAndRelease" classname="Game.Tests.PlayMode.IntegrationCoverageTests" runstate="Runnable" seed="701316868" result="Passed" start-time="2026-12-28 03:30:50Z" end-time="2026-12-28 03:30:50Z" duration="0.027123" asserts="0">
+<test-case id="1002" name="AssetTable_ReloadPreservesPublishedRows" fullname="Game.Tests.PlayMode.IntegrationCoverageTests.AssetTable_ReloadPreservesPublishedRows" methodname="AssetTable_ReloadPreservesPublishedRows" classname="Game.Tests.PlayMode.IntegrationCoverageTests" runstate="Runnable" seed="1530305933" result="Passed" start-time="2026-12-28 03:30:50Z" end-time="2026-12-28 03:30:50Z" duration="0.006447" asserts="0">
+=== ALL ISOLATED UNITY TESTS PASSED ===
+
+SHA-256
+a9c206d0df9f88dd6287c0ffe3975f7a2c0bfb7037648399332f816b8eb5cb0b  Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs
+c7c64989e88f63d36179cac24ce9777b12f2d53fddff59bfa0db8df4c58fa7c2  Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/Game.Tests.PlayMode.asmdef
+05ad26dd3969a77d36a0a8bc09f89623d244efe73d732a7f0349bbab9a3a2df3  Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs
+488106e19b9d0d4524f0d8a8946d6ccbd4a1fb8e3de767811c4de8fc4013d5b8  Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs
+8dd44d2196658664750f000eed14eaf7d5feb30d8190baba9cb5f81773171e2e  TestResults-AssetExamples-PlayMode.xml
+ee0819348c6c992ce4bca083df4a8a7ebae6c96444bf85ab9a73c9b587e395f9  Unity-AssetExamples-PlayMode.log
+5b14ec73cdaa4378fee69db0a05b9ed7eb07439d1e08578bbcc94010863165b7  HCGF.Runtime.Tests.log
+dd82719f0964e6fc0b7f790afa360d375e20fd6a573799fe0643d00d15fb5be1  HCGF.PlatformStudio.Tests.log

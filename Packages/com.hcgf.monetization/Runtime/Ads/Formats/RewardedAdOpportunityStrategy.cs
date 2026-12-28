@@ -23,6 +23,7 @@ namespace HCGF.Monetization.Ads.Formats
 
         public UniTask<OperationResult> ExecuteAsync(OpportunityOption option, OperationId operationId, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return UniTask.FromResult(OperationResult.Cancelled());
             if (option == null) return UniTask.FromResult(OperationResult.Rejected(ErrorCode.InvalidArgument));
             var req = new RewardedAdRequest(option.PlacementOrProductId, operationId, option.Reward);
             return _rewarded.ShowQuotedAsync(req, ct);

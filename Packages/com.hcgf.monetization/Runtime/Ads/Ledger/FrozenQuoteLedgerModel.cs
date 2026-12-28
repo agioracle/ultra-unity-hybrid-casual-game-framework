@@ -87,6 +87,7 @@ namespace HCGF.Monetization.Ads.Ledger
             => Items == null || Items.Count == 0 ? null : new RewardSpec(Items.ToArray());
     }
 
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class FrozenQuoteLedgerModel : ISaveableModel
     {
         public const string Key = "hcgf.monetization.frozen_quotes";

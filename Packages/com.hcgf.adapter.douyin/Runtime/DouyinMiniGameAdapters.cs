@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Lifecycle;
@@ -9,6 +8,7 @@ using HCGF.Contracts.Platform;
 using HCGF.Contracts.UI;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
+using HCGF.Kernel.Time;
 using HCGF.Platform;
 
 namespace HCGF.Adapter.Douyin
@@ -28,6 +28,8 @@ namespace HCGF.Adapter.Douyin
         /// <summary>0 = production, 1 = sandbox (Douyin game payment).</summary>
         public int PayEnv { get; set; } = 0;
         public string CurrencyType { get; set; } = "CNY";
+        /// <summary>Maximum time to wait for a Douyin game payment callback before returning PendingRecovery.</summary>
+        public int PaymentCallbackTimeoutMs { get; set; } = 120000;
 
         public Dictionary<string, string> PlacementAdUnitOverrides { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
         public Dictionary<string, int> SkuBuyQuantities { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -44,17 +46,14 @@ namespace HCGF.Adapter.Douyin
             return fallbackUnitId ?? string.Empty;
         }
 
+        // A numeric SKU is still an identifier, never a price or quantity.
         public int ResolveBuyQuantity(string storeSku)
-        {
-            if (!string.IsNullOrWhiteSpace(storeSku))
-            {
-                if (SkuBuyQuantities != null && SkuBuyQuantities.TryGetValue(storeSku, out var qty) && qty > 0)
-                    return qty;
-                if (int.TryParse(storeSku, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
-                    return parsed;
-            }
-            return 1;
-        }
+            => !string.IsNullOrWhiteSpace(storeSku) && SkuBuyQuantities != null &&
+                SkuBuyQuantities.TryGetValue(storeSku, out var qty) && qty > 0 ? qty : 0;
+
+        public bool CanCheckout(string storeSku)
+            => ResolveBuyQuantity(storeSku) > 0 && (PayEnv == 0 || PayEnv == 1) &&
+               !string.IsNullOrWhiteSpace(ZoneId) && !string.IsNullOrWhiteSpace(CurrencyType);
     }
 
     public sealed class DouyinPlatformService : IPlatformService
@@ -128,7 +127,7 @@ namespace HCGF.Adapter.Douyin
     /// <summary>
     /// Synchronous storage bridge backed by official TTSDK.TT.PlayerPrefs C# APIs (zero custom .jslib).
     /// </summary>
-    public sealed class DouyinStorageBridge : DelegateSyncStorageBridge
+    public sealed class DouyinStorageBridge : ISyncStorageBridge
     {
         public DouyinStorageBridge(
             Func<string, bool> hasKey = null,
@@ -136,18 +135,154 @@ namespace HCGF.Adapter.Douyin
             Action<string, string> setString = null,
             Action<string> deleteKey = null,
             Func<long?> getRemainingBytes = null)
-            : base(hasKey, getString, setString, deleteKey, getRemainingBytes)
         {
+            _host = new DelegateSyncStorageBridge(hasKey, getString, setString, deleteKey, getRemainingBytes);
+        }
+
+        private readonly DelegateSyncStorageBridge _host;
+        private const string Index = "hcgf.storage.budget.v1";
+        private const long Limit = 10L * 1024 * 1024;
+        private string _confirmedIndex;
+
+        // Single writer on the mini-game thread. Reserve growth before mutating
+        // a slot, release space only after observing a shrink or deletion.
+        private Dictionary<string, int> ReadIndex(out long used)
+        {
+            used = 0;
+            var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
+            var raw = _host.GetString(Index);
+            if (raw.Status == SyncStorageStatus.NotFound) return sizes;
+            if (raw.Status != SyncStorageStatus.Ok || string.IsNullOrEmpty(raw.Value)) return null;
+            used = Index.Length + raw.Value.Length;
+            var rows = raw.Value.Split('|');
+            if (rows[0] != "1") return null;
+            for (int i = 1; i < rows.Length; i++)
+            {
+                int split = rows[i].IndexOf(':');
+                if (split <= 0 || !int.TryParse(rows[i].Substring(split + 1),
+                    System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int bytes)) return null;
+                var key = rows[i].Substring(0, split);
+                if (sizes.ContainsKey(key)) return null;
+                // An interrupted reservation may have reached disk before its data.
+                // Reconcile once on opening the store or after an uncertain write.
+                if (raw.Value != _confirmedIndex)
+                {
+                    var actual = _host.GetString(key);
+                    if (actual.Status == SyncStorageStatus.NotFound) continue;
+                    if (actual.Status != SyncStorageStatus.Ok) return null;
+                    bytes = System.Text.Encoding.UTF8.GetByteCount(actual.Value);
+                }
+                sizes.Add(key, bytes);
+                used += (long)key.Length + bytes;
+            }
+            if (raw.Value != _confirmedIndex)
+            {
+                var canonical = EncodeIndex(sizes, out used);
+                if (canonical != raw.Value && SaveIndex(sizes) != SyncStorageStatus.Ok) return null;
+                _confirmedIndex = canonical;
+            }
+            return sizes;
+        }
+
+        private static string EncodeIndex(Dictionary<string, int> sizes, out long used)
+        {
+            var text = new System.Text.StringBuilder("1");
+            used = Index.Length;
+            foreach (var pair in sizes)
+            {
+                text.Append('|').Append(pair.Key).Append(':').Append(pair.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                used += (long)pair.Key.Length + pair.Value;
+            }
+            used += text.Length;
+            return text.ToString();
+        }
+
+        private SyncStorageStatus SaveIndex(Dictionary<string, int> sizes)
+        {
+            var encoded = EncodeIndex(sizes, out var used);
+            if (used > Limit) return SyncStorageStatus.CapacityExceeded;
+            _confirmedIndex = null;
+            if (_host.SetString(Index, encoded) != SyncStorageStatus.Ok ||
+                _host.GetString(Index).Value != encoded) return SyncStorageStatus.HostError;
+            return SyncStorageStatus.Ok;
+        }
+
+        public long? GetRemainingBytes()
+        {
+            if (ReadIndex(out var used) == null) return null;
+            return Math.Max(0L, Math.Min(Limit - used, _host.GetRemainingBytes() ?? Limit));
+        }
+
+        public SyncStorageResult GetString(string key) => _host.GetString(key);
+
+        public SyncStorageStatus SetString(string key, string value)
+        {
+            if (string.IsNullOrEmpty(key) || key == Index || key.Contains("|") || key.Contains(":") || value == null)
+                return SyncStorageStatus.Unsupported;
+            var sizes = ReadIndex(out _);
+            if (sizes == null) return SyncStorageStatus.HostError;
+            int bytes = System.Text.Encoding.UTF8.GetByteCount(value);
+            bool known = sizes.TryGetValue(key, out int old);
+            if (!known || bytes > old)
+            {
+                sizes[key] = bytes;
+                var reserved = SaveIndex(sizes);
+                if (reserved != SyncStorageStatus.Ok) return reserved;
+            }
+            _confirmedIndex = null;
+            var status = _host.SetString(key, value);
+            var observed = _host.GetString(key);
+            if (observed.Status == SyncStorageStatus.NotFound)
+            {
+                sizes.Remove(key);
+                SaveIndex(sizes);
+            }
+            else if (observed.Status == SyncStorageStatus.Ok)
+            {
+                int actual = System.Text.Encoding.UTF8.GetByteCount(observed.Value);
+                if (actual != sizes[key])
+                {
+                    sizes[key] = actual;
+                    if (SaveIndex(sizes) != SyncStorageStatus.Ok) return SyncStorageStatus.HostError;
+                }
+                if (observed.Value == value)
+                {
+                    _confirmedIndex = EncodeIndex(sizes, out _);
+                    return SyncStorageStatus.VerifiedWrite;
+                }
+            }
+            return status == SyncStorageStatus.Unsupported ? status : SyncStorageStatus.HostError;
+        }
+
+        public SyncStorageStatus Remove(string key)
+        {
+            if (key == Index) return SyncStorageStatus.Unsupported;
+            var sizes = ReadIndex(out _);
+            if (sizes == null) return SyncStorageStatus.HostError;
+            _confirmedIndex = null;
+            if (_host.Remove(key) != SyncStorageStatus.Ok || _host.GetString(key).Status != SyncStorageStatus.NotFound)
+                return SyncStorageStatus.HostError;
+            if (!sizes.Remove(key))
+            {
+                _confirmedIndex = EncodeIndex(sizes, out _);
+                return SyncStorageStatus.Ok;
+            }
+            var saved = SaveIndex(sizes);
+            if (saved == SyncStorageStatus.Ok)
+                _confirmedIndex = EncodeIndex(sizes, out _);
+            return saved;
         }
     }
 
     /// <summary>Douyin MiniGame ad provider covering Rewarded Video, Interstitial, and Banner formats.</summary>
-    public sealed class DouyinAdMediationProvider : IAdMediationProvider, IBannerAdProvider
+    public sealed class DouyinAdMediationProvider : IAdMediationProvider, IBannerAdProvider, IDisposable
     {
         private readonly Func<string, OperationId, CancellationToken, UniTask<OperationResult>> _rewardedBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _interstitialBridge;
         private readonly Func<string, bool> _showBannerBridge;
         private readonly Action _hideBannerBridge;
+        private readonly Action _disposeBridge;
+        private int _disposed;
 
         public event Action<AdRevenueInfo> RevenueObserved;
 
@@ -155,16 +290,27 @@ namespace HCGF.Adapter.Douyin
             Func<string, OperationId, CancellationToken, UniTask<OperationResult>> rewardedBridge = null,
             Func<string, CancellationToken, UniTask<OperationResult>> interstitialBridge = null,
             Func<string, bool> showBannerBridge = null,
-            Action hideBannerBridge = null)
+            Action hideBannerBridge = null,
+            Action disposeBridge = null)
         {
             _rewardedBridge = rewardedBridge;
             _interstitialBridge = interstitialBridge;
             _showBannerBridge = showBannerBridge;
             _hideBannerBridge = hideBannerBridge;
+            _disposeBridge = disposeBridge;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _disposeBridge?.Invoke();
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
-            => (_rewardedBridge != null || _interstitialBridge != null || _showBannerBridge != null)
+            => (string.Equals(operation, "rewarded", StringComparison.OrdinalIgnoreCase) ? _rewardedBridge != null
+                : string.Equals(operation, "interstitial", StringComparison.OrdinalIgnoreCase) ? _interstitialBridge != null
+                : string.Equals(operation, "banner", StringComparison.OrdinalIgnoreCase) ? _showBannerBridge != null
+                : _rewardedBridge != null || _interstitialBridge != null || _showBannerBridge != null)
                 ? CapabilityReadiness.Ready()
                 : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
 
@@ -188,14 +334,54 @@ namespace HCGF.Adapter.Douyin
             => RevenueObserved?.Invoke(info);
     }
 
-    public sealed class DouyinGameRecorderService : IGameRecorderService
+    public interface IDouyinRecorderBridge
+    {
+        bool RecorderAvailable { get; }
+        bool StartRecording(bool audio, int seconds, Action started, Action<int> error, Action<string> complete);
+        bool StopRecording(Action<string> complete, Action<int> error);
+        UniTask<OperationResult> ShareRecordingAsync(string path, CancellationToken ct);
+    }
+
+    public sealed class DouyinGameRecorderService : IGameRecorderService, IRecordingControl
     {
         private readonly Action _startBridge;
         private readonly Action _stopBridge;
         private readonly Func<CancellationToken, UniTask<OperationResult>> _shareBridge;
+        private readonly IDouyinRecorderBridge _sdk;
+        private int _epoch;
+        private string _path;
+        private bool _stopPending, _discard;
 
-        public bool IsSupported => _shareBridge != null;
-        public bool IsRecording { get; private set; }
+        public bool IsSupported => _sdk?.RecorderAvailable ??
+            (_shareBridge != null && _startBridge != null && _stopBridge != null);
+        public bool IsRecording => State == RecordingState.Recording || State == RecordingState.Stopping;
+        private readonly IClock _clock;
+        private long _deadline;
+        private int _seconds;
+        private RecordingState _state;
+        private long Now => _clock?.MonotonicMilliseconds ??
+            (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000d / System.Diagnostics.Stopwatch.Frequency));
+
+        public RecordingState State
+        {
+            get { CheckDeadline(); return _state; }
+            private set => _state = value;
+        }
+
+        // Some runtimes acknowledge Stop without completing very short clips.
+        // Check at the next observation or callback, including after app suspension.
+        private void CheckDeadline()
+        {
+            if (_deadline == 0 || Now < _deadline) return;
+            bool needsStop = _state == RecordingState.Starting || _state == RecordingState.Recording;
+            Fail(_epoch, -4);
+            if (needsStop)
+            {
+                try { _sdk.StopRecording(_ => { }, _ => { }); }
+                catch (Exception) { /* The expired session is already invalidated. */ }
+            }
+        }
+        public int LastError { get; private set; }
 
         public DouyinGameRecorderService(
             Func<CancellationToken, UniTask<OperationResult>> shareBridge = null,
@@ -207,23 +393,111 @@ namespace HCGF.Adapter.Douyin
             _stopBridge = stopBridge;
         }
 
-        public void StartRecording()
+        private DouyinGameRecorderService(IDouyinRecorderBridge sdk, IClock clock)
         {
-            if (!IsSupported) return;
-            _startBridge?.Invoke();
-            IsRecording = true;
+            _sdk = sdk ?? throw new ArgumentNullException(nameof(sdk));
+            _clock = clock;
+        }
+
+        public static DouyinGameRecorderService FromBridge(IDouyinRecorderBridge sdk, IClock clock = null)
+            => new DouyinGameRecorderService(sdk, clock);
+
+        public void StartRecording() => Start(true, 600);
+        public void StartSilentRecording(int maxSeconds)
+        {
+            if (maxSeconds <= 0 || _sdk == null) return;
+            Start(false, maxSeconds);
+        }
+
+        private void Start(bool audio, int seconds)
+        {
+            if (IsRecording || State == RecordingState.Starting) return;
+            _path = null;
+            _stopPending = _discard = false;
+            LastError = 0;
+            _seconds = seconds;
+            if (_sdk != null) _deadline = Now + 10000;
+            State = RecordingState.Starting;
+            int epoch = ++_epoch;
+            try
+            {
+                if (!IsSupported) { Fail(epoch, -1); return; }
+                if (_sdk == null)
+                {
+                    _startBridge();
+                    Started(epoch);
+                }
+                else if (!_sdk.StartRecording(audio, seconds, () => Started(epoch),
+                    code => Fail(epoch, code), path => Complete(epoch, path)))
+                    Fail(epoch, -1);
+            }
+            catch (Exception) { Fail(epoch, -2); }
+        }
+
+        private void Started(int epoch)
+        {
+            if (epoch != _epoch || State != RecordingState.Starting) return;
+            if (_sdk != null) _deadline = Now + _seconds * 1000L + 10000;
+            State = RecordingState.Recording;
+            if (_stopPending) StopRecording();
         }
 
         public void StopRecording()
         {
-            if (IsRecording) _stopBridge?.Invoke();
-            IsRecording = false;
+            if (State == RecordingState.Starting) { _stopPending = true; return; }
+            if (State != RecordingState.Recording) return;
+            if (_sdk != null) _deadline = Now + 10000;
+            State = RecordingState.Stopping;
+            int epoch = _epoch;
+            try
+            {
+                if (_sdk == null)
+                {
+                    _stopBridge();
+                    Complete(epoch, null);
+                }
+                else if (!_sdk.StopRecording(path => Complete(epoch, path), code => Fail(epoch, code)))
+                    Fail(epoch, -1);
+            }
+            catch (Exception) { Fail(epoch, -2); }
+        }
+
+        public void DiscardRecording()
+        {
+            _discard = true;
+            _path = null;
+            if (State == RecordingState.Ready) State = RecordingState.Discarded;
+            StopRecording();
+        }
+
+        private void Complete(int epoch, string path)
+        {
+            CheckDeadline();
+            if (epoch != _epoch) return;
+            if (!_discard && _sdk != null && string.IsNullOrWhiteSpace(path)) { Fail(epoch, -3); return; }
+            _deadline = 0;
+            ++_epoch;
+            _path = _discard ? null : path;
+            State = _discard ? RecordingState.Discarded : RecordingState.Ready;
+        }
+
+        private void Fail(int epoch, int code)
+        {
+            if (epoch != _epoch) return;
+            _deadline = 0;
+            ++_epoch;
+            State = RecordingState.Failed;
+            LastError = code;
+            _path = null;
         }
 
         public UniTask<OperationResult> ShareRecordingAsync(CancellationToken ct = default)
-            => _shareBridge != null
-                ? _shareBridge(ct)
-                : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+        {
+            if (ct.IsCancellationRequested) return UniTask.FromResult(OperationResult.Cancelled());
+            if (State != RecordingState.Ready || !IsSupported)
+                return UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
+            return _sdk == null ? _shareBridge(ct) : _sdk.ShareRecordingAsync(_path, ct);
+        }
     }
 
     public sealed class DouyinSidebarService : ISidebarService
@@ -252,30 +526,61 @@ namespace HCGF.Adapter.Douyin
     }
 
     /// <summary>Protocol Family B (OrderPrecreatePushPoll) Douyin GamePay channel.</summary>
-    public sealed class DouyinPurchaseChannel : IPurchaseChannel
+    public sealed class DouyinPurchaseChannel : IPurchaseChannel, IStoreCheckoutPreflight
     {
-        private readonly bool _isIosMiniGame;
+        private readonly DouyinAdapterConfig _config;
+
+        public DouyinPurchaseChannel(DouyinAdapterConfig config, bool isIosMiniGame,
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> checkout)
+            : this(config, () => isIosMiniGame, checkout)
+        {
+        }
+
+        public DouyinPurchaseChannel(DouyinAdapterConfig config, Func<bool> isIosMiniGameProvider,
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> checkout)
+            : this(checkout, null, isIosMiniGameProvider)
+            => _config = config ?? throw new ArgumentNullException(nameof(config));
+
+        private bool IsIosMiniGame => _isIosProvider != null && _isIosProvider();
+
+        public CapabilityReadiness CheckCheckout(string storeSku)
+        {
+            var readiness = CheckReadiness();
+            if (!readiness.IsReady) return readiness;
+            return !string.IsNullOrWhiteSpace(storeSku) && (_config == null || _config.CanCheckout(storeSku))
+                ? readiness : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
+        }
+
+        private readonly Func<bool> _isIosProvider;
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _ttBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
 
         public string StoreId => "douyin_pay";
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.OrderPrecreatePushPoll;
         public StorePaymentCapability PaymentCapability =>
-            _isIosMiniGame ? StorePaymentCapability.Disabled : StorePaymentCapability.DirectIap;
+            IsIosMiniGame ? StorePaymentCapability.Disabled : StorePaymentCapability.DirectIap;
 
         public DouyinPurchaseChannel(
             Func<string, string, CancellationToken, UniTask<OperationResult<string>>> ttBridge = null,
             Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null,
             bool isIosMiniGame = false)
+            : this(ttBridge, ackBridge, () => isIosMiniGame)
         {
-            _isIosMiniGame = isIosMiniGame;
+        }
+
+        public DouyinPurchaseChannel(
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> ttBridge,
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge,
+            Func<bool> isIosMiniGameProvider)
+        {
+            _isIosProvider = isIosMiniGameProvider;
             _ttBridge = ttBridge;
             _ackBridge = ackBridge;
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
         {
-            if (_isIosMiniGame)
+            if (IsIosMiniGame)
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.PlatformUnsupported);
             return _ttBridge != null
                 ? CapabilityReadiness.Ready()
@@ -284,7 +589,7 @@ namespace HCGF.Adapter.Douyin
 
         public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {
-            if (_isIosMiniGame)
+            if (IsIosMiniGame)
                 return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.PlatformUnsupported));
             return _ttBridge == null
                 ? UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady))

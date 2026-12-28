@@ -12,6 +12,7 @@ namespace HCGF.Runtime.Time
         private struct TimerSlot
         {
             public int Generation;
+            public ulong CreatedAtTick;
             public bool Active;
             public bool Paused;
             public bool Repeating;
@@ -26,6 +27,7 @@ namespace HCGF.Runtime.Time
         private int _freeCount;
         private int _highWaterMark;
         private int _activeCount;
+        private ulong _tick;
 
         public int ActiveCount => _activeCount;
 
@@ -100,17 +102,19 @@ namespace HCGF.Runtime.Time
             var scaledDt = scaledDeltaSeconds < 0f ? 0f : scaledDeltaSeconds;
             var unscaledDt = unscaledDeltaSeconds < 0f ? 0f : unscaledDeltaSeconds;
             var count = _highWaterMark;
+            var tick = ++_tick;
 
             for (var i = 0; i < count; i++)
             {
                 ref var slot = ref _slots[i];
-                if (!slot.Active || slot.Paused) continue;
+                // Timers born in callbacks must not inherit this frame's delta,
+                // even if the free list puts them ahead of the cursor.
+                if (!slot.Active || slot.Paused || slot.CreatedAtTick >= tick) continue;
 
                 var dt = slot.Unscaled ? unscaledDt : scaledDt;
                 slot.Remaining -= dt;
                 if (slot.Remaining > 0f) continue;
 
-                var gen = slot.Generation;
                 var cb = slot.Callback;
 
                 if (slot.Repeating)
@@ -125,9 +129,6 @@ namespace HCGF.Runtime.Time
 
                 // Invoke outside slot state mutation; re-entrant Cancel/Schedule is safe
                 cb?.Invoke();
-
-                // Guard against unused local warning while keeping gen snapshot explicit
-                if (gen == 0) continue;
             }
         }
 
@@ -147,6 +148,7 @@ namespace HCGF.Runtime.Time
 
             ref var slot = ref _slots[idx];
             slot.Generation = slot.Generation == int.MaxValue ? 1 : slot.Generation + 1;
+            slot.CreatedAtTick = _tick;
             slot.Active = true;
             slot.Paused = false;
             slot.Repeating = repeating;

@@ -22,6 +22,29 @@ tags:
   - name: Monetization
   - name: IAP
 paths:
+  /v1/dev/meteor:
+    get:
+      summary: Development-only Orbit Meteor configuration (absent on production routers)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: fault
+          schema: { type: string, enum: ["503"] }
+      responses:
+        "200":
+          description: Current bearer scope and shots per drop
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopeId, interval]
+                properties:
+                  scopeId: { type: string }
+                  interval: { type: integer, minimum: 2, maximum: 6 }
+        "401": { description: Missing or invalid session }
+        "404": { description: Development authentication disabled }
+        "503": { description: "Simulated outage, invalid configuration or unavailable session storage" }
   /healthz:
     get:
       tags: [Health]
@@ -49,6 +72,11 @@ paths:
       responses:
         "200":
           description: Current server UTC time in milliseconds
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
           content:
             application/json:
               schema:
@@ -100,6 +128,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/save:
     get:
@@ -122,11 +152,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CloudSaveRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
     put:
       tags: [CloudSave]
       summary: Bucket-scoped compare-and-swap (CAS) cloud save upload
+      parameters:
+        - $ref: "#/components/parameters/SaveAuthority"
       security:
         - bearerAuth: []
       requestBody:
@@ -147,27 +189,38 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Client overwrite of CommercialLedger is forbidden
+          description: CommercialLedger write forbidden or save authority proof missing, invalid or unsupported
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: CAS version conflict; returns authoritative remote record
+          description: Version conflict with remote record or retired guest with no writable scope
           content:
             application/json:
               schema:
-                type: object
-                required: [error, remote]
-                properties:
-                  error:
-                    type: string
-                    example: version_conflict
-                  remote:
-                    $ref: "#/components/schemas/CloudSaveRecord"
+                oneOf:
+                  - type: object
+                    required: [error]
+                    properties:
+                      error:
+                        type: string
+                        enum: [guest_already_migrated]
+                  - type: object
+                    required: [error, remote]
+                    properties:
+                      error:
+                        type: string
+                        enum: [version_conflict]
+                      remote:
+                        $ref: "#/components/schemas/CloudSaveRecord"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
     post:
       tags: [CloudSave]
       summary: Bucket-scoped CAS cloud save upload (POST alias for MiniGame HTTP compatibility)
+      parameters:
+        - $ref: "#/components/parameters/SaveAuthority"
       security:
         - bearerAuth: []
       requestBody:
@@ -188,24 +241,33 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Client overwrite of CommercialLedger is forbidden
+          description: CommercialLedger write forbidden or save authority proof missing, invalid or unsupported
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: CAS version conflict; returns authoritative remote record
+          description: Version conflict with remote record or retired guest with no writable scope
           content:
             application/json:
               schema:
-                type: object
-                required: [error, remote]
-                properties:
-                  error:
-                    type: string
-                    example: version_conflict
-                  remote:
-                    $ref: "#/components/schemas/CloudSaveRecord"
+                oneOf:
+                  - type: object
+                    required: [error]
+                    properties:
+                      error:
+                        type: string
+                        enum: [guest_already_migrated]
+                  - type: object
+                    required: [error, remote]
+                    properties:
+                      error:
+                        type: string
+                        enum: [version_conflict]
+                      remote:
+                        $ref: "#/components/schemas/CloudSaveRecord"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/account/entitlements:
     get:
@@ -222,6 +284,14 @@ paths:
                 $ref: "#/components/schemas/MonetizationStateResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/monetization/state:
     get:
@@ -238,6 +308,14 @@ paths:
                 $ref: "#/components/schemas/MonetizationStateResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/monetization/catalog:
     get:
@@ -299,7 +377,14 @@ paths:
                   grants:
                     type: array
                     items:
-                      $ref: "#/components/schemas/RewardGrant"
+                      allOf:
+                        - $ref: "#/components/schemas/RewardGrant"
+                        - type: object
+                          required: [origin, authority]
+                          properties:
+                            authority:
+                              type: string
+                              enum: [Authoritative]
                   newlyGranted:
                     type: boolean
                   createdAtMs:
@@ -316,7 +401,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: OperationId already claimed by a different scope
+          description: Retired guest (guest_already_migrated), conflicting claim or wallet overflow
           content:
             application/json:
               schema:
@@ -327,6 +412,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/wallet/{itemId}:
     get:
@@ -358,6 +445,14 @@ paths:
                     format: int64
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/account/migrate-guest:
     post:
@@ -387,8 +482,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, migrationId]
+                required: [status, migrationId, fromGuestScopeId, toAuthScopeId]
                 properties:
+                  fromGuestScopeId:
+                    type: string
+                  toAuthScopeId:
+                    type: string
                   status:
                     type: string
                     example: migrated
@@ -405,11 +504,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Guest already migrated to a different destination account
+          description: Guest or migration ID conflict, overlapping fulfillment or precreate keys (operation_owner_conflict), or combined wallet would overflow. No partial transfer.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/verify-receipt:
     post:
@@ -430,6 +531,10 @@ paths:
                   example: apple
                 clientOrderId:
                   type: string
+                  description: Optional legacy empty value. A nonempty ID must fit Unity OperationId with the refund prefix.
+                  maxLength: 153
+                  not:
+                    pattern: '[^A-Za-z0-9_.:-]'
                 productId:
                   type: string
                   example: no_ads_pack
@@ -437,7 +542,7 @@ paths:
                   type: string
       responses:
         "200":
-          description: Verified and fulfilled order record (idempotent replay for same owner)
+          description: Verified and fulfilled order record (idempotent replay for the same owner, product and clientOrderId)
           content:
             application/json:
               schema:
@@ -459,7 +564,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Receipt already redeemed by another account
+          description: Retired guest (guest_already_migrated), receipt or client order conflict, or wallet overflow
           content:
             application/json:
               schema:
@@ -470,6 +575,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/precreate:
     post:
@@ -501,7 +608,51 @@ paths:
                   type: string
       responses:
         "200":
-          description: Pending order created (or replayed for matching Idempotency-Key)
+          description: New pending order or the current state of the order for this Idempotency-Key. Only PENDING permits checkout.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Reused Idempotency-Key with a different storeId or productId for the same account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Unknown productId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Retired guest (guest_already_migrated), NonConsumable entitlement already owned (already_owned) or reserved by another pending order (order_pending), across stores for the same account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
+
+  /v1/iap/reservations/{idempotencyKey}:
+    get:
+      tags: [IAP]
+      summary: Read-only lookup of a Protocol Family B reservation by Idempotency-Key (never creates an order)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: idempotencyKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Existing order associated with this account and Idempotency-Key
           content:
             application/json:
               schema:
@@ -511,17 +662,19 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Unknown productId
+          description: No reservation exists for this account and Idempotency-Key
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: NonConsumable product entitlement already owned
+          description: Retired guest with no active scope (guest_already_migrated)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/webhook/push:
     post:
@@ -558,6 +711,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Wallet would overflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
   /v1/iap/orders/{orderId}:
     get:
@@ -586,6 +747,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Retired guest (guest_already_migrated). Keep the pending order for reconciliation with the new owner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Storage unavailable. Retry without cancelling the order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /v1/iap/refund:
     post:
@@ -607,6 +780,11 @@ paths:
                   type: string
                 revocationId:
                   type: string
+                  description: Stable unique event key compatible with Unity OperationId. Use the same key for retries.
+                  minLength: 1
+                  maxLength: 160
+                  not:
+                    pattern: '[^A-Za-z0-9_.:-]'
       responses:
         "200":
           description: Refund processed or idempotently replayed
@@ -635,8 +813,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
 
 components:
+  parameters:
+    SaveAuthority:
+      name: X-Server-Authority-Token
+      in: header
+      description: Required for all writes on a server configured with SaveAuthorityVerifier. Omit on local-first servers, which reject proofs.
+      schema:
+        type: string
+        minLength: 1
   securitySchemes:
     bearerAuth:
       type: http
@@ -653,6 +841,13 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    StorageUnavailable:
+      description: Storage unavailable. Preserve local state and valid sessions. Reconcile writes before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example: { error: storage_unavailable }
     Unauthorized:
       description: Missing, invalid, or expired Bearer token
       content:
@@ -695,8 +890,10 @@ components:
         expectedVersion:
           type: integer
           format: int64
+          minimum: 0
         payloadBase64:
           type: string
+          description: Required even for an explicitly empty payload. Omitted or null fields return HTTP 400.
 
     RewardGrant:
       type: object
@@ -735,10 +932,33 @@ components:
 
     RevocationRecord:
       type: object
-      required: [revocationId, orderId, createdAtMs]
+      required: [revocationId, orderId, orderStatus, createdAtMs]
       properties:
+        orderStatus:
+          type: string
+          enum: [CANCELLED, REFUNDED]
+          description: CANCELLED ends an unpaid push order without clientOrderId, entitlementId or localPaid. REFUNDED reverses a previously paid order. Retain entitlements still active in the same snapshot.
         revocationId:
           type: string
+        clientOrderId:
+          type: string
+          description: Client fulfillment key for receipt orders when supplied. Otherwise use orderId.
+        localPaid:
+          type: array
+          description: Only locally delivered paid items of the original order. Omitted when none apply.
+          minItems: 1
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RewardGrant"
+              - type: object
+                required: [origin, authority]
+                properties:
+                  origin:
+                    type: string
+                    enum: [Paid]
+                  authority:
+                    type: string
+                    enum: [Local]
         orderId:
           type: string
         entitlementId:
@@ -779,8 +999,6 @@ components:
         protocolFamily:
           type: string
           enum: [ReceiptPull, OrderPrecreatePushPoll]
-        receiptToken:
-          type: string
         status:
           type: string
           enum: [PENDING, PAID, REFUNDED, CANCELLED]
@@ -793,8 +1011,13 @@ components:
           format: int64
         grants:
           type: array
+          minItems: 1
+          description: For order settlement each grant must explicitly specify origin and authority.
           items:
-            $ref: "#/components/schemas/RewardGrant"
+            allOf:
+              - $ref: "#/components/schemas/RewardGrant"
+              - type: object
+                required: [origin, authority]
         priceUsd:
           type: number
           format: double

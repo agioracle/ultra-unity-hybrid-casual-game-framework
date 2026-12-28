@@ -118,6 +118,12 @@ namespace HCGF.Contracts.Economy
             OperationId operationId);
     }
 
+    /// <summary>Optional companion to IRewardFulfillmentPort, sharing the caller's HotProgress batch.</summary>
+    public interface ILocalRefundPort
+    {
+        OperationResult PrepareRefund(ISaveBatch hotProgressBatch, RewardSpec localPaid, OperationId refundId);
+    }
+
     /// <summary>Paid-balance refund clawback port.</summary>
     public interface IEconomyClawbackPort
     {

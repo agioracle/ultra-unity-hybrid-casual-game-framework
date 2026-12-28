@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Economy;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Network;
 using HCGF.Kernel.Identity;
@@ -77,30 +78,84 @@ namespace HCGF.Monetization.Purchases.Gateways
             if (!owner.IsReady)
                 return OperationResult<int>.Unavailable(ErrorCode.NotReady);
 
+            var service = _purchases as Services.PurchaseService;
+            var generation = service?.PurchaseGeneration;
             var resp = await _bff.GetAuthenticatedAsync(owner.Scope.StorageId, "/v1/monetization/state", allowRetry: true, ct: ct);
+            if (resp.StatusCode == 409 &&
+                string.Equals(MiniJsonReader.ParseObject(resp.Body).GetString("error"), "guest_already_migrated", StringComparison.Ordinal))
+                return OperationResult<int>.Rejected(ErrorCode.OwnerChanged);
             if (!resp.IsSuccess)
                 return OperationResult<int>.Unavailable(ErrorCode.NetworkUnavailable);
             if (!_session.IsCurrent(owner))
                 return OperationResult<int>.PendingRecovery(ErrorCode.OwnerChanged);
 
+            if (generation != service?.PurchaseGeneration)
+                return OperationResult<int>.PendingRecovery(ErrorCode.Busy);
             var root = MiniJsonReader.ParseObject(resp.Body);
-            var revObjs = root.GetObjects("revocations");
+            if (!string.Equals(root.GetString("scopeId"), owner.Scope.StorageId, StringComparison.Ordinal) ||
+                !root.TryGetStringArray("entitlements", out var active) ||
+                !root.TryGetObjectArray("revocations", out var revObjs))
+                return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
+            var retained = new HashSet<string>(active, StringComparer.Ordinal);
             var applied = 0;
             for (var i = 0; i < revObjs.Count; i++)
             {
+                if (ct.IsCancellationRequested) return OperationResult<int>.Cancelled();
+                if (!_session.IsCurrent(owner))
+                    return OperationResult<int>.PendingRecovery(ErrorCode.OwnerChanged, applied);
+                if (generation != service?.PurchaseGeneration)
+                    return OperationResult<int>.PendingRecovery(ErrorCode.Busy, applied);
                 var r = revObjs[i];
                 var revId = r.GetString("revocationId");
-                var orderId = r.GetString("orderId");
+                // Receipt-pull orders keep their client ID. Push orders use the server ID.
+                var orderId = r.GetString("clientOrderId");
+                if (string.IsNullOrWhiteSpace(orderId)) orderId = r.GetString("orderId");
                 var entId = r.GetString("entitlementId");
                 if (string.IsNullOrWhiteSpace(revId) ||
                     (string.IsNullOrWhiteSpace(entId) && string.IsNullOrWhiteSpace(orderId)))
-                    continue;
-
+                    return OperationResult<int>.Rejected(ErrorCode.InvalidArgument);
                 if (!OperationId.TryParse(revId, out var opId))
-                    opId = OperationId.Compose("srv_rev", revId);
+                    return OperationResult<int>.Rejected(ErrorCode.InvalidArgument);
 
-                var res = await _purchases.ProcessRefundAsync(new EntitlementRevocationContext(entId, opId, orderId), ct);
-                if (res.Succeeded) applied++;
+                // Never infer cancellation from an empty grant list.
+                var status = r.GetString("orderStatus");
+                var cancelled = status == "CANCELLED";
+                if (!cancelled && status != "REFUNDED")
+                    return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
+                if (cancelled && (r.ContainsKey("clientOrderId") || r.ContainsKey("entitlementId") || r.ContainsKey("localPaid")))
+                    return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
+
+                RewardSpec localPaid = null;
+                if (r.ContainsKey("localPaid"))
+                {
+                    if (!r.TryGetObjectArray("localPaid", out var grants) || grants.Count == 0)
+                        return OperationResult<int>.Rejected(ErrorCode.InvalidArgument);
+                    var items = new ItemAmount[grants.Count];
+                    for (int j = 0; j < grants.Count; j++)
+                    {
+                        var grant = grants[j];
+                        var item = grant.GetString("itemId");
+                        if (string.IsNullOrWhiteSpace(item) || !grant.TryGetInt64("amount", out var amount) || amount <= 0 ||
+                            !string.Equals(grant.GetString("authority"), "Local", StringComparison.OrdinalIgnoreCase) ||
+                            !string.Equals(grant.GetString("origin"), "Paid", StringComparison.OrdinalIgnoreCase))
+                            return OperationResult<int>.Rejected(ErrorCode.InvalidArgument);
+                        items[j] = new ItemAmount(item, amount, AssetAuthority.Local, CurrencyOrigin.Paid);
+                    }
+                    localPaid = new RewardSpec(items);
+                }
+
+                // Historical refunds still reverse that order's paid items. They must not
+                // revoke the same entitlement held by a later paid order in this snapshot.
+                if (retained.Contains(entId)) entId = null;
+                var context = cancelled
+                    ? EntitlementRevocationContext.UnpaidCancellation(opId, orderId)
+                    : new EntitlementRevocationContext(entId, opId, orderId, localPaid);
+                var res = await _purchases.ProcessRefundAsync(context, ct);
+                if (!_session.IsCurrent(owner))
+                    return OperationResult<int>.PendingRecovery(ErrorCode.OwnerChanged, applied);
+                if (!res.Succeeded)
+                    return new OperationResult<int>(res.Status, applied, res.Reason, res.Receipt);
+                applied++;
             }
             return OperationResult<int>.Completed(applied);
         }

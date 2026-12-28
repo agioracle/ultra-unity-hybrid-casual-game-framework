@@ -1,0 +1,30 @@
+{
+  "name": "Game.YooTrail.Editor",
+  "references": [
+    "Game.Bootstrap",
+    "HCGF.Adapter.YooAsset",
+    "HCGF.Adapter.YooAsset.Bridge",
+    "HCGF.Contracts",
+    "HCGF.Kernel",
+    "HCGF.Runtime",
+    "UniTask",
+    "YooAsset",
+    "YooAsset.Editor",
+    "Unity.ScriptableBuildPipeline.Editor",
+    "Unity.ScriptableBuildPipeline"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "ORBIT_YOO"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.tuyoogame.yooasset",
+      "expression": "2.3.18",
+      "define": "ORBIT_YOO"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+214fd34ba0e81391aeaa11a457d1be80e359b7a9
+031adcb4fefce1005a84bfba621848369a974c839290087052aeb82f07b9a21d 947 commit vs inputs [] working tree only [
+  'Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll',
+  'Samples/OrbitMergeFlagship/Assets/UniversalRenderPipelineGlobalSettings.asset.meta',
+  'Samples/OrbitMergeFlagship/ProjectSettings/GraphicsSettings.asset',
+  'Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset'
+]

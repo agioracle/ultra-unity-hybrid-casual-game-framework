@@ -1,5 +1,7 @@
 # 配方：新增垂直切片 UI 功能（`add-ui-feature`）
 
+[HUD](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs)示范绑定场景视图。[Expedition](../../Samples/OrbitMergeFlagship/Assets/Game/Features/Expedition)示范独立功能切片。在[注册工厂](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L641)时用 `AttachView` 绑定视图，打开后核对重复打开、返回和关闭时的订阅释放。全屏剔除与可选转场见 [PlayMode 断言](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L270)。
+
 - **黄金样板（动工前先读）**：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/{OrbitMergeUseCase.cs,OrbitMergeHudPresenter.cs,OrbitMergeHudViewBehaviour.cs}`
 - **可复用切片模板**：`Tools/Templates/Features/{BattlePass,CheckIn,LimitedEvent,Offer,Quest}/`
 

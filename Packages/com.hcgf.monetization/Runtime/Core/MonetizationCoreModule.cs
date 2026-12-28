@@ -53,13 +53,14 @@ namespace HCGF.Monetization.Core
                 var pending = r.Resolve<PendingFulfillmentLedgerModel>();
                 var claims = r.Resolve<ILocalClaimLedger>();
                 r.TryResolve<IRewardFulfillmentPort>(out var localFulfill);
+                r.TryResolve<IPlayerSession>(out var session);
                 if (!r.TryResolve<IRemoteRewardFulfillmentPort>(out var remoteFulfill) &&
                     r.TryResolve<IBffHttpClient>(out var bff) &&
-                    r.TryResolve<IPlayerSession>(out var session))
+                    session != null)
                 {
                     remoteFulfill = new HttpRemoteRewardFulfillmentPort(bff, session);
                 }
-                return new MonetizationFulfillmentService(save, pending, claims, localFulfill, remoteFulfill);
+                return new MonetizationFulfillmentService(save, pending, claims, localFulfill, remoteFulfill, session);
             });
 
             registrar.RegisterFactory<RevenueAttributionBridge>(r =>

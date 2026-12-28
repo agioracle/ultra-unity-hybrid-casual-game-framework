@@ -12,6 +12,7 @@ import (
 const SessionTTLMs int64 = 24 * 60 * 60 * 1000 // 24 hours
 
 var (
+	ErrWalletOverflow        = errors.New("wallet_overflow")
 	ErrNotFound              = errors.New("not_found")
 	ErrVersionConflict       = errors.New("version_conflict")
 	ErrCrossPlatform         = errors.New("cross_platform_migration_forbidden")
@@ -21,6 +22,7 @@ var (
 	ErrVerificationFailed    = errors.New("receipt_verification_failed")
 	ErrVerifierNotConfigured = errors.New("receipt_verifier_required")
 	ErrAlreadyOwned          = errors.New("already_owned")
+	ErrOrderPending          = errors.New("order_pending")
 	ErrSkuMismatch           = errors.New("store_sku_mismatch")
 	ErrOperationConflict     = errors.New("operation_owner_conflict")
 )
@@ -48,7 +50,7 @@ type OrderRecord struct {
 	ProductID      string        `json:"productId"`
 	StoreID        string        `json:"storeId"`
 	ProtocolFamily string        `json:"protocolFamily"`
-	ReceiptToken   string        `json:"receiptToken,omitempty"`
+	ReceiptToken   string        `json:"-"`
 	Status         string        `json:"status"` // PENDING | PAID | REFUNDED | CANCELLED
 	EntitlementID  string        `json:"entitlementId,omitempty"`
 	GrantItemID    string        `json:"grantItemId,omitempty"`
@@ -60,10 +62,13 @@ type OrderRecord struct {
 }
 
 type RevocationRecord struct {
-	RevocationID  string `json:"revocationId"`
-	OrderID       string `json:"orderId"`
-	EntitlementID string `json:"entitlementId,omitempty"`
-	CreatedAtMs   int64  `json:"createdAtMs"`
+	OrderStatus   string        `json:"orderStatus"`
+	LocalPaid     []RewardGrant `json:"localPaid,omitempty"`
+	ClientOrderID string        `json:"clientOrderId,omitempty"`
+	RevocationID  string        `json:"revocationId"`
+	OrderID       string        `json:"orderId"`
+	EntitlementID string        `json:"entitlementId,omitempty"`
+	CreatedAtMs   int64         `json:"createdAtMs"`
 }
 
 type AuthoritativeRewardRecord struct {
@@ -96,30 +101,35 @@ type ClientProductCatalogItem struct {
 	Currency         string            `json:"currency"`
 }
 
-func (p ProductCatalogItem) EffectiveGrants() []RewardGrant {
-	if len(p.Grants) > 0 {
-		out := make([]RewardGrant, 0, len(p.Grants))
-		for _, g := range p.Grants {
-			if strings.TrimSpace(g.ItemID) == "" || g.Amount <= 0 {
-				continue
-			}
-			origin := g.Origin
-			if origin == "" {
-				origin = "Paid"
-			}
-			auth := g.Authority
-			if auth == "" {
-				auth = "Local"
-			}
-			out = append(out, RewardGrant{ItemID: g.ItemID, Amount: g.Amount, Origin: origin, Authority: auth})
+func validGrant(g RewardGrant) bool {
+	return strings.TrimSpace(g.ItemID) != "" && g.Amount > 0 &&
+		(g.Origin == "Paid" || g.Origin == "Free") &&
+		(g.Authority == "Local" || g.Authority == "Authoritative")
+}
+
+// Normalize only at catalog ingestion. Never silently discard one line of a bundle.
+func (p *ProductCatalogItem) normalizeGrants() error {
+	if len(p.Grants) == 0 {
+		if p.GrantItemID == "" && p.GrantAmount == 0 {
+			return nil
 		}
-		if len(out) > 0 {
-			return out
+		p.Grants = []RewardGrant{{ItemID: p.GrantItemID, Amount: p.GrantAmount}}
+	}
+	grants := make([]RewardGrant, len(p.Grants))
+	for i, g := range p.Grants {
+		if g.Origin == "" {
+			g.Origin = "Paid"
 		}
+		if g.Authority == "" {
+			g.Authority = "Local"
+		}
+		if !validGrant(g) {
+			return ErrInvalidArgument
+		}
+		grants[i] = g
 	}
-	if strings.TrimSpace(p.GrantItemID) != "" && p.GrantAmount > 0 {
-		return []RewardGrant{{ItemID: p.GrantItemID, Amount: p.GrantAmount, Origin: "Paid", Authority: "Local"}}
-	}
+	p.Grants = grants
+	p.GrantItemID, p.GrantAmount = grants[0].ItemID, grants[0].Amount
 	return nil
 }
 
@@ -150,25 +160,26 @@ type AuthoritativeRewardVerifier func(scopeID, operationID, source, verification
 // Repository is the single persistence boundary implemented by SQLiteStore (durable file or :memory:).
 type Repository interface {
 	IssueSession(scopeID string) (string, error)
-	ResolveSession(token string) (string, bool)
-	GetSave(scopeID string) (CloudSaveRecord, bool)
-	GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool)
+	// ResolveSession returns ErrNotFound only for missing or expired sessions.
+	ResolveSession(token string) (string, error)
+	GetSave(scopeID string) (CloudSaveRecord, bool, error)
+	GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool, error)
 	PutSaveCAS(scopeID string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)
 	PutSaveBucketCAS(scopeID, bucket string, expectedVersion int64, payloadBase64 string) (CloudSaveRecord, error)
 	MigrateGuest(fromScope, toScope, migrationID string) error
 	VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, productID, receiptToken string) (*OrderRecord, error)
 	PrecreateOrderFamilyB(scopeID, storeID, productID, idempotencyKey string) (*OrderRecord, error)
 	ConfirmOrderPushFamilyB(orderID string) (*OrderRecord, error)
-	GetOrder(orderID string) (*OrderRecord, bool)
+	GetOrder(scopeID, orderID string) (*OrderRecord, error)
+	GetOrderByIdempotencyKey(scopeID, idempotencyKey string) (*OrderRecord, error)
 	ProcessRefund(scopeID, orderID, revocationID string) (bool, error)
 	HasEntitlement(scopeID, entitlementID string) bool
-	ListEntitlements(scopeID string) []string
-	ListRevocations(scopeID string) []RevocationRecord
+	MonetizationState(scopeID string) ([]string, []RevocationRecord, error)
 	ListClientCatalog() []ClientProductCatalogItem
 	SetCatalog(items []ProductCatalogItem) error
 	FulfillAuthoritativeReward(scopeID, operationID, source, verificationProof string, grants []RewardGrant) (*AuthoritativeRewardRecord, bool, error)
-	GetWalletBalance(scopeID, itemID string) int64
-	SetAllowInsecureDevReceipts(allow bool)
+	GetWalletBalance(scopeID, itemID string) (int64, error)
+	BindRouterMode(development bool)
 	Close() error
 }
 
@@ -232,7 +243,9 @@ func ParseCatalogJSON(raw []byte) ([]ProductCatalogItem, error) {
 	for _, entry := range rawEntries {
 		var rich ProductCatalogItem
 		blob, _ := json.Marshal(entry)
-		_ = json.Unmarshal(blob, &rich)
+		if err := json.Unmarshal(blob, &rich); err != nil {
+			return nil, err
+		}
 
 		// Support single-source ConfigPipeline PascalCase table columns (ProductConfig.json)
 		var flat struct {
@@ -248,7 +261,9 @@ func ParseCatalogJSON(raw []byte) ([]ProductCatalogItem, error) {
 			ServerGrantAmount   int64   `json:"ServerGrantAmount"`
 			ServerEntitlementID string  `json:"ServerEntitlementId"`
 		}
-		_ = json.Unmarshal(blob, &flat)
+		if err := json.Unmarshal(blob, &flat); err != nil {
+			return nil, err
+		}
 
 		if rich.ProductID == "" {
 			rich.ProductID = flat.ProductID
@@ -297,11 +312,8 @@ func ParseCatalogJSON(raw []byte) ([]ProductCatalogItem, error) {
 		if rich.GrantAmount == 0 {
 			rich.GrantAmount = flat.ServerGrantAmount
 		}
-		eff := rich.EffectiveGrants()
-		if len(eff) > 0 {
-			rich.Grants = eff
-			rich.GrantItemID = eff[0].ItemID
-			rich.GrantAmount = eff[0].Amount
+		if err := rich.normalizeGrants(); err != nil {
+			return nil, err
 		}
 		items = append(items, rich)
 	}

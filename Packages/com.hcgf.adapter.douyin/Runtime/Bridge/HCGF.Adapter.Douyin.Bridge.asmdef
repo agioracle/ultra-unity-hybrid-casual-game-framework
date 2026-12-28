@@ -2,7 +2,8 @@
   "name": "HCGF.Adapter.Douyin.Bridge",
   "rootNamespace": "HCGF.Adapter.Douyin",
   "references": [
-    "TTSDK",
+    "com.bytedance.ttsdk.ref",
+    "TTLitJson",
     "HCGF.Kernel",
     "HCGF.Contracts",
     "HCGF.Runtime",

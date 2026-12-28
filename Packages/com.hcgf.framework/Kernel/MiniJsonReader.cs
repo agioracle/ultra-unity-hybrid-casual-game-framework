@@ -66,6 +66,42 @@ namespace HCGF.Kernel.Serialization
 
         public IReadOnlyCollection<string> Keys => _fields.Keys;
 
+        /// <summary>Read only a JSON string, without converting numbers or other JSON types.</summary>
+        public bool TryGetString(string key, out string value)
+        {
+            value = null;
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var raw) || !(raw is string text))
+                return false;
+            value = text;
+            return true;
+        }
+
+        public bool TryGetBool(string key, out bool value)
+        {
+            value = default;
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var raw) || !(raw is bool flag)) return false;
+            value = flag;
+            return true;
+        }
+
+        public bool TryGetInt64(string key, out long value)
+        {
+            value = default;
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var raw) || !(raw is long number)) return false;
+            value = number;
+            return true;
+        }
+
+        public bool TryGetObjectArray(string key, out IReadOnlyList<MiniJsonObject> objects)
+        {
+            objects = Array.Empty<MiniJsonObject>();
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var value) || !(value is List<object> raw)) return false;
+            var parsed = GetObjects(key);
+            if (parsed.Count != raw.Count) return false;
+            objects = parsed;
+            return true;
+        }
+
         public IReadOnlyList<MiniJsonObject> GetObjects(string key)
         {
             if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var val) || !(val is List<object> raw))
@@ -77,6 +113,16 @@ namespace HCGF.Kernel.Serialization
                     list.Add(obj);
             }
             return list;
+        }
+
+        public bool TryGetStringArray(string key, out IReadOnlyList<string> strings)
+        {
+            strings = Array.Empty<string>();
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var value) || !(value is List<object> raw)) return false;
+            var parsed = GetStrings(key);
+            if (parsed.Count != raw.Count) return false;
+            strings = parsed;
+            return true;
         }
 
         public IReadOnlyList<string> GetStrings(string key)
@@ -113,7 +159,7 @@ namespace HCGF.Kernel.Serialization
             if (string.IsNullOrWhiteSpace(json))
                 return new MiniJsonObject(null);
             var parser = new Parser(json);
-            return parser.TryParseValue(out var value) && value is MiniJsonObject obj
+            return parser.TryParseValue(out var value) && value is MiniJsonObject obj && parser.AtEnd()
                 ? obj
                 : new MiniJsonObject(null);
         }
@@ -157,6 +203,12 @@ namespace HCGF.Kernel.Serialization
                 _src = src;
                 _pos = 0;
                 _depth = 0;
+            }
+
+            public bool AtEnd()
+            {
+                SkipWs();
+                return _pos == _src.Length;
             }
 
             public bool TryParseValue(out object value)
@@ -208,7 +260,9 @@ namespace HCGF.Kernel.Serialization
                     _pos++;
 
                     if (!TryParseValue(out var fieldVal)) { _depth--; return false; }
-                    map[key] = fieldVal;
+                    // Ambiguous duplicate fields must never override an earlier identity or status.
+                    if (map.ContainsKey(key)) { _depth--; return false; }
+                    map.Add(key, fieldVal);
 
                     SkipWs();
                     if (_pos >= _src.Length) { _depth--; return false; }
@@ -303,42 +357,51 @@ namespace HCGF.Kernel.Serialization
                             case 'f': sb.Append('\f'); break;
                             case 'u':
                                 if (_pos + 4 > _src.Length) return false;
-                                if (!ushort.TryParse(_src.Substring(_pos, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                                if (!ushort.TryParse(_src.Substring(_pos, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code))
                                     return false;
                                 sb.Append((char)code);
                                 _pos += 4;
                                 break;
                             default:
-                                sb.Append(esc);
-                                break;
+                                return false;
                         }
                     }
                     else
                     {
+                        if (c < ' ') return false;
                         sb.Append(c);
                     }
                 }
                 return false;
             }
 
+            private bool SkipDigits()
+            {
+                var start = _pos;
+                while (_pos < _src.Length && _src[_pos] >= '0' && _src[_pos] <= '9') _pos++;
+                return _pos != start;
+            }
+
             private bool TryParseNumber(out object value)
             {
                 var start = _pos;
                 var isFloat = false;
+                value = null;
                 if (_src[_pos] == '-') _pos++;
-                while (_pos < _src.Length && _src[_pos] >= '0' && _src[_pos] <= '9') _pos++;
+                if (_pos < _src.Length && _src[_pos] == '0') _pos++;
+                else if (!SkipDigits()) return false;
                 if (_pos < _src.Length && _src[_pos] == '.')
                 {
                     isFloat = true;
                     _pos++;
-                    while (_pos < _src.Length && _src[_pos] >= '0' && _src[_pos] <= '9') _pos++;
+                    if (!SkipDigits()) return false;
                 }
                 if (_pos < _src.Length && (_src[_pos] == 'e' || _src[_pos] == 'E'))
                 {
                     isFloat = true;
                     _pos++;
                     if (_pos < _src.Length && (_src[_pos] == '+' || _src[_pos] == '-')) _pos++;
-                    while (_pos < _src.Length && _src[_pos] >= '0' && _src[_pos] <= '9') _pos++;
+                    if (!SkipDigits()) return false;
                 }
 
                 var slice = _src.Substring(start, _pos - start);
@@ -347,7 +410,7 @@ namespace HCGF.Kernel.Serialization
                     value = l;
                     return true;
                 }
-                if (double.TryParse(slice, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+                if (double.TryParse(slice, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && !double.IsInfinity(d))
                 {
                     value = d;
                     return true;

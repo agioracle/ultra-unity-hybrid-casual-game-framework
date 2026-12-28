@@ -50,6 +50,7 @@ namespace HCGF.Contracts.Debug
         public long ClockOffsetMs { get; }
 
         // Extended Ch 18 7-domain controls
+        /// <summary>Host opt-in at development sign-in. Setting this never changes the current session.</summary>
         public SimulatedIdentityMode IdentityMode { get; }
         public bool SimulateNetworkTimeout { get; }
         public SimulatedAdOutcome AdOutcome { get; }

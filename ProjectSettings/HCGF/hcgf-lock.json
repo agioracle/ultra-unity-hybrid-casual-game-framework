@@ -3,7 +3,7 @@
   "frameworkVersion": "1.0.0",
   "toolingVersion": "1.0.0",
   "resolvedModules": ["hcgf.runtime.core"],
-  "selectedProviders": { "IAssetService": "hcgf.assets.local", "ISaveBucketStore": "hcgf.save.file", "ISceneService": "hcgf.scenes.local" },
+  "selectedProviders": ["IAssetService = hcgf.assets.local @ 0 #if UNITY_EDITOR", "ISceneService = hcgf.scenes.local @ 0 #if UNITY_EDITOR", "ISaveBucketStore = hcgf.save.file @ 0 #if UNITY_EDITOR", "IAssetService = hcgf.assets.local @ 0 #if UNITY_EDITOR #elif UNITY_IOS || UNITY_ANDROID", "ISceneService = hcgf.scenes.local @ 0 #if UNITY_EDITOR #elif UNITY_IOS || UNITY_ANDROID", "ISaveBucketStore = hcgf.save.file @ 0 #if UNITY_EDITOR #elif UNITY_IOS || UNITY_ANDROID"],
   "dependencyEdges": ["hcgf.runtime.core->ISaveBucketStore"],
   "migrationHistory": [],
   "starterFiles": ["Assets/Game/Tests/PlayMode/StarterPlayTests.cs"],
@@ -13,6 +13,6 @@
   ],
   "saveSchemas": [
     { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.runtime.local_claim_ledger", "schemaVersion": 1 },
-    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.privacy.consent", "schemaVersion": 1 }
+    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.privacy.consent", "schemaVersion": 2 }
   ]
 }

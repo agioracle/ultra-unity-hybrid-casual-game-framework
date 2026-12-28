@@ -1,0 +1,102 @@
+2026-12-28 · 基线 b4e8eb3 → 修复 d7fff3a · D070、D073
+离线重现与复验：dotnet run --project Tools/DotNet/Tests/HCGF.PlatformStudio.Tests -c Release
+真实桥接代码配计数与回调替身，未使用平台身份或实际发起分享。
+red 用预取消和直接桥接测试，green 复跑同一测试，contracts 将重试路径改为从 IPlatformService 委托进入并加入未接桥断言。
+red
+  [FAIL] PlatformRequests_PreCancelled: pre-cancel dispatch WX/TT init=1/1 login=True/True share=False/True video=True
+  [PASS] PlatformRequests_Recovery
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 22 passed, 1 failed.
+green
+  [PASS] PlatformRequests_PreCancelled
+  [PASS] PlatformRequests_Recovery
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 23 passed, 0 failed.
+contracts
+  [PASS] PlatformRequests_PreCancelled
+  [PASS] PlatformRequests_Recovery
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 23 passed, 0 failed.
+
+./Tools/Scripts/verify_all.sh · 228 .NET / 39 Go 顶层
+  [OK] Unity netstandard2.1 + SDK Bridge assemblies compiled with 0 warnings.
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 65 passed, 0 failed.
+  [PASS] PlatformRequests_PreCancelled
+  [PASS] PlatformRequests_Recovery
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 23 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 41 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 13 passed, 0 failed.
+HCGF Ultra Baseline & Anti-Drift Gate: PASSED (0 violations, 0 waivers).
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+
+Samples Unity Editor 2022.3.62f3 WebGL 目标，两个隔离副本分别带 SDK。只跑预取消路径。
+用 Tools/Scripts/run_unity_tests.sh sample 的临时副本，过滤 BridgePreCancelProbe，保留 XML 与日志。
+每份使用相应平台专项副本的 SDK 目录和平台工程设置。测试程序集追加对应 Adapter 与 Bridge 引用。
+临时桥接程序集另加 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Game.Tests.PlayMode")]。
+未更改正式测试工程、原始 SDK 和已保留的导出物。未重测宿主登录授权、实际分享、真机或 IL2CPP。
+WeChat · WX-WASM-SDK-V2 package.json 0.1.1
+[778/943    0s] CopyFiles Library/ScriptAssemblies/HCGF.Adapter.WeChat.Bridge.dll
+<test-case id="1002" name="WeChatAlreadyCancelled" fullname="BridgePreCancelProbe.WeChatAlreadyCancelled" methodname="WeChatAlreadyCancelled" classname="BridgePreCancelProbe" runstate="Runnable" seed="213776078" result="Passed" start-time="2026-12-27 16:39:11Z" end-time="2026-12-27 16:39:11Z" duration="0.006585" asserts="0">
+Douyin · Plugins/ByteGame/com.bytedance.starksdk package.json 6.9.4
+[825/960    0s] CopyFiles Library/ScriptAssemblies/HCGF.Adapter.Douyin.Bridge.dll
+<test-case id="1002" name="DouyinAlreadyCancelled" fullname="BridgePreCancelProbe.DouyinAlreadyCancelled" methodname="DouyinAlreadyCancelled" classname="BridgePreCancelProbe" runstate="Runnable" seed="580858786" result="Passed" start-time="2026-12-27 16:39:49Z" end-time="2026-12-27 16:39:49Z" duration="0.006760" asserts="0">
+抖音导入限制：AssemblyUpdater 对 Editor/Tool/ttsdk_tools.dll 报 Error 131，未解析 Newtonsoft.Json 13。
+实际 ttsdk.dll Result = 0，桥接程序集已复制，测试通过。此结果不证明编辑器导出工具无异常。
+
+替换 CHANNEL 为 WeChat 或 Douyin，测试探针只在临时工程编译。
+#if UNITY_EDITOR
+using System;
+using System.Threading;
+using NUnit.Framework;
+using HCGF.Adapter.CHANNEL;
+
+public sealed class BridgePreCancelProbe
+{
+    [Test]
+    public void CHANNELAlreadyCancelled()
+    {
+        var bridge = new CHANNELSdkBridge(null);
+        var ct = new CancellationToken(true);
+        Assert.Catch<OperationCanceledException>(() => bridge.InitializeAsync(ct).GetAwaiter().GetResult());
+        Assert.IsTrue(bridge.LoginAsync(ct).GetAwaiter().GetResult().IsCancelled);
+        Assert.IsTrue(bridge.ShareAsync("demo", null, ct).GetAwaiter().GetResult().IsCancelled);
+#if HCGF_HAS_DOUYIN_SDK
+        Assert.IsTrue(bridge.ShareRecordingAsync("demo.mp4", ct).GetAwaiter().GetResult().IsCancelled);
+#endif
+    }
+}
+#endif
+
+SHA-256
+6f4186ec90102acee09be00c1a624f69abbbf6ab624dc8e57e27285e6778f4ad  Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs
+860c30612c67db0c5687d73ab8488c33cf1ca3765e915528b645ab7ccecdd991  Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs
+8fc4d93e612136fe429cee181a9afcefe5912dc7a1a37b77a0f45aed38b6a902  Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs
+082ce69160a51d0dfd68c1ed526d81e5ff6297e472e4f37e1f2af3130def0af9  Tools/DotNet/HCGF.BridgeCompileStubs/BridgeCompileStubs.cs
+24680f789f94cbff96f44da7ae4743ec803ef57052f4f4698d4c1844eef020f3  Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PlatformRequestTests.cs
+
+7fb4b90 · D123 抖音隔离导出配置复验 · Unity 2022.3.62f3 / TTSDK 6.9.4
+初始状态见上文，下面两次独立导入对照均使用同一测试探针，第二次另断言 PluginImporter 的 Editor 与 WebGL 开关。
+upm
+[API Updater] Update finished with success in 3139 ms (0/3 assembly(ies) updated).
+<test-case id="1002" name="DouyinAlreadyCancelled" fullname="BridgePreCancelProbe.DouyinAlreadyCancelled" methodname="DouyinAlreadyCancelled" classname="BridgePreCancelProbe" runstate="Runnable" seed="233800033" result="Passed" start-time="2026-12-27 16:41:34Z" end-time="2026-12-27 16:41:34Z" duration="0.007642" asserts="0">
+editor-only
+[API Updater] Update finished with success in 3142 ms (0/3 assembly(ies) updated).
+<test-case id="1002" name="DouyinAlreadyCancelled" fullname="BridgePreCancelProbe.DouyinAlreadyCancelled" methodname="DouyinAlreadyCancelled" classname="BridgePreCancelProbe" runstate="Runnable" seed="485396836" result="Passed" start-time="2026-12-27 16:42:26Z" end-time="2026-12-27 16:42:26Z" duration="0.009013" asserts="0">
+<output><![CDATA[[Probe] Newtonsoft: editor=true webgl=false
+UPM 对照只改临时副本 manifest，加入 com.unity.nuget.newtonsoft-json 3.2.1。此方式改变共同依赖，没有采用。
+仅 Editor 对照使用该包 Runtime/Newtonsoft.Json.dll，SHA-256 7292d3eb508652d14726749dd27094f2d481aeccf2db6427b62f68a71460897e。
+检查未设置变量时不复制、错误文件拒绝、正确副本逐字一致、已有文件拒绝覆盖、同包已锁定拒绝。
+在隔离导出脚本副本中运行至 OrbitTT.Configure 完成。复制本地 PackageCache 加速导入，未执行 Select 和 Export。
+实际导出工具配置阶段日志节选及 Node 测试摘要：
+# pass 9
+# fail 0
+# skipped 0
+# pass 3
+# fail 0
+# skipped 0
+[API Updater] Update finished with success in 3111 ms (0/3 assembly(ies) updated).
+[OrbitTT] Newtonsoft.Json verified for Editor, excluded from WebGL.
+Exiting batchmode successfully now!
+对比 Samples 宿主的 manifest.json 和 packages-lock.json 均无差异。
+TT.Vibrate(long[], int) 的 CS0618 弃用警告仍在。未更改振动行为。没有凭 Editor 导入结果判定最终包体或平台发布通过。

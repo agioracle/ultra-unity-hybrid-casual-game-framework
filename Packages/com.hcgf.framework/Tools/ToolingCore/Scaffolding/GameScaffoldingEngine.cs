@@ -80,8 +80,16 @@ namespace HCGF.Tooling.Core.Scaffolding
         }
 
         public static CreateGamePreview PreviewCreateGame(string projectRoot, CreateGameRequest req)
+            => PreviewCreateGame(projectRoot, req, null);
+
+        public static CreateGamePreview PreviewCreateGame(string projectRoot, CreateGameRequest req, string templateRoot)
         {
             var preview = new CreateGamePreview();
+            if (string.IsNullOrWhiteSpace(projectRoot))
+            {
+                preview.Errors.Add("A target project directory is required.");
+                return preview;
+            }
             if (req == null || string.IsNullOrWhiteSpace(req.GameId))
             {
                 preview.Errors.Add("GameId is required (e.g. com.studio.orbitmerge).");
@@ -93,6 +101,16 @@ namespace HCGF.Tooling.Core.Scaffolding
                 return preview;
             }
 
+            // Validate optional packages too. Lock generation must not be the first
+            // place we discover a broken file: reference after writing starter files.
+            try { ProjectLockManager.ValidateLocalPackages(projectRoot, preview.Errors); }
+            catch (Exception e) when (e is FormatException || e is ArgumentException ||
+                e is IOException || e is UnauthorizedAccessException || e is NotSupportedException)
+            {
+                preview.Errors.Add("Cannot validate Packages/manifest.json or local package: " + e.Message);
+            }
+            if (preview.Errors.Count > 0) return preview;
+
             preview.SelectedModules.AddRange(ResolvePresetModules(req.Preset, req.CustomModules));
             preview.PlannedFiles.Add("ProjectSettings/HCGF/game-profile.json");
             preview.PlannedFiles.Add("ProjectSettings/HCGF/game-platforms.json");
@@ -103,13 +121,31 @@ namespace HCGF.Tooling.Core.Scaffolding
             else if (req.ConfigSource == ConfigSourceKind.Luban)
                 preview.PlannedFiles.Add("Sources/ConfigSource/Luban/luban.conf");
 
+            preview.PlannedFiles.Add("Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs");
+            foreach (var planned in preview.PlannedFiles)
+            {
+                var target = Path.Combine(projectRoot, planned);
+                if (File.Exists(target) || Directory.Exists(target))
+                    preview.Errors.Add($"Cannot initialize over existing {planned}. Use upgrade for existing projects.");
+            }
+
+            var config = Path.Combine(projectRoot, "Sources", "ConfigSource");
+            if (Directory.Exists(config) && Directory.EnumerateFiles(config, "*", SearchOption.AllDirectories)
+                .Any(path => !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase) && Path.GetFileName(path) != ".DS_Store"))
+                preview.Errors.Add("Sources/ConfigSource already contains project data. Initialize in a fresh target.");
+
+            var templates = templateRoot ?? Path.Combine(projectRoot, "Tools", "Templates", "ConfigSource");
+            if (req.ConfigSource != ConfigSourceKind.None)
+            {
+                var entry = req.ConfigSource == ConfigSourceKind.Json ? "JSON/schema.json" : "Luban/luban.conf";
+                if (!File.Exists(Path.Combine(templates, entry)))
+                    preview.Errors.Add($"Missing config template {entry} under {templates}.");
+            }
             if (req.FeatureTemplates != null)
             {
-                foreach (var tpl in req.FeatureTemplates)
-                {
-                    if (!string.IsNullOrWhiteSpace(tpl))
-                        preview.PlannedFiles.Add($"Assets/Game/Features/{tpl.Trim()}/{tpl.Trim()}Feature.cs");
-                }
+                var root = ResolveFeatureTemplateRoot(projectRoot, templates);
+                foreach (var name in PlanFeatureTemplates(projectRoot, req.FeatureTemplates, root, preview.Errors))
+                    preview.PlannedFiles.Add($"Assets/Game/Features/{name}/{name}Feature.cs");
             }
 
             if (req.Preset == GamePresetKind.Iaa || req.Preset == GamePresetKind.Hybrid)
@@ -118,6 +154,8 @@ namespace HCGF.Tooling.Core.Scaffolding
             if (!string.IsNullOrWhiteSpace(projectRoot) && Directory.Exists(Path.Combine(projectRoot, "Packages")))
             {
                 var plan = Modules.ModulePlanEngine.PlanInstall(projectRoot, preview.SelectedModules);
+                foreach (var dep in plan.AutoPulledDependencies)
+                    if (!preview.SelectedModules.Contains(dep)) preview.SelectedModules.Add(dep);
                 foreach (var w in plan.Warnings)
                     if (!preview.Warnings.Contains(w)) preview.Warnings.Add(w);
                 foreach (var b in plan.Blockers)
@@ -130,7 +168,7 @@ namespace HCGF.Tooling.Core.Scaffolding
         public static ScaffoldResult ApplyCreateGame(string projectRoot, CreateGameRequest req, string templateRoot = null)
         {
             var res = new ScaffoldResult();
-            var preview = PreviewCreateGame(projectRoot, req);
+            var preview = PreviewCreateGame(projectRoot, req, templateRoot);
             if (!preview.CanApply)
             {
                 res.Errors.AddRange(preview.Errors);
@@ -154,17 +192,11 @@ namespace HCGF.Tooling.Core.Scaffolding
 
             // Copy strictly ONE config source template (enforcing Single-ConfigSource)
             var tplRoot = templateRoot ?? Path.Combine(projectRoot, "Tools", "Templates", "ConfigSource");
-            if (req.ConfigSource == ConfigSourceKind.Json)
+            if (req.ConfigSource != ConfigSourceKind.None)
             {
-                var src = Path.Combine(tplRoot, "JSON");
-                var dst = Path.Combine(projectRoot, "Sources", "ConfigSource", "JSON");
-                if (Directory.Exists(src)) CopyDirectory(src, dst, projectRoot, res.CreatedFiles);
-            }
-            else if (req.ConfigSource == ConfigSourceKind.Luban)
-            {
-                var src = Path.Combine(tplRoot, "Luban");
-                var dst = Path.Combine(projectRoot, "Sources", "ConfigSource", "Luban");
-                if (Directory.Exists(src)) CopyDirectory(src, dst, projectRoot, res.CreatedFiles);
+                var folder = req.ConfigSource == ConfigSourceKind.Json ? "JSON" : "Luban";
+                var dst = Path.Combine(projectRoot, "Sources", "ConfigSource", folder);
+                CopyDirectory(Path.Combine(tplRoot, folder), dst, projectRoot, res.CreatedFiles);
             }
 
             var profile = new GameProfileManifest
@@ -197,8 +229,13 @@ namespace HCGF.Tooling.Core.Scaffolding
                     if (entry != null && !string.IsNullOrEmpty(entry.AssemblyName) && !asmRefs.Contains(entry.AssemblyName))
                         asmRefs.Add(entry.AssemblyName);
                 }
-                // Include transitive provider assemblies (e.g. HCGF.Network for IHttpService when Hybrid selects Online/IAP)
-                if (req.Preset == GamePresetKind.Hybrid && !asmRefs.Contains("HCGF.Network"))
+                // Include transitive provider assemblies discovered by ModulePlanEngine (not only Hybrid)
+                var installPlan = Modules.ModulePlanEngine.PlanInstall(projectRoot, preview.SelectedModules);
+                foreach (var addRef in installPlan.AddedAssemblyRefs)
+                    if (!string.IsNullOrEmpty(addRef) && !asmRefs.Contains(addRef))
+                        asmRefs.Add(addRef);
+                if ((req.Preset == GamePresetKind.Hybrid || selectedSet.Contains("hcgf.online.cloud") || selectedSet.Contains("hcgf.monetization.iap"))
+                    && !asmRefs.Contains("HCGF.Network"))
                     asmRefs.Add("HCGF.Network");
                 if (asmRefs.Count > 0)
                 {
@@ -272,29 +309,46 @@ namespace HCGF.Tooling.Core.Scaffolding
             }
 
             var root = featureTemplateRoot ?? Path.Combine(projectRoot, "Tools", "Templates", "Features");
+            var names = PlanFeatureTemplates(projectRoot, templateNames, root, res.Errors);
+            if (res.Errors.Count > 0) return res;
+            foreach (var name in names)
+            {
+                var dst = Path.Combine(projectRoot, "Assets", "Game", "Features", name);
+                CopyDirectory(Path.Combine(root, name), dst, projectRoot, res.CreatedFiles);
+            }
+
+            res.Succeeded = true;
+            return res;
+        }
+
+        private static List<string> PlanFeatureTemplates(string projectRoot, IEnumerable<string> templateNames,
+            string root, List<string> errors)
+        {
+            var names = new List<string>();
             foreach (var rawName in templateNames)
             {
                 if (string.IsNullOrWhiteSpace(rawName)) continue;
                 var name = rawName.Trim();
                 if (!PascalRegex.IsMatch(name))
                 {
-                    res.Errors.Add($"Feature template name '{name}' must be PascalCase alphanumeric.");
-                    return res;
+                    errors.Add($"Feature template name '{name}' must be PascalCase alphanumeric.");
+                    continue;
                 }
 
                 var src = Path.Combine(root, name);
-                if (!Directory.Exists(src))
-                {
-                    res.Errors.Add($"Feature template '{name}' not found under '{root}'.");
-                    return res;
-                }
-
                 var dst = Path.Combine(projectRoot, "Assets", "Game", "Features", name);
-                CopyDirectory(src, dst, projectRoot, res.CreatedFiles);
+                if (!Directory.Exists(src) || !Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories).Any())
+                    errors.Add($"Feature template '{name}' missing or empty under '{root}'.");
+                else if (File.Exists(dst) || Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories).Any(file =>
+                {
+                    var target = Path.Combine(dst, FileOwnershipClassifier.GetRelativePathCompat(src, file));
+                    return File.Exists(target) || Directory.Exists(target);
+                }))
+                    errors.Add($"Feature template '{name}' would overwrite existing files.");
+                else if (!names.Contains(name, StringComparer.OrdinalIgnoreCase))
+                    names.Add(name);
             }
-
-            res.Succeeded = true;
-            return res;
+            return names;
         }
 
         private static string ResolveFeatureTemplateRoot(string projectRoot, string configTemplateRoot)
@@ -569,7 +623,7 @@ namespace Game.Features.{name}
                 var relInSrc = FileOwnershipClassifier.GetRelativePathCompat(srcDir, file);
                 var dst = Path.Combine(dstDir, relInSrc);
                 Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                File.Copy(file, dst, overwrite: true);
+                File.Copy(file, dst, overwrite: false);
                 createdFiles.Add(FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, dst)));
             }
         }

@@ -1,3 +1,5 @@
+using HCGF.Kernel.Random;
+using HCGF.Kernel.Math;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -62,6 +64,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             Run(nameof(GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks), GameplayKit_UtilityAI_ShortCircuit_ExceptionRetry_And_ZeroGc1000Ticks);
             Run(nameof(GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles), GameplayKit_Rewind_Preview_Commit_Cancel_Branch_And_ZeroGc1000Cycles);
             Run(nameof(GameplayKit_RewindSeekBranch_And_UndoRedoHistory), GameplayKit_RewindSeekBranch_And_UndoRedoHistory);
+            Run(nameof(Kernel_SnapshotReplay_And_Saturation), Kernel_SnapshotReplay_And_Saturation);
             Run(nameof(LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay), LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay);
             Run(nameof(ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime), ScenarioC_RealMergeAndIdleGenres_ShareSameCommerceEconomyLiveOpsRuntime);
             Run(nameof(ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges), ScenarioD_ThirdPartyAcmeBattlePass_RuntimeIntegration_ZeroFrameworkChanges);
@@ -238,6 +241,31 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(!history.CanUndo && !history.CanRedo, "Clear failed");
         }
 
+        private static void Kernel_SnapshotReplay_And_Saturation()
+        {
+            var a = new DeterministicRng(42);
+            var b = new DeterministicRng(42);
+            for (int i = 0; i < 128; i++) Assert(a.NextUInt64() == b.NextUInt64(), "seed drift");
+            var draw = a.NextDouble01();
+            Assert(draw >= 0 && draw < 1 && draw == b.NextDouble01(), "unit interval draw");
+            var bytes = new SaveByteBufferWriter();
+            bytes.GetMemory(256).Span[0] = 42;
+            bytes.Advance(1);
+            Assert(bytes.WrittenSpan.Length == 1 && bytes.WrittenSpan[0] == 42, "buffer growth");
+            var saved = a.Capture();
+            var expected = a.NextInt(-100, 100);
+            a.Restore(saved);
+            Assert(a.NextInt(-100, 100) == expected && new DeterministicRng(saved).NextInt(-100, 100) == expected, "snapshot drift");
+            a.Restore(default);
+            Assert(a.Capture() != default && a.NextUInt64() == new DeterministicRng(default(RngSnapshot)).NextUInt64(), "invalid zero snapshot fallback");
+            var before = a.Capture();
+            try { a.NextInt(4, 4); throw new Exception("invalid bounds accepted"); }
+            catch (ArgumentOutOfRangeException) { Assert(before == a.Capture(), "rejected draw consumed entropy"); }
+            Assert(SafeMath.SaturatingAdd(long.MaxValue - 1, 2) == long.MaxValue &&
+                   SafeMath.SaturatingAdd(long.MinValue + 1, -2) == long.MinValue &&
+                   SafeMath.SaturatingAdd(long.MaxValue, long.MinValue) == -1, "signed saturation");
+        }
+
         private static void LiveOps_SixRetainedKits_EndToEnd_And_AntiReplay()
         {
             var clock = new ManualClock(86_400_000L * 30, 1000);
@@ -245,7 +273,7 @@ namespace HCGF.FitnessAndConsumers.Tests
             var session = new PlayerSessionService();
             session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("liveops_p1")), true);
 
-            var claims = new LocalClaimLedgerModel();
+            var claims = LocalClaimLedgerModel.CreateWithCapacity(32);
             var inv = new DualLedgerInventoryModel();
             var ciM = new CheckInSaveModel();
             var qM = new QuestSaveModel();
@@ -260,20 +288,47 @@ namespace HCGF.FitnessAndConsumers.Tests
             save.LoadForCurrentSession();
             var fulfill = new EconomyFulfillmentPort(inv, clock);
 
+            using (var batch = save.BeginBatch(SaveBucket.HotProgress))
+            {
+                for (int i = 0; i <= 32; i++)
+                    Assert(claims.TryReserveOnce(batch, OperationId.Compose("demo", i.ToString())), "reserve");
+                Assert(save.Commit(batch).Succeeded, "claim batch");
+            }
+            Assert(claims.Count == 32 && !claims.HasClaimed(OperationId.Compose("demo", "0")) &&
+                   claims.HasClaimed(OperationId.Compose("demo", "32")), "bounded claims");
+
             // 1. CheckIn + retroactive Make-Up (blocks future days, allows strictly past missed days, never skips unclaimed days!)
             var checkIn = new CheckInService(ciM, save, claims, clock, fulfill);
             Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "1")).Succeeded, "CheckIn day 1 failed");
+            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "1")).Succeeded &&
+                   !checkIn.ClaimToday(RewardSpec.Local("coins", 10), OperationId.Compose("ci", "again")).Succeeded &&
+                   inv.GetTotal("coins") == 10, "check-in replay");
             Assert(!checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 30), OperationId.Compose("ci", "mu_future")).Succeeded, "CheckIn MakeUp MUST reject future day 3 on day 1!");
             clock.AdvanceMilliseconds(86_400_000L * 3); // jump to day 4 of cycle -> day 2 & 3 are past missed days
-            Assert(checkIn.ClaimMakeUpDay(2, RewardSpec.Local("coins", 20), OperationId.Compose("ci", "mu2")).Succeeded && checkIn.IsDayClaimed(2), "CheckIn MakeUp for past missed day 2 failed");
-            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 30), OperationId.Compose("ci", "3")).Succeeded && checkIn.IsDayClaimed(3), "Next ClaimToday after MakeUp must claim day 3 cleanly!");
+            Assert(checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 20), OperationId.Compose("ci", "mu3")).Succeeded && checkIn.IsDayClaimed(3) && checkIn.ClaimedDays == 2,
+                "CheckIn MakeUp for past missed day 3 should set ClaimedDays=2 (true claimed count)");
+            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 30), OperationId.Compose("ci", "2")).Succeeded && checkIn.IsDayClaimed(2) && checkIn.ClaimedDays == 3,
+                "Next ClaimToday after out-of-order MakeUp must claim day 2 and advance ClaimedDays to 3 without regressing!");
+            // Verify schema version / truncated read safety on LiveOps SaveModels
+            var corruptCheckIn = new CheckInSaveModel();
+            corruptCheckIn.Deserialize(new byte[] { 1, 2, 3 }, 1);
+            Assert(corruptCheckIn.ClaimedDays == 0 && corruptCheckIn.LastClaimDayIndex == -1, "Truncated CheckIn payload must reset to default");
+            corruptCheckIn.Deserialize(new byte[28], 99);
+            Assert(corruptCheckIn.ClaimedDays == 0, "Unknown schemaVersion CheckIn payload must reset to default");
 
             // 2. Quest daily reset
             var quest = new QuestService(qM, save, claims, fulfill, clock);
             quest.AddProgress("daily_win", 3, QuestPeriod.Daily);
             Assert(quest.Claim("daily_win", 3, RewardSpec.Local("coins", 20), OperationId.Compose("q", "d1"), QuestPeriod.Daily).Succeeded, "Quest claim failed");
+            save.LoadForCurrentSession();
+            foreach (var key in new[] { "d1", "again" })
+                Assert(quest.Claim("daily_win", 3, RewardSpec.Local("coins", 20), OperationId.Compose("q", key), QuestPeriod.Daily).Succeeded &&
+                       inv.GetTotal("coins") == 80, "quest replay after reload");
             clock.AdvanceMilliseconds(86_400_000L);
             Assert(quest.GetProgress("daily_win", QuestPeriod.Daily) == 0 && !quest.IsClaimed("daily_win", QuestPeriod.Daily), "Quest daily reset failed");
+            quest.AddProgress("daily_win", int.MaxValue, QuestPeriod.Daily);
+            quest.AddProgress("daily_win", 1, QuestPeriod.Daily);
+            Assert(quest.GetProgress("daily_win", QuestPeriod.Daily) == int.MaxValue, "quest counter overflow");
 
             // 3. Offer with eligibility + periodic cap reset
             var offer = new OfferService(oM, save, claims, clock, fulfill);
@@ -281,12 +336,22 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(!offer.IsOfferAvailable("vip_pack", win, 1, eligibility: () => false), "Offer eligibility predicate ignored");
             Assert(offer.RedeemOffer("vip_pack", win, 1, RewardSpec.Local("coins", 50), OperationId.Compose("off", "1"), () => true, resetPeriodDays: 1).Succeeded, "Offer redeem failed");
             Assert(!offer.IsOfferAvailable("vip_pack", win, 1, () => true, resetPeriodDays: 1), "Offer cap not enforced");
+            Assert(offer.RedeemOffer("vip_pack", win, 1, RewardSpec.Local("coins", 50), OperationId.Compose("off", "1"), () => true, resetPeriodDays: 1).Succeeded &&
+                   !offer.RedeemOffer("vip_pack", win, 1, RewardSpec.Local("coins", 50), OperationId.Compose("off", "again"), () => true, resetPeriodDays: 1).Succeeded &&
+                   inv.GetTotal("coins") == 130, "offer replay");
+            clock.AdvanceMilliseconds(86_400_000L);
+            Assert(offer.IsOfferAvailable("vip_pack", win, 1, () => true, resetPeriodDays: 1), "offer cap reset");
 
             // 4. BattlePass + season-scoped entitlement sync + season rotation
             var bp = new OfficialBattlePassService(bpM, save, claims, fulfill);
             bp.AddPoints(150);
             Assert(bp.SyncPremiumWithEntitlement(id => id == "battlepass_premium_s1").Succeeded && bp.PremiumUnlocked, "Season-scoped BP entitlement sync failed");
             Assert(bp.ClaimTier(1, true, RewardSpec.Local("gems", 10), OperationId.Compose("bp", "s1t1")).Succeeded, "BP premium claim failed");
+            foreach (var key in new[] { "s1t1", "again" })
+                Assert(bp.ClaimTier(1, true, RewardSpec.Local("gems", 10), OperationId.Compose("bp", key)).Succeeded &&
+                       inv.GetTotal("gems") == 10, "premium replay");
+            bp.AddPoints(int.MaxValue);
+            Assert(bp.Points == int.MaxValue, "pass points overflow");
             Assert(bp.RotateSeason(2).Succeeded && bp.SeasonId == 2 && !bp.PremiumUnlocked && bp.Points == 0, "BP season rotate failed");
 
             // 5. LimitedEvent ANTI-REPLAY even with a brand-new OperationId!
@@ -295,8 +360,12 @@ namespace HCGF.FitnessAndConsumers.Tests
             ev.RecordScore("summer_cup", evWin, 500);
             var coinsBefore = inv.GetTotal("coins");
             Assert(ev.ClaimMilestone("summer_cup", evWin, 5000, 300, RewardSpec.Local("coins", 100), OperationId.Compose("ev", "first")).Succeeded, "Event claim 1 failed");
+            save.LoadForCurrentSession();
+            Assert(ev.ClaimMilestone("summer_cup", evWin, 5000, 300, RewardSpec.Local("coins", 100), OperationId.Compose("ev", "first")).Succeeded, "event retry after reload");
             Assert(ev.ClaimMilestone("summer_cup", evWin, 5000, 300, RewardSpec.Local("coins", 100), OperationId.Compose("ev", "brand_new_op")).Succeeded, "Event replay should return Completed");
             Assert(inv.GetTotal("coins") == coinsBefore + 100, "LimitedEvent double-granted milestone with new OperationId!");
+            Assert(ev.RecordScore("summer_cup", evWin, long.MaxValue).Succeeded &&
+                   ev.GetScore("summer_cup") == long.MaxValue, "event score overflow");
 
             // 6. Economy dual-ledger + offline energy regen (replaces redundant standalone Energy kit!)
             inv.ConfigureOfflineRegen(new RegenResourceConfig("energy", 5, 60_000));
@@ -447,7 +516,10 @@ namespace HCGF.FitnessAndConsumers.Tests
                     save.Commit(b);
                 }
 
-                var samplesMs = new double[50];
+                var samplesMs = new double[100];
+                var directMs = new double[100];
+                // Same file store and durability on an independent A/B pair. Exclude sizing from both timers.
+                var control = new byte[4096];
                 var sw = new Stopwatch();
                 for (var i = 0; i < samplesMs.Length; i++)
                 {
@@ -460,12 +532,22 @@ namespace HCGF.FitnessAndConsumers.Tests
                     }
                     sw.Stop();
                     samplesMs[i] = sw.Elapsed.TotalMilliseconds;
+                    sw.Restart();
+                    var direct = store.WriteSlotBytes("control", SaveBucket.HotProgress, i & 1, control);
+                    sw.Stop();
+                    directMs[i] = sw.Elapsed.TotalMilliseconds;
+                    Assert(direct == BucketWriteOutcome.Succeeded, "Direct disk write failed");
                 }
                 Array.Sort(samplesMs);
-                var p95 = samplesMs[(int)(samplesMs.Length * 0.95)];
-                var p99 = samplesMs[(int)(samplesMs.Length * 0.99)];
+                Array.Sort(directMs);
+                Console.WriteLine($"[PERF] FileBucketStore 4KiB control p95={directMs[94]:F2} p99={directMs[98]:F2} ms");
+                var p95 = samplesMs[94];
+                var p99 = samplesMs[98];
                 Console.WriteLine($"    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95={p95:F2} ms, P99={p99:F2} ms");
-                Assert(p95 < 100.0, $"On-disk save P95 unexpectedly extreme: {p95:F2}ms");
+                // Shared runners have variable fsync latency. Dedicated performance runs enforce the device budget.
+                bool strict = Environment.GetEnvironmentVariable("HCGF_STRICT_PERF") == "1";
+                if (p95 >= 5) Console.WriteLine("[PERF] HotProgress P95 missed the 5 ms target");
+                Assert(p95 < (strict ? 5 : 25), $"HotProgress P95 {p95:F2}ms exceeds runner budget");
             }
             finally
             {
@@ -553,6 +635,17 @@ namespace HCGF.FitnessAndConsumers.Tests
             Assert(flakyAckChannel.AckCalls == 2, "Expected second ack attempt to succeed");
         }
 
+        private sealed class BusyGuestStore : ISaveBucketStore
+        {
+            private readonly ISaveBucketStore _inner;
+            public BusyGuestStore(ISaveBucketStore inner) => _inner = inner;
+            public long? GetRemainingCapacityBytes() => null;
+            public byte[] ReadSlotBytes(string scope, SaveBucket bucket, int slot) => _inner.ReadSlotBytes(scope, bucket, slot);
+            public BucketWriteOutcome WriteSlotBytes(string scope, SaveBucket bucket, int slot, ReadOnlySpan<byte> bytes)
+                => _inner.WriteSlotBytes(scope, bucket, slot, bytes);
+            public void DeleteScope(string scope) => throw new System.IO.IOException("Deletion refused");
+        }
+
         private static void CloudSyncAuthorityModes_And_LocalGuestMigration()
         {
             var store = new InMemoryBucketStore();
@@ -584,10 +677,43 @@ namespace HCGF.FitnessAndConsumers.Tests
             var blockedD = cloud.PushBucketWithCasAsync(SaveBucket.HotProgress, "AQID").GetAwaiter().GetResult();
             Assert(!blockedD.Succeeded, "Mode D must reject push without serverAuthorityToken");
             var allowedD = cloud.PushBucketWithCasAsync(SaveBucket.HotProgress, "AQID", serverAuthorityToken: "srv_tok_1").GetAwaiter().GetResult();
-            Assert(allowedD.Succeeded, "Mode D push with serverAuthorityToken failed");
+            Assert(allowedD.Succeeded && transport.Authority == "srv_tok_1", "Mode D push with serverAuthorityToken failed");
 
             // Same-platform Guest -> Authenticated migration migrates local ISaveBucketStore buckets AND tombstones guest!
             session.SignIn(authScope, isAuthenticated: true);
+            var localId = OperationId.Compose("mig", "local77");
+            var foreign = new PlatformScope("other.game", "wx", PlayerId.Parse("guest_77"));
+            Assert(!migration.MigrateGuestAccountAsync(foreign, authScope, localId).GetAwaiter().GetResult().Succeeded &&
+                transport.MigrationCount == 0, "Cross-game migration reached transport");
+            transport.RejectMigration = true;
+            Assert(!migration.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult().Succeeded &&
+                store.ReadSlotBytes(authScope.StorageId, SaveBucket.HotProgress, 0) == null &&
+                store.ReadSlotBytes(authScope.StorageId, SaveBucket.HotProgress, 1) == null,
+                "Rejected remote migration leaked guest data into destination");
+            transport.RejectMigration = false;
+            transport.AfterMove = () => session.SignIn(authScope, isAuthenticated: true);
+            var staleOwner = migration.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult();
+            Assert(!staleOwner.Succeeded && staleOwner.Reason.Equals(ErrorCode.OwnerChanged) &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) != null,
+                "A new session must fence the previous migration");
+            transport.AfterMove = null;
+            store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;
+            // A first write rolled back on the destination must not hide the guest's inventory.
+            var scratch = new ShardedSaveService(store, session, new ISaveableModel[] { new DualLedgerInventoryModel() });
+            scratch.LoadForCurrentSession();
+            using (var batch = scratch.BeginBatch(SaveBucket.HotProgress))
+                Assert(scratch.Commit(batch).Status == SaveCommitStatus.Indeterminate, "Expected lost first acknowledgement");
+            scratch.RollbackPendingRecovery();
+            var uncertain = migration.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult();
+            Assert(!uncertain.Succeeded && uncertain.Reason.Equals(ErrorCode.SaveRecoveryRequired) &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) != null,
+                "Uncertain local write must preserve guest data for replay");
+            store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+            var busy = new GuestAccountMigrationService(transport, session, localStore: new BusyGuestStore(store));
+            var cleanup = busy.MigrateGuestAccountAsync(guestScope, authScope, localId).GetAwaiter().GetResult();
+            Assert(cleanup.IsPendingRecovery && cleanup.Reason.Equals(ErrorCode.SaveRecoveryRequired) &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) != null,
+                "Guest cleanup failure must be retryable");
             var mig = migration.MigrateGuestAccountAsync(guestScope, authScope, OperationId.Compose("mig", "local77")).GetAwaiter().GetResult();
             Assert(mig.Succeeded, "Same-platform migration failed");
 
@@ -595,7 +721,9 @@ namespace HCGF.FitnessAndConsumers.Tests
             var saveAuth = new ShardedSaveService(store, session, new ISaveableModel[] { invAuth });
             saveAuth.LoadForCurrentSession();
             Assert(invAuth.GetTotal("coins") == 777, $"Migrated local coins missing: got {invAuth.GetTotal("coins")}");
-            Assert(store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 0) == null, "Guest local storage must be tombstoned after migration");
+            Assert(store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 0) == null &&
+                store.ReadSlotBytes(guestScope.StorageId, SaveBucket.HotProgress, 1) == null,
+                "Guest local storage must be tombstoned after migration");
         }
 
         private static void ConfigPipeline_RefField_TypeValidation_And_RemoteConfigFaults()
@@ -860,7 +988,7 @@ namespace HCGF.FitnessAndConsumers.Tests
         private sealed class CountingVerificationGateway : IPurchaseVerificationGateway
         {
             public int VerifyCalls { get; private set; }
-            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, CancellationToken ct)
+            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, string idempotencyKey, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<string>.Completed("ord_1"));
             public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string storeId, string tok, CancellationToken ct)
             {
@@ -895,7 +1023,7 @@ namespace HCGF.FitnessAndConsumers.Tests
 
         private sealed class SampleVerificationGateway : IPurchaseVerificationGateway
         {
-            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, CancellationToken ct)
+            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, string idempotencyKey, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<string>.Completed("ord_1"));
             public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string storeId, string tok, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant
@@ -906,8 +1034,17 @@ namespace HCGF.FitnessAndConsumers.Tests
                 => UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant { OrderId = oid }));
         }
 
-        private sealed class SampleCloudTransport : ICloudSaveTransport
+        private sealed class SampleCloudTransport : IBucketedCloudSaveTransport
         {
+            public string Authority;
+            public UniTask<OperationResult<CloudSaveDocument>> GetLatestBucketAsync(string s, SaveBucket bucket, CancellationToken ct)
+                => GetLatestAsync(s, ct);
+            public UniTask<OperationResult<CloudPutOutcome>> PutBucketCasAsync(string s, SaveBucket bucket, long exp,
+                string pay, string authority, CancellationToken ct)
+            {
+                Authority = authority;
+                return PutCasAsync(s, exp, pay, ct);
+            }
             private long _ver;
             public UniTask<OperationResult<CloudSaveDocument>> GetLatestAsync(string s, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<CloudSaveDocument>.Completed(new CloudSaveDocument(_ver, "")));
@@ -917,8 +1054,16 @@ namespace HCGF.FitnessAndConsumers.Tests
                 _ver++;
                 return UniTask.FromResult(OperationResult<CloudPutOutcome>.Completed(new CloudPutOutcome(true, false, _ver)));
             }
+            public Action AfterMove;
+            public int MigrationCount;
+            public bool RejectMigration;
             public UniTask<OperationResult> MigrateGuestAsync(string f, string t, string m, CancellationToken ct)
-                => UniTask.FromResult(OperationResult.Completed(m));
+            {
+                MigrationCount++;
+                AfterMove?.Invoke();
+                return UniTask.FromResult(RejectMigration
+                    ? OperationResult.Rejected(ErrorCode.InvalidArgument) : OperationResult.Completed(m));
+            }
         }
 
         private static void Run(string name, Action test)

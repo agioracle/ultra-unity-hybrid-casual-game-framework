@@ -17,6 +17,7 @@ namespace HCGF.Audio
     /// <summary>
     /// Audio preferences persisted in SaveBucket.Prefs (zero PlayerPrefs coupling).
     /// </summary>
+    [HCGF.Contracts.Modules.Preserve]
     public sealed class AudioPrefsModel : ISaveableModel
     {
         public const string Key = "hcgf.audio.prefs";
@@ -124,6 +125,8 @@ namespace HCGF.Audio
         private string _activeMusicAddress;
         private bool _musicPlaying;
         private int _bgmTransitionGeneration;
+        private int _sfxCacheGeneration;
+        private bool _disposed;
 #if UNITY_5_3_OR_NEWER
         private UnityEngine.GameObject _unityAudioHost;
         private UnityEngine.AudioSource _unityBgmSource;
@@ -141,7 +144,8 @@ namespace HCGF.Audio
         public bool IsUnityBgmMuted => _unityBgmSource != null && _unityBgmSource.mute;
 #endif
 
-        public int Order => 40;
+        // Release idle clips before LocalAssetService (20) and YooAssetService (25).
+        public int Order => 10;
         public string ActiveMusicAddress => _activeMusicAddress;
         public bool IsSuspended => _guard.ShouldSuspendPlayback;
         public int CachedSfxCount => _sfxLeases.Count;
@@ -251,8 +255,18 @@ namespace HCGF.Audio
                 }
                 if (fadeSeconds > 0.01f && UnityEngine.Application.isPlaying)
                 {
-                    _bgmFadeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    await CrossfadeBgmAsync(_unityBgmFadeOutSource, _unityBgmSource, fadeSeconds, _bgmFadeCts.Token);
+                    var fadeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    _bgmFadeCts = fadeCts;
+                    try
+                    {
+                        await CrossfadeBgmAsync(_unityBgmFadeOutSource, _unityBgmSource, fadeSeconds, fadeCts.Token);
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(_bgmFadeCts, fadeCts))
+                            _bgmFadeCts = null;
+                        fadeCts.Dispose();
+                    }
                 }
                 else
                 {
@@ -288,10 +302,11 @@ namespace HCGF.Audio
             {
                 if (fadeSeconds > 0.01f && UnityEngine.Application.isPlaying && _unityBgmSource.isPlaying)
                 {
-                    _bgmFadeCts = new CancellationTokenSource();
+                    var fadeCts = new CancellationTokenSource();
+                    _bgmFadeCts = fadeCts;
                     var leaseToRelease = _unityBgmLease;
                     _unityBgmLease = null;
-                    FadeOutAndStopAsync(_unityBgmSource, fadeSeconds, leaseToRelease, _bgmFadeCts.Token).Forget();
+                    FadeOutAndStopAsync(_unityBgmSource, fadeSeconds, leaseToRelease, fadeCts).Forget();
                 }
                 else
                 {
@@ -311,17 +326,28 @@ namespace HCGF.Audio
 
         public async UniTask PreloadSfxAsync(string address, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(address) || _sfxLeases.ContainsKey(address) || _assets == null) return;
+            if (_disposed || string.IsNullOrWhiteSpace(address) || _sfxLeases.ContainsKey(address) || _assets == null) return;
             if (!_assets.ContainsAddress(address) || !_preloadingSfx.Add(address)) return;
+            var cacheGen = _sfxCacheGeneration;
             try
             {
 #if UNITY_5_3_OR_NEWER
                 var lease = await _assets.LoadAsync<UnityEngine.AudioClip>(address, ct);
+                if (_disposed || cacheGen != _sfxCacheGeneration)
+                {
+                    lease.Dispose();
+                    return;
+                }
                 _sfxLeases[address] = lease;
                 if (lease.Asset != null)
                     _unitySfxClips[address] = lease.Asset;
 #else
                 var lease = await _assets.LoadAsync<object>(address, ct);
+                if (_disposed || cacheGen != _sfxCacheGeneration)
+                {
+                    lease.Dispose();
+                    return;
+                }
                 _sfxLeases[address] = lease;
 #endif
             }
@@ -358,6 +384,7 @@ namespace HCGF.Audio
 
         public void ReleaseSfxCache()
         {
+            _sfxCacheGeneration++;
             foreach (var kv in _sfxLeases)
                 kv.Value?.Dispose();
             _sfxLeases.Clear();
@@ -369,12 +396,21 @@ namespace HCGF.Audio
 
         public UniTask TrimMemoryAsync(int level, CancellationToken ct)
         {
+            if (ct.IsCancellationRequested) return UniTask.CompletedTask;
+#if UNITY_5_3_OR_NEWER
+            // PlayOneShot can overlap on a source. Retain all SFX leases during playback or suspension.
+            if (IsSuspended || UnityEngine.AudioListener.pause) return UniTask.CompletedTask;
+            foreach (var source in _unitySfxSources)
+                if (source != null && source.isPlaying) return UniTask.CompletedTask;
+#endif
             ReleaseSfxCache();
             return UniTask.CompletedTask;
         }
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
             _pauseSub?.Dispose();
             _interruptSub?.Dispose();
             ReleaseSfxCache();
@@ -478,8 +514,9 @@ namespace HCGF.Audio
             if (fadeIn != null) fadeIn.volume = MusicVolume;
         }
 
-        private static async UniTaskVoid FadeOutAndStopAsync(UnityEngine.AudioSource src, float duration, IDisposable leaseToRelease, CancellationToken ct)
+        private async UniTaskVoid FadeOutAndStopAsync(UnityEngine.AudioSource src, float duration, IDisposable leaseToRelease, CancellationTokenSource fadeCts)
         {
+            var ct = fadeCts.Token;
             try
             {
                 var elapsed = 0f;
@@ -495,6 +532,9 @@ namespace HCGF.Audio
             finally
             {
                 leaseToRelease?.Dispose();
+                if (ReferenceEquals(_bgmFadeCts, fadeCts))
+                    _bgmFadeCts = null;
+                fadeCts.Dispose();
             }
         }
 

@@ -22,6 +22,7 @@ namespace HCGF.Monetization.Purchases.Services
 
         public UniTask<OperationResult> ExecuteAsync(OpportunityOption option, OperationId operationId, CancellationToken ct = default)
         {
+            if (ct.IsCancellationRequested) return UniTask.FromResult(OperationResult.Cancelled());
             if (option == null) return UniTask.FromResult(OperationResult.Rejected(ErrorCode.InvalidArgument));
             return _purchases.PurchaseAsync(option.PlacementOrProductId, ct);
         }
