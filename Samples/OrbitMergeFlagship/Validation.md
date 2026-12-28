@@ -6,6 +6,14 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 示例大厅与导航回归 19f9934
+
+2026-12-29，基于 f561820。五类 33 行的目标、标题和源码路径与变更前一致。未移动场景、预制体或资源，未改框架包。[接入指南](SampleGuide.md) · [小游戏复验步骤](PlatformVerification.md)
+
+- 仓库根执行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh`，共享门禁通过，含 .NET 270 项、Node 51 项和 Go race（复用缓存）。并行导入期间 HotProgress P95 为 7.01 ms。Unity 退出后单跑 HCGF.FitnessAndConsumers.Tests，`HCGF_STRICT_PERF=1` 下 14/15 通过。存档 P95 为 5.62 ms，同盘 4 KiB 对照为 5.36 ms。**严格门禁未通过**，沿用原有强制落盘与 5 ms 标准。
+- `./Tools/Scripts/run_unity_tests.sh all` 隔离导入，宿主 EditMode 14/14、PlayMode 2/2。首次 Samples 62/63，新增测试在关闭后查找已隐藏标题。仅将标题读取移到关闭前，重跑 `./Tools/Scripts/run_unity_tests.sh sample`，PlayMode 63/63。[大厅用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L485)覆盖返回、缓存分类、短页隐藏、文字溢出、入口文件、全模式导航与暂停。[远征用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L429)覆盖离开再进入与结算。
+- 本地 Go BFF 联调通过。发奖、恢复、完成三个独立进程结束后的数据库记录依次为 1/7/1、1/7/2、1/7/2（发奖操作数、宝石数、会话数）。未更改平台或通信实现，本轮未重导小游戏、未复测开发者工具及真机。历史平台结果仍按原版本解读。
+
 ## 验收状态与退出条件
 
 [合并前增量回归](Acceptance.md#合并前增量回归)覆盖隐私写入失败、双端广告撤权、独立样本 CI 与构建检查。
@@ -153,7 +161,7 @@ Editor 输入 (`ValidationEvidence/cdb5d801/Editor-inputs.json`, pruned) 945 项
 
 ## 首次导入与渲染设置
 
-2026-12-27，`a760dae`。按[独立工程说明](README.md#同一输入基线验收)从干净检出运行 `./Tools/Scripts/run_unity_tests.sh all`，指定空的证据目录。对比 60979b4a (`ValidationEvidence/60979b4a/Editor.json`, pruned) 和 de2f2c3e (`ValidationEvidence/de2f2c3e/Editor.json`, pruned)。新输入 (`ValidationEvidence/de2f2c3e/Editor-inputs.json`, pruned) 与 日志摘录 (`ValidationEvidence/de2f2c3e/Import.txt`, pruned) 包含修复前警告、修复后变更摘要及回归结果。
+2026-12-27，`a760dae`。按[独立工程说明](PlatformVerification.md#同一输入基线验收)从干净检出运行 `./Tools/Scripts/run_unity_tests.sh all`，指定空的证据目录。对比 60979b4a (`ValidationEvidence/60979b4a/Editor.json`, pruned) 和 de2f2c3e (`ValidationEvidence/de2f2c3e/Editor.json`, pruned)。新输入 (`ValidationEvidence/de2f2c3e/Editor-inputs.json`, pruned) 与 日志摘录 (`ValidationEvidence/de2f2c3e/Import.txt`, pruned) 包含修复前警告、修复后变更摘要及回归结果。
 
 | 复验点 | 期望和实测 |
 | --- | --- |
@@ -286,7 +294,7 @@ T 临时忽略域名后编译，结束取消、重编、重开详情核实。正
 
 | 复验入口 | 预期 | 实际 |
 | --- | --- | --- |
-| T 离线，按[导出开发包](README.md#导出开发包)检查 bf25b091 构建副本，仅将 game.js 换成较早导出的启动脚本 | 文件内容与 Player 一致时，仍应识别错误引用 | 修复前后 (`ValidationEvidence/d9f1ae9b/Loader.txt`, pruned)。旧版返回 0，新版拒绝 wasmcode。另一历史临时副本的 Player 与分包不同，也被拒绝。新增 [9 项检查](../../Tools/Verification/Douyin/check-export.test.cjs)，导出相关 Node 测试共 47 项通过 |
+| T 离线，按[导出开发包](PlatformVerification.md#导出开发包)检查 bf25b091 构建副本，仅将 game.js 换成较早导出的启动脚本 | 文件内容与 Player 一致时，仍应识别错误引用 | 修复前后 (`ValidationEvidence/d9f1ae9b/Loader.txt`, pruned)。旧版返回 0，新版拒绝 wasmcode。另一历史临时副本的 Player 与分包不同，也被拒绝。新增 [9 项检查](../../Tools/Verification/Douyin/check-export.test.cjs)，导出相关 Node 测试共 47 项通过 |
 | T 离线，恢复完整配套目录，指定测试 AppID 后检查开发包和非开发包 | 启动配置、WASM、数据文件、测试身份一致，主目录不超过 4 MiB | 开发包主目录 854532 字节，复核 12 文件清单 (`ValidationEvidence/bf25b091/Douyin-runtime.json`, pruned)一致。非开发包主目录 510538 字节，符号归档与分包报告 (`ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json`, pruned)逐字节一致。未验证运行时缓存、正式签名与设备表现 |
 | E/G 严格门禁、双进程回环和全部隔离 Unity 测试 | 无失败，重启不重复发奖 | 回归结果 (`ValidationEvidence/d9f1ae9b/Regression.txt`, pruned)及 Editor 清单 (`ValidationEvidence/d9f1ae9b/Editor.json`, pruned)。218 项 .NET、33 项 Go、宿主 13+2、Samples 52 和回环通过。三进程最终 1 笔、7 宝石、2 会话 |
 
@@ -504,7 +512,7 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 
 ## 非开发 IL2CPP 导出与无地址降级
 
-源码 `faa8df3`，见[本地复验流程](README.md#非开发-il2cpp-本地验收)。离线门禁 (`ValidationEvidence/7c6bb8f2/Gates-summary.txt`, pruned)通过 218 项 .NET 和 26 项 Go 测试。Unity 与本地 Go (`ValidationEvidence/7c6bb8f2/Editor-summary.txt`, pruned)主工程 13+2、独立样本 50、跨进程恢复 3 阶段通过。覆盖鉴权、校时、云存档冲突与隔离、迁移后旧账号拒绝、订单确认丢失和配置重试。发奖始终一笔，余额 7。使用本机开发身份与测试凭据。
+源码 `faa8df3`，见[本地复验流程](PlatformVerification.md#非开发-il2cpp-本地验收)。离线门禁 (`ValidationEvidence/7c6bb8f2/Gates-summary.txt`, pruned)通过 218 项 .NET 和 26 项 Go 测试。Unity 与本地 Go (`ValidationEvidence/7c6bb8f2/Editor-summary.txt`, pruned)主工程 13+2、独立样本 50、跨进程恢复 3 阶段通过。覆盖鉴权、校时、云存档冲突与隔离、迁移后旧账号拒绝、订单确认丢失和配置重试。发奖始终一笔，余额 7。使用本机开发身份与测试凭据。
 
 输入清单 (`ValidationEvidence/7c6bb8f2/Editor-inputs.json`, pruned)与 9cc0889d 相比变动为 UnityHttpService、分析器重建与两个纹理脚本。两端最终导出使用相同网络实现和分析器，SDK、场景输入适配、条件选择和临时构建驱动有差异。以下为平台增量证据，未执行开发包的三端统一快照比较。
 
@@ -517,7 +525,7 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 5. 抖音工具重新编译，看到新 WASM e5944b8e3372f12c、数据 3a042b434165ad7c。棋盘和 30 币保留。Cloud Sync CAS 提示 network_unavailable，Merge Pair 得 60 币，再同步仍 60 币。Samples → Systems → Trail → Load，场景和引用各 1，Unload 后各 0。控制台显示 8 条警告，未再看到原异常。主目录 510,538 字节，TTSDK 测试配置未压缩 WASM。裁剪与分包 (`ValidationEvidence/7c6bb8f2/Douyin-fixed.json`, pruned)及导入核对 (`ValidationEvidence/7c6bb8f2/Douyin-runtime.json`, pruned)匹配 12 个运行文件和测试身份。
 6. 微信工具 Stable 2.01.2510280 新建本地工程 OrbitIL2CPP-W，未启用云开发。观察到 Platform ready: WeChatMiniGame。主界面 0 币，Cloud Sync CAS 返回 network_unavailable，Merge Pair 后得 30 币，棋盘出现 T2。控制台仍有一条 [worker] Uncaught (in promise) Error: not support，栈指向 index.js:5，另有 12 条警告。未阻断上述流程，尚未确认对真机的影响。首触 P1 保留。主目录 901,337 字节，分包清单 (`ValidationEvidence/7c6bb8f2/WeChat-fixed.json`, pruned)和导入核对 (`ValidationEvidence/7c6bb8f2/WeChat-runtime.json`, pruned)匹配 65 个运行文件及测试身份。新工程项目与私有配置 urlCheck 均为 true。抖音未改域名开关，配置文件未声明此字段。
 
-补验导入副本。对以上原始包、待导入副本和离线归档运行[只读检查](../../Tools/Verification/orbit-release.cjs)，WASM 和数据指纹与上一轮实测一致。微信归档 (`ValidationEvidence/7c6bb8f2/WeChat-stage-proof.json`, pruned)含 62,672 项，原表、解压后的 Brotli 表与 Player 一致。抖音归档 (`ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json`, pruned)含 86,656 项，索引与 Player 一致，1,973 项名称有差异，例如末尾的 const 或 .1。保留两份原件，SDK 归档与 SDK 输出逐字节一致。未实测故障堆栈还原。未重新启动开发者工具。命令见[本地验收](README.md#非开发-il2cpp-本地验收)。
+补验导入副本。对以上原始包、待导入副本和离线归档运行[只读检查](../../Tools/Verification/orbit-release.cjs)，WASM 和数据指纹与上一轮实测一致。微信归档 (`ValidationEvidence/7c6bb8f2/WeChat-stage-proof.json`, pruned)含 62,672 项，原表、解压后的 Brotli 表与 Player 一致。抖音归档 (`ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json`, pruned)含 86,656 项，索引与 Player 一致，1,973 项名称有差异，例如末尾的 const 或 .1。保留两份原件，SDK 归档与 SDK 输出逐字节一致。未实测故障堆栈还原。未重新启动开发者工具。命令见[本地验收](PlatformVerification.md#非开发-il2cpp-本地验收)。
 
 Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-depth 和 WeChat/check-export 的测试共 38 项全过。新增 7 项覆盖双端正常转换、校验关闭、归档错误、压缩表错配、私有配置、额外文件、框架脚本改动与符号引用。标识缺省不推断为已开启。检查通过后仍需在工具中核对本地调试设置和真实表现。
 
@@ -539,7 +547,7 @@ Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-de
 
 完成验证并核对路径与占用后，两次清理本轮隔离项目的 6 份 PackageCache 及两个 SDK 副本的 Library/Artifacts。卷可用空间 5,384,132 → 5,544,132 和 5,715,592 → 5,730,512 KiB，两次观测净增约 171 MiB，受共享块和同期写入影响。保留 Player 程序集、失败日志、最新导出和开发者工具项目。未清理其他仍有活动或保留复现材料的工程。
 
-源码 `7628975`。使用已有 SDK 工程的独立副本，保留原导出与 IDE 工程。执行[预检步骤](README.md#小游戏非开发脚本预检)。Unity 2022.3.62f3 先编译 Editor，再通过 PlayerBuildInterface 编译 WebGL Player 脚本。见两端日志摘要与程序集指纹 (`ValidationEvidence/9cc0889d/Player.txt`, pruned)。
+源码 `7628975`。使用已有 SDK 工程的独立副本，保留原导出与 IDE 工程。执行[预检步骤](PlatformVerification.md#小游戏非开发脚本预检)。Unity 2022.3.62f3 先编译 Editor，再通过 PlayerBuildInterface 编译 WebGL Player 脚本。见两端日志摘要与程序集指纹 (`ValidationEvidence/9cc0889d/Player.txt`, pruned)。
 
 | 对照 | 微信 | 抖音 |
 | --- | --- | --- |
@@ -810,7 +818,7 @@ W/T 使用 6d64a876 测试目录的临时副本差异，只针对 [Host Slots](R
 | 第二回合 Cut、Shield、Shield 失败，Clear 后 Charge、Charge、Fire | 回退到第二回合的 8、8、0 与 Hit 7，未重置关卡。重试击败首领 |
 | 从 Live Ops 再开一局，按两回合通关顺序获胜，连点两次 Fight，返回 Live Ops | W 任务 83 → 84、经验 5000 → 5050、活动 100 → 101，金币 1735。T 任务 81 → 82、经验 4250 → 4300、活动 85 → 86，金币 1285。各只结算一次 |
 
-E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2555)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见结果和变更输入 (`ValidationEvidence/163af9a9/Forge.txt`, pruned)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
+E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2567)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见结果和变更输入 (`ValidationEvidence/163af9a9/Forge.txt`, pruned)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
 
 ### 历史证据复用
 
@@ -1117,7 +1125,7 @@ Unity 结果 (`ValidationEvidence/c7fd8ed4/Editor-summary.txt`, pruned)主工程
 
 ### 微信原生坐标对照
 
-2026-12-26，Stable 2.01.2510280，基础库 3.18.1，iPhone 12/13 Pro 75%，窗口和画布均为 390×844。本机自动化。使用[独立校准入口](README.md#微信原生触点校准)生成的 game.js 和竖屏 game.json，在原临时 IDE 目录做对照，保留原配置及未引用的 SDK 文件。未加载 Unity。坐标为开发工具窗口内读数，client 值四舍五入到小数点后两位。
+2026-12-26，Stable 2.01.2510280，基础库 3.18.1，iPhone 12/13 Pro 75%，窗口和画布均为 390×844。本机自动化。使用[独立校准入口](PlatformVerification.md#微信原生触点校准)生成的 game.js 和竖屏 game.json，在原临时 IDE 目录做对照，保留原配置及未引用的 SDK 文件。未加载 Unity。坐标为开发工具窗口内读数，client 值四舍五入到小数点后两位。
 
 | 运行条件 | 操作与预期 | 实测 |
 | --- | --- | --- |
@@ -1470,7 +1478,7 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 ## 基线 9b78fb0b
 
-2026-12-26，`c954151` 修复样本主界面最上排被宿主菜单遮挡的问题。[布局与复验方法](README.md#短屏与宿主菜单) · [HUD 源码](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) · [PlayMode 断言](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)
+2026-12-26，`c954151` 修复样本主界面最上排被宿主菜单遮挡的问题。[布局与复验方法](PlatformVerification.md#短屏与宿主菜单) · [HUD 源码](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) · [PlayMode 断言](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)
 
 微信 Stable 2.01.2510280，Nexus 5（360 × 640，DPR 3，75%）。旧包 f0dde0c4 切换机型后读回 105 分、1100 金币、200 宝石。画布顶边在工具窗口约 y=91，按钮行占 y=104–126，微信胶囊占 y=99–122，Live Ops 与 Flush 被遮挡。无遮挡的 Samples 首次点击也没有打开。两项分开验收。
 
@@ -1683,7 +1691,7 @@ T 重新编译，首触 Lights Out 有效。两副牌结束后回合成，点 Cl
 
 ### 运行副本复核
 
-2026-12-26，广告和双账本回归结束后，使用[只读检查](../../Tools/Verification/orbit-runtime.cjs)重新核对两端原始导出和实际 IDE 目录。见[操作方法](README.md#核对开发者工具运行副本)。两个测试 AppID 均匹配。此次复核只证明检查时磁盘上的内容，不追溯此前每次加载的内存状态。
+2026-12-26，广告和双账本回归结束后，使用[只读检查](../../Tools/Verification/orbit-runtime.cjs)重新核对两端原始导出和实际 IDE 目录。见[操作方法](PlatformVerification.md#核对开发者工具运行副本)。两个测试 AppID 均匹配。此次复核只证明检查时磁盘上的内容，不追溯此前每次加载的内存状态。
 
 | 环境 | 除项目配置外的导出文件 | 配置与验收限制 |
 | --- | --- | --- |
@@ -1904,7 +1912,7 @@ T 预热期间出现两条 Trying to get length of sound which is not loaded.，
 
 ## 基线 8f797c45
 
-2026-12-26，Unity 2022.3.62f3。此前 GuestFence-1 复用的两个开发构建目录均缺少 ProjectSettings/HCGF 和 Sources，还残留旧版 NativePlatformAdapters.cs。旧结果只作各自版本的记录。此次按[统一输入验收步骤](README.md#同一输入基线验收)重新隔离，使用八包、样本全部游戏资产、场景、配置、依赖、验证脚本和服务端等 909 个输入文件。初始 SHA-256 为 `8f797c4542562a138f34b6c1b11482b811fd2fb5e4635af3f7809f756467e470`。校验不覆盖系统环境、SDK 服务可用性、设备状态或真机性能。
+2026-12-26，Unity 2022.3.62f3。此前 GuestFence-1 复用的两个开发构建目录均缺少 ProjectSettings/HCGF 和 Sources，还残留旧版 NativePlatformAdapters.cs。旧结果只作各自版本的记录。此次按[统一输入验收步骤](PlatformVerification.md#同一输入基线验收)重新隔离，使用八包、样本全部游戏资产、场景、配置、依赖、验证脚本和服务端等 909 个输入文件。初始 SHA-256 为 `8f797c4542562a138f34b6c1b11482b811fd2fb5e4635af3f7809f756467e470`。校验不覆盖系统环境、SDK 服务可用性、设备状态或真机性能。
 
 | 环境 | 操作和预期 | 观察结果 |
 | --- | --- | --- |
@@ -2002,7 +2010,7 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 
 ### 微信切窗与原生触摸对照
 
-2026-12-26，沿用 8f797c45。微信 Stable 2.01.2510280，iPhone 12/13 (Pro)，75%。[复验步骤](README.md#微信与抖音开发者工具同时打开时的触摸排查) · [微信原生计数](../../Tools/Verification/WeChat/native-input.js) · [Unity 包外层计数](../../Tools/Verification/WeChat/input-trace.js)。本机自动化操作。在同一临时 IDE 工程依次使用带计数的入口、原生入口和原始导出入口，保持 AppID 和 IDE 私有设置。原生入口仅执行画布脚本，未加载其余 Unity 和 SDK 文件。下表按 down/up 记录。
+2026-12-26，沿用 8f797c45。微信 Stable 2.01.2510280，iPhone 12/13 (Pro)，75%。[复验步骤](PlatformVerification.md#微信与抖音开发者工具同时打开时的触摸排查) · [微信原生计数](../../Tools/Verification/WeChat/native-input.js) · [Unity 包外层计数](../../Tools/Verification/WeChat/input-trace.js)。本机自动化操作。在同一临时 IDE 工程依次使用带计数的入口、原生入口和原始导出入口，保持 AppID 和 IDE 私有设置。原生入口仅执行画布脚本，未加载其余 Unity 和 SDK 文件。下表按 down/up 记录。
 
 | 条件 | 实测 |
 | --- | --- |
@@ -2045,7 +2053,7 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 
 ## AdProbe-1 平台广告缺配置保护
 
-2026-12-26。Unity 2022.3.62f3，开发包使用 [ORBIT_AD_MODE=probe](README.md#平台广告开发包)，不设置 BFF 端口。平台提供者和游戏实际运行，广告位留空，支付、验单和云档保持模拟。不能据此推断广告填充、完整播放、奖励结算或平台收入上报成功。
+2026-12-26。Unity 2022.3.62f3，开发包使用 [ORBIT_AD_MODE=probe](PlatformVerification.md#平台广告开发包)，不设置 BFF 端口。平台提供者和游戏实际运行，广告位留空，支付、验单和云档保持模拟。不能据此推断广告填充、完整播放、奖励结算或平台收入上报成功。
 
 [配置](Assets/Game/Editor/OrbitMergeSceneBuilder.cs) → [ToolingCore 生成选择](../../Packages/com.hcgf.framework/Tools/ToolingCore/Modules/TransactionalPlanExecutor.cs) → [注册设置](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) → [主界面请求](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs)。初次微信导出虽记录 probe，生成文件仍选模拟，已排除此包。改为直接根据指定模式选择提供者，生成后校验目标 ID，缺失则停止。离线 verify_all.sh 通过，.NET 195/195，含空配置、单格式、点位覆盖、平台切换和模拟支付保留。
 
@@ -2099,7 +2107,7 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 
 ## Worker-1 微信开发者工具对照
 
-2026-12-26，微信开发者工具 Stable 2.01.2510280，基础库 3.18.1。沿用 Forge-2 微信测试 AppID 和模拟器。[复验步骤](README.md#微信-worker-异常对照) · [对照生成](../../Tools/Verification/WeChat/input-copy.cjs) · [原生画布](../../Tools/Verification/WeChat/native-worker.js)
+2026-12-26，微信开发者工具 Stable 2.01.2510280，基础库 3.18.1。沿用 Forge-2 微信测试 AppID 和模拟器。[复验步骤](PlatformVerification.md#微信-worker-异常对照) · [对照生成](../../Tools/Verification/WeChat/input-copy.cjs) · [原生画布](../../Tools/Verification/WeChat/native-worker.js)
 
 | 工程与入口 | 预期 | 实际 |
 | --- | --- | --- |
@@ -2194,7 +2202,7 @@ E 隔离副本与工作区 Assets/Game 下 69 个文件的路径与内容摘要�
 
 ### W 原生画布对照
 
-2026-12-26，沿用 HTTPS-1 临时测试项目，基础库 3.18.1、iPhone 12/13 (Pro)。用 wx.createCanvas 画出触摸及显示计数，未启动 Unity、框架或业务代码。操作方式见[原生对照](README.md#微信首触与弹窗诊断)。普通编译曾仍显示旧 Unity 内容，因此仅采信重载后可见 Native canvas 的轮次。
+2026-12-26，沿用 HTTPS-1 临时测试项目，基础库 3.18.1、iPhone 12/13 (Pro)。用 wx.createCanvas 画出触摸及显示计数，未启动 Unity、框架或业务代码。操作方式见[原生对照](PlatformVerification.md#微信首触与弹窗诊断)。普通编译曾仍显示旧 Unity 内容，因此仅采信重载后可见 Native canvas 的轮次。
 
 | 条件 | 观察 |
 | --- | --- |
@@ -2265,7 +2273,7 @@ shasum -a 256 Core/LineDuel.cs Features/Duel/Contracts/DuelContracts.cs \
 
 ## 微信优化建议弹窗对照
 
-2026-12-26，微信 Stable 2.01.2510280。[导出设置](../../Tools/Verification/WeChat/OrbitWX.cs) 使用 SDK 的 showMonitorSuggestModal。[校验器](../../Tools/Verification/WeChat/check-export.cjs) 要求 enableMonitor 保持开启，默认不弹窗，对照模式见[诊断说明](README.md#微信首触与弹窗诊断)。
+2026-12-26，微信 Stable 2.01.2510280。[导出设置](../../Tools/Verification/WeChat/OrbitWX.cs) 使用 SDK 的 showMonitorSuggestModal。[校验器](../../Tools/Verification/WeChat/check-export.cjs) 要求 enableMonitor 保持开启，默认不弹窗，对照模式见[诊断说明](PlatformVerification.md#微信首触与弹窗诊断)。
 
 - 开启时，Slide 版关闭弹窗后未能点击 Live Ops，切到 Home 再以 1001 返回才恢复，详见下节。
 - 关闭时，用 SDK DoExport(false) 重打同一份 Player。递归比较两份 minigame 只有 unity-namespace.js 的 showSuggestModal 从 true 改为 false。WASM 7,679,130 B，数据 7,969,456 B，两个分包均与 Unity 原始产物匹配。10:16:07.999 启动，首触进入 Live Ops 并返回。10:17:08.006 控制台出现监测报告与 ReportGameStart 提示，没有优化建议弹窗。点击 Live Ops → Trail → Slide，四步通关并回到 Merge，未使用 Home 恢复。
@@ -2783,7 +2791,7 @@ E 另校验主游戏账号、存档序号和统计值。两端导出文件与 Un
 
 ### 合成棋盘恢复版的弹窗对照
 
-2026-12-26，Stable 2.01.2510280，基础库 3.18.1，75% 缩放。操作见[微信首触与弹窗诊断](README.md#微信首触与弹窗诊断)。本轮在临时开发者工具工程加入[计数脚本](../../Tools/Verification/WeChat/input-trace.js)，随后使用[副本工具](../../Tools/Verification/WeChat/input-copy.cjs) 生成相同 game.js 并逐字节比对。Unity 导出物和 SDK 保持原样。
+2026-12-26，Stable 2.01.2510280，基础库 3.18.1，75% 缩放。操作见[微信首触与弹窗诊断](PlatformVerification.md#微信首触与弹窗诊断)。本轮在临时开发者工具工程加入[计数脚本](../../Tools/Verification/WeChat/input-trace.js)，随后使用[副本工具](../../Tools/Verification/WeChat/input-copy.cjs) 生成相同 game.js 并逐字节比对。Unity 导出物和 SDK 保持原样。
 
 | 测试 | 预期与实际 |
 | --- | --- |
@@ -3099,8 +3107,8 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 | 注册 ID | 类型或契约 | 7ef1a6d6 主状态与最近有效范围 | 7f0c7b45 历史范围 | fd11fbb1 历史范围 | 样本代码 | 操作入口、预期与既往观察 | 历史证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [`hcgf.ads.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IAdMediationProvider | 阻 T 广告位 | T 缺真实广告位 | T 缺真实广告位 | [开发包接入](README.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
-| [`hcgf.ads.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IAdMediationProvider | 阻 W 广告位 | W 缺真实广告位 | W 缺真实广告位 | [开发包接入](README.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
+| [`hcgf.ads.douyin`](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) | IAdMediationProvider | 阻 T 广告位 | T 缺真实广告位 | T 缺真实广告位 | [开发包接入](PlatformVerification.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
+| [`hcgf.ads.wechat`](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs) | IAdMediationProvider | 阻 W 广告位 | W 缺真实广告位 | W 缺真实广告位 | [开发包接入](PlatformVerification.md#平台广告开发包) | 主界面 Watch Rewarded Ad 验证未授权和空广告位，待真实播放与中断 | [平台拒绝](#adprobe-1-平台广告缺配置保护) · [回调模拟](#adguard-1-广告展示去重) · [待验](#渠道与真机复验) |
 | [`hcgf.analytics`](../../Packages/com.hcgf.framework/Modules/Analytics/AnalyticsPipelineService.cs) | 模块 | 模 E EventLab 队列与撤权，缺接收端 | E EventLab，模拟发送与重试 | E EventLab 隐私、重试与回放，仅本地观察 | [EventLab](Assets/Game/Bootstrap/EventLab.cs) | Events 见文首。Queue、Flush。E、W、T 已验拒绝、离线排队与脱敏批次。T 原先在 LifetimeScope.Awake 读取 ColdArchive 导致 IOException，改为授权后按需读取，重启恢复 16 条。接收端故障和归因已验本地模拟，真实 SDK 待验 | [模拟](#events-埋点归因与追踪) |
 | [`hcgf.assets.local`](../../Packages/com.hcgf.framework/Runtime/Providers/CoreRuntimeModule.cs) | IAssetService | 实 E Assets 并发、取消与回收，[T 租约回收](#抖音宿主内存告警) | E Assets 并发、取消与释放 | E 并发与取消，W/T Trail 标记释放 | [TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) | Sound Lab 的 Hold、Pop 加载相同地址两次，分别释放，最后一次释放前仍可用。另见 Trail 预制体回归 | [历史](#trail-预制体与资源回归) |
 | [`hcgf.assets.yooasset`](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs) | IAssetService | 实 E [可选安装器与分包](#基线-6d64a876)，CDN 待验 | 可选包未启用 | E 另装 2.3.18，离线和 HTTP 补包 | [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | E 可选 YooAsset 版 Trail。实体包、清单、标签预载、缺包恢复、取消、租约计数、本机 HTTP 下载、故障切换、主备同时失败后重试和跨进程缓存见上表，公网未验 | [E历史](#yooasset-版-trail) |
