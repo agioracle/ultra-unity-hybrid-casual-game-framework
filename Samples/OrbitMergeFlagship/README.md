@@ -7,6 +7,22 @@
 
 使用 Unity 2022.3.62f3 打开 `Samples/OrbitMergeFlagship`。干净检出自带 Roslyn 分析器，可直接运行。若旧工作区出现 DebugLab 的 `CS0117`，缺少 `GetSelectedProviders()`，先检查本地分析器改动。在仓库根运行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh` 可核对随包版本。需要重建时见[分析器复核步骤](../../Docs/runbooks/verification-and-ci.md)。运行验收记录见 [Validation.md](Validation.md)。
 
+## 第一次打开
+
+1. 保留仓库目录结构，在 Unity Hub 添加 `Samples/OrbitMergeFlagship`。打开 [OrbitMergeFlagship.unity](Assets/Game/Scenes/OrbitMergeFlagship.unity) 后点 Play。根工程 [Boot.unity](../../Assets/Game/Scenes/Boot.unity) 用来验证宿主启动。样本还启用了 [OrbitTrail.unity](Assets/Game/Scenes/OrbitTrail.unity)，由玩法切换进入。
+2. 点 **Samples**。[大厅](#samples-示例大厅)按五个标签列出 33 行入口，多行可指向同一页面。先试 Merge Pair → Undo → Merge Pair，再用 [Forge Expedition](#forge-expedition-综合示例)走通一局、体力消耗、结算、成长和视频奖励。默认无需架设服务。
+3. 对照[能力导航](DevelopmentCoverage.md#按任务查找)查接入代码、失败恢复和实际运行环境。需要真实本机通信时再按[本机 Go 联调](#本机-go-联调)运行。游戏内模拟成功与真实渠道验收分开记录。
+
+| 想学习的内容 | 先看实现 | 再看验证或限制 |
+|---|---|---|
+| 组合根与配置 | [场景绑定](Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245) → [表注册](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L331) → [启动](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L620) | [内置资源、按地址加载与文件读取](../../Docs/modules/resource-and-config.md#按数据来源选择加载入口) |
+| 新玩法与界面 | [纯逻辑](Assets/Game/Core/ForgeRound.cs) → [用例](Assets/Game/Features/Expedition/ExpeditionUseCase.cs) → [Presenter](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) → [视图](Assets/Game/Features/Expedition/ExpeditionView.cs) | [新增功能](#在样本副本增加功能)和[窗口接线](../../Docs/recipes/add-ui-feature.md) |
+| 资源回收 | Systems → Trail → Load → Unload，观察 [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [YooAsset 可选模式](#trail-切换到-yooasset)和[退出问题复验](ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt) |
+| 商业化与恢复 | Store → Ads 或 IAP，Online → Cloud | [广告](#ad-lab-广告与奖励)、[订单](#order-lab-验单与补单)、[云档冲突](#race-双客户端存档冲突) |
+| 平台联调 | [双端本机 HTTPS 记录](ValidationEvidence/5fdfec5a/CloudSync.txt) | [正式域名、支付、广告和真机条件](ReleaseGates.md) |
+
+下面的同步、升级和生成步骤供验证工具链使用。直接体验场景可跳到[运行与验证方式](#运行与验证方式)。
+
 ## 核对四端同步
 
 在干净仓库副本的根目录执行。首次使用全新 slug，避免覆盖已有目标的业务文件。
@@ -162,7 +178,7 @@ Device 不提供授权和分享按钮。需要接入时，按组合根示例注�
 
 ## 架构与核心切片索引
 
-本工程作为独立 Unity 2022.3 LTS 项目通过 `Packages/manifest.json` 引用仓库内 `com.hcgf.*` 包，100% 遵循组合根与契约隔离铁律（0 手动 `new` 服务旁路、0 业务层商业具体类强转）：
+本工程作为独立 Unity 2022.3 LTS 项目通过 `Packages/manifest.json` 引用仓库内 `com.hcgf.*` 包。平台和框架实现集中在组合根，玩法通过契约访问。以下路径相对独立工程。
 
 | 层级 | 权威参考文件 | 演示核心能力 |
 | :--- | :--- | :--- |
@@ -171,7 +187,7 @@ Device 不提供授权和分享按钮。需要接入时，按组合根示例注�
 | **生成配置 (`Game.Core`)** | `Assets/Game/Core/Configs/Generated/*.g.cs` | 纯 C# POCO 配置表（`ItemConfig` / `LevelConfig` / `ProductConfig` / `LocalizationKeys`），源文件位于 `Sources/ConfigSource/JSON/` |
 | **契约级 UseCase (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs` | `OrbitMergeSaveModel`（`SaveBinaryIO`）、`ILocalClaimLedger` 单桶防重、`IRewardFulfillmentPort`、隐私同意、冻结报价激励广告、12 规则插屏、去广告内购、云存档 CAS、多语言切换与调试面板调度 |
 | **Passive MVP + R3 (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs` | `[HcgfWindow]` 元数据、`ReactivePresenterBase`、`WindowScope` 内全量 `BindDisposable` 防泄漏 |
-| **Passive View (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs` | 零业务逻辑 uGUI + `TMP_Text` 视图（纯事件转发 + `Render(in OrbitMergeHudState)`） |
+| **Passive View (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs` | uGUI、`TMP_Text`、布局、输入转发与状态渲染 |
 | **场景生成 (`Game.Editor`)** | `Assets/Game/Editor/OrbitMergeSceneBuilder.cs` | 以脚本化方式构建 `Assets/Game/Scenes/OrbitMergeFlagship.unity`（避免手改复杂 `.unity` YAML） |
 | **Unity PlayMode 测试** | `Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs` | 真实场景启动与端到端交互 PlayMode 验证 |
 
@@ -192,7 +208,7 @@ Device 不提供授权和分享按钮。需要接入时，按组合根示例注�
 
 先执行 `node --test Tools/Verification/orbit-bff.test.cjs`（Node 22、Go）。[联调脚本](../../Tools/Verification/orbit-bff.test.cjs) 编译本地 BFF，使用随机回环端口和临时 SQLite。两个测试账号分别按 PUT → POST 和 POST → PUT 写入，故意漏传字段，确认返回 400 且旧档不变，再处理 409 并更新为 v2。服务进程重启后对比两个账号的冷档，并核对开发收据、退款重放及两个权益入口。只使用本机开发身份，不会触发真实交易。
 
-从仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`，需要 Go 与 Unity。脚本启动临时 SQLite 实例和只监听 127.0.0.1 的开发服务。PlayMode 用 UnityWebRequest 验证鉴权、校时、版本冲突、账号隔离，并在合成、撤回和重放后通过 Cloud Sync 按钮提交棋盘、分数与合成次数，随后读取服务端数据并核对。重放相同进度只发一次金币。重载场景会检查本地隐私、钱包和去广告权益。
+从仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`，需要 Unity、Go、rsync、curl 和 sqlite3。脚本启动临时 SQLite 实例和只监听 127.0.0.1 的开发服务。PlayMode 用 UnityWebRequest 验证鉴权、校时、版本冲突、账号隔离，并在合成、撤回和重放后通过 Cloud Sync 按钮提交棋盘、分数与合成次数，随后读取服务端数据并核对。重放相同进度只发一次金币。重载场景会检查本地隐私、钱包和去广告权益。
 
 脚本还会执行 [LocalGoBff 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，用 HttpPurchaseVerificationGateway 在临时库中对 wechat_midas 和 douyin_pay 预创建 gems_500 订单，重复相同请求须返回同一订单。轮询 PENDING 不得给出可发放奖励，切换账号查询他人订单和提交空收据都应被拒。此测试不拉起支付，不向外部渠道发请求。
 
@@ -346,6 +362,8 @@ ORBIT_TT_EDITOR_JSON_DLL=/path/to/com.unity.nuget.newtonsoft-json@3.2.1/Runtime/
 
 ### 微信首触与弹窗诊断
 
+**P1，待人工和真机确认。** 以下步骤保留用于对照复现。原生 Canvas 也出现过丢事件和偏移，根因未定。普通开发集成无需反复执行首触专项。不要给框架加入自动点击、固定偏移或强制切后台逻辑。发布前按[人工复验要求](ReleaseGates.md#微信输入与图形复核)对照设备与事件。
+
 [微信隔离导出](../../Tools/Verification/WeChat/OrbitWX.cs) 默认通过 SDK 关闭「优化建议」弹窗，保留性能监测和控制台报告。缓存上限设为 8 MiB，清理时额外释放 1 MiB。要对照弹窗行为，在启动导出脚本及后续校验或复制命令时均指定 `ORBIT_WX_SUGGEST_MODAL=1`。默认校验器会拒绝仍启用弹窗、停用监测或缓存超限的旧导出物。正式工程和 SDK 源文件不变。
 
 完整重载后，先记录首次直点 Live Ops 的结果。若首次点击引起整个模拟器和窗口顶栏一起移动，重新读取按钮位置。另做一次仅聚焦工具标题栏、等待 Loaded 后首次直点的对照。记录是否切后台、是否出现原生事件。拖动或再次点击成功只算恢复。见[窗口对照](Validation.md#微信重载与三端玩法对照)。
@@ -422,6 +440,8 @@ dbdir=$(mktemp -d)
 3. 两个模拟器使用同一演示账号，主界面采用 KeepRemote，旧版本写入被拒绝，重复点击不会覆盖对方进度。主界面上传合成棋盘，不自动合并两份不同棋盘。冲突处理示例见 [Race](#race-双客户端存档冲突)。网络拒绝要检查开发者工具的域名和协议诊断，不能用模拟成功代替服务端证据。
 
 #### 本机 HTTPS 联调
+
+[5f03bf4 的联调记录](ValidationEvidence/5fdfec5a/CloudSync.txt)使用开发身份和同一份 SQLite。微信写入 v1，抖音首次请求超时，重试后检测冲突，读回再同步。复验同时检查客户端结果、服务端请求与数据库版本。使用域名调试选项时只改授权的测试工程，先记录原值，结束后恢复、重编并复核。正式环境须开启校验。
 
 [Go 服务](../../Server/hcgf-bff/cmd/hcgf-bff/main.go) 支持直接监听 HTTPS。启动前确保有适用于 IP 127.0.0.1、客户端已信任的证书链及对应私钥。文件放在工程外，仅服务端读取。客户端、Unity 资源和导出物不得包含私钥。
 
