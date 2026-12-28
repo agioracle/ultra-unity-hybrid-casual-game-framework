@@ -1,0 +1,96 @@
+PR #1 / macOS / Unity 2022.3.62f3 / 2026-12-28
+Local git clone --no-local. Selected output. No GitHub Actions or live store.
+fea0853f87e9023f267910412719e2d508175bb0
+HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+  [PASS] UI_CancelDuringScopeReset
+  [PASS] Config_EmergencyStopInvalidatesFetch
+HCGF Engine & Pipeline Verification: 33 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+  [PASS] Checkout_RejectedSimulationCannotSettle
+  [PASS] Checkout_StaleRefund
+  [PASS] Checkout_AbandonedIntent
+  [PASS] Checkout_LatePush
+  [PASS] Checkout_EntitlementSwitch
+  [PASS] Checkout_WalletOverflow
+  [PASS] RefundSync_FirstAfterRepurchase
+  [PASS] Consent_NestedWithdrawal
+  [PASS] Consent_ObserverFailure
+  [PASS] Banner_RetireOldPlacement
+  [PASS] Analytics_LateResolveAfterWithdrawal
+  [PASS] Analytics_NestedRegrantInvalidatesQueue
+  [PASS] Analytics_NoRecursiveRestore
+  [PASS] RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 79 passed, 0 failed.
+  [PASS] DouyinSharedBudget
+  [PASS] HostIdentityPolicy
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 27 passed, 0 failed.
+  [PASS] Session_DisposalStopsNotification
+  [PASS] Boot_ResumeCancellationRetainsDependencies
+  [PASS] Boot_StepTimeoutBlocksDependent
+HCGF Ultra Runtime L2/L3/L6 Verification: 45 passed, 0 failed.
+  [PASS] CreateGame_CliAndStudio_PreflightAndConfigLock
+  [PASS] Doctor_RejectsUnverifiedPlayerBridges
+  [PASS] GenericModuleEngine_ScenarioD_Install_Deactivate_Remove_And_Recover
+  [PASS] SwitchProvider_ScopesMiniGameBridgesToPlayer
+HCGF Ultra ToolingCore Verification: 15 passed, 0 failed.
+  [OK] Public API verified: HCGF.Contracts=811, HCGF.Kernel=171 (breaking=0, additive=0).
+  [OK] RTM Scorecard (62 requirements): Verified=59, In Progress=3, Not Started=0
+HCGF Ultra Baseline & Anti-Drift Gate: PASSED (0 violations, 0 waivers).
+[OK] 8-class file ownership audit passed (0 issues).
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+=== HCGF 10-Dimension Project Doctor (release=False, errors=0, warnings=0) ===
+[OK] All 4 platform profiles validated.
+[OK] 8-class file ownership audit passed (0 issues).
+[OK] ProjectSettings/HCGF lock & file ownership integrity verified.
+[OK] ConfigPipeline (Json, checkOnly=True): 10 file(s).
+=== HCGF 10-Dimension Project Doctor (release=False, errors=0, warnings=2) ===
+[OK] All 4 platform profiles validated.
+--- PASS: TestOrderOwnsAuthoritativeGrant (0.11s)
+    --- PASS: TestOrderOwnsAuthoritativeGrant/receipt (0.06s)
+    --- PASS: TestOrderOwnsAuthoritativeGrant/push (0.06s)
+--- PASS: TestReceiptOverflowRetry (0.04s)
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+Go -race top-level tests: 41
+dotnet run -c Release --project Tools/DotNet/HCGF.Cli -- doctor --release --project .
+dotnet run -c Release --project Tools/DotNet/HCGF.Cli -- doctor --release --project Samples/OrbitMergeFlagship (expected exit 1 and exactly two errors)
+=== HCGF 10-Dimension Project Doctor (release=True, errors=0, warnings=0) ===
+=== HCGF 10-Dimension Project Doctor (release=True, errors=2, warnings=0) ===
+RELEASE CHECKS PASSED
+  [Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IAdMediationProvider' lacks a verified Production provider for Android (missing or ambiguous), iOS (missing or ambiguous), WeChatMiniGame (missing or ambiguous), DouyinMiniGame (missing or ambiguous). DevelopmentSimulation provider 'hcgf.monetization.ads.sim' cannot ship.
+  [Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IPurchaseChannel' lacks a verified Production provider for Android (missing or ambiguous), iOS (missing or ambiguous), WeChatMiniGame (missing or ambiguous), DouyinMiniGame (missing or ambiguous). DevelopmentSimulation provider 'hcgf.monetization.iap.channel.sim' cannot ship.
+node --test Tools/Verification/{orbit-*.test.cjs,WeChat/*.test.cjs,Douyin/*.test.cjs,WebGL/*.test.cjs}
+# Subtest: keeps pre-existing Unity metadata immutable while allowing SDK additions
+ok 35 - keeps pre-existing Unity metadata immutable while allowing SDK additions
+# tests 50
+# pass 50
+# fail 0
+# cancelled 0
+# skipped 0
+./Tools/Scripts/run_unity_tests.sh all
+  Result (Host/EditMode): <test-run id="2" testcasecount="14" result="Passed" total="14" passed="14" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 06:33:23Z" end-time="2026-12-28 06:33:24Z" duration="1.190623">
+  Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 06:33:35Z" end-time="2026-12-28 06:33:35Z" duration="0.1725263">
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="61" result="Passed" total="61" passed="61" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 06:34:16Z" end-time="2026-12-28 06:34:58Z" duration="41.9508262">
+  Confirmed LocalGoBff_MigrationPreservesConflictingOrders
+  Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+  Confirmed LocalGoBff_SessionStorageOutage_RetainsTokenAndSave
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 06:35:06Z" end-time="2026-12-28 06:35:07Z" duration="0.3046232">
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 06:35:14Z" end-time="2026-12-28 06:35:14Z" duration="0.2932477">
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 06:35:22Z" end-time="2026-12-28 06:35:22Z" duration="0.2697506">
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+Selected test cases from Unity XML
+Passed Debug_LiveBridgeBelongsToLastResolvedContainer
+Passed StarterGame_CompletesLevelIdempotentlyThroughRealCompositionRoot
+Passed CloudBoard_RejectsLegacyTruncatedTamperedAndOversizedPayloads
+Passed EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas
+Passed MergeAndExpedition_RecoverOriginalFrameBeforeAnotherAction
+Passed Trail_RestartCannotRaceDelayedTrim

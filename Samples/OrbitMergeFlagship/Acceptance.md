@@ -4,6 +4,10 @@
 
 **开发集成阶段已完成。** 可按下列实测范围开展游戏开发和本地联调。[同版双端大厅和本地云存档](ValidationEvidence/5fdfec5a/CloudSync.txt)已通过，微信首触 P1 仍待人工和真机确认。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
 
+## PR #1 本地候选复审
+
+本地候选 `fea0853` 完整门禁通过，.NET 254、Go 竞态 41、Node 50、Unity 主工程 14 + 2、Samples 61，三进程恢复为 1 次发奖、7 宝石、2 个会话。针对 `8bb6e2e` 的独立审查，按[逐项整改表](PR1Review.md)复核 10 个 P1 和 18 个 P2。验收基线和实际输出见[回归摘要](ValidationEvidence/DevelopmentIntegration/PR1Regression.txt)。本轮以开发集成与本地合并前检查为范围，沿用下文的小游戏历史证据，不将其计为当前候选实测。远端 Ubuntu 作业需在获得推送授权后重新核对。
+
 ## 合并前增量回归
 
 2026-12-28，运行时 `fc6b2ce`，工作流 `38f1d9b`。[失败复现、回归和构建指纹](ValidationEvidence/DevelopmentIntegration/MergeReview.txt)按本轮执行范围记录。历史 137 项沿用各条证据，未逐项重跑。

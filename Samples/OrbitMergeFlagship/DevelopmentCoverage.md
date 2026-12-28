@@ -8,6 +8,10 @@
 
 原交付代码 `93fee3e` 含 `60083ec`。[五项接入补充](#五项接入补充)细化已有条目，TriggerGC 分别对应默认实现与双端委托。编号和分母保持不变。
 
+## PR #1 复审增量
+
+[28 项整改及回归入口](PR1Review.md)按原问题编号列出交错回调、授权期、存档、账本和工具链边界。以下计数、方法声明统计与证据日期保留原交付口径，未用新增测试数量推算框架覆盖率。身份模拟需宿主显式接入，见 [HostIdentityPolicy](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/StorageAndSimulationTests.cs)。授权重新授予后不能恢复旧埋点队列，证据见 [ConsentLifecycleTests](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/ConsentLifecycleTests.cs)。
+
 ## 计数与边界
 
 按下表 137 项独立开发行为，展示 137/137，验证 137/137，两者同时满足 137/137。计入条件是存在可运行示例或明确操作入口，并有对应断言通过或人工观察记录。137 行都有本轮开发集成验证记录，仅依赖历史记录的行数为 0。各专项按所列版本计，D034、D069、D132 使用 25df13bf 的 PlayMode 记录，D038 和 D105 在 f707c6c 补测。行内动作是复验条件，✓ 表示证据覆盖该条件。范围是**本地开发行为**，不表示每个参数、分支、设备组合或真实渠道均已通过。
@@ -181,7 +185,7 @@
 | D121 | <a id="d121"></a>四端同步 [128](CapabilitySources.md#s128) [176](CapabilitySources.md#s176) | [Platforms](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs) · platform validate 及双端 sync，保护签名和目标锁 | N/C ✓ [N169](ValidationEvidence/DevelopmentIntegration/Runs.txt#L169) [N170](ValidationEvidence/DevelopmentIntegration/Runs.txt#L170) [C296](ValidationEvidence/DevelopmentIntegration/Runs.txt#L296) [C297](ValidationEvidence/DevelopmentIntegration/Runs.txt#L297) [C324](ValidationEvidence/DevelopmentIntegration/Runs.txt#L324) |
 | D122 | <a id="d122"></a>框架升级 [133](CapabilitySources.md#s133) [176](CapabilitySources.md#s176) | [Upgrade](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs) · upgrade plan/apply 缺包拒绝，影子升级冲突回滚 | N/C/历史 ✓ [N172](ValidationEvidence/DevelopmentIntegration/Runs.txt#L172) [N173](ValidationEvidence/DevelopmentIntegration/Runs.txt#L173) [C294](ValidationEvidence/DevelopmentIntegration/Runs.txt#L294) [C295](ValidationEvidence/DevelopmentIntegration/Runs.txt#L295) [C302](ValidationEvidence/DevelopmentIntegration/Runs.txt#L302) [C303](ValidationEvidence/DevelopmentIntegration/Runs.txt#L303) [独立工程升级演练](Validation.md#独立工程升级演练) |
 | D123 | <a id="d123"></a>隔离测试与双端导出 [脚本](../../Tools/Scripts) | [抖音配置](README.md#导出开发包) · 缺依赖时对照 Editor 专用插件，核对导入成功及 WebGL 排除。比对分包和导出清单 | E/W/T/历史 ✓ [微信开发包](ValidationEvidence/5fdfec5a/WeChat-summary.txt) [抖音开发包](ValidationEvidence/5fdfec5a/Douyin-summary.txt) [桥接程序集](ValidationEvidence/5fdfec5a/InputsAndLink.txt) [配置日志](ValidationEvidence/DevelopmentIntegration/Bridge.txt) [同版渲染复验 de2f2c3e](Validation.md#同版渲染复验-de2f2c3e) [双端非开发脚本复验](Validation.md#双端非开发脚本复验) |
-| D124 | <a id="d124"></a>授权后恢复 [78](CapabilitySources.md#s78) [25](CapabilitySources.md#s25) | [StagedBoot](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) · 拒绝不执行，授权后取消保留待执行项，再次恢复只执行一次 | N ✓ [N192](ValidationEvidence/DevelopmentIntegration/Runs.txt#L192) |
+| D124 | <a id="d124"></a>授权后恢复 [78](CapabilitySources.md#s78) [25](CapabilitySources.md#s25) | [StagedBoot](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) · 拒绝不执行，预取消保留待执行项。[Boot_ResumeCancellationRetainsDependencies](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/InterleavingTests.cs) 另测执行中取消及依赖重试，见 [PR #1 回归](PR1Review.md)。 | N ✓ [N192](ValidationEvidence/DevelopmentIntegration/Runs.txt#L192) |
 | D125 | <a id="d125"></a>有限领取历史 [105](CapabilitySources.md#s105) | [LiveOps](../../Tools/DotNet/Tests/HCGF.FitnessAndConsumers.Tests/Program.cs) · 容量 32 写入 33 个普通键，最早淘汰最新保留 | N ✓ [N65](ValidationEvidence/DevelopmentIntegration/Runs.txt#L65) |
 | D126 | <a id="d126"></a>文件表与语言包导入 [41](CapabilitySources.md#s41) [43](CapabilitySources.md#s43) | [Localization](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) · 从绝对路径读取，移除后空目录返回零，缺表抛错 | N ✓ [N32](ValidationEvidence/DevelopmentIntegration/Runs.txt#L32) |
 | D127 | <a id="d127"></a>R3 红点观察 [65](CapabilitySources.md#s65) [67](CapabilitySources.md#s67) | [BadgeStopsAfterClose](ValidationEvidence/DevelopmentIntegration/Probes.txt) · 显式启用可选分支，监听 0→3，关闭后保持 3，重开获取 7 | E ✓ [E285](ValidationEvidence/DevelopmentIntegration/Runs.txt#L285) |
