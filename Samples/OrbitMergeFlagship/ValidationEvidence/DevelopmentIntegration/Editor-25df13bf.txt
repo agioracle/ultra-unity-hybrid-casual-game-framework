@@ -1,0 +1,76 @@
+2026-12-28 CST · 04a1e63 工作区 · Unity 2022.3.62f3 · 独立 Samples + 回环 Go BFF
+HCGF_CLONE_PACKAGE_CACHE=1 ORBIT_EVIDENCE_DIR="$(mktemp -d)" ./Tools/Scripts/run_unity_tests.sh sample
+相对 5fdfec5a/Editor-inputs.json 的 949 项输入，只有以下 3 项 SHA-256 变化。其余 946 项逐项相同。
+Samples/OrbitMergeFlagship/Assets/UniversalRenderPipelineGlobalSettings.asset.meta 547e348ad12082d5f336029230a2775a51d854f724ad4490764fbc9135dbe61a
+Samples/OrbitMergeFlagship/ProjectSettings/GraphicsSettings.asset ce7cd0e1b516b02f66a479d05da540108d05377cc17a40c4f1a8cd5e42681da7
+Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset b050318105dbdb8ae146a1594bd72f9acac6ce176f55ff7d1c7349f7832a8355
+隔离副本的 Game.Bootstrap.rsp 指向副本 Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll，SHA-256 85d7281cc9abe8bed28cb5a504cdfcf424658c6f37e47a2becaae44ec2823ad3。
+另查原根工程 10:16:16 Library/Bee/tundra.log.json，103 个带 exitcode 的节点均为 0，包括 Csc Game.Bootstrap。未验证已打开的 Samples 窗口是否热重载。
+以下为脚本结果与导入后清单。主用例 XML 已独立核对摘要。仅隔离工程内的 ProjectSettings.asset 在导入后变化。本次未导出小游戏。
+=== Copying isolated Unity workspace to /tmp/hcgf-ultra-unity-test.hdhnOvqr ===
+Orbit baseline Editor 25df13bf3f901d9261f22eb9431ae242cdd1f0eaadaa6ab9c440e4af96491918
+=== Running Unity Batchmode [SampleFlagship] PlayMode Tests (timeout=300s) ===
+  Confirmed invalid refund keys rejected (400), order still PAID
+  Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="57" result="Passed" total="57" passed="57" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 02:17:46Z" end-time="2026-12-28 02:18:28Z" duration="41.78631">
+[OrbitMerge] Debug Lab inspected 13 registered and 0 disabled modules
+[OrbitMerge] Final ledger write retried without duplicate payment or grant
+[OrbitMerge] Unpaid cancellation preserved repurchase without refund callback
+[OrbitMerge] Push replay settled three orders once
+[OrbitMerge] Storage outage preserved paid balance and rights
+[OrbitMerge] Incomplete refund retained both items and entitlement
+[OrbitMerge] Detached refund retained both items and entitlement
+[OrbitMerge] Missing reversal retained both items and entitlement
+[OrbitMerge] Refund replay retained repurchase and wallet matched
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: Local
+  Confirmed BFF board recovery and conflict protection
+  Confirmed Network_StalledLoopback_Timeout_And_Cancel_While_Paused
+  Confirmed EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas
+  Confirmed Duel_WinOnce_Restart_AndReturn_ThroughHud
+  Confirmed Expedition_RefreshesWhileOpen_StopsWhenCached
+  Confirmed Expedition_Suspend_Settle_Upgrade_AndDailyChest
+  Confirmed Expedition_Reload_Rollback_AndOfflineStamina
+  Confirmed Prism_Mirrors_BurstThrottle_And_Three_Stages
+  Confirmed Prism_AllMirrorLayouts_HaveOneSolutionPerStage
+  Confirmed Pulse_Chain_Loss_Retry_And_Three_Stages
+  Confirmed Pulse_Exhaustive_Budget_And_Ring_History
+  Confirmed Stages_Switch_Clears_Action_And_Resets_The_Previous_Game
+  Session storage outage issued sessions = 1
+  Confirmed LocalGoBff_MigrationPreservesConflictingOrders
+  Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+  Confirmed LocalGoBff_SessionStorageOutage_RetainsTokenAndSave
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+=== Running Unity Batchmode [GrantStart] PlayMode Tests (timeout=300s) ===
+  Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 02:18:37Z" end-time="2026-12-28 02:18:37Z" duration="0.309174">
+  GrantStart grant operations|gems|sessions = 1|7|1
+=== Running Unity Batchmode [GrantResume] PlayMode Tests (timeout=300s) ===
+  Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 02:18:45Z" end-time="2026-12-28 02:18:45Z" duration="0.3014786">
+  GrantResume grant operations|gems|sessions = 1|7|2
+=== Running Unity Batchmode [GrantDone] PlayMode Tests (timeout=300s) ===
+  Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-28 02:18:52Z" end-time="2026-12-28 02:18:52Z" duration="0.2709217">
+  GrantDone grant operations|gems|sessions = 1|7|2
+Orbit evidence Editor changed paths: 1 output files: 4
+=== ALL ISOLATED UNITY TESTS PASSED ===
+{
+  "platform": "Editor",
+  "baseline": "25df13bf3f901d9261f22eb9431ae242cdd1f0eaadaa6ab9c440e4af96491918",
+  "sdk": null,
+  "lock": "4d429b2fe1af4540de638992a4c987afab5462fe488f8e61c9029ec4008463d3",
+  "changes": [
+    "Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset"
+  ],
+  "effective": "be7b4d7eb14891d3bcc035736b98c65bf79797c845f40f91fa663f94d60cb077",
+  "output": "a6cd8111eeebe268f7362508aaf2da3959fd556ebc4437da2f124f4d50e98217",
+  "artifacts": {
+    "TestResults-GrantDone-PlayMode.xml": "7ce4e0e9cdde8552a10eef03fc3b28d87a6289c63024f46b14dd019cbd2bd225",
+    "TestResults-GrantResume-PlayMode.xml": "9448d7372817e03824ae1d01932f5f19f3a22f2e086714f0f4433842d5db0f68",
+    "TestResults-GrantStart-PlayMode.xml": "06f8c639dec11b7e1de50a23940028e42d629d3acf00982c51f49b13b03b210c",
+    "TestResults-SampleFlagship-PlayMode.xml": "cd46529c514bc8b590c05f5c7ebe8f744f3071a3b9475d09eff3795fa98250db"
+  },
+  "changedFiles": {
+    "Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset": "5bceaa300b47d3c4faec3d9176832d8a6a24f7625c03e76ba91a97252ac3328a"
+  }
+}
