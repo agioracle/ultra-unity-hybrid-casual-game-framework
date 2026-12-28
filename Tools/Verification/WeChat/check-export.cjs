@@ -12,7 +12,7 @@ assert.ok(!script.includes("ORBIT_LOCAL_INPUT_TRACE_") && !script.includes("[Orb
   !script.includes("[OrbitWorker]") && !script.includes("Orbit calibration"),
   "Local input trace is present in the exported game.js");
 const runtime = fs.readFileSync(path.join(game, "webgl.wasm.framework.unityweb.js"), "utf8");
-for (const name of ["HcgfWeChatStorage", "wx.getStorageSync", "wx.setStorageSync", "wx.removeStorageSync"])
+for (const name of ["HcgfWeChatStorage", "writeVerified", "wx.getStorageSync", "wx.setStorageSync", "wx.removeStorageSync"])
   assert.ok(runtime.includes(name), "Missing HcgfWeChatStorage synchronous call: " + name);
 // Read the SDK's flat config literal without executing the exported scripts.
 const namespace = fs.readFileSync(path.join(game, "unity-namespace.js"), "utf8")

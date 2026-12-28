@@ -93,6 +93,9 @@ namespace HCGF.Contracts.Save
         long? GetRemainingCapacityBytes();
     }
 
+    /// <summary>WriteSlotBytes checks the final encoded cost before mutating storage.</summary>
+    public interface ICapacityCheckedBucketStore : ISaveBucketStore { }
+
     public interface ISaveService
     {
         bool IsLoaded { get; }

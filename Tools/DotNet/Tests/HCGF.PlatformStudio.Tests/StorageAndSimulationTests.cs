@@ -7,11 +7,80 @@ using HCGF.Debug;
 using HCGF.Kernel.Identity;
 using HCGF.Platform;
 using HCGF.Runtime.Lifecycle;
+using HCGF.Runtime.Save;
+using System.Diagnostics;
 
 namespace HCGF.PlatformStudio.Tests
 {
     internal static partial class Program
     {
+        private static void SavePerformance()
+        {
+            foreach (int initial in new[] { 0, 1024, 4096 })
+            {
+                int checks = 0, reads = 0, writes = 0;
+                var slots = new Dictionary<string, string>();
+                var store = new MiniGameSyncBucketStore(new DelegateSyncStorageBridge(
+                    getString: k => { reads++; return slots.TryGetValue(k, out var s) ? new string(s.AsSpan()) : null; },
+                    setString: (k,v) => { writes++; slots[k] = v; },
+                    getRemainingBytes: () => { checks++; return 10000000; }));
+                using var owner = new PlayerSessionService();
+                owner.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("bench_disk_p1")), true);
+                var ledger = new LocalClaimLedgerModel();
+                var save = new ShardedSaveService(store, owner, new ISaveableModel[] { ledger });
+                save.LoadForCurrentSession();
+                using (var batch = save.BeginBatch(SaveBucket.HotProgress))
+                {
+                    for (int i = 0; i < initial; i++)
+                        ledger.TryReserveOnce(batch, OperationId.Compose("merge", i.ToString("D12")));
+                    Assert(save.Commit(batch).Succeeded, "seed");
+                }
+                var times = new double[100];
+                long allocated = 0;
+                for (int i = -20; i < times.Length; i++)
+                {
+                    checks = reads = writes = 0;
+                    long before = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
+                    using (var batch = save.BeginBatch(SaveBucket.HotProgress))
+                    {
+                        ledger.TryReserveOnce(batch, OperationId.Compose("merge", (100000+i).ToString("D12")));
+                        Assert(save.Commit(batch).Succeeded, "commit");
+                    }
+                    Assert(checks == 1 && reads == 1 && writes == 1, "single capacity query and verified fallback");
+                    if (i < 0) continue;
+                    times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                }
+                Array.Sort(times);
+                Console.WriteLine($"[PERF] delegate initial={initial} bytes={allocated/100} p95={times[94]:F3} p99={times[98]:F3} ms");
+                Assert(allocated / 100 < (initial == 0 ? 18000 : initial == 1024 ? 208000 : 750000), "slot allocation regression");
+            }
+
+            // Ten non-evictable rewards/day. Re-open both slots at each checkpoint.
+            var memory = new InMemoryBucketStore();
+            using var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("commercial")), true);
+            var claims = new LocalClaimLedgerModel();
+            var service = new ShardedSaveService(memory, session, new ISaveableModel[] { claims });
+            service.LoadForCurrentSession();
+            int count = 0;
+            foreach (int day in new[] {30, 90, 365})
+            {
+                using (var batch = service.BeginBatch(SaveBucket.HotProgress))
+                {
+                    while (count < day * 10)
+                        Assert(claims.TryReserveOnce(batch, OperationId.Compose("iap", (++count).ToString("D12"))), "reserve");
+                    Assert(service.Commit(batch).Succeeded, "commercial checkpoint");
+                }
+                claims.ResetToDefault();
+                service.LoadForCurrentSession();
+                Assert(claims.Count == count && claims.HasClaimed(OperationId.Compose("iap", "000000000001")), "pin lost");
+                var writer = new SaveByteBufferWriter(256);
+                claims.Serialize(writer);
+                Console.WriteLine($"[PERF] commercial day={day} pinned={count} payload={writer.WrittenSpan.Length}");
+            }
+        }
+
         private static void DouyinSharedBudget()
         {
             var host = new Dictionary<string, string>();

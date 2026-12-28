@@ -28,6 +28,7 @@ namespace HCGF.PlatformStudio.Tests
 
         private static int Main()
         {
+            Run(nameof(SavePerformance), SavePerformance);
             Run(nameof(DouyinSharedBudget), DouyinSharedBudget);
             Run(nameof(HostIdentityPolicy), HostIdentityPolicy);
             Run(nameof(PlatformRequests_PreCancelled), PlatformRequests_PreCancelled);
@@ -84,6 +85,7 @@ namespace HCGF.PlatformStudio.Tests
         {
             const HCGF.Contracts.Save.SaveBucket bucket = HCGF.Contracts.Save.SaveBucket.HotProgress;
             var store = new MiniGameSyncBucketStore(new WeChatSdkBridge(null).CreateStorageBridge());
+            int reads = 0;
             string host = "AQID";
             string key = null;
             bool drop = false;
@@ -93,8 +95,13 @@ namespace HCGF.PlatformStudio.Tests
                     throw new InvalidOperationException("Unexpected storage call");
                 key ??= slot;
                 if (key != slot) throw new InvalidOperationException("Unexpected slot");
+                if (method == "read") reads++;
                 if (method == "read") return host == null ? "0" : "\"" + host + "\"";
-                if (method == "write" && !drop) host = (string)args[1];
+                if (method == "writeVerified")
+                {
+                    if (!drop) host = (string)args[1];
+                    return host == (string)args[1] ? "1" : "-1";
+                }
                 if (method == "remove") host = null;
                 return "1";
             };
@@ -107,7 +114,7 @@ namespace HCGF.PlatformStudio.Tests
                     "Dropped host write must not commit");
                 drop = false;
                 Assert(store.WriteSlotBytes("a", bucket, 0, payload) == HCGF.Contracts.Save.BucketWriteOutcome.Succeeded &&
-                    host == "BAUG", "Host write/readback mismatch");
+                    reads == 1 && host == "BAUG", "Host write/readback mismatch");
                 host = "not-base64!";
                 Assert(store.ReadSlotBytes("a", bucket, 0) is { Length: 0 }, "Corruption hidden as absence");
                 host = null;

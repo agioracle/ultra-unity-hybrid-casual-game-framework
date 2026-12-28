@@ -5,6 +5,8 @@ namespace HCGF.Platform
 {
     public enum SyncStorageStatus : int
     {
+        // SetString only. Host compared the complete stored value before returning.
+        VerifiedWrite = 2,
         Ok = 0,
         NotFound = 1,
         Unsupported = -1,
@@ -81,7 +83,7 @@ namespace HCGF.Platform
             }
         }
 
-        public SyncStorageStatus SetString(string key, string value)
+        public virtual SyncStorageStatus SetString(string key, string value)
         {
             if (_setString == null)
                 return SyncStorageStatus.Unsupported;
@@ -133,7 +135,7 @@ namespace HCGF.Platform
     /// Bridges MiniGame official SDK synchronous key-value storage (WeChatWASM.WX / TTSDK.TT) cleanly into
     /// HCGF's 4-bucket dual-slot A/B CRC32 ISaveBucketStore without single-JSON overwrite risk.
     /// </summary>
-    public sealed class MiniGameSyncBucketStore : ISaveBucketStore
+    public sealed class MiniGameSyncBucketStore : ICapacityCheckedBucketStore
     {
         private readonly ISyncStorageBridge _bridge;
 
@@ -162,8 +164,9 @@ namespace HCGF.Platform
             var remaining = _bridge.GetRemainingBytes();
             if (required > 10L * 1024 * 1024 || (remaining.HasValue && remaining.Value < required))
                 return BucketWriteOutcome.CapacityExceeded;
-            var b64 = Convert.ToBase64String(data.ToArray());
+            var b64 = Convert.ToBase64String(data);
             var st = _bridge.SetString(key, b64);
+            if (st == SyncStorageStatus.VerifiedWrite) return BucketWriteOutcome.Succeeded;
             if (st == SyncStorageStatus.Ok)
             {
                 // A void SDK setter can silently ignore writes. Only advance the

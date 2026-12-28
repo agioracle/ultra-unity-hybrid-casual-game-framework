@@ -246,7 +246,7 @@ namespace HCGF.Adapter.Douyin
                 if (observed.Value == value)
                 {
                     _confirmedIndex = EncodeIndex(sizes, out _);
-                    return SyncStorageStatus.Ok;
+                    return SyncStorageStatus.VerifiedWrite;
                 }
             }
             return status == SyncStorageStatus.Unsupported ? status : SyncStorageStatus.HostError;

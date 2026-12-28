@@ -38,6 +38,8 @@ sequenceDiagram
 
 ### 小游戏同步存储
 
+实现 ICapacityCheckedBucketStore 的存储在 WriteSlotBytes 内负责最终编码后的预算，普通存储仍由服务层预检。小游戏直接编码输入 Span，避免复制原始字节。只有实际对完整值做过相等检查的桥接才能返回 VerifiedWrite。微信的 writeVerified 在同一次 JS 调用中写入并比较宿主读回值，抖音在预算索引核销时复用完整值比较。普通 Ok 仍由存储层读回确认。同步调用和商业提交不应出现在逐帧循环中。
+
 微信快适配的部分 SDK 版本会让 StorageSetStringSync 先更新缓存，随后排队调用 wx.setStorage。直接读取缓存可能掩盖宿主拒写。微信适配器通过官方 WX.CallJSFunctionWithReturn 调用 [WebGL 同步存储入口](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre)，执行 wx.getStorageSync、wx.setStorageSync、wx.removeStorageSync。它只处理框架的 Base64 槽数据，保持原键名。旧版本已落到宿主的槽无须迁移。不要同时通过 SDK 的缓存接口读写同一槽。同步读回只能确认此时宿主可读，仍需真机强退重启验证。
 
 微信把缺键读成空字符串。空的埋点队列也编码为空字符串，因此微信桥在宿主中用 Base64 字母表以外的单字符 `~` 保存零字节帧。读取时还原为空字符串，经 SDK 返回 JSON 字符串 `""`。缺键仍返回数字 `0`，非空帧的键和值不变。旧版已写入的空字符串沿用缺键语义。清空后仍校验读回结果，静默丢写不能当作成功。

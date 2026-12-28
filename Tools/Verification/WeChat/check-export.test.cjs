@@ -14,7 +14,7 @@ function fixture(t) {
   for (const folder of [player, path.join(game,"wasmcode"), path.join(game,"data-package")])
     fs.mkdirSync(folder, { recursive: true });
   const write = (name, text) => fs.writeFileSync(path.join(game, name), text);
-  write("webgl.wasm.framework.unityweb.js", "GameGlobal['HcgfWeChatStorage'] = {read: wx.getStorageSync, write: wx.setStorageSync, remove: wx.removeStorageSync};");
+  write("webgl.wasm.framework.unityweb.js", "GameGlobal['HcgfWeChatStorage'] = {read: wx.getStorageSync, writeVerified: wx.setStorageSync, remove: wx.removeStorageSync};");
   write("project.config.json", '{"appid":"test"}');
   const writeMonitor = monitor => write("unity-namespace.js", "const unityNamespace = {maxStorage:8,releaseMemorySize:1048576};\n" + monitor);
   writeMonitor("unityNamespace.monitorConfig = {\n // monitor\n showSuggestModal: false,\n enableMonitor: true,\n};");
@@ -211,18 +211,20 @@ test("WeChat slot bridge reads host state and reports failed synchronous operati
   const host = GameGlobal.HcgfWeChatStorage;
   const key = "old";
   assert.equal(host.read(key), "AQID");
-  assert.equal(host.write(key, "BAUG"), 1);
+  assert.equal(host.writeVerified(key, "BAUG"), 1);
   assert.equal(slots.get(key), "BAUG");
   assert.equal(host.remove(key), 1);
   assert.equal(host.read(key), 0);
   wx.setStorageSync = () => { throw Error("quota"); };
-  assert.equal(host.write(key, "value"), -1);
+  assert.equal(host.writeVerified(key, "value"), -1);
   assert.equal(host.read(key), 0);
   slots.set(key, "old");
   wx.removeStorageSync = () => {};
   assert.equal(host.remove(key), -1);
   wx.getStorageSync = () => { throw Error("unavailable"); };
   assert.equal(host.read(key), -1);
+  wx.setStorageSync = (k,v) => slots.set(k,v);
+  assert.equal(host.writeVerified(key, "BAUG"), -1);
 });
 
 test("WeChat confirms empty ColdArchive frames without conflating absent or dropped writes", () => {
@@ -239,7 +241,7 @@ test("WeChat confirms empty ColdArchive frames without conflating absent or drop
   const host = GameGlobal.HcgfWeChatStorage;
   const key = "events";
   const read = () => JSON.stringify(host.read(key));
-  const write = value => host.write(key, value) === 1 && read() === JSON.stringify(value);
+  const write = value => host.writeVerified(key, value) === 1;
   assert.equal(read(), "0");
   assert.ok(write("AQID"));
   assert.ok(write(""));

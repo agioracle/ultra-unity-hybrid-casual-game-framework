@@ -11,11 +11,12 @@ if (typeof GameGlobal !== 'undefined' && typeof wx !== 'undefined') {
                 return typeof value === 'string' ? value : -1;
             } catch (error) { return -1; }
         },
-        'write': function (key, value) {
+        'writeVerified': function (key, value) {
             try {
                 // '~' cannot collide with any nonempty Base64 frame.
-                wx.setStorageSync(key, value === '' ? '~' : value);
-                return 1;
+                var stored = value === '' ? '~' : value;
+                wx.setStorageSync(key, stored);
+                return wx.getStorageSync(key) === stored ? 1 : -1;
             } catch (error) { return -1; }
         },
         'remove': function (key) {

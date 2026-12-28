@@ -508,7 +508,7 @@ namespace HCGF.FitnessAndConsumers.Tests
                     save.Commit(b);
                 }
 
-                var samplesMs = new double[50];
+                var samplesMs = new double[100];
                 var sw = new Stopwatch();
                 for (var i = 0; i < samplesMs.Length; i++)
                 {
@@ -523,10 +523,13 @@ namespace HCGF.FitnessAndConsumers.Tests
                     samplesMs[i] = sw.Elapsed.TotalMilliseconds;
                 }
                 Array.Sort(samplesMs);
-                var p95 = samplesMs[(int)(samplesMs.Length * 0.95)];
-                var p99 = samplesMs[(int)(samplesMs.Length * 0.99)];
+                var p95 = samplesMs[94];
+                var p99 = samplesMs[98];
                 Console.WriteLine($"    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95={p95:F2} ms, P99={p99:F2} ms");
-                Assert(p95 < 100.0, $"On-disk save P95 unexpectedly extreme: {p95:F2}ms");
+                // Shared runners have variable fsync latency. Dedicated performance runs enforce the device budget.
+                bool strict = Environment.GetEnvironmentVariable("HCGF_STRICT_PERF") == "1";
+                if (p95 >= 5) Console.WriteLine("[PERF] HotProgress P95 missed the 5 ms target");
+                Assert(p95 < (strict ? 5 : 25), $"HotProgress P95 {p95:F2}ms exceeds runner budget");
             }
             finally
             {

@@ -132,11 +132,13 @@ namespace HCGF.Adapter.WeChat
             }
         }
 
-        public WeChatStorageBridge CreateStorageBridge()
+        public WeChatStorageBridge CreateStorageBridge() => new HostStorage();
+
+        private sealed class HostStorage : WeChatStorageBridge
         {
-            return new WeChatStorageBridge(
+            public HostStorage() : base(
                 getString: ReadSlot,
-                setString: (key, value) => RequireSuccess(WX.CallJSFunctionWithReturn(StorageHost, "write", key, value)),
+                setString: (key, value) => RequireSuccess(WX.CallJSFunctionWithReturn(StorageHost, "writeVerified", key, value)),
                 deleteKey: key => RequireSuccess(WX.CallJSFunctionWithReturn(StorageHost, "remove", key)),
                 getRemainingBytes: () =>
                 {
@@ -144,7 +146,13 @@ namespace HCGF.Adapter.WeChat
                     if (info == null || info.limitSize <= 0) return null;
                     var remKb = info.limitSize - info.currentSize;
                     return remKb > 0 ? (long)remKb * 1024L : 0L;
-                });
+                }) { }
+
+            public override SyncStorageStatus SetString(string key, string value)
+            {
+                var result = base.SetString(key, value);
+                return result == SyncStorageStatus.Ok ? SyncStorageStatus.VerifiedWrite : result;
+            }
         }
 
         // The SDK's Storage*Sync wrappers may read their own write queue before the host persists it.

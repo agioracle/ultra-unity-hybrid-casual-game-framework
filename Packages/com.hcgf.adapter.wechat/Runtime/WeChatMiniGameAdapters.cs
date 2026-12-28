@@ -127,7 +127,7 @@ namespace HCGF.Adapter.WeChat
     /// <summary>
     /// Synchronous storage bridge backed by official WeChatWASM.WX.CallJSFunctionWithReturn (zero custom .jslib).
     /// </summary>
-    public sealed class WeChatStorageBridge : DelegateSyncStorageBridge
+    public class WeChatStorageBridge : DelegateSyncStorageBridge
     {
         public WeChatStorageBridge(
             Func<string, bool> hasKey = null,

@@ -185,7 +185,7 @@ namespace HCGF.Runtime.Save
             BucketFrameCodec.Encode(_encodeScratch, state.Bucket, nextSequence, records);
             var encodedBytes = _encodeScratch.WrittenSpan;
 
-            var remaining = _store.GetRemainingCapacityBytes();
+            var remaining = _store is ICapacityCheckedBucketStore ? null : _store.GetRemainingCapacityBytes();
             var simStorageFull = _faults != null && _faults.IsActive && _faults.Current.StorageCapacity == SimulatedStorageCapacity.Full;
             if (simStorageFull || (remaining.HasValue && remaining.Value < encodedBytes.Length))
             {
