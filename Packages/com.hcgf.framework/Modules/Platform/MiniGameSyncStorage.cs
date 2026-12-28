@@ -8,7 +8,8 @@ namespace HCGF.Platform
         Ok = 0,
         NotFound = 1,
         Unsupported = -1,
-        HostError = -2
+        HostError = -2,
+        CapacityExceeded = -3
     }
 
     public readonly struct SyncStorageResult
@@ -171,6 +172,7 @@ namespace HCGF.Platform
                 return actual.Status == SyncStorageStatus.Ok && string.Equals(actual.Value, b64, StringComparison.Ordinal)
                     ? BucketWriteOutcome.Succeeded : BucketWriteOutcome.Indeterminate;
             }
+            if (st == SyncStorageStatus.CapacityExceeded) return BucketWriteOutcome.CapacityExceeded;
             if (st == SyncStorageStatus.HostError) return BucketWriteOutcome.Indeterminate;
             return BucketWriteOutcome.Failed;
         }

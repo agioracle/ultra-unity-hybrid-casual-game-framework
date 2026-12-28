@@ -24,7 +24,7 @@
 | **线程模型** | `MultiThreaded` | `MultiThreaded` | `SingleThreadedWebGL` | `SingleThreadedWebGL` | 禁 `Task.Run`，异步统一 `UniTask` |
 | **Jobs / Burst** | ✅ `true` | ✅ `true` | ❌ `false`（禁启用） | ❌ `false`（禁启用） | 纯 C# 回退算法 |
 | **存储后端** | `hcgf.save.file` | `hcgf.save.file` | `hcgf.save.wechat` | `hcgf.save.douyin` | 统一 `ISaveService` |
-| **本地存储上限** | 512 MB | 512 MB | **≤ 10 MB**（硬校验） | **≤ 10 MB**（硬校验） | 严控存档与缓存体积 |
+| **本地存储上限** | 512 MB | 512 MB | **≤ 10 MB**（硬校验） | **≤ 10 MB**（硬校验） | Profile 上限及[双槽预算](save-and-data.md)，宿主缓存另测 |
 | **首包体积上限** | 150 MB (AAB) | 200 MB | **≤ 4 MB**（硬校验） | **≤ 4 MB**（硬校验） | 共享首包精简，重资源走分包/CDN |
 | **运行时内存预算** | 512 MB | 512 MB | **256 MB** (WASM) | **256 MB** (WASM) | 响应 `MemoryPressureService` 及时卸载 |
 | **IAP 协议族** | Family A (`ReceiptPull`) | Family A (`ReceiptPull`) | Family B (`OrderPrecreatePushPoll`) | Family B (`OrderPrecreatePushPoll`) | 统一 `IPurchaseService` |

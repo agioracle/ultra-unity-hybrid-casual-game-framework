@@ -50,7 +50,7 @@ sequenceDiagram
 
 [MiniGameSyncBucketStore](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 在写入前按 ASCII 键长加 4 × ceil(原始字节数 / 3) 计算 Base64 槽位用量。超出已知剩余容量或单槽超过 10 MiB 时返回 BucketWriteOutcome.CapacityExceeded，首次提交按 StorageCapacityExceeded 回滚。预检不假定覆盖前可以释放旧槽，剩余空间紧张时可能保守拒绝覆盖。容量未知时仍需验证写入。宿主报成功但读回缺失、出错或与写入不符时，结果为 Indeterminate。重试成功前保留原帧和写保护。
 
-[Host Slots 操作步骤](../../Samples/OrbitMergeFlagship/README.md#host-slots-平台双槽读写) 展示新建模型和跨启动的读回。微信同步键值剩余空间与 SDK 文件缓存分别核对。抖音 PlayerPrefs 桥未提供剩余空间。单槽检查无法证明多账户所有槽、SDK 缓存及平台开销合计低于 10 MiB，仍需实测。
+[Host Slots 操作步骤](../../Samples/OrbitMergeFlagship/README.md#host-slots-平台双槽读写) 展示新建模型和跨启动的读回。微信同步键值剩余空间与 SDK 文件缓存分别核对。抖音 PlayerPrefs 桥以持久化索引在多个账号、桶和槽之间共享 10 MiB 预算，计入 ASCII 槽键、Base64 值和索引。新增或扩容先预留并回读索引，缩容和删除先核实数据，进程中断可能保守多占额度。要求单写入者，禁止单独清除索引。预算只统计通过此桥写入的槽，不含 SDK 缓存及平台开销，总占用仍需真机实测。
 
 ## 3. 黄金样板指针与在线权威模式
 

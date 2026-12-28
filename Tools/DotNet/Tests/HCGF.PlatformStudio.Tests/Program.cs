@@ -28,6 +28,8 @@ namespace HCGF.PlatformStudio.Tests
 
         private static int Main()
         {
+            Run(nameof(DouyinSharedBudget), DouyinSharedBudget);
+            Run(nameof(HostIdentityPolicy), HostIdentityPolicy);
             Run(nameof(PlatformRequests_PreCancelled), PlatformRequests_PreCancelled);
             Run(nameof(PlatformRequests_Recovery), PlatformRequests_Recovery);
             Run(nameof(TriggerGC_PlatformDelegatesAndFallback), TriggerGC_PlatformDelegatesAndFallback);

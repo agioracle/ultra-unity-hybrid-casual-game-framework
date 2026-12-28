@@ -125,7 +125,7 @@ namespace HCGF.Adapter.Douyin
     /// <summary>
     /// Synchronous storage bridge backed by official TTSDK.TT.PlayerPrefs C# APIs (zero custom .jslib).
     /// </summary>
-    public sealed class DouyinStorageBridge : DelegateSyncStorageBridge
+    public sealed class DouyinStorageBridge : ISyncStorageBridge
     {
         public DouyinStorageBridge(
             Func<string, bool> hasKey = null,
@@ -133,8 +133,105 @@ namespace HCGF.Adapter.Douyin
             Action<string, string> setString = null,
             Action<string> deleteKey = null,
             Func<long?> getRemainingBytes = null)
-            : base(hasKey, getString, setString, deleteKey, getRemainingBytes)
         {
+            _host = new DelegateSyncStorageBridge(hasKey, getString, setString, deleteKey, getRemainingBytes);
+        }
+
+        private readonly DelegateSyncStorageBridge _host;
+        private const string Index = "hcgf.storage.budget.v1";
+        private const long Limit = 10L * 1024 * 1024;
+
+        // Single writer on the mini-game thread. Reserve growth before mutating
+        // a slot, release space only after observing a shrink or deletion.
+        private Dictionary<string, int> ReadIndex(out long used)
+        {
+            used = 0;
+            var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
+            var raw = _host.GetString(Index);
+            if (raw.Status == SyncStorageStatus.NotFound) return sizes;
+            if (raw.Status != SyncStorageStatus.Ok || string.IsNullOrEmpty(raw.Value)) return null;
+            used = Index.Length + raw.Value.Length;
+            var rows = raw.Value.Split('|');
+            if (rows[0] != "1") return null;
+            for (int i = 1; i < rows.Length; i++)
+            {
+                int split = rows[i].IndexOf(':');
+                if (split <= 0 || !int.TryParse(rows[i].Substring(split + 1),
+                    System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int bytes)) return null;
+                var key = rows[i].Substring(0, split);
+                if (sizes.ContainsKey(key)) return null;
+                sizes.Add(key, bytes);
+                used += (long)key.Length + bytes;
+            }
+            return sizes;
+        }
+
+        private SyncStorageStatus SaveIndex(Dictionary<string, int> sizes)
+        {
+            var text = new System.Text.StringBuilder("1");
+            long used = Index.Length;
+            foreach (var pair in sizes)
+            {
+                text.Append('|').Append(pair.Key).Append(':').Append(pair.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                used += (long)pair.Key.Length + pair.Value;
+            }
+            if (used + text.Length > Limit) return SyncStorageStatus.CapacityExceeded;
+            var encoded = text.ToString();
+            if (_host.SetString(Index, encoded) != SyncStorageStatus.Ok ||
+                _host.GetString(Index).Value != encoded) return SyncStorageStatus.HostError;
+            return SyncStorageStatus.Ok;
+        }
+
+        public long? GetRemainingBytes()
+        {
+            if (ReadIndex(out var used) == null) return null;
+            return Math.Max(0L, Math.Min(Limit - used, _host.GetRemainingBytes() ?? Limit));
+        }
+
+        public SyncStorageResult GetString(string key) => _host.GetString(key);
+
+        public SyncStorageStatus SetString(string key, string value)
+        {
+            if (string.IsNullOrEmpty(key) || key == Index || key.Contains("|") || key.Contains(":") || value == null)
+                return SyncStorageStatus.Unsupported;
+            var sizes = ReadIndex(out _);
+            if (sizes == null) return SyncStorageStatus.HostError;
+            int bytes = System.Text.Encoding.UTF8.GetByteCount(value);
+            bool known = sizes.TryGetValue(key, out int old);
+            if (!known || bytes > old)
+            {
+                sizes[key] = bytes;
+                var reserved = SaveIndex(sizes);
+                if (reserved != SyncStorageStatus.Ok) return reserved;
+            }
+            var status = _host.SetString(key, value);
+            var observed = _host.GetString(key);
+            if (observed.Status == SyncStorageStatus.NotFound)
+            {
+                sizes.Remove(key);
+                SaveIndex(sizes);
+            }
+            else if (observed.Status == SyncStorageStatus.Ok)
+            {
+                int actual = System.Text.Encoding.UTF8.GetByteCount(observed.Value);
+                if (actual != sizes[key])
+                {
+                    sizes[key] = actual;
+                    if (SaveIndex(sizes) != SyncStorageStatus.Ok) return SyncStorageStatus.HostError;
+                }
+                if (observed.Value == value) return SyncStorageStatus.Ok;
+            }
+            return status == SyncStorageStatus.Unsupported ? status : SyncStorageStatus.HostError;
+        }
+
+        public SyncStorageStatus Remove(string key)
+        {
+            if (key == Index) return SyncStorageStatus.Unsupported;
+            var sizes = ReadIndex(out _);
+            if (sizes == null) return SyncStorageStatus.HostError;
+            if (_host.Remove(key) != SyncStorageStatus.Ok || _host.GetString(key).Status != SyncStorageStatus.NotFound)
+                return SyncStorageStatus.HostError;
+            return sizes.Remove(key) ? SaveIndex(sizes) : SyncStorageStatus.Ok;
         }
     }
 

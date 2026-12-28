@@ -9,6 +9,8 @@
 
 ## 0. 设计需求状态
 
+REQ-18.1 的身份模式由开发宿主在登录边界显式读取。参考 [HostIdentityPolicy](../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/StorageAndSimulationTests.cs)。向 Studio 写入快照不会自动变更已登录角色或存档。测试分别验证游客、账号 A、账号 B 的作用域与清空后的正常登录，正式身份仍由宿主认证。
+
 本表保留需求编号、里程碑和原门禁状态。BaselineGate 校验条目结构与计数。面向开发者的 137 项行为按[开发集成清单](../Samples/OrbitMergeFlagship/DevelopmentCoverage.md)独立计数。各平台实际验证版本见[验收报告](../Samples/OrbitMergeFlagship/Acceptance.md)。两套统计都不能代替渠道和真机验收。
 
 | 统计维度 | 数量 | 说明 |
@@ -75,7 +77,7 @@
 | `REQ-17.2` | 17.2 Create Game 五步向导 | 基础信息→预设（Minimal/Casual/IAA/Hybrid/Custom）→模块与配置源→目标平台→预览清单（解释自动依赖、模拟警告、缺失生产 SDK） | M3 | `Verified` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M3-CREATE-GAME` |
 | `REQ-17.3` | 17.3 Manage Modules 全生命周期管理 | 跨领域包与包内 opt-in 模块安装、依赖/反向依赖图、替换提供者、升级、安全停用、数据影响检查、条件移除、预览令牌与备份恢复 | M2 | `Verified` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M2-MANAGE-MODULES` |
 | `REQ-17.4` | 17.4 全维度 Project Doctor | 10 项体检（Architecture/Module Deps/DI/Save Schema/Config Ref/Asset Address/Platform/Commercial Readiness/UI Registration/Memory Budget）+ 位置/原因/影响/一键修复 | M5 | `Verified` | `ToolingCore` + `Studio` | L4/L5 | `GATE-M5-DOCTOR` |
-| `REQ-18.1` | 18 真生效 Simulation Center + 故障剧本自动断言 | 运行时读取 `ISimulationFaultSource` 控制身份/网络/广告/支付/存储/时间/远端配置；支持保存回放多步故障剧本并自动断言 | M5 | `Verified` | `Modules/Debug` + `Studio` | L5/L6 | `GATE-M5-SIMULATOR` |
+| `REQ-18.1` | 18 真生效 Simulation Center + 故障剧本自动断言 | 运行时读取 `ISimulationFaultSource` 控制网络/广告/支付/存储/时间/远端配置。身份仅为宿主扩展点，Studio 不自动切号。代码定义的多步剧本可执行断言，未提供 Studio 持久化回放 | M5 | `In Progress` | `Modules/Debug` + `Studio` | L5/L6 | `GATE-M5-SIMULATOR` |
 | `REQ-19.1` | 19.1–19.2 多平台隔离同步与统一业务代码 | 主工程与 `TargetPlatforms/<Game>_{Android,iOS,WeChat,Douyin}` 隔离同步，保护平台 SDK/签名/渠道配置；业务 0 平台 `#if` | M5 | `Verified` | `ToolingCore` + `com.hcgf.adapter.*` | L4/L5 | `GATE-M5-PLATFORMS` |
 | `REQ-19.2` | 19.3 Platform Profile 与发布校验门禁 | 四端独立 Profile（支持能力/SDK/线程模型/存储/资源限制/内存预算/构建设置/发布校验），开发期提前暴露小游戏约束 | M5 | `Verified` | `Assets/Settings/Platforms` + `ToolingCore` | L4/L5 | `GATE-M5-PLATFORM-PROFILE` |
 | `REQ-20.1` | 20 性能原则与模块成本报告 | 空闲 0 GC、高频无分配、缓存有界淘汰；量化输出 `Module Cost Report`（启动/内存/包体/帧耗时/存档 P95-P99/编译/安装时间） | M5/M6 | `In Progress` | `HCGF.FitnessAndConsumers.Tests` + [开发包与真机边界](../Samples/OrbitMergeFlagship/ReleaseGates.md)（自动化 0 GC/磁盘 P95 已证，待真机/小游戏包体内存采数） | L5/L7 | `GATE-M6-PERF-REPORT` |

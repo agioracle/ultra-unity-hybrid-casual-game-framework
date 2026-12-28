@@ -275,7 +275,7 @@ namespace HCGF.Studio.Editor
             using (new EditorGUILayout.VerticalScope("box"))
             {
                 EditorGUILayout.LabelField("1. Identity & Login", EditorStyles.miniBoldLabel);
-                _simIdentity = (SimulatedIdentityMode)EditorGUILayout.EnumPopup("Identity Mode", _simIdentity);
+                _simIdentity = (SimulatedIdentityMode)EditorGUILayout.EnumPopup("Identity (host opt-in)", _simIdentity);
 
                 EditorGUILayout.LabelField("2. Network & BFF / Cloud", EditorStyles.miniBoldLabel);
                 _simOffline = EditorGUILayout.Toggle("Simulate Offline", _simOffline);
