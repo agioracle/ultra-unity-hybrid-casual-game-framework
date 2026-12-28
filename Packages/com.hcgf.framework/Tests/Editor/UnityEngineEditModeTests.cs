@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.IO;
 using HCGF.Audio;
+using HCGF.Contracts.Debug;
+using HCGF.Runtime.DI;
+using VContainer;
 using HCGF.Config;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
@@ -23,6 +26,47 @@ namespace HCGF.Framework.Tests
     public sealed class UnityEngineEditModeTests
     {
         private sealed class SampleView : ViewBase { }
+
+        [Test]
+        public void Debug_LiveBridgeBelongsToLastResolvedContainer()
+        {
+            IObjectResolver Build()
+            {
+                var builder = new ContainerBuilder();
+                HCGF.Generated.Manifests._HCGF_Debug.__HcgfAssemblyManifest.InstallModule_hcgf_debug(
+                    new VContainerRegistrar(builder), new RuntimeModuleInstallContext(HcgfPlatforms.Editor, true));
+                return builder.Build();
+            }
+
+            var apply = HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot;
+            var read = HcgfLiveDiagnosticsBridge.ReadFaultSnapshot;
+            var clear = HcgfLiveDiagnosticsBridge.ClearFaults;
+            try
+            {
+                using var a = Build();
+                var first = a.Resolve<ISimulationFaultSource>();
+                Assert.AreSame(first, HcgfLiveDiagnosticsBridge.ReadFaultSnapshot.Target);
+                using (var b = Build())
+                {
+                    var second = b.Resolve<ISimulationFaultSource>();
+                    Assert.AreNotSame(first, second);
+                    a.Dispose();
+                    using (Build()) { } // An unresolved scope must not steal or detach B.
+                    Assert.AreSame(second, HcgfLiveDiagnosticsBridge.ReadFaultSnapshot.Target);
+                    Assert.AreSame(second, HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot.Target);
+                    Assert.AreSame(second, HcgfLiveDiagnosticsBridge.ClearFaults.Target);
+                }
+                Assert.IsNull(HcgfLiveDiagnosticsBridge.ReadFaultSnapshot);
+                Assert.IsNull(HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot);
+                Assert.IsNull(HcgfLiveDiagnosticsBridge.ClearFaults);
+            }
+            finally
+            {
+                HcgfLiveDiagnosticsBridge.ApplyFaultSnapshot = apply;
+                HcgfLiveDiagnosticsBridge.ReadFaultSnapshot = read;
+                HcgfLiveDiagnosticsBridge.ClearFaults = clear;
+            }
+        }
 
         [Test]
         public void CloudSave_AuthorityHeaderStaysOnTrustedOrigin()

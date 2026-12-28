@@ -112,3 +112,5 @@ flowchart LR
 [MemoryPressureService](../../Packages/com.hcgf.framework/Runtime/Lifecycle/MemoryPressureService.cs) 按 Order 从小到大派发。注册后应在组合根初始化时解析一次，保证 Unity 告警有订阅者。一个响应者或其诊断处理器失败不会跳过其余响应者。取消或释放后停止后续派发。已开始的异步工作仍需自己响应取消。
 
 [样本 TrailStage](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/TrailStage.cs) 在 5 清理空闲标记，场景切换时跳过。AudioService 在 10 释放闲置音效租约，有播放中的一次性音效或中断时保留音效缓存。LocalAssetService 在 20 卸载零引用对象，实际移除前重新核对实例和引用数，防止前一个卸载回调重新租用后误删。注册的 YooAssetService 排在 25。可在 [Low Mem](../../Samples/OrbitMergeFlagship/README.md#low-mem-跨模块内存回收) 核对计数。
+
+调用 SetEmergencySwitch 后，此前已发出的 FetchAsync 即使返回完整开关表也会被整体拒绝，返回 false。之后新发起的请求及直接调用 ApplyRemotePayload 仍能显式替换开关。见 [Config_EmergencyStopInvalidatesFetch](../../Tools/DotNet/Tests/HCGF.Engine.Tests/InterleavingTests.cs)。

@@ -29,7 +29,7 @@ using HCGF.Runtime.Time;
 
 namespace HCGF.Runtime.Tests
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static int _passed;
         private static int _failed;
@@ -49,6 +49,8 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Bus_BrokenDiagnosticsDoNotBreakPublish), Bus_BrokenDiagnosticsDoNotBreakPublish);
             Run(nameof(Queue_DisposeSuppressesLateFailure), Queue_DisposeSuppressesLateFailure);
             Run(nameof(Queue_BrokenObserverDoesNotHideFailure), Queue_BrokenObserverDoesNotHideFailure);
+            Run(nameof(Session_DisposalStopsNotification), Session_DisposalStopsNotification);
+            Run(nameof(Boot_ResumeCancellationRetainsDependencies), Boot_ResumeCancellationRetainsDependencies);
             Run(nameof(SessionChanged_SnapshotsSwitchSignOutAndDispose), SessionChanged_SnapshotsSwitchSignOutAndDispose);
             Run(nameof(Session_DisposeFencesPendingSave), Session_DisposeFencesPendingSave);
             Run(nameof(Session_RejectReentrantSignIn), Session_RejectReentrantSignIn);

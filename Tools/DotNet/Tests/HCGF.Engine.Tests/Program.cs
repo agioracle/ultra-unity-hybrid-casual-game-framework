@@ -29,7 +29,7 @@ using HCGF.UI;
 
 namespace HCGF.Engine.Tests
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static readonly string RepoRoot = FindRepoRoot();
         private static int _passed;
@@ -37,6 +37,8 @@ namespace HCGF.Engine.Tests
 
         private static int Main()
         {
+            Run(nameof(UI_CancelDuringScopeReset), UI_CancelDuringScopeReset);
+            Run(nameof(Config_EmergencyStopInvalidatesFetch), Config_EmergencyStopInvalidatesFetch);
             Run(nameof(Config_CanceledReloadPreservesSnapshot), Config_CanceledReloadPreservesSnapshot);
             Run(nameof(Config_AtomicLoadAndCrossTableRefValidation), Config_AtomicLoadAndCrossTableRefValidation);
             Run(nameof(Localization_FallbackChainAndChangeEvent), Localization_FallbackChainAndChangeEvent);

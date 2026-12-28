@@ -5,6 +5,8 @@
     "HCGF.Kernel",
     "HCGF.Contracts",
     "HCGF.Runtime",
+    "HCGF.Debug",
+    "VContainer",
     "HCGF.Config",
     "HCGF.UI",
     "HCGF.Audio",

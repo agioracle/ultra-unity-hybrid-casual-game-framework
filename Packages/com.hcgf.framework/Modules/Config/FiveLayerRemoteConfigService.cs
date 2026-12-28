@@ -337,7 +337,11 @@ namespace HCGF.Config
         public void SetEmergencySwitch(string switchKey, bool stopped)
         {
             if (!string.IsNullOrWhiteSpace(switchKey))
+            {
+                // The operator decision supersedes all outstanding payloads, including the same value.
+                ++_revision;
                 _emergencySwitches[switchKey.Trim()] = stopped;
+            }
         }
 
         public bool IsEmergencyStopped(string switchKey)

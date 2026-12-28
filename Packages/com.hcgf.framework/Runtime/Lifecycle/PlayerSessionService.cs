@@ -41,7 +41,15 @@ namespace HCGF.Runtime.Lifecycle
                 _current = scope.IsValid ? new PlayerSessionSnapshot(scope, _epoch, authenticated) : default;
                 _scopes?.EndGameSession();
                 PlayerScope.Reset();
-                if (!_disposed) SessionChanged?.Invoke(_current);
+                var observers = SessionChanged;
+                if (observers != null)
+                {
+                    foreach (Action<PlayerSessionSnapshot> observer in observers.GetInvocationList())
+                    {
+                        if (_disposed) break;
+                        observer(_current);
+                    }
+                }
                 if (_disposed) throw new ObjectDisposedException(nameof(PlayerSessionService));
                 return _current;
             }

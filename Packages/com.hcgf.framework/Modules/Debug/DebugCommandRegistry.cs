@@ -111,10 +111,14 @@ namespace HCGF.Debug
             if (context.IsDevelopmentBuild)
             {
                 registrar.RegisterSingletonAsSelfAnd<DebugCommandRegistry, IDebugCommandRegistry>();
-                var faults = new RuntimeSimulationFaultSource();
-                faults.AttachToLiveDiagnosticsBridge();
-                registrar.RegisterInstance<RuntimeSimulationFaultSource>(faults);
-                registrar.RegisterInstance<ISimulationFaultSource>(faults);
+                // RegisterInstance does not transfer ownership to VContainer.
+                registrar.RegisterFactory<RuntimeSimulationFaultSource>(_ =>
+                {
+                    var faults = new RuntimeSimulationFaultSource();
+                    faults.AttachToLiveDiagnosticsBridge();
+                    return faults;
+                });
+                registrar.RegisterFactory<ISimulationFaultSource>(r => r.Resolve<RuntimeSimulationFaultSource>());
             }
             else
             {

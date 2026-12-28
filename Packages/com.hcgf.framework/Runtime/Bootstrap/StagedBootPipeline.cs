@@ -43,7 +43,7 @@ namespace HCGF.Runtime.Bootstrap
         private int _stage0Completed;
         private int _stage1Completed;
         private int _stage2Completed;
-        private int _stage2Skipped;
+        private bool _resuming;
         private readonly IConsentService _consent;
         private readonly IEventBus _eventBus;
         private readonly List<BootStepOutcome> _outcomes = new List<BootStepOutcome>();
@@ -91,9 +91,8 @@ namespace HCGF.Runtime.Bootstrap
 
         public async UniTask RunStage2CommercialReadyAsync(CancellationToken ct = default)
         {
-            _stage2Skipped = 0;
             await RunWavesAsync(_stage2Waves, throwOnCancel: false, ct);
-            if (!ct.IsCancellationRequested && _stage2Skipped == 0)
+            if (!ct.IsCancellationRequested && _stage2Completed == _stage2Total)
                 CommercialReadyReached = true;
         }
 
@@ -112,31 +111,28 @@ namespace HCGF.Runtime.Bootstrap
         /// </summary>
         public async UniTask<int> ResumeConsentGatedStepsAsync(CancellationToken ct = default)
         {
-            if (!ConsentGranted() || _consentSkippedSteps.Count == 0) return 0;
-            var pending = _consentSkippedSteps.ToList();
-            _consentSkippedSteps.Clear();
-            var executed = 0;
-
-            for (var i = 0; i < pending.Count; i++)
+            if (_resuming || !ConsentGranted() || _consentSkippedSteps.Count == 0) return 0;
+            _resuming = true;
+            try
             {
-                var step = pending[i];
-                if (ct.IsCancellationRequested)
+                var executed = 0;
+                // Retain both the pending step and its dependency fence until it really completes.
+                foreach (var step in _consentSkippedSteps.ToArray())
                 {
-                    // Preserve remaining unexecuted steps for a later resume attempt
-                    for (var rem = i; rem < pending.Count; rem++)
-                        if (!_completedSteps.Contains(pending[rem]) && !_consentSkippedSteps.Contains(pending[rem]))
-                            _consentSkippedSteps.Add(pending[rem]);
-                    break;
+                    if (ct.IsCancellationRequested || !ConsentGranted()) break;
+                    if (!_completedSteps.Contains(step))
+                    {
+                        await ExecuteSingleStepAsync(step, throwOnCancel: false, ct);
+                        if (!_completedSteps.Contains(step)) break;
+                        executed++;
+                    }
+                    _consentSkippedSteps.Remove(step);
                 }
-                if (_completedSteps.Contains(step)) continue;
-                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
-                    _skippedStepIds.Remove(ds.StepId);
-                await ExecuteSingleStepAsync(step, throwOnCancel: false, ct);
-                if (_completedSteps.Contains(step)) executed++;
+                if (_stage2Total > 0 && _stage2Completed == _stage2Total)
+                    CommercialReadyReached = true;
+                return executed;
             }
-            if (!ct.IsCancellationRequested && _stage2Total > 0 && _stage2Completed >= _stage2Total)
-                CommercialReadyReached = true;
-            return executed;
+            finally { _resuming = false; }
         }
 
         private async UniTask RunWavesAsync(IReadOnlyList<IReadOnlyList<IBootStep>> waves, bool throwOnCancel, CancellationToken ct)
@@ -171,7 +167,7 @@ namespace HCGF.Runtime.Bootstrap
                 for (var i = 0; i < depStep.DependsOn.Count; i++)
                 {
                     var d = depStep.DependsOn[i];
-                    if (!string.IsNullOrEmpty(d) && _skippedStepIds.Contains(d))
+                    if (!string.IsNullOrEmpty(d) && _skippedStepIds.Contains(d.Trim()))
                     {
                         depSkipped = true;
                         break;
@@ -182,9 +178,8 @@ namespace HCGF.Runtime.Bootstrap
             if ((step.RequiresPrivacyConsent && !ConsentGranted()) || depSkipped)
             {
                 if (!_consentSkippedSteps.Contains(step)) _consentSkippedSteps.Add(step);
-                if (step.Stage == BootStage.Stage2_CommercialReady) _stage2Skipped++;
                 if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
-                    _skippedStepIds.Add(ds.StepId);
+                    _skippedStepIds.Add(ds.StepId.Trim());
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: false, skippedForConsent: true));
                 return;
             }
@@ -196,7 +191,7 @@ namespace HCGF.Runtime.Bootstrap
                 if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
                 {
                     _completedStepIds.Add(ds.StepId);
-                    _skippedStepIds.Remove(ds.StepId);
+                    _skippedStepIds.Remove(ds.StepId.Trim());
                 }
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false));
                 PublishProgress(step.Stage, step.Description);
@@ -209,7 +204,10 @@ namespace HCGF.Runtime.Bootstrap
             {
                 _completedSteps.Add(step);
                 if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                {
                     _completedStepIds.Add(ds.StepId);
+                    _skippedStepIds.Remove(ds.StepId.Trim());
+                }
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false, degradedError: ex));
                 PublishProgress(step.Stage, step.Description);
             }

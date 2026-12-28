@@ -90,3 +90,5 @@ Clear 会丢弃待展示项，并请求取消执行中的委托。委托必须�
 `HCGF.UI` 通过程序集名引用 `PrimeTween.Runtime`，包版本定义控制适配器编译。无需在核心包清单加入 PrimeTween。仅有版本定义而缺少程序集引用会导致安装后出现 CS0246，离线桩编译无法发现该问题。
 
 在两个隔离 Samples 副本中分别不安装、安装 `com.kyrylokuzyk.primetween@1.5.3`，用 PlayMode Test Runner 运行 [IntegrationCoverageTests](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs)。核对日志分别为 FadeScaleViewTransition、PrimeTweenViewTransition，暂停时仍可完成隐藏、取消和再次显示。另测外置 Profile、实际 View 挂接和错误类型拒绝、红点改绑、语言刷新及安全区回退。面板加载用内存替身，屏幕安全区取自 Editor。
+
+缓存窗口重新打开时，旧作用域令牌的回调可同步调用 Close。此时当前刷新取消，旧视图隐藏并移出栈，下一次打开仍复用缓存视图。调用方应处理 OperationCanceledException。见 [UI_CancelDuringScopeReset](../../Tools/DotNet/Tests/HCGF.Engine.Tests/InterleavingTests.cs)。

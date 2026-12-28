@@ -71,9 +71,19 @@ namespace HCGF.UI
                 // A refresh keeps the view, but must not keep the previous open's listeners.
                 BeginClose();
                 IsOpen = false;
-                Scope.CloseAndReset();
-                OnClosed();
-                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    Scope.CloseAndReset();
+                    OnClosed();
+                    ct.ThrowIfCancellationRequested();
+                }
+                catch
+                {
+                    // A synchronous Close from the old token leaves IsOpen false, so
+                    // CloseInternal will have nothing to do during stack rollback.
+                    View?.SetVisible(false);
+                    throw;
+                }
             }
             var typed = args is TArgs t ? t : default;
             IsOpen = true;
