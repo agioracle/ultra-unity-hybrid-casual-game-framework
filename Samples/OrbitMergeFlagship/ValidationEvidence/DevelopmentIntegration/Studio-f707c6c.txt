@@ -1,0 +1,30 @@
+2026-12-28 CST · D105 · f707c6cf8faf721494e5879e2f0956eb7963559a · Unity 2022.3.62f3 macOS
+
+图形界面观察，主工程 Boot，Metal。主工程使用现有工作区，根 Packages/packages-lock.json 有本机差异。
+Studio 和 Tooling 源码、Assets/Game 与 ProjectSettings/HCGF 相对该提交无差异。
+
+1. HCGF → Studio → Create Game Wizard。五页逐页打开，预期默认配置和最后的模块预览一致。
+Info 显示 com.studio.game 和 New HCGF Game。Preset 为 Casual，Modules & Config 为 Json。
+Platforms 已选 Android、iOS、WeChatMiniGame、DouyinMiniGame。
+Preview & Apply → Refresh Preview 后保留四平台和 hcgf.runtime.core、hcgf.config、hcgf.ui、hcgf.audio、hcgf.haptics。
+已有 game-profile.json、game-platforms.json、hcgf-lock.json、CompositionSelection.g.cs 均提示不能覆盖。Apply Create Game 禁用。
+2. Manage Modules 显示 Discovered Modules (13)。Audio Service → Plan Install，滚动至 Pending Plan。
+实见 OP=Install、REQ=hcgf.audio、ADD_MOD=hcgf.audio、ADD_REF=HCGF.Audio，无移除项。仅预览，未点 Apply Plan。
+3. Open HCGF Studio → Dashboard 显示 HCGF Ultra Starter、Minimal、ConfigSource none、Active Modules 1/13、Providers 30。
+Doctor → 勾选 Strict Release Mode → Run 10-Dimension Doctor，结果 PASSED，Errors=0，Warnings=0。
+还原未选状态后关闭本轮三个工具窗口。未应用、升级或自动修复。默认窗口宽度下部分长标签仍截短。
+
+独立 Samples 验证，干净归档副本，未装可选 YooAsset。下列结果为无图形模式的窗口实例和 WebGL 预检。
+首次仅复制 cs，缺少 HCGF.Tooling.Core 引用，报 CS0234。按 Validation.md 的 Studio 步骤补齐同目录 asmdef 后重跑。
+将 Tools/Verification/Studio/OrbitStudioProbe.cs 和 OrbitStudioProbe.asmdef 一起复制到副本 Samples/OrbitMergeFlagship/Assets/Editor/。
+Unity -batchmode -nographics -job-worker-count 2 -projectPath <副本>/Samples/OrbitMergeFlagship -executeMethod OrbitStudioProbe.Verify -quit -logFile <日志>
+预期在开发模式警告，在正式模式拒绝模拟广告和支付。进程退出码 0，以下摘录实际日志。
+[OrbitStudio] opened HCGF Studio
+[OrbitStudio] opened HCGF Create Game
+[OrbitStudio] opened HCGF Manage Modules
+[OrbitStudio] modules=13 providers=30
+[OrbitStudio] development errors=0 release errors=2
+[OrbitStudio] warned in development and blocked in release: hcgf.monetization.ads.sim
+[OrbitStudio] warned in development and blocked in release: hcgf.monetization.iap.channel.sim
+Exiting batchmode successfully now!
+17f916759c28e77cb143f16cebd4ad1d5f53c4b978e4403c2b390c40568f337c  studio-ok.log
