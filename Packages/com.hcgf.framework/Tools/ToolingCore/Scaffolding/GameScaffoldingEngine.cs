@@ -101,6 +101,16 @@ namespace HCGF.Tooling.Core.Scaffolding
                 return preview;
             }
 
+            // Validate optional packages too. Lock generation must not be the first
+            // place we discover a broken file: reference after writing starter files.
+            try { ProjectLockManager.ValidateLocalPackages(projectRoot, preview.Errors); }
+            catch (Exception e) when (e is FormatException || e is ArgumentException ||
+                e is IOException || e is UnauthorizedAccessException || e is NotSupportedException)
+            {
+                preview.Errors.Add("Cannot validate Packages/manifest.json or local package: " + e.Message);
+            }
+            if (preview.Errors.Count > 0) return preview;
+
             preview.SelectedModules.AddRange(ResolvePresetModules(req.Preset, req.CustomModules));
             preview.PlannedFiles.Add("ProjectSettings/HCGF/game-profile.json");
             preview.PlannedFiles.Add("ProjectSettings/HCGF/game-platforms.json");

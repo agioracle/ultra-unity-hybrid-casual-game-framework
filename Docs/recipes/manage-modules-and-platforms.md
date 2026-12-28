@@ -69,6 +69,8 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 
 ## 4. 新建游戏工程与跨版本框架升级
 
+CLI 建项与 Studio 向导的预览及应用都会在写入前检查 manifest 中本地框架包的目录与 package.json 包名，包括当前预设未使用的可选适配器。遇到缺包时，修复相对于 Packages 目录的 `file:` 引用后原地重试即可。现有工程仍须使用升级流程。
+
 [建项引擎](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding/GameScaffoldingEngine.cs)初始化游戏目录、程序集、模块选择、配置源和锁。它不会安装 Unity、复制八个框架包或创建可玩的场景。目标应为已准备好包引用与四份平台配置的新工程。参考 [Samples 的依赖](../../Samples/OrbitMergeFlagship/Packages/manifest.json)和[平台配置](../../Samples/OrbitMergeFlagship/Assets/Settings/Platforms)，按目标目录调整依赖相对路径。裸目录可用于查看脚手架输出，缺少平台配置时 Doctor 会报告四项错误。准备好平台配置后若仍看到 DI 警告，需在 Bootstrap 接入 VContainer LifetimeScope。参见[样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)。
 
 CLI 先找目标内的 `Tools/Templates/ConfigSource`，该目录不存在时使用 CLI 所属框架仓库的模板。Unity 向导使用工程内的模板。选择 JSON 需有 JSON/schema.json，Luban 需有 Luban/luban.conf。已有游戏清单、组合选择或配置数据时，建项会在写入前停止。使用现有工程时请按需求执行 create-feature、模块管理或升级。导入多个功能模板时，任一模板缺失或目标文件重名都会阻止整批复制。保留现有文件，先在独立目录比较差异。

@@ -13,6 +13,8 @@
 
 ## 确定性步骤
 
+开始前对同一工程执行 `dotnet run --project Tools/DotNet/HCGF.Cli -c Release -- lock --verify --project .`。若已有漂移，先定位来源，不要直接覆盖旧锁。
+
 1. **确认当前项目的唯一配置源**：
    - 检查 `ProjectSettings/HCGF/game-profile.json` 中的 `configSource`（`none` / `json` / `luban`）与 `Sources/ConfigSource/` 目录，**严禁混放 `.json` 与 `.xlsx`**。
 2. **修改配置源 Schema 与表数据**：
@@ -30,6 +32,13 @@
    # 零漂移校验（CI 同款检查）
    dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- config check --project .
    ```
+   `config check` 仅验证导出结果。新增表、修改字段或更名本地化键会新增或改动受管的 `.g.cs`。先用 `git status --short` 与 `git diff` 核对所有变更，包括未跟踪的新文件。确认只有预期的生成结果后，才对同一工程执行以下两步，再复核并提交锁的差异。仅改文案且生成代码未变时无需重新生成锁。
+
+   ```bash
+   dotnet run --project Tools/DotNet/HCGF.Cli -c Release -- lock --generate --project .
+   dotnet run --project Tools/DotNet/HCGF.Cli -c Release -- lock --verify --project .
+   ```
+
 4. **在组合根注册新表加载器与外键验证**：
    - 内置资源参考 [BindConfig](../../Samples/OrbitMergeFlagship/Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245) 和 [组合根注册](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L331)。新增表时同时绑定导出的 `TextAsset`，传入读取委托、生成的 `ParseJson` 和所需的跨表校验。新增语言要更新绑定列表，按语言名调用 `LoadJsonInto`。
    - 首屏交互前等待 `IConfigService.LoadAllAsync(ct)`。样本在进入 Stage 0 前完成这一步。按地址或本地文件加载时，参考[加载入口与适用条件](../modules/resource-and-config.md#按数据来源选择加载入口)。
@@ -42,6 +51,7 @@
 ```bash
 dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- config check --project .
 dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- ownership --project .
+dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- lock --verify --project .
 ./Tools/Scripts/verify_all.sh
 ```
 

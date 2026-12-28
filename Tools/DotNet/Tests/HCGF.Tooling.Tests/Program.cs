@@ -7,7 +7,7 @@ using HCGF.Tooling.Core.Modules;
 
 namespace HCGF.Tooling.Tests
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static readonly string RepoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../.."));
         private static int _passed;
@@ -15,6 +15,7 @@ namespace HCGF.Tooling.Tests
 
         private static int Main()
         {
+            Run(nameof(CreateGame_CliAndStudio_PreflightAndConfigLock), CreateGame_CliAndStudio_PreflightAndConfigLock);
             Run(nameof(Ownership_EightClassesClassifiedDeterministically), Ownership_EightClassesClassifiedDeterministically);
             Run(nameof(Ownership_CurrentRepoGeneratedFilesPassAudit), Ownership_CurrentRepoGeneratedFilesPassAudit);
             Run(nameof(Scanner_FindsCoreRuntimeModuleAndDefaultProviders), Scanner_FindsCoreRuntimeModuleAndDefaultProviders);
