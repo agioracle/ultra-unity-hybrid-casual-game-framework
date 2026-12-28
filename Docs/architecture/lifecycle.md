@@ -119,11 +119,11 @@ Stage 0 成功后启用非商业模块，CommercialReadyReached 为真后才启�
 
 [OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在容器组装完成时绑定 ApplicationLifecycleBridge、IEventBus、IShutdownCoordinator 与 ITimerService。一个计时服务只应由一个桥接组件推进，每帧分别传入缩放时间和未缩放时间。回调中新建的定时器从下次 Tick 开始扣时，复用尚未遍历到的槽位也遵循该规则。
 
-[BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/BeaconSession.cs) 每次只持有一个 TimerHandle。暂停保留剩余时间，继续时 Resume，重开或离开时 Cancel。OrbitMergeUseCase 订阅 AppPauseEvent，进入后台时冻结玩法，回前台后由玩家决定何时继续，释放时取消订阅。切换玩法时不要调用共享时钟的 CancelAll。
+[BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) 每次只持有一个 TimerHandle。暂停保留剩余时间，继续时 Resume，重开或离开时 Cancel。OrbitMergeUseCase 订阅 AppPauseEvent，进入后台时冻结玩法，回前台后由玩家决定何时继续，释放时取消订阅。切换玩法时不要调用共享时钟的 CancelAll。
 
 ## 可取消的连招与队列生命周期
 
-参考 [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs)。每局持有独立 CommandQueue，设置 ContinueOnFault 为 false，依次加入 AsyncCompositeCommand 和有条件的反击。CanExecute 返回 false 时跳过命令，抛异常时按队列故障策略处理。取消当前命令后，调用方在 finally 清空尚未执行的反击。
+参考 [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs)。每局持有独立 CommandQueue，设置 ContinueOnFault 为 false，依次加入 AsyncCompositeCommand 和有条件的反击。CanExecute 返回 false 时跳过命令，抛异常时按队列故障策略处理。取消当前命令后，调用方在 finally 清空尚未执行的反击。
 
 CommandQueue、CommandHistory 和 CommandBuffer 的 `Observed` 只通知结果。监听器抛错不会改变命令结果、覆盖原始异常或阻止其他监听器。历史记录的 `Changed` 同样隔离。订阅变化时更新回调列表，派发中的退订在下次通知生效。批量清理过期输入时整批共享清理前的监听列表。业务失败应从命令本身返回或抛出，监听器自行记录诊断错误。
 

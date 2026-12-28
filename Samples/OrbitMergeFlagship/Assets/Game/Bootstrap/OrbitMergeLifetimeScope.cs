@@ -19,8 +19,7 @@ using HCGF.Monetization.Core.Fulfillment;
 using HCGF.Economy;
 using HCGF.Contracts.Time;
 using HCGF.Contracts.Network;
-using HCGF.Runtime.Pooling;
-using HCGF.Runtime.Commands;
+using Game.Bootstrap.Gameplay;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -55,6 +54,7 @@ using VContainer.Unity;
 
 namespace Game.Bootstrap
 {
+
     // Inspect only synthetic samples. This sink stores counts, never property values.
     internal sealed class LocalEventMonitor : IAnalyticsBatchSink
     {
@@ -732,59 +732,6 @@ namespace Game.Bootstrap
         {
             _cts.Cancel();
             _cts.Dispose();
-        }
-    }
-    internal sealed class SnakeBody : Game.Core.ISnakeBody
-    {
-        private sealed class Segment { public int Cell; }
-        private readonly BoundedObjectPool<Segment> _pool = new BoundedObjectPool<Segment>(
-            7, () => new Segment(), onReturn: segment => segment.Cell = -1);
-        private readonly PoolHandle<Segment>[] _segments = new PoolHandle<Segment>[16];
-        private int _tail;
-        public int Length => _pool.ActiveCount;
-        public int Reused { get; private set; }
-        public int this[int index] => _segments[(_tail + index) % 16].Item.Cell;
-
-        public void Append(int cell)
-        {
-            int next = (_tail + Length) % 16;
-            if (_pool.IdleCount > 0) Reused++;
-            var segment = _pool.Rent();
-            segment.Item.Cell = cell;
-            _segments[next] = segment;
-        }
-
-        public void DropTail()
-        {
-            if (!_pool.Return(_segments[_tail])) throw new InvalidOperationException("Stale snake segment");
-            _segments[_tail] = default;
-            _tail = (_tail + 1) % 16;
-        }
-
-        public void Clear()
-        {
-            while (Length > 0) DropTail();
-            _pool.TrimIdle(2);
-            Reused = 0;
-        }
-    }
-
-    internal sealed class MoveHistory : Game.Core.IMoveHistory
-    {
-        private readonly CommandHistory _commands = new CommandHistory(64);
-        public bool CanUndo => _commands.CanUndo;
-        public bool CanRedo => _commands.CanRedo;
-        public void Record(Action apply, Action revert) => _commands.Execute(new Move(apply, revert));
-        public bool Undo() => _commands.Undo();
-        public bool Redo() => _commands.Redo();
-        public void Clear() => _commands.Clear();
-
-        private sealed class Move : IUndoableCommand
-        {
-            private readonly Action _apply, _revert;
-            public Move(Action apply, Action revert) { _apply = apply; _revert = revert; }
-            public void Execute() => _apply();
-            public void Undo() => _revert();
         }
     }
 }

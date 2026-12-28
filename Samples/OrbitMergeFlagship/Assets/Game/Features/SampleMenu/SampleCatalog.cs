@@ -46,7 +46,7 @@ namespace Game.Features.SampleMenu
             new SampleCategory("Arcade", "Pick a challenge",
                 new SampleEntry(BoardMode.Meteor, "Meteor  /  Configurable waves", "Core/PuzzleRounds.cs"),
                 new SampleEntry(BoardMode.Snake, "Snake  /  Reuse body segments", "Core/PuzzleRounds.cs"),
-                new SampleEntry(BoardMode.Beacon, "Beacon  /  Timers and pause", "Bootstrap/BeaconSession.cs"),
+                new SampleEntry(BoardMode.Beacon, "Beacon  /  Timers and pause", "Bootstrap/Gameplay/BeaconSession.cs"),
                 new SampleEntry(BoardMode.Forge, "Forge Duel  /  Three commands", "Core/ForgeRound.cs"),
                 new SampleEntry(BoardMode.Rail, "Rail Yard  /  Ship an order", "Core/RailYard.cs"),
                 new SampleEntry(BoardMode.Summit, "Summit  /  Choose a route", "Features/OrbitMerge/SummitPanel.cs"),

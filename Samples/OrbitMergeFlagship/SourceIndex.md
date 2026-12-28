@@ -48,11 +48,11 @@
 
 | 接口 | 声明成员 | 直接派生线索 | 样本引用线索 |
 | --- | --- | --- | --- |
-| [ICommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L10) | Execute | [IUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs)、[Move](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs)、[Counter](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) | [DebugLab](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs)、[ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) |
-| [IUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L18) | Undo | [CompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Move](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | [OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) |
+| [ICommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L10) | Execute | [IUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs)、[Move](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs)、[Counter](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) | [DebugLab](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs)、[ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) |
+| [IUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L18) | Undo | [CompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Move](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/MoveHistory.cs) | [MoveHistory](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/MoveHistory.cs) |
 | [IAsyncCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L26) | ExecuteAsync | [IAsyncUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs) | 未直接命名 |
-| [IAsyncUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L34) | UndoAsync | [AsyncCompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Step](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) | [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) |
-| [IConditionalCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L42) | CanExecute | [CompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[AsyncCompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Counter](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) | [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/ForgeTurn.cs) |
+| [IAsyncUndoableCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L34) | UndoAsync | [AsyncCompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Step](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) | [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) |
+| [IConditionalCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs#L42) | CanExecute | [CompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[AsyncCompositeCommand](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)、[Counter](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) | [ForgeTurn](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) |
 
 ## Config
 
@@ -192,7 +192,7 @@
 
 | 接口 | 声明成员 | 直接派生线索 | 样本引用线索 |
 | --- | --- | --- | --- |
-| [IState](../../Packages/com.hcgf.framework/Runtime/StateMachine/StateMachine.cs#L6) | OnEnter、OnTick、OnExit | [Phase](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/BeaconSession.cs) | [BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/BeaconSession.cs) |
+| [IState](../../Packages/com.hcgf.framework/Runtime/StateMachine/StateMachine.cs#L6) | OnEnter、OnTick、OnExit | [Phase](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) | [BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) |
 
 ## Time
 
@@ -200,7 +200,7 @@
 | --- | --- | --- | --- |
 | [IServerTimeSyncSink](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L15) | ApplyServerAnchor | [ITrustedClock](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs) | 未直接命名 |
 | [ITrustedClock](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L20) | TrustState、LastServerAnchorUtcMs、RefreshServerAnchorAsync | [TrustedClockService](../../Packages/com.hcgf.framework/Runtime/Time/TrustedClockService.cs) | [DebugLab](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/DebugLab.cs)、[OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) |
-| [ITimerService](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L46) | ActiveCount、Schedule、ScheduleRepeating、IsActive、Pause、Resume、Cancel、CancelAll、Tick | [TimerService](../../Packages/com.hcgf.framework/Runtime/Time/TimerService.cs) | [BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/BeaconSession.cs)、[OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) |
+| [ITimerService](../../Packages/com.hcgf.framework/Contracts/TimeContracts.cs#L46) | ActiveCount、Schedule、ScheduleRepeating、IsActive、Pause、Resume、Cancel、CancelAll、Tick | [TimerService](../../Packages/com.hcgf.framework/Runtime/Time/TimerService.cs) | [BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/BeaconSession.cs)、[OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) |
 
 ## UI
 
