@@ -15,6 +15,8 @@ namespace HCGF.Contracts.Privacy
     public interface IConsentPersistenceStatus
     {
         bool HasUnsavedDecision { get; }
+        // Advances on each new grant after Unknown or Denied. Persist with the decision.
+        long GrantEpoch { get; }
     }
 
     // Optional notification for long-lived displays that must close on withdrawal.

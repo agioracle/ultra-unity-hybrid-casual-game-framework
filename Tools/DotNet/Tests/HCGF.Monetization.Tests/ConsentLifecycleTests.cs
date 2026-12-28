@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Text;
+using HCGF.Analytics;
+using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
@@ -14,6 +18,73 @@ namespace HCGF.Monetization.Tests
 {
     internal static partial class Program
     {
+        private static void Analytics_LateResolveAfterWithdrawal()
+        {
+            var store = new InMemoryBucketStore();
+            using var owner = SignIn("cold");
+            LocalConsentService Reload()
+            {
+                var prefs = new ConsentPrefsModel();
+                var save = new ShardedSaveService(store, owner, new ISaveableModel[] { prefs });
+                save.LoadForCurrentSession();
+                return new LocalConsentService(prefs, save);
+            }
+
+            var received = new List<AnalyticsEvent>();
+            AnalyticsPipelineService Open(LocalConsentService consent) =>
+                new AnalyticsPipelineService(new[] { new RecordingSink(received) }, consent, optionalPersistStore: store);
+            var current = Reload();
+            current.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            using (var pipe = Open(current))
+            {
+                pipe.IsOnline = false;
+                Assert(pipe.Track("old_event"), "initial event");
+            }
+            current = Reload();
+            var previous = current.GrantEpoch;
+            Assert(previous > 0 && current.AllowsThirdPartySdks, "consent did not survive restart");
+            current.ApplyDecision(ConsentState.Denied);
+            current.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            current = Reload();
+            Assert(current.GrantEpoch > previous, "regrant must invalidate the previous queue");
+            using (var pipe = Open(current))
+            {
+                Assert(pipe.FlushBuffered() == 0 && received.Count == 0, "old event crossed withdrawal");
+                pipe.IsOnline = false;
+                Assert(pipe.Track("fresh"), "new event rejected");
+            }
+            using var restored = Open(Reload());
+            Assert(restored.FlushBuffered() == 1 && received.Count == 1 && received[0].Name == "fresh", "fresh event lost");
+        }
+
+        private static void Analytics_NoRecursiveRestore()
+        {
+            var messages = new List<AnalyticsEvent>();
+            var store = new StartupStore { Ready = true, Data = Encoding.UTF8.GetBytes("run\n") };
+            AnalyticsPipelineService pipe = null;
+            bool entered = false;
+            pipe = new AnalyticsPipelineService(new[] { new RecordingSink(messages) }, new FakeConsent { Allows = true },
+                eventFilter: _ =>
+                {
+                    if (entered) return true;
+                    entered = true;
+                    Assert(!pipe.Track("nested") && pipe.FlushBuffered() == 0, "recursive load accepted");
+                    return true;
+                }, optionalPersistStore: store);
+            using (pipe)
+                Assert(pipe.FlushBuffered() == 1 && entered && messages.Count == 1 && pipe.BufferedCount == 0 &&
+                    store.Reads == 1 && store.Data.Length == 0, "duplicate restore");
+
+            store.Data = Encoding.UTF8.GetBytes("first\nsecond\n");
+            bool interrupt = true;
+            using var retry = new AnalyticsPipelineService(new[] { new RecordingSink(messages) }, new FakeConsent { Allows = true },
+                eventFilter: name => name == "second" && interrupt ? throw new OperationCanceledException() : true, optionalPersistStore: store);
+            try { retry.FlushBuffered(); }
+            catch (OperationCanceledException) { interrupt = false; }
+            Assert(!interrupt && retry.BufferedCount == 0 && retry.FlushBuffered() == 2 && messages.Count == 3 &&
+                messages[1].Name == "first" && messages[2].Name == "second", "interrupted restore lost or duplicated events");
+        }
+
         private static void Consent_NestedWithdrawal()
         {
             foreach (var outcome in new[] { BucketWriteOutcome.Failed, BucketWriteOutcome.CapacityExceeded,

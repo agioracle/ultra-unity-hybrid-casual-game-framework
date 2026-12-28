@@ -22,7 +22,9 @@ namespace Game.Bootstrap
         private AnalyticsPipelineService _pipe;
         private readonly InMemoryBucketStore _memory = new InMemoryBucketStore();
         internal readonly StructEventBus Bus = new StructEventBus();
-        internal readonly LocalConsentService Consent;
+        private readonly LocalConsentService _memoryConsent;
+        private readonly LocalConsentService _hostConsent;
+        internal LocalConsentService Consent => _useHost ? _hostConsent : _memoryConsent;
         private readonly ISaveBucketStore _host;
         private bool _useHost;
         internal ISaveBucketStore Store => _useHost ? _host : _memory;
@@ -30,7 +32,8 @@ namespace Game.Bootstrap
         private int _attempts, _received, _batches, _fault;
         private bool _withdraw, _safe;
         private readonly IOperationTracer _trace;
-        private readonly RevenueAttributionBridge _revenue;
+        private readonly Func<EventLab, RevenueAttributionBridge> _bridge;
+        private RevenueAttributionBridge _revenue;
         private int _ads, _purchases, _traceId;
 
         internal sealed class Attribution : IAttributionProvider
@@ -50,13 +53,14 @@ namespace Game.Bootstrap
             }
         }
 
-        public EventLab(ISaveBucketStore host, LocalConsentService consent, IOperationTracer trace,
+        public EventLab(ISaveBucketStore host, Func<LocalConsentService> consent, IOperationTracer trace,
             Func<EventLab, RevenueAttributionBridge> bridge, Func<EventLab, AnalyticsPipelineService> create)
         {
             _host = host;
-            Consent = consent;
+            _memoryConsent = consent();
+            _hostConsent = consent();
             _trace = trace;
-            _revenue = bridge(this);
+            _bridge = bridge;
             _create = create;
         }
 
@@ -107,8 +111,9 @@ namespace Game.Bootstrap
         private string Start(bool host)
         {
             Dispose();
-            Consent.ApplyDecision(ConsentState.Unknown);
             _useHost = host;
+            Consent.ApplyDecision(ConsentState.Unknown);
+            _revenue = _bridge(this);
             if (!host) _memory.DeleteScope(Scope);
             _attempts = _received = _batches = _fault = 0;
             _safe = true;
@@ -127,7 +132,10 @@ namespace Game.Bootstrap
                 {
                     const string expected = "run_end\tplayer_email=[REDACTED]\tnote=[REDACTED]\tmode=summit\n";
                     var raw = System.Text.Encoding.UTF8.GetString(data);
-                    bool valid = raw.Length >= expected.Length && raw.Replace(expected, "").Length == 0;
+                    int headerEnd = raw.IndexOf('\n');
+                    bool valid = headerEnd > 0 && raw.StartsWith("#consent=", StringComparison.Ordinal)
+                        && long.TryParse(raw.Substring(9, headerEnd - 9), out long epoch) && epoch > 0
+                        && raw.Length > headerEnd + 1 && raw.Substring(headerEnd + 1).Replace(expected, "").Length == 0;
                     return $"Stored {bytes} B   {(valid ? "Masked" : "Unexpected data")}   Errors {_pipe.StorageWriteFailures}";
                 }
                 return $"Stored {bytes} B   Write errors {_pipe.StorageWriteFailures}   Batches {_batches}";

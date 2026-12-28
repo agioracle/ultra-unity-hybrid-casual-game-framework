@@ -17,31 +17,49 @@ namespace HCGF.Runtime.Privacy
     {
         public const string Key = "hcgf.privacy.consent";
         public string SaveKey => Key;
-        public int SchemaVersion => 1;
+        public int SchemaVersion => 2;
         public SaveBucket Bucket => SaveBucket.Prefs;
 
         public ConsentState State { get; private set; } = ConsentState.Unknown;
+        public long GrantEpoch { get; private set; }
 
         public void SetState(ISaveBatch prefsBatch, ConsentState next)
+            => SetState(prefsBatch, next, State != ConsentState.GrantedPersonalized && State != ConsentState.GrantedNonPersonalized);
+
+        internal void SetState(ISaveBatch prefsBatch, ConsentState next, bool wasRestricted)
         {
             if (prefsBatch == null) throw new ArgumentNullException(nameof(prefsBatch));
             if (prefsBatch.Bucket != SaveBucket.Prefs)
                 throw new InvalidOperationException("ConsentPrefsModel must mutate in SaveBucket.Prefs.");
-            if (State == next) return;
+            var freshGrant = wasRestricted && (next == ConsentState.GrantedPersonalized || next == ConsentState.GrantedNonPersonalized);
+            if (State == next && !freshGrant) return;
             prefsBatch.MarkDirty(this);
+            if (freshGrant) GrantEpoch = checked(GrantEpoch + 1);
             State = next;
         }
 
-        public void ResetToDefault() => State = ConsentState.Unknown;
+        public void ResetToDefault()
+        {
+            State = ConsentState.Unknown;
+            GrantEpoch = 0;
+        }
 
-        public void Serialize(IBufferWriter<byte> w) => SaveBinaryIO.WriteByte(w, (byte)State);
+        public void Serialize(IBufferWriter<byte> w)
+        {
+            SaveBinaryIO.WriteByte(w, (byte)State);
+            SaveBinaryIO.WriteInt64(w, GrantEpoch);
+        }
 
         public void Deserialize(ReadOnlySpan<byte> p, int schemaVersion)
         {
             ResetToDefault();
             var off = 0;
-            if (SaveBinaryIO.TryReadByte(p, ref off, out var b) && b <= (byte)ConsentState.Denied)
+            if (SaveBinaryIO.TryReadByte(p, ref off, out var b) && b <= (byte)ConsentState.Denied &&
+                SaveBinaryIO.TryReadInt64(p, ref off, out var epoch) && epoch >= 0)
+            {
+                GrantEpoch = epoch;
                 State = (ConsentState)b;
+            }
         }
     }
 
@@ -66,6 +84,7 @@ namespace HCGF.Runtime.Privacy
         private ConsentState? _restriction;
         private bool _needsRecovery;
         public bool HasUnsavedDecision => _restriction.HasValue;
+        public long GrantEpoch => _model.GrantEpoch;
         public ConsentState CurrentState => _restriction ?? _model.State;
         public bool AllowsThirdPartySdks =>
             CurrentState == ConsentState.GrantedPersonalized ||
@@ -85,6 +104,7 @@ namespace HCGF.Runtime.Privacy
         {
             var version = unchecked(++_decisionVersion);
             var before = CurrentState;
+            var wasRestricted = !AllowsThirdPartySdks;
             _beforeCommit ??= before;
             if (_save == null)
             {
@@ -97,7 +117,7 @@ namespace HCGF.Runtime.Privacy
                     ? ConsentState.Denied : ConsentState.Unknown;
                 try
                 {
-                    if (_save.IsLoaded && TryPersist(state, version) && version == _decisionVersion)
+                    if (_save.IsLoaded && TryPersist(state, version, wasRestricted) && version == _decisionVersion)
                         _restriction = null;
                 }
                 catch (InvalidOperationException) { /* Save busy or owner changed. Retry on explicit decision. */ }
@@ -119,14 +139,14 @@ namespace HCGF.Runtime.Privacy
             }
         }
 
-        private bool TryPersist(ConsentState state, int version)
+        private bool TryPersist(ConsentState state, int version, bool wasRestricted)
         {
             if (_needsRecovery && _save.RecoveryRequired && !_save.RetryPendingRecovery().Succeeded)
                 return false;
             if (version != _decisionVersion) return false;
             _needsRecovery = false;
             using var batch = _save.BeginBatch(SaveBucket.Prefs);
-            _model.SetState(batch, state);
+            _model.SetState(batch, state, wasRestricted);
             var result = _save.Commit(batch);
             // Commit may synchronously publish a newer decision with its own recovery state.
             if (version == _decisionVersion) _needsRecovery = result.Status == SaveCommitStatus.Indeterminate;

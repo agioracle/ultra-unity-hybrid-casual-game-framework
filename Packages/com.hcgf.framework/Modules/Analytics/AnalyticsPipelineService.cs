@@ -40,7 +40,9 @@ namespace HCGF.Analytics
         private int _unpersistedOfflineCount;
         private bool _bufferLoaded;
         private bool _disposed;
-        private bool _dispatching;
+        private bool _processing;
+        private long? _bufferEpoch;
+        private long? CurrentEpoch => (_consent as IConsentPersistenceStatus)?.GrantEpoch;
         private int _consentVersion;
         private bool CanReport => !_disposed && _consent != null && _consent.AllowsThirdPartySdks;
         public long StorageWriteFailures { get; private set; }
@@ -89,7 +91,8 @@ namespace HCGF.Analytics
 
         private void OnConsentChanged()
         {
-            if (_disposed || CanReport) return;
+            if (_disposed || (CanReport && (!_bufferLoaded || _bufferEpoch == CurrentEpoch))) return;
+            _bufferEpoch = CurrentEpoch;
             _consentVersion++;
             _offlineBuffer.Clear();
             // Explicit withdrawal invalidates even a queue that hasn't been read yet.
@@ -119,7 +122,14 @@ namespace HCGF.Analytics
             }
 
             // Strict Fail-Closed privacy gate (Ch 10 / Ch 16.1): missing or ungranted consent NEVER transmits telemetry!
-            if (!CanReport || _dispatching) return false;
+            if (_processing || !CanReport) return false;
+            _processing = true;
+            try { return TrackCore(eventName, properties); }
+            finally { _processing = false; }
+        }
+
+        private bool TrackCore(string eventName, AnalyticsProperty[] properties)
+        {
             var version = _consentVersion;
 
             var trimmed = eventName.Trim();
@@ -142,7 +152,7 @@ namespace HCGF.Analytics
                 return true;
             }
 
-            FlushBuffered();
+            FlushBufferedCore();
             if (!CanReport || version != _consentVersion) return false;
             DispatchSingle(in evt);
             return true;
@@ -167,9 +177,16 @@ namespace HCGF.Analytics
 
         public int FlushBuffered()
         {
-            if (!IsOnline || !CanReport || _dispatching) return 0;
+            if (_processing || !IsOnline || !CanReport) return 0;
+            _processing = true;
+            try { return FlushBufferedCore(); }
+            finally { _processing = false; }
+        }
+
+        private int FlushBufferedCore()
+        {
             var version = _consentVersion;
-            if (!EnsureBufferLoaded()) return 0;
+            if (!EnsureBufferLoaded() || !CanReport || version != _consentVersion || !IsOnline) return 0;
             var count = _offlineBuffer.Count;
             if (count == 0)
             {
@@ -196,32 +213,27 @@ namespace HCGF.Analytics
         private int Dispatch(int version, AnalyticsEvent[] batch, in AnalyticsEvent single)
         {
             int completed = 0;
-            _dispatching = true;
-            try
+            foreach (var sink in _sinks)
             {
-                foreach (var sink in _sinks)
+                if (!CanReport || version != _consentVersion) break;
+                if (sink == null) continue;
+                try
                 {
-                    if (!CanReport || version != _consentVersion) break;
-                    if (sink == null) continue;
-                    try
+                    if (batch == null) sink.Track(in single);
+                    else if (sink is IAnalyticsBatchSink bulk) bulk.TrackBatch(batch);
+                    else
                     {
-                        if (batch == null) sink.Track(in single);
-                        else if (sink is IAnalyticsBatchSink bulk) bulk.TrackBatch(batch);
-                        else
+                        for (int i = 0; i < batch.Length; i++)
                         {
-                            for (int i = 0; i < batch.Length; i++)
-                            {
-                                if (!CanReport || version != _consentVersion) return completed;
-                                sink.Track(in batch[i]);
-                            }
+                            if (!CanReport || version != _consentVersion) return completed;
+                            sink.Track(in batch[i]);
                         }
-                        completed++;
                     }
-                    catch (Exception ex) { _sinkErrorHandler?.Invoke(sink, ex); }
+                    completed++;
                 }
-                return completed;
+                catch (Exception ex) { _sinkErrorHandler?.Invoke(sink, ex); }
             }
-            finally { _dispatching = false; }
+            return completed;
         }
 
         private void DispatchSingle(in AnalyticsEvent evt)
@@ -247,6 +259,8 @@ namespace HCGF.Analytics
         {
             if (_optionalPersistStore == null) return true;
             var sb = new StringBuilder(256);
+            if (_offlineBuffer.Count > 0 && _bufferEpoch.HasValue)
+                sb.Append(EpochHeader(_bufferEpoch.Value)).Append('\n');
             for (var i = 0; i < _offlineBuffer.Count; i++)
             {
                 ref readonly var e = ref _offlineBuffer[i];
@@ -263,12 +277,16 @@ namespace HCGF.Analytics
             return _optionalPersistStore.WriteSlotBytes(_persistScopeId, SaveBucket.ColdArchive, 0, bytes) == BucketWriteOutcome.Succeeded;
         }
 
+        private static string EpochHeader(long epoch)
+            => "#consent=" + epoch.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         // The platform SDK (notably TT.PlayerPrefs) may not exist during DI construction.
         private bool EnsureBufferLoaded()
         {
             if (_bufferLoaded) return true;
             try
             {
+                _bufferEpoch = CurrentEpoch;
                 LoadPersistedBuffer();
                 _bufferLoaded = true;
                 return true;
@@ -278,16 +296,35 @@ namespace HCGF.Analytics
                 StorageReadFailures++;
                 return false;
             }
+            finally
+            {
+                // An interrupted filter leaves the full source on disk. Retrying must
+                // not append a second copy of the prefix already parsed in memory.
+                if (!_bufferLoaded)
+                {
+                    _offlineBuffer.Clear();
+                    _unpersistedOfflineCount = 0;
+                }
+            }
         }
 
         private void LoadPersistedBuffer()
         {
             if (_optionalPersistStore == null) return;
+            var version = _consentVersion;
             var bytes = _optionalPersistStore.ReadSlotBytes(_persistScopeId, SaveBucket.ColdArchive, 0);
             if (bytes == null || bytes.Length == 0) return;
-            var version = _consentVersion;
+            if (!CanReport || version != _consentVersion) return;
             var lines = Encoding.UTF8.GetString(bytes).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            for (var i = 0; i < lines.Length; i++)
+            // A grant after withdrawal cannot revive an old queue, even if no pipeline
+            // existed to observe the withdrawal or the previous purge failed.
+            var hasHeader = lines.Length > 0 && lines[0].StartsWith("#consent=", StringComparison.Ordinal);
+            if (_bufferEpoch.HasValue ? !hasHeader || lines[0] != EpochHeader(_bufferEpoch.Value) : hasHeader)
+            {
+                _unpersistedOfflineCount++;
+                return;
+            }
+            for (var i = hasHeader ? 1 : 0; i < lines.Length; i++)
             {
                 var parts = lines[i].Split('\t');
                 if (parts.Length == 0 || !IsValidEventName(parts[0])) continue;

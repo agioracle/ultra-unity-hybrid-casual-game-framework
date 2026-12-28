@@ -448,7 +448,7 @@ namespace Game.Bootstrap
                     transport is HCGF.Online.CloudSave.HttpCloudSaveTransport ? "BFF" : "Sim", race, checkHost);
             });
             registrar.RegisterFactory<IEventLab>(r => new EventLab(ctx.IsDevelopmentBuild ? r.Resolve<ISaveBucketStore>() : null,
-                new LocalConsentService(new ConsentPrefsModel()),
+                () => new LocalConsentService(new ConsentPrefsModel()),
                 new HCGF.Runtime.Diagnostics.OperationTracer(new HCGF.Kernel.Time.ManualClock(1700000000000L), 8),
                 lab => new HCGF.Monetization.Core.Revenue.RevenueAttributionBridge(lab.Consent,
                     new IAttributionProvider[] { new EventLab.Attribution(lab, true), new EventLab.Attribution(lab, false) }),

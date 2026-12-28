@@ -680,6 +680,8 @@ orbit_modules hcgf.debug
 
 #### Events 埋点与撤权
 
+Events 使用独立的 RAM 与 Host 模拟授权服务。Inspect 检查授权期编号和脱敏后的事件行。实验授权仅存于内存，下方跨启动步骤使用每次启动后第一次 Host 授权产生的合成数据。实际游戏应先加载设备偏好并使用持久的 GrantEpoch，参见[授权和离线队列](../../Docs/modules/economy-and-analytics.md#首次解析前撤权与恢复期间的回调)。
+
 **跨启动存储实验**。从 Live Ops → Debug Lab → Events 进入，默认使用内存。开发包点 Host / RAM 切到组合根注入的 `ISaveBucketStore`。切换会重建管线、重置观察器计数和实验授权，Host 队列独占 `sample.events.host.v1` 的 ColdArchive 槽 0。Inspect 仅核对本实验的合成字节格式与长度，不打印内容。FailIO 只作用于内存。
 
 1. 确认统计行有 Host。点 Deny 清除上次实验，再点 Allow → Queue → Pause。应出现 Masked、Errors 0。

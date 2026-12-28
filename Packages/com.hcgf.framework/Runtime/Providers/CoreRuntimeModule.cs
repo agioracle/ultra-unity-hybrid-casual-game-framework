@@ -105,7 +105,7 @@ namespace HCGF.Runtime.Providers
     [HcgfModule(Id = "hcgf.runtime.core", DisplayName = "HCGF Core Runtime", Order = 10, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Core)]
     [HcgfModuleSave(LocalClaimLedgerModel.Key, 1)]
-    [HcgfModuleSave(ConsentPrefsModel.Key, 1)]
+    [HcgfModuleSave(ConsentPrefsModel.Key, 2)]
     [HcgfRequiresCapability(typeof(ISaveBucketStore))]
     [HcgfProvidesCapability(typeof(IClock))]
     [HcgfProvidesCapability(typeof(IEventBus))]

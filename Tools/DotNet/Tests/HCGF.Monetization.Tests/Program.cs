@@ -101,6 +101,8 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration), Online_CloudSync_FourDataModes_Cas409Conflict_And_PlatformIsolatedMigration);
             Run(nameof(Attribution_WithdrawalStopsSiblingProviders), Attribution_WithdrawalStopsSiblingProviders);
             Run(nameof(Trace_HeadersAndReceiptsAreRedacted), Trace_HeadersAndReceiptsAreRedacted);
+            Run(nameof(Analytics_LateResolveAfterWithdrawal), Analytics_LateResolveAfterWithdrawal);
+            Run(nameof(Analytics_NoRecursiveRestore), Analytics_NoRecursiveRestore);
             Run(nameof(Analytics_RevocationDuringDispatchStopsFanout), Analytics_RevocationDuringDispatchStopsFanout);
             Run(nameof(Analytics_RevocationPurgesPersistedQueue), Analytics_RevocationPurgesPersistedQueue);
             Run(nameof(Analytics_RestoreRechecksPrivacyAndFilter), Analytics_RestoreRechecksPrivacyAndFilter);
