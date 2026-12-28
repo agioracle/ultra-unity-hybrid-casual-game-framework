@@ -49,6 +49,7 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Bus_BrokenDiagnosticsDoNotBreakPublish), Bus_BrokenDiagnosticsDoNotBreakPublish);
             Run(nameof(Queue_DisposeSuppressesLateFailure), Queue_DisposeSuppressesLateFailure);
             Run(nameof(Queue_BrokenObserverDoesNotHideFailure), Queue_BrokenObserverDoesNotHideFailure);
+            Run(nameof(SessionChanged_SnapshotsSwitchSignOutAndDispose), SessionChanged_SnapshotsSwitchSignOutAndDispose);
             Run(nameof(Session_DisposeFencesPendingSave), Session_DisposeFencesPendingSave);
             Run(nameof(Session_RejectReentrantSignIn), Session_RejectReentrantSignIn);
             Run(nameof(Save_OwnerSwitchFencesStaleBatch), Save_OwnerSwitchFencesStaleBatch);
@@ -607,6 +608,40 @@ namespace HCGF.Runtime.Tests
             Assert(failures == 1, "Second observer missed failure");
         }
 
+        private static void SessionChanged_SnapshotsSwitchSignOutAndDispose()
+        {
+            using var session = new PlayerSessionService();
+            var changes = new List<PlayerSessionSnapshot>();
+            void Observe(PlayerSessionSnapshot snapshot)
+            {
+                Assert(snapshot == session.Current, "Observer saw stale owner");
+                changes.Add(snapshot);
+            }
+
+            session.SessionChanged += Observe;
+            try
+            {
+                var guest = session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("guest")), false);
+                var token = session.PlayerScope.Token;
+                var owner = session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("alice")), true);
+                Assert(changes.Count == 2 && changes[0] == guest && changes[1] == owner, "Missing sign-in or switch");
+                Assert(guest.IsReady && !guest.IsAuthenticated && owner.IsAuthenticated &&
+                    !guest.Epoch.Equals(owner.Epoch) && !session.IsCurrent(guest) && session.IsCurrent(owner) &&
+                    token.IsCancellationRequested, "Switch did not invalidate the old snapshot and lifetime");
+                session.SignOut();
+                Assert(changes.Count == 3 && changes[2] == default && !session.IsCurrent(owner), "Sign-out snapshot");
+            }
+            finally { session.SessionChanged -= Observe; }
+
+            var next = session.SignIn(new PlatformScope("com.studio.ultra", "app", PlayerId.Parse("alice")), true);
+            Assert(changes.Count == 3 && !session.IsCurrent(changes[1]), "Observer leaked or old snapshot revived");
+            var lastToken = session.PlayerScope.Token;
+            session.SessionChanged += Observe;
+            session.Dispose();
+            Assert(lastToken.IsCancellationRequested && changes.Count == 3 && !session.IsCurrent(next) &&
+                !session.Current.IsReady, "Dispose must invalidate without publishing another sign-out");
+        }
+
         private static void Session_DisposeFencesPendingSave()
         {
             using var scopes = new LifecycleScopeRegistry();
@@ -752,11 +787,29 @@ namespace HCGF.Runtime.Tests
                 $"Unexpected boot order: [{string.Join(", ", log)}]");
             Assert(pipe.FirstInteractiveReached, "FirstInteractive not reached");
 
+            // Read the outcome history at a stage boundary. Steps in one wave may finish in any order.
+            var history = new List<BootStepOutcome>(pipe.Outcomes);
+            var platform = history.Find(x => x.Description == "Init Platform");
+            var skipped = history.Find(x => x.Description == "Warmup Ads");
+            var degraded = history.Find(x => x.Description == "Fetch Remote");
+            Assert(history.Count == 4 && platform != null && platform.Stage == BootStage.Stage0_Blocking &&
+                platform.Executed && !platform.SkippedForConsent && platform.DegradedError == null, "Blocking outcome");
+            Assert(skipped != null && !skipped.Executed && skipped.SkippedForConsent &&
+                skipped.DegradedError == null, "Deferred outcome");
+            Assert(degraded != null && degraded.Executed && !degraded.SkippedForConsent &&
+                degraded.DegradedError is TimeoutException { Message: "net_down" }, "Degraded outcome");
+
             Assert(pipe.ResumeConsentGatedStepsAsync().GetAwaiter().GetResult() == 0, "resumed without consent");
             decision.ApplyDecision(ConsentState.GrantedPersonalized);
             Assert(pipe.ResumeConsentGatedStepsAsync(new CancellationToken(true)).GetAwaiter().GetResult() == 0, "cancelled resume");
+            Assert(pipe.Outcomes.Count == history.Count, "Denied or cancelled resume added an outcome");
             Assert(pipe.ResumeConsentGatedStepsAsync().GetAwaiter().GetResult() == 1 && log.Count == 4 && log[3] == "ads", "lost deferred step");
             Assert(pipe.ResumeConsentGatedStepsAsync().GetAwaiter().GetResult() == 0, "duplicate deferred step");
+            Assert(pipe.Outcomes.Count == history.Count + 1 && pipe.Outcomes[history.IndexOf(skipped)] == skipped,
+                "Recovery must append once and retain the original skip");
+            var resumed = pipe.Outcomes[history.Count];
+            Assert(resumed.Description == skipped.Description && resumed.Stage == BootStage.Stage1_Background &&
+                resumed.Executed && !resumed.SkippedForConsent && resumed.DegradedError == null, "Recovered outcome");
 
             // Cycle detection
             var cycThrown = false;

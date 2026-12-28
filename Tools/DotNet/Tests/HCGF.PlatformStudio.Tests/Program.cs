@@ -30,6 +30,7 @@ namespace HCGF.PlatformStudio.Tests
         {
             Run(nameof(PlatformRequests_PreCancelled), PlatformRequests_PreCancelled);
             Run(nameof(PlatformRequests_Recovery), PlatformRequests_Recovery);
+            Run(nameof(TriggerGC_PlatformDelegatesAndFallback), TriggerGC_PlatformDelegatesAndFallback);
             Run(nameof(WeChatHostStorage), WeChatHostStorage);
             Run(nameof(NativeReceiptConfirmation), NativeReceiptConfirmation);
             Run(nameof(WeChatPaymentBinding), WeChatPaymentBinding);
@@ -54,6 +55,26 @@ namespace HCGF.PlatformStudio.Tests
 
             Console.WriteLine($"HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void TriggerGC_PlatformDelegatesAndFallback()
+        {
+            int wxCalls = 0, ttCalls = 0;
+            IPlatformService wx = new WeChatPlatformService(triggerGcBridge: () => wxCalls++);
+            IPlatformService tt = new DouyinPlatformService(triggerGcBridge: () => ttCalls++);
+            wx.TriggerGC();
+            Assert(wxCalls == 1 && ttCalls == 0, "WeChat delegate routing");
+            tt.TriggerGC();
+            Assert(wxCalls == 1 && ttCalls == 1, "Douyin delegate routing");
+
+            // Isolated .NET process only. Do not schedule collection on a gameplay tick.
+            foreach (IPlatformService fallback in new IPlatformService[]
+                     { new DefaultPlatformService(), new WeChatPlatformService(), new DouyinPlatformService() })
+            {
+                int before = GC.CollectionCount(GC.MaxGeneration);
+                fallback.TriggerGC();
+                Assert(GC.CollectionCount(GC.MaxGeneration) > before, "No managed collection for " + fallback.Kind);
+            }
         }
 
         private static void WeChatHostStorage()
