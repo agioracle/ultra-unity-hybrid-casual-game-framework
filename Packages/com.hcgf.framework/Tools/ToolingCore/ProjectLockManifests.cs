@@ -43,7 +43,7 @@ namespace HCGF.Tooling.Core
         public string FrameworkVersion { get; set; } = "1.0.0";
         public string ToolingVersion { get; set; } = "1.0.0";
         public List<string> ResolvedModules { get; set; } = new List<string>();
-        public Dictionary<string, string> SelectedProviders { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public List<string> SelectedProviders { get; set; } = new List<string>();
         public List<string> DependencyEdges { get; set; } = new List<string>();
         public List<string> MigrationHistory { get; set; } = new List<string>();
         public List<string> StarterFiles { get; set; } = new List<string>();
@@ -231,7 +231,8 @@ namespace HCGF.Tooling.Core
             var lockManifest = new HcgfLockManifest
             {
                 ResolvedModules = activeModules.Select(m => m.Id).ToList(),
-                SelectedProviders = new Dictionary<string, string>(catalog.SelectedProvidersByContract, StringComparer.Ordinal)
+                SelectedProviders = catalog.Selections.Select(s =>
+                    FormattableString.Invariant($"{s.Contract} = {s.Id} @ {s.Priority} {s.Guard}").TrimEnd()).ToList()
             };
 
             foreach (var m in activeModules)
@@ -261,9 +262,7 @@ namespace HCGF.Tooling.Core
                 errors.Add("Lock resolvedModules differ from discovered modules.");
             if (!Matches("dependencyEdges", expected.DependencyEdges))
                 errors.Add("Lock dependencyEdges differ from module requirements.");
-            if (!locked.TryGetValue("selectedProviders", out var raw) || !(raw is Dictionary<string, object> providers) ||
-                providers.Count != expected.SelectedProviders.Count ||
-                expected.SelectedProviders.Any(p => !providers.TryGetValue(p.Key, out var id) || !Equals(id, p.Value)))
+            if (!Matches("selectedProviders", expected.SelectedProviders))
                 errors.Add("Lock selectedProviders differ from composition selections.");
             if (!locked.TryGetValue("saveSchemas", out var schemas) || !(schemas is List<object> rows) ||
                 rows.Count != expected.SaveSchemas.Count || expected.SaveSchemas.Where((s, i) =>
@@ -370,8 +369,7 @@ namespace HCGF.Tooling.Core
             sb.AppendLine($"  \"frameworkVersion\": \"{Esc(l.FrameworkVersion)}\",");
             sb.AppendLine($"  \"toolingVersion\": \"{Esc(l.ToolingVersion)}\",");
             sb.AppendLine($"  \"resolvedModules\": [{string.Join(", ", l.ResolvedModules.Select(m => $"\"{Esc(m)}\""))}],");
-            var selProvs = l.SelectedProviders.OrderBy(k => k.Key, StringComparer.Ordinal).ToList();
-            sb.AppendLine($"  \"selectedProviders\": {{ {string.Join(", ", selProvs.Select(kv => $"\"{Esc(kv.Key)}\": \"{Esc(kv.Value)}\""))} }},");
+            sb.AppendLine($"  \"selectedProviders\": [{string.Join(", ", l.SelectedProviders.Select(s => $"\"{Esc(s)}\""))}],");
             sb.AppendLine($"  \"dependencyEdges\": [{string.Join(", ", l.DependencyEdges.Select(e => $"\"{Esc(e)}\""))}],");
             sb.AppendLine($"  \"migrationHistory\": [{string.Join(", ", l.MigrationHistory.Select(h => $"\"{Esc(h)}\""))}],");
             sb.AppendLine($"  \"starterFiles\": [{string.Join(", ", l.StarterFiles.Select(s => $"\"{Esc(s)}\""))}],");

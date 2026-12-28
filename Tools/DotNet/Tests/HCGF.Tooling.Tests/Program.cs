@@ -16,6 +16,7 @@ namespace HCGF.Tooling.Tests
         private static int Main()
         {
             Run(nameof(CreateGame_CliAndStudio_PreflightAndConfigLock), CreateGame_CliAndStudio_PreflightAndConfigLock);
+            Run(nameof(Doctor_RejectsUnverifiedPlayerBridges), Doctor_RejectsUnverifiedPlayerBridges);
             Run(nameof(Ownership_EightClassesClassifiedDeterministically), Ownership_EightClassesClassifiedDeterministically);
             Run(nameof(Ownership_CurrentRepoGeneratedFilesPassAudit), Ownership_CurrentRepoGeneratedFilesPassAudit);
             Run(nameof(Scanner_FindsCoreRuntimeModuleAndDefaultProviders), Scanner_FindsCoreRuntimeModuleAndDefaultProviders);
@@ -121,6 +122,16 @@ namespace HCGF.Tooling.Tests
                             && lines[index + 1] == "#endif", "Bridge must be exclusive to its Player: " + line);
                     }
                     Assert(lines.Contains("#elif UNITY_IOS || UNITY_ANDROID"), "Existing conditional selections lost");
+                    var save = ModulePlanEngine.PlanSwitchProvider(root, "ISaveBucketStore", "hcgf.save." + channel);
+                    Assert(TransactionalPlanExecutor.Apply(root, save, save.PreviewToken).Succeeded, "Cannot apply save store");
+                    var locked = ToolingJson.ParseObject(File.ReadAllText(Path.Combine(root, "ProjectSettings/HCGF/hcgf-lock.json")));
+                    var selectors = ToolingJson.GetStringArray(locked, "selectedProviders").Where(s => s.StartsWith("ISaveBucketStore")).ToList();
+                    Assert(selectors.SequenceEqual(new[]
+                    {
+                        "ISaveBucketStore = hcgf.save.file @ 0 #if UNITY_EDITOR",
+                        "ISaveBucketStore = hcgf.save.file @ 0 #if UNITY_EDITOR #elif UNITY_IOS || UNITY_ANDROID",
+                        $"ISaveBucketStore = hcgf.save.{channel} @ -10 #if !UNITY_EDITOR && {channel.ToUpperInvariant()}_MINIGAME"
+                    }), "Conditional store selections lost: " + string.Join(", ", selectors));
                     Assert(ProjectLockManager.VerifyLockIntegrity(root).Count == 0, "Switch left a stale lock");
                 }
             }

@@ -3,7 +3,7 @@
   "frameworkVersion": "1.0.0",
   "toolingVersion": "1.0.0",
   "resolvedModules": ["hcgf.analytics", "hcgf.audio", "hcgf.config", "hcgf.debug", "hcgf.economy", "hcgf.haptics", "hcgf.monetization.ads", "hcgf.monetization.core", "hcgf.monetization.iap", "hcgf.monetization.opportunities", "hcgf.online.cloud", "hcgf.runtime.core", "hcgf.ui"],
-  "selectedProviders": {  },
+  "selectedProviders": [],
   "dependencyEdges": ["hcgf.economy->ISaveService", "hcgf.monetization.ads->IAdMediationProvider", "hcgf.monetization.ads->ILocalClaimLedger", "hcgf.monetization.ads->ISaveService", "hcgf.monetization.ads->MonetizationFulfillmentService", "hcgf.monetization.core->ILocalClaimLedger", "hcgf.monetization.core->ISaveService", "hcgf.monetization.iap->EntitlementService", "hcgf.monetization.iap->IPlayerSession", "hcgf.monetization.iap->IPurchaseChannel", "hcgf.monetization.iap->IPurchaseVerificationGateway", "hcgf.monetization.iap->ISaveService", "hcgf.monetization.iap->MonetizationFulfillmentService", "hcgf.monetization.opportunities->ILocalClaimLedger", "hcgf.monetization.opportunities->ISaveService", "hcgf.online.cloud->ICloudSaveTransport", "hcgf.online.cloud->IPlayerSession", "hcgf.runtime.core->ISaveBucketStore"],
   "migrationHistory": [],
   "starterFiles": [],
@@ -27,6 +27,6 @@
     { "moduleId": "hcgf.monetization.core", "saveKey": "hcgf.monetization.pending_fulfillments", "schemaVersion": 1 },
     { "moduleId": "hcgf.monetization.iap", "saveKey": "hcgf.monetization.pending_orders", "schemaVersion": 1 },
     { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.runtime.local_claim_ledger", "schemaVersion": 1 },
-    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.privacy.consent", "schemaVersion": 1 }
+    { "moduleId": "hcgf.runtime.core", "saveKey": "hcgf.privacy.consent", "schemaVersion": 2 }
   ]
 }

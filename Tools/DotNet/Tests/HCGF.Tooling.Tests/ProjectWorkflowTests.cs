@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using HCGF.Tooling.Core;
+using HCGF.Tooling.Core.Doctor;
+using HCGF.Tooling.Core.Modules;
 using HCGF.Tooling.Core.Scaffolding;
 
 namespace HCGF.Tooling.Tests
@@ -26,6 +28,54 @@ namespace HCGF.Tooling.Tests
         private static string Inventory(string root) => string.Join("\n",
             Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).OrderBy(p => p)
                 .Select(p => p + (File.Exists(p) ? FileOwnershipClassifier.ComputeSha256Hex(p) : "/")));
+
+        private static void Doctor_RejectsUnverifiedPlayerBridges()
+        {
+            var root = Directory.CreateTempSubdirectory("hcgf-doctor-").FullName;
+            try
+            {
+                var sample = Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship");
+                foreach (var dir in new[] { "ProjectSettings/HCGF", "Assets/Game", "Assets/Settings", "Sources/ConfigSource" })
+                    foreach (var file in Directory.GetFiles(Path.Combine(sample, dir), "*", SearchOption.AllDirectories))
+                        CopyFile(sample, root, Path.GetRelativePath(sample, file));
+                var manifest = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Packages")).FullName, "manifest.json");
+                File.WriteAllText(manifest, File.ReadAllText(Path.Combine(sample, "Packages/manifest.json"))
+                    .Replace("file:../../../Packages/", "file:" + Path.Combine(RepoRoot, "Packages").Replace('\\', '/') + "/"));
+                void Check(params string[] reasons)
+                {
+                    Cli(root, 0, "doctor");
+                    var errors = Cli(root, 1, "doctor", "--release").Split('\n').Where(line => line.Contains("[Error")).ToList();
+                    Assert(errors.Count == 2 && new[] { "IAdMediationProvider", "IPurchaseChannel" }
+                        .All(contract => errors.Any(line => line.Contains(contract) && reasons.All(line.Contains))),
+                        "Unexpected Release result: " + string.Join("\n", errors));
+                }
+                Check("WeChatMiniGame (missing", "DouyinMiniGame (missing");
+                foreach (var (contract, provider) in new[]
+                {
+                    ("IPlatformService", "hcgf.platform.wechat"),
+                    ("IAdMediationProvider", "hcgf.ads.wechat"),
+                    ("IPurchaseChannel", "hcgf.iap.wechat")
+                })
+                {
+                    var plan = ModulePlanEngine.PlanSwitchProvider(root, contract, provider);
+                    Assert(TransactionalPlanExecutor.Apply(root, plan, plan.PreviewToken).Succeeded, "Switch " + provider);
+                    Check("WeChatMiniGame (SDK/assembly conditions unverified)", "DouyinMiniGame (missing", "Android (missing", "iOS (missing");
+                }
+                var platforms = new GamePlatformsManifest();
+                var references = ModuleCatalogDiscovery.Discover(root).BootstrapAssemblyRefs;
+                Assert(ProjectDoctorEngine.RunAll(root, true, "WeChatMiniGame", references).Passed,
+                    "A simulated compiled WeChat graph should satisfy this channel");
+                Assert(!ProjectDoctorEngine.RunAll(root, true, "DouyinMiniGame", references).Passed,
+                    "WeChat graph must not cover Douyin");
+                references.Remove("HCGF.Adapter.WeChat.Bridge");
+                Assert(!ProjectDoctorEngine.RunAll(root, true, "WeChatMiniGame", references).Passed,
+                    "Source reference passed even though Player graph excluded the bridge");
+                platforms.TargetPlatforms.RemoveAll(t => t != "WeChatMiniGame");
+                ProjectLockManager.GenerateAndWriteAll(root, platforms: platforms);
+                Check("WeChatMiniGame (SDK/assembly conditions unverified)");
+            }
+            finally { Directory.Delete(root, true); }
+        }
 
         private static void CreateGame_CliAndStudio_PreflightAndConfigLock()
         {

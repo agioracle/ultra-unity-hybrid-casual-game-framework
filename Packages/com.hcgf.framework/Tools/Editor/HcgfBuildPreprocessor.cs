@@ -2,11 +2,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using HCGF.Tooling.Core.Doctor;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.Compilation;
 using UnityEngine;
 
 namespace HCGF.Studio.Editor
@@ -70,7 +72,29 @@ namespace HCGF.Studio.Editor
                 return result;
             }
 
-            var doctor = ProjectDoctorEngine.RunAll(projectRoot, releaseMode);
+            // CLI cannot establish SDK define constraints. For the current Unity
+            // project only, consult the actual Player assembly graph for this target.
+            string channel = null;
+            string[] references = null;
+            if (releaseMode && target == EditorUserBuildSettings.activeBuildTarget &&
+                Path.GetFullPath(projectRoot) == Path.GetFullPath(Path.Combine(Application.dataPath, "..")))
+            {
+                var bootstrap = CompilationPipeline.GetAssemblies(AssembliesType.PlayerWithoutTestAssemblies)
+                    .FirstOrDefault(a => a.name == "Game.Bootstrap");
+                if (bootstrap != null)
+                {
+                    if (target == BuildTarget.Android) channel = "Android";
+                    if (target == BuildTarget.iOS) channel = "iOS";
+                    if (target == BuildTarget.WebGL)
+                    {
+                        var wx = bootstrap.defines.Contains("WECHAT_MINIGAME");
+                        var tt = bootstrap.defines.Contains("DOUYIN_MINIGAME");
+                        if (wx != tt) channel = wx ? "WeChatMiniGame" : "DouyinMiniGame";
+                    }
+                    references = bootstrap.assemblyReferences.Select(a => a.name).ToArray();
+                }
+            }
+            var doctor = ProjectDoctorEngine.RunAll(projectRoot, releaseMode, channel, references);
             for (var i = 0; i < doctor.Findings.Count; i++)
             {
                 var f = doctor.Findings[i];

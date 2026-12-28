@@ -26,6 +26,7 @@ namespace HCGF.Tooling.Core.Modules
 
     public sealed class CatalogProviderEntry
     {
+        internal string AsmdefPath { get; set; }
         public string ContractName { get; set; }
         public string ContractFullName { get; set; }
         public string ProviderId { get; set; }
@@ -45,7 +46,9 @@ namespace HCGF.Tooling.Core.Modules
         public List<CatalogProviderEntry> Providers { get; } = new List<CatalogProviderEntry>();
         public HashSet<string> BootstrapAssemblyRefs { get; } = new HashSet<string>(StringComparer.Ordinal);
         public HashSet<string> DeactivatedModuleIds { get; } = new HashSet<string>(StringComparer.Ordinal);
-        public Dictionary<string, string> SelectedProvidersByContract { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Keep the complete declaration sequence. Roslyn, not a host-only scan, resolves the winner.
+        public List<(string Contract, string Id, int Priority, string Guard)> Selections { get; }
+            = new List<(string, string, int, string)>();
         public Dictionary<string, List<string>> LockedSaveKeysByModule { get; } = new Dictionary<string, List<string>>(StringComparer.Ordinal);
     }
 
@@ -56,7 +59,7 @@ namespace HCGF.Tooling.Core.Modules
     public static class ModuleCatalogDiscovery
     {
         private static readonly Regex DeactivateAttrRegex = new Regex(@"\[assembly:\s*HcgfDeactivateModule\(\s*""([^""]+)""", RegexOptions.Compiled);
-        private static readonly Regex SelectProviderAttrRegex = new Regex(@"\[assembly:\s*HcgfSelectProvider\(\s*typeof\(\s*([^\)]+?)\s*\)\s*,\s*""([^""]+)""", RegexOptions.Compiled);
+        private static readonly Regex SelectProviderAttrRegex = new Regex(@"\[assembly:\s*HcgfSelectProvider\(\s*typeof\(\s*([^\)]+?)\s*\)\s*,\s*""([^""]+)""(?:\s*,\s*(-?\d+))?", RegexOptions.Compiled);
 
         public static ModuleCatalogSnapshot Discover(string projectRoot, IEnumerable<string> extraSearchRoots = null)
         {
@@ -124,13 +127,14 @@ namespace HCGF.Tooling.Core.Modules
                     var fullSource = Path.IsPathRooted(p.SourcePath)
                         ? p.SourcePath
                         : Path.Combine(projectRoot, p.SourcePath.Replace('/', Path.DirectorySeparatorChar));
-                    var (asmName, _) = FindNearestAsmdef(fullSource, rootDir);
+                    var (asmName, asmPath) = FindNearestAsmdef(fullSource, rootDir);
                     var (pkgName, _, pkgRoot) = FindNearestPackage(fullSource, rootDir);
                     var relPath = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, fullSource));
 
                     snap.Providers.Add(new CatalogProviderEntry
                     {
                         ContractName = ShortTypeName(p.ContractName),
+                        AsmdefPath = asmPath,
                         ContractFullName = p.ContractFullName,
                         ProviderId = p.ProviderId,
                         Kind = p.Kind,
@@ -152,7 +156,6 @@ namespace HCGF.Tooling.Core.Modules
                 return c != 0 ? c : string.Compare(a.ProviderId, b.ProviderId, StringComparison.Ordinal);
             });
             return snap;
-
         }
 
         private static string ComputeModuleState(string moduleId, string asmName, bool isExternal, ModuleCatalogSnapshot snap)
@@ -180,26 +183,27 @@ namespace HCGF.Tooling.Core.Modules
             if (File.Exists(compPath))
             {
                 var stripped = SourceMetadataScanner.StripComments(File.ReadAllText(compPath));
-                var condDepth = 0;
+                var guards = new List<string>();
                 foreach (var rawLine in stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     var line = rawLine.Trim();
-                    if (line.StartsWith("#if", StringComparison.Ordinal)) { condDepth++; continue; }
-                    if (line.StartsWith("#endif", StringComparison.Ordinal)) { if (condDepth > 0) condDepth--; continue; }
-                    if (line.StartsWith("#elif", StringComparison.Ordinal) || line.StartsWith("#else", StringComparison.Ordinal)) continue;
-
-                    // Top-level unconditional attributes always govern active catalog state;
-                    // platform-guarded #if blocks are only recorded as fallback if no unconditional override exists.
+                    if (line.StartsWith("#if", StringComparison.Ordinal)) { guards.Add(line); continue; }
+                    if (line.StartsWith("#endif", StringComparison.Ordinal)) { if (guards.Count > 0) guards.RemoveAt(guards.Count - 1); continue; }
+                    if (line.StartsWith("#elif", StringComparison.Ordinal) || line.StartsWith("#else", StringComparison.Ordinal))
+                    {
+                        if (guards.Count > 0) guards[guards.Count - 1] += " " + line;
+                        continue;
+                    }
                     var dm = DeactivateAttrRegex.Match(line);
-                    if (dm.Success && condDepth == 0)
+                    if (dm.Success && guards.Count == 0)
                         snap.DeactivatedModuleIds.Add(dm.Groups[1].Value.Trim());
 
                     var sm = SelectProviderAttrRegex.Match(line);
                     if (sm.Success)
                     {
                         var key = ShortTypeName(sm.Groups[1].Value.Trim());
-                        if (condDepth == 0 || !snap.SelectedProvidersByContract.ContainsKey(key))
-                            snap.SelectedProvidersByContract[key] = sm.Groups[2].Value.Trim();
+                        snap.Selections.Add((key, sm.Groups[2].Value.Trim(),
+                            int.TryParse(sm.Groups[3].Value, out var priority) ? priority : 0, string.Join(" ", guards)));
                     }
                 }
             }

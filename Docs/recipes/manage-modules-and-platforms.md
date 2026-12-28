@@ -47,7 +47,9 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 
 当提供者声明 `Platforms = HcgfPlatforms.WeChatMiniGame` 或 `HcgfPlatforms.DouyinMiniGame` 时，预览的 `WHEN` 行应包含 `!UNITY_EDITOR` 和对应小游戏宏。这个条件也参与预览令牌计算。Unity 在编译 Editor 时可能同时定义小游戏宏，无条件选择会触发 HCGF005。旧工程请用新版 CLI 对每个旧选择重新预览并应用。重复选择同一契约会替换先前的工具选择。组合掩码或其他写法不在本规则覆盖范围内。
 
-切换后重新运行 `doctor --release` 和[非开发 Player 脚本预检](../../Samples/OrbitMergeFlagship/README.md#小游戏非开发脚本预检)。缺少选择时，即使 Doctor 通过，Player 仍可能报 HCGF004。不要手改生成文件或放宽编译诊断。
+切换后重新运行 `doctor --release` 和[非开发 Player 脚本预检](../../Samples/OrbitMergeFlagship/README.md#小游戏非开发脚本预检)。CLI 与 Studio 的静态 Doctor 按 `game-platforms.json` 各目标分别检查商业提供者。仅切换平台服务或引用桥程序集不能证明 SDK 可编译。缺少目标上的生产实现、存在歧义、选择条件无法解析或桥有未确认的 defineConstraints 时，普通 Doctor 警告，Release Doctor 报错。当前 Unity 工程的构建预处理会针对活动目标读取 Player 中 Game.Bootstrap 的实际程序集引用。WebGL 必须能从编译符号区分微信与抖音，否则回退到静态检查。请保留静态未确认项并逐端核对 Player 编译和运行结果，不要手改生成文件或放宽编译诊断。
+
+锁中的 `selectedProviders` 按声明顺序保存 `契约 = 提供者 @ 优先级 条件`，包含同一契约的所有分支。例如切换微信存储后，Editor、原生的文件存储与微信的条件选择同时出现。列表只记录 CompositionSelection.g.cs 中的显式声明，不推导自动装配结果。实际生效项以各目标 Roslyn 生成的 `GetSelectedProviders()` 为准。Studio 的 Manage Modules 同样列出条件和优先级。对照核实锁差异后再提交，条件和优先级变更可由 `lock --verify` 检出。
 
 ## 2. 接入外部第三方 UPM 模块（场景 D，平权协议）
 

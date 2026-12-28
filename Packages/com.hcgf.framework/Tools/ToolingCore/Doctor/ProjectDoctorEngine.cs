@@ -48,7 +48,8 @@ namespace HCGF.Tooling.Core.Doctor
         private static readonly Regex PlatformIfRx = new Regex(@"#if[^\n]*(WECHAT_MINIGAME|DOUYIN_MINIGAME|UNITY_ANDROID|UNITY_IOS)", RegexOptions.Compiled);
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
-        public static ProjectDoctorReport RunAll(string projectRoot, bool releaseMode = false)
+        public static ProjectDoctorReport RunAll(string projectRoot, bool releaseMode = false,
+            string playerTarget = null, IReadOnlyCollection<string> playerBootstrapReferences = null)
         {
             var report = new ProjectDoctorReport();
             Check1_Architecture(projectRoot, report);
@@ -58,7 +59,7 @@ namespace HCGF.Tooling.Core.Doctor
             Check5_ConfigRef(projectRoot, report);
             Check6_AssetAddress(projectRoot, report);
             Check7_Platform(projectRoot, report);
-            Check8_CommercialReadiness(projectRoot, report, releaseMode);
+            Check8_CommercialReadiness(projectRoot, report, releaseMode, playerTarget, playerBootstrapReferences);
             Check9_UIRegistration(projectRoot, report);
             Check10_MemoryBudget(projectRoot, report);
             return report;
@@ -389,47 +390,101 @@ namespace HCGF.Tooling.Core.Doctor
                 Pass(r, "Platform", "Assets/Settings/Platforms/", "4 platform profiles valid, Jobs/Burst platform gates clean, and 0 platform #if in Game.Features.");
         }
 
-        private static void Check8_CommercialReadiness(string root, ProjectDoctorReport r, bool releaseMode)
+        private static void Check8_CommercialReadiness(string root, ProjectDoctorReport r, bool releaseMode,
+            string playerTarget, IReadOnlyCollection<string> playerBootstrapReferences)
         {
             var catalog = ModuleCatalogDiscovery.Discover(root);
             var sev = releaseMode ? DoctorSeverity.Error : DoctorSeverity.Warning;
             var hits = 0;
 
             // 1. Explicitly selected DevelopmentSimulation providers
-            foreach (var kv in catalog.SelectedProvidersByContract)
+            foreach (var rule in catalog.Selections)
             {
-                if (catalog.Providers.Any(p => p.ProviderId == kv.Value && p.Kind == "DevelopmentSimulation"))
+                if (catalog.Providers.Any(p => p.ContractName == rule.Contract && p.ProviderId == rule.Id && p.Kind == "DevelopmentSimulation"))
                 {
                     hits++;
                     Add(r, "CommercialReadiness", sev, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs",
-                        $"DevelopmentSimulation provider '{kv.Value}' selected for '{kv.Key}'.",
+                        $"DevelopmentSimulation provider '{rule.Id}' selected for '{rule.Contract}'.",
                         "Release builds will fail with HCGF003.",
                         "Switch to a Production provider before shipping.");
                 }
             }
 
-            // 2. Implicit/auto-selected DevelopmentSimulation providers in active BootstrapAssemblyRefs without a Production provider
+            // 2. A bridge reference is not proof of an eligible release provider.
+            var platforms = ProjectLockManager.ReadPlatforms(root) ?? new GamePlatformsManifest();
+            if (playerTarget != null) platforms.TargetPlatforms = new List<string> { playerTarget };
             var activeRequiredCaps = new HashSet<string>(
                 catalog.Modules.Where(m => m.State == "Registered").SelectMany(m => m.Requires.Select(ModuleCatalogDiscovery.ShortTypeName)),
                 StringComparer.Ordinal);
             foreach (var cap in activeRequiredCaps)
             {
-                if (catalog.SelectedProvidersByContract.ContainsKey(cap)) continue;
                 var candidates = catalog.Providers.Where(p => p.ContractName == cap && catalog.BootstrapAssemblyRefs.Contains(p.AssemblyName)).ToList();
-                var hasProd = candidates.Any(p => p.Kind == "Production");
                 var devSim = candidates.FirstOrDefault(p => p.Kind == "DevelopmentSimulation");
-                if (!hasProd && devSim != null)
+                if (devSim == null && cap != "IAdMediationProvider" && cap != "IPurchaseChannel") continue;
+                var rules = catalog.Selections.Where(s => s.Contract == cap).ToList();
+                var missing = new List<string>();
+                foreach (var target in platforms.TargetPlatforms)
                 {
-                    hits++;
-                    Add(r, "CommercialReadiness", sev, devSim.SourcePath,
-                        $"Required capability '{cap}' only has DevelopmentSimulation provider '{devSim.ProviderId}' active.",
-                        "Release builds will fail with HCGF006 (no Production provider).",
-                        $"Install and select a Production provider for '{cap}' before shipping.");
+                    var active = rules.Where(s => ReleaseGuard(s.Guard, target) == true).ToList();
+                    var eligible = candidates.Where(p => p.Kind == "Production" && CoversPlatform(p.Platforms, target)).ToList();
+                    var selected = active.OrderBy(s => s.Priority).FirstOrDefault();
+                    if (rules.Any(s => ReleaseGuard(s.Guard, target) == null) ||
+                        active.Any(s => eligible.All(p => p.ProviderId != s.Id)) ||
+                        active.Any(s => s.Priority == selected.Priority && s.Id != selected.Id))
+                    {
+                        missing.Add(target + " (unverified selection)");
+                        continue;
+                    }
+                    if (active.Count > 0) eligible.RemoveAll(p => p.ProviderId != selected.Id);
+                    if (eligible.Count != 1) missing.Add(target + " (missing or ambiguous)");
+                    else if (playerTarget != null && playerBootstrapReferences != null
+                        ? !playerBootstrapReferences.Contains(eligible[0].AssemblyName)
+                        : !UnconditionalAssembly(eligible[0], target))
+                        missing.Add(target + " (SDK/assembly conditions unverified)");
                 }
+                if (missing.Count == 0) continue;
+                hits++;
+                var simulation = devSim == null ? "" : $" DevelopmentSimulation provider '{devSim.ProviderId}' cannot ship.";
+                Add(r, "CommercialReadiness", sev, devSim?.SourcePath ?? "Assets/Game/Bootstrap/",
+                    $"Required capability '{cap}' lacks a verified Production provider for {string.Join(", ", missing)}.{simulation}",
+                    "Release readiness could not be established from the project sources.",
+                    "Check target selections, SDK references and defines, then compile the non-development Player.");
             }
 
             if (hits == 0 && !r.Findings.Any(f => f.Dimension == "ModuleDeps" && f.Severity == DoctorSeverity.Error))
                 Pass(r, "CommercialReadiness", "Assets/Game/Bootstrap/", "Zero DevelopmentSimulation providers active without Production replacement.");
+        }
+
+        private static bool? ReleaseGuard(string guard, string target)
+        {
+            // Only interpret the generated guards. Never guess at arbitrary preprocessor expressions.
+            switch (guard)
+            {
+                case "": return true;
+                case "#if UNITY_EDITOR": return false;
+                case "#if UNITY_EDITOR #elif UNITY_IOS || UNITY_ANDROID": return target == "iOS" || target == "Android";
+                case "#if !UNITY_EDITOR && WECHAT_MINIGAME": return target == "WeChatMiniGame";
+                case "#if !UNITY_EDITOR && DOUYIN_MINIGAME": return target == "DouyinMiniGame";
+                default: return null;
+            }
+        }
+
+        private static bool CoversPlatform(string mask, string target)
+        {
+            var group = target == "iOS" || target == "Android" ? "NativeApp" : "MiniGame";
+            return mask.Split('|').Select(ModuleCatalogDiscovery.ShortTypeName)
+                .Any(name => name == "All" || name == group || name.Equals(target, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool UnconditionalAssembly(CatalogProviderEntry provider, string target)
+        {
+            if (!File.Exists(provider.AsmdefPath)) return false;
+            var asm = ToolingJson.ParseObject(File.ReadAllText(provider.AsmdefPath));
+            var unityTarget = target.EndsWith("MiniGame", StringComparison.Ordinal) ? "WebGL" : target;
+            var include = ToolingJson.GetStringArray(asm, "includePlatforms");
+            return (include.Count == 0 || include.Contains(unityTarget)) &&
+                !ToolingJson.GetStringArray(asm, "excludePlatforms").Contains(unityTarget) &&
+                ToolingJson.GetStringArray(asm, "defineConstraints").Count == 0;
         }
 
         private static void Check9_UIRegistration(string root, ProjectDoctorReport r)
