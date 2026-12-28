@@ -857,7 +857,7 @@ namespace HCGF.Engine.Tests
 
                 // Fix ref, break localization parity -> export MUST fail
                 File.Copy(Path.Combine(tpl, "tables/LevelConfig.json"), Path.Combine(tmp, "Sources/ConfigSource/JSON/tables/LevelConfig.json"), true);
-                File.WriteAllText(Path.Combine(tmp, "Sources/ConfigSource/JSON/localization/zh-CN.json"), "{ \"item_coins\": \"金币\" }");
+                File.WriteAllText(Path.Combine(tmp, "Sources/ConfigSource/JSON/Localization/zh-CN.json"), "{ \"item_coins\": \"金币\" }");
                 var badLoc = ConfigPipelineEngine.Export(tmp, ConfigProjectionTarget.Client, checkOnly: false);
                 Assert(!badLoc.Succeeded && badLoc.Errors.Any(e => e.Contains("Localization parity violation")), "Localization parity check missed missing keys");
             }
