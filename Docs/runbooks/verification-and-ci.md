@@ -85,3 +85,7 @@ Ubuntu 的 .NET 作业先在 `Server/hcgf-bff` 编译 `./cmd/hcgf-bff`，预热�
 同组同名命令后注册者生效。面板退出时释放自己的 Register 返回值，旧句柄不能注销替代它的新命令。不同组可以重名，按组调用 `TryInvoke(group, label)`。无组的旧入口按列表顺序匹配首项。独立的 RuntimeSimulationFaultSource 不要连接全局诊断桥，销毁时只能解绑自己安装的回调。
 
 PlatformStudio.Tests 使用非开发上下文执行 DebugModuleInstaller.Install，要求只装配 NullDebugCommandRegistry 和 NullSimulationFaultSource。另见 [Debug Lab](../../Samples/OrbitMergeFlagship/README.md) 的开关和时钟操作。发布验收仍需检查实际目标包无法执行命令或注入故障。
+
+### 三端副本的 Unity 元数据
+
+`ORBIT_EVIDENCE_DIR` 模式下，[基线工具](../../Tools/Verification/orbit-baseline.cjs) 在 finish 和 compare 两处拒绝已存在的样本与框架 `.meta` 文件被修改或删除，包括仅导入设置变化。新 SDK 文件产生的新元数据允许出现，仍需人工核对 changedFiles。若失败，请在源工程确认导入设置及 GUID 后重新制作副本，不要直接改证据。运行 `node --test Tools/Verification/orbit-baseline.test.cjs` 检查两类路径。

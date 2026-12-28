@@ -56,3 +56,19 @@ test('rejects missing URP settings, a host reference and a regenerated settings 
     point(other);
     assert.throws(() => renderSettingsGuid(dir, initial), /regenerated/);
 });
+
+test('keeps pre-existing Unity metadata immutable while allowing SDK additions', () => {
+    const records = ['Editor', 'WeChat', 'Douyin'].map(platform => ({
+        platform, baseline: 'a', lock: 'b', effective: platform, output: platform,
+        profile: { port: 0, https: false, ads: 'sim' }
+    }));
+    const game = 'Samples/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs.meta';
+    const adapter = 'Packages/com.hcgf.adapter.wechat/Runtime.meta';
+    const original = { [game]: 'game', [adapter]: 'adapter' };
+    records[1].changedFiles = { 'Samples/OrbitMergeFlagship/Assets/SDK/New.cs.meta': 'new' };
+    compare(records, original);
+    records[2].changedFiles = { [game]: 'modified' };
+    assert.throws(() => compare(records, original), /metadata/);
+    records[2].changedFiles = { [adapter]: null };
+    assert.throws(() => compare(records, original), /metadata/);
+});

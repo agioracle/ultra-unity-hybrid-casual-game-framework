@@ -68,13 +68,19 @@ function renderSettingsGuid(project, expected) {
     return guid;
 }
 
-function compare(records) {
+function checkMetadata(changes, original) {
+    const drift = changes.filter(k => k.endsWith('.meta') && Object.hasOwn(original, k));
+    assert(!drift.length, 'Existing Unity metadata changed or deleted: ' + drift.slice(0, 10).join(', '));
+}
+
+function compare(records, original = shared(repo)) {
     assert.deepEqual(records.map(x => x.platform), ['Editor', 'WeChat', 'Douyin']);
     for (const r of records) {
         assert(r.baseline, 'Missing source fingerprint');
         assert.equal(r.baseline, records[0].baseline, 'Mixed source baselines: ' + r.platform);
         assert.equal(r.lock, records[0].lock, 'UPM dependency drift: ' + r.platform);
         assert(r.output && r.lock && r.effective, 'Incomplete build: ' + r.platform);
+        checkMetadata([...r.changes || [], ...Object.keys(r.changedFiles || {})], original);
     }
     assert.deepEqual(records[1].profile, records[2].profile, 'Mini-game development profiles differ');
 }
@@ -111,6 +117,7 @@ function main([action, platform, root, sdk]) {
         .filter(([name]) => name.startsWith('Packages/') || name.startsWith(sample + '/')));
     const effective = shared(root);
     const changes = differences(original, effective);
+    checkMetadata(changes, original);
     const immutable = changes.filter(k => !k.endsWith('.meta') && (
         k.startsWith('Packages/') || k.startsWith(sample + '/Sources/') ||
         k.startsWith(sample + '/ProjectSettings/HCGF/') ||
