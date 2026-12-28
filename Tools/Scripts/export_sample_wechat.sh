@@ -14,6 +14,9 @@ echo "Isolated workspace: $root"
 mkdir -p "$project"
 cp -R "$repo/Packages" "$root/"
 rsync -a "$repo/$sample"/{Assets,Packages,ProjectSettings,Sources} "$project/"
+if [[ "${ORBIT_PERF:-0}" == 1 ]]; then
+  cp "$repo/Tools/Verification/OrbitPerformance.cs" "$project/Assets/Game/Bootstrap/"
+fi
 if [[ -n "${ORBIT_EVIDENCE_DIR:-}" ]]; then
   node "$repo/Tools/Verification/orbit-baseline.cjs" begin WeChat "$root" "$sdk"
 fi

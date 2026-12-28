@@ -509,6 +509,9 @@ namespace HCGF.FitnessAndConsumers.Tests
                 }
 
                 var samplesMs = new double[100];
+                var directMs = new double[100];
+                // Same file store and durability on an independent A/B pair. Exclude sizing from both timers.
+                var control = new byte[4096];
                 var sw = new Stopwatch();
                 for (var i = 0; i < samplesMs.Length; i++)
                 {
@@ -521,8 +524,15 @@ namespace HCGF.FitnessAndConsumers.Tests
                     }
                     sw.Stop();
                     samplesMs[i] = sw.Elapsed.TotalMilliseconds;
+                    sw.Restart();
+                    var direct = store.WriteSlotBytes("control", SaveBucket.HotProgress, i & 1, control);
+                    sw.Stop();
+                    directMs[i] = sw.Elapsed.TotalMilliseconds;
+                    Assert(direct == BucketWriteOutcome.Succeeded, "Direct disk write failed");
                 }
                 Array.Sort(samplesMs);
+                Array.Sort(directMs);
+                Console.WriteLine($"[PERF] FileBucketStore 4KiB control p95={directMs[94]:F2} p99={directMs[98]:F2} ms");
                 var p95 = samplesMs[94];
                 var p99 = samplesMs[98];
                 Console.WriteLine($"    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95={p95:F2} ms, P99={p99:F2} ms");

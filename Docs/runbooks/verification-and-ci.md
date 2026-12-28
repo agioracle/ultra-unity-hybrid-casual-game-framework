@@ -89,3 +89,24 @@ PlatformStudio.Tests 使用非开发上下文执行 DebugModuleInstaller.Install
 ### 三端副本的 Unity 元数据
 
 `ORBIT_EVIDENCE_DIR` 模式下，[基线工具](../../Tools/Verification/orbit-baseline.cjs) 在 finish 和 compare 两处拒绝已存在的样本与框架 `.meta` 文件被修改或删除，包括仅导入设置变化。新 SDK 文件产生的新元数据允许出现，仍需人工核对 changedFiles。若失败，请在源工程确认导入设置及 GUID 后重新制作副本，不要直接改证据。运行 `node --test Tools/Verification/orbit-baseline.test.cjs` 检查两类路径。
+
+## 性能复测
+
+在仓库根目录串行运行，避免同时导入 Unity 工程或执行 IL2CPP 构建。日志保存在独立临时目录。请使用本机已安装 SDK 的绝对路径替换两个环境变量。
+
+```bash
+set -eo pipefail
+out=$(mktemp -d)
+echo "$out"
+HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh 2>&1 | tee "$out/verify.log"
+./Tools/Scripts/run_unity_tests.sh all 2>&1 | tee "$out/unity.log"
+node Tools/Verification/orbit-perf.cjs "$out/verify.log" "$out/unity.log"
+# 可选，导出两个带探针的开发包
+ORBIT_PERF=1 ./Tools/Scripts/export_sample_wechat.sh "$WX_UNITYPACKAGE" 2>&1 | tee "$out/wx.log"
+ORBIT_PERF=1 ./Tools/Scripts/export_sample_douyin.sh "$TT_SDK_DIR" 2>&1 | tee "$out/tt.log"
+node Tools/Verification/orbit-perf.cjs "$out/verify.log" "$out/unity.log" "$out/wx.log" "$out/tt.log"
+```
+
+- 日常定位可单跑 `./Tools/Scripts/run_unity_tests.sh perf`。检查校准、空闲 Tick、收件箱、注册和 20 轮 Trail。该命令只运行三个测试。
+- 专用磁盘环境使用 `HCGF_STRICT_PERF=1 ./Tools/Scripts/verify_all.sh`，HotProgress P95 必须小于 5 ms。共享执行机低于 25 ms 才通过，达到 5 ms 时仍输出超标提示。对比同盘 4 KiB 强制落盘写入，不能从两个分位数相减推导业务耗时。
+- 汇总器校验测试完成标志、指标存在性、主目录大小和两份分包匹配记录。还须在两个开发者工具中分别导入导出工程，确认平台、HUD 和 `Host 105/105`，保存 P95/P99 与异常日志。探针仅写独立随机账号并在结束时请求删除，普通导出不注入。正式平台包体、真机峰值内存和冷启动另验。

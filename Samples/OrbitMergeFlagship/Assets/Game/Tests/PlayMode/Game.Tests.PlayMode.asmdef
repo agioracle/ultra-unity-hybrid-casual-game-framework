@@ -15,6 +15,8 @@
     "HCGF.Online",
     "HCGF.Economy",
     "HCGF.Monetization.Core",
+    "HCGF.Monetization.Ads",
+    "HCGF.Monetization.Opportunities",
     "HCGF.Monetization.Purchases",
     "UniTask",
     "VContainer",

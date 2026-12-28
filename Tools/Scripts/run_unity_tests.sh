@@ -8,7 +8,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UNITY_BIN="${UNITY_BIN:-/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity}"
 ISO_DIR="$(mktemp -d /tmp/hcgf-ultra-unity-test.XXXXXXXX)"
-MODE="${1:-all}" # edit | play | sample | all
+MODE="${1:-all}" # edit | play | sample | perf | all
 
 if [ ! -x "$UNITY_BIN" ]; then
   echo "[ERROR] Unity binary not found at: $UNITY_BIN" >&2
@@ -218,6 +218,9 @@ run_platform() {
   local platform="$3"
   if [[ "$label" == SampleFlagship ]]; then start_bff; fi
   local extra=()
+  if [[ "$label" == Performance ]]; then
+    extra=(-testFilter 'Performance_ModuleRegistration;Performance_HudIdleAndInbox;Trail_Buttons_Restart_Win_Unload_Reenter_AndExit')
+  fi
   if [[ "$label" == Grant* ]]; then extra=(-testFilter LocalGoBff_GrantIntent_SurvivesPlayerRestart); fi
   if [[ "$label" == TrailWarm || "$label" == TrailRepair ]]; then
     extra=(-testFilter Trail_Buttons_Restart_Win_Unload_Reenter_AndExit)
@@ -372,6 +375,12 @@ run_platform() {
       echo "  YooAsset Trail manifest confirmed (scene and prefab, trail tag)."
     fi
   fi
+  if [[ "$label" == Performance ]]; then
+    grep -Fq '[PERF] Hybrid registrationAllocations=' "$logfile" && grep -Fq '[PERF] sceneToHudMs=' "$logfile" && grep -Fq '[PERF] Trail cycles=20' "$logfile" || rc=1
+  fi
+  if [[ "$label" == SampleFlagship || "$label" == Performance ]]; then
+    grep -E '^\[PERF\]' "$logfile" || true
+  fi
   if [[ "$label" == SampleFlagship ]] && ! grep -E '^\[OrbitMerge\] Debug Lab inspected [1-9][0-9]* registered and [0-9]+ disabled modules' "$logfile"; then
     echo "[ERROR] Missing Debug Lab module inspection."
     rc=1
@@ -490,6 +499,9 @@ case "$MODE" in
   play)
     run_platform "$ISO_DIR" "Host" PlayMode
     ;;
+  perf)
+    run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "Performance" PlayMode
+    ;;
   sample)
     run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "SampleFlagship" PlayMode
     ;;
@@ -501,7 +513,7 @@ case "$MODE" in
     fi
     ;;
   *)
-    echo "Usage: $0 [edit|play|sample|all]" >&2
+    echo "Usage: $0 [edit|play|sample|perf|all]" >&2
     exit 2
     ;;
 esac

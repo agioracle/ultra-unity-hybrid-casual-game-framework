@@ -84,11 +84,13 @@ namespace HCGF.PlatformStudio.Tests
         private static void DouyinSharedBudget()
         {
             var host = new Dictionary<string, string>();
+            int slotReads = 0;
             bool drop = false, denyIndex = false, fault = false, unreadable = false;
             MiniGameSyncBucketStore Boot() => new MiniGameSyncBucketStore(new DouyinStorageBridge(
                 host.ContainsKey, key =>
                 {
                     if (unreadable) { unreadable = false; throw new System.IO.IOException("index acknowledgement lost"); }
+                    if (!key.StartsWith("hcgf.storage.", StringComparison.Ordinal)) slotReads++;
                     return host[key];
                 }, (key, value) =>
                 {
@@ -101,6 +103,11 @@ namespace HCGF.PlatformStudio.Tests
             var frame = new byte[3 * 1024 * 1024];
             frame[0] = 9;
             Assert(store.WriteSlotBytes("a", bucket, 0, frame) == BucketWriteOutcome.Succeeded, "slot A");
+            Assert(slotReads == 1, "Douyin verified slot must be read exactly once");
+            drop = true;
+            Assert(store.WriteSlotBytes("a", bucket, 0, new byte[] { 7 }) == BucketWriteOutcome.Indeterminate,
+                "Existing host value must not mask a dropped overwrite");
+            drop = false;
             fault = true;
             Assert(store.WriteSlotBytes("a", bucket, 1, frame) == BucketWriteOutcome.Indeterminate, "lost reservation ack");
             Assert(store.ReadSlotBytes("a", bucket, 1) == null, "data written without reservation confirmation");

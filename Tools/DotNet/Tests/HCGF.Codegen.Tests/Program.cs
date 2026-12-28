@@ -547,8 +547,10 @@ using HCGF.Contracts.Modules;
             Assert(idxCore > 0 && idxBp > idxCore, $"Expected hcgf.runtime.core installed before acme.battlepass:\n{genSrc}");
         }
 
-        private static MetadataReference CompileDirWithStageA(string asmName, string dirPath, IEnumerable<MetadataReference> extraRefs, string excludeSubdir = null)
+        private static MetadataReference CompileDirWithStageA(string asmName, string dirPath, IEnumerable<MetadataReference> extraRefs, string excludeSubdir = null,
+            Dictionary<string, (long bytes, double ms)> costs = null)
         {
+            var watch = Stopwatch.StartNew();
             var files = Directory.GetFiles(dirPath, "*.cs", SearchOption.AllDirectories)
                 .Where(f => string.IsNullOrEmpty(excludeSubdir) || f.Replace('\\', '/').IndexOf("/" + excludeSubdir + "/", StringComparison.OrdinalIgnoreCase) < 0)
                 .ToArray();
@@ -561,6 +563,7 @@ using HCGF.Contracts.Modules;
             using var ms = new MemoryStream();
             var emit = outComp.Emit(ms);
             Assert(emit.Success, $"{asmName} emit failed:\n" + string.Join("\n", emit.Diagnostics));
+            if (costs != null) costs.Add(asmName, (ms.Length, watch.Elapsed.TotalMilliseconds));
             return MetadataReference.CreateFromImage(ms.ToArray());
         }
 
@@ -572,14 +575,30 @@ using HCGF.Contracts.Modules;
             Assert(dir != null, "Could not locate repo root");
             var repoRoot = dir.FullName;
 
-            var rtRef = CompileDirWithStageA("HCGF.Runtime", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), null);
-            var netRef = CompileDirWithStageA("HCGF.Network", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Network"), null);
-            var ecoRef = CompileDirWithStageA("HCGF.Economy", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Economy"), new[] { rtRef });
-            var onlineRef = CompileDirWithStageA("HCGF.Online", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime"), new[] { rtRef }, excludeSubdir: "Simulation");
-            var monCoreRef = CompileDirWithStageA("HCGF.Monetization.Core", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Core"), new[] { rtRef });
-            var monAdsRef = CompileDirWithStageA("HCGF.Monetization.Ads", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Ads"), new[] { rtRef, monCoreRef });
-            var monIapRef = CompileDirWithStageA("HCGF.Monetization.Purchases", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Purchases"), new[] { rtRef, monCoreRef });
-            var monOppRef = CompileDirWithStageA("HCGF.Monetization.Opportunities", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Opportunities"), null);
+            var costs = new Dictionary<string, (long bytes, double ms)>();
+            var rtRef = CompileDirWithStageA("HCGF.Runtime", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Runtime"), null, costs: costs);
+            var netRef = CompileDirWithStageA("HCGF.Network", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Network"), null, costs: costs);
+            var ecoRef = CompileDirWithStageA("HCGF.Economy", Path.Combine(repoRoot, "Packages/com.hcgf.framework/Modules/Economy"), new[] { rtRef }, costs: costs);
+            var onlineRef = CompileDirWithStageA("HCGF.Online", Path.Combine(repoRoot, "Packages/com.hcgf.online/Runtime"), new[] { rtRef }, excludeSubdir: "Simulation", costs: costs);
+            var monCoreRef = CompileDirWithStageA("HCGF.Monetization.Core", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Core"), new[] { rtRef }, costs: costs);
+            var monAdsRef = CompileDirWithStageA("HCGF.Monetization.Ads", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Ads"), new[] { rtRef, monCoreRef }, costs: costs);
+            var monIapRef = CompileDirWithStageA("HCGF.Monetization.Purchases", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Purchases"), new[] { rtRef, monCoreRef }, costs: costs);
+            var monOppRef = CompileDirWithStageA("HCGF.Monetization.Opportunities", Path.Combine(repoRoot, "Packages/com.hcgf.monetization/Runtime/Opportunities"), null, costs: costs);
+
+            // Actual Stage A images, excluding platform SDKs, fixtures and simulation providers.
+            long shared = new FileInfo(typeof(OperationResult).Assembly.Location).Length +
+                new FileInfo(typeof(IHcgfModuleInstaller).Assembly.Location).Length;
+            foreach (var pair in costs)
+                Console.WriteLine($"[PERF] {pair.Key} IL={pair.Value.bytes} compileMs={pair.Value.ms:F2}");
+            void Report(string profile, params string[] modules)
+            {
+                long il = shared + modules.Sum(name => costs[name].bytes);
+                double ms = modules.Sum(name => costs[name].ms);
+                Console.WriteLine($"[PERF] {profile} IL={il} stageAMs={ms:F2} sharedIL={shared}");
+            }
+            Report("Minimal", "HCGF.Runtime");
+            Report("IAA", "HCGF.Runtime", "HCGF.Monetization.Core", "HCGF.Monetization.Ads");
+            Report("Hybrid", costs.Keys.ToArray());
 
             // Production ad + IAP providers (BFF HTTP, Cloud HTTP, & IAP HTTP Gateway are built-in production providers!)
             var prodAdapters = CompileWithStageA("Test.ProdAdapters", @"
