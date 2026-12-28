@@ -292,7 +292,10 @@ namespace HCGF.Tooling.Tests
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs");
                 ProjectLockManager.GenerateAndWriteAll(tmp);
 
-                var extra = new[] { extBattlePass };
+                var local = Path.Combine(tmp, "External", "acme");
+                foreach (var file in Directory.GetFiles(extBattlePass, "*", SearchOption.AllDirectories))
+                    CopyFile(extBattlePass, local, Path.GetRelativePath(extBattlePass, file));
+                var extra = new[] { local };
 
                 // 1. Generic catalog discovers BOTH core and third-party Scenario D package with zero hardcoding
                 var cat0 = ModuleCatalogDiscovery.Discover(tmp, extra);
@@ -315,9 +318,22 @@ namespace HCGF.Tooling.Tests
                 Assert(File.ReadAllText(Path.Combine(tmp, "Assets/Game/Bootstrap/Game.Bootstrap.asmdef")).Contains("Acme.BattlePass"), "Bootstrap asmdef not updated");
                 Assert(File.ReadAllText(Path.Combine(tmp, "Packages/manifest.json")).Contains("com.acme.hcgf.battlepass"), "manifest.json not updated");
                 Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity broken after install");
+                var installed = ModuleCatalogDiscovery.Discover(tmp).Modules.Single(m => m.Id == "acme.battlepass");
+                Assert(installed.State == "Registered" && installed.SaveSchemas.Contains(("acme.battlepass.state", 2)),
+                    "Installed external module lost its schema on fresh scan");
+                var locked = ToolingJson.ParseObject(File.ReadAllText(Path.Combine(tmp, "ProjectSettings/HCGF/hcgf-lock.json")));
+                Assert(ToolingJson.GetStringArray(locked, "resolvedModules").Contains("acme.battlepass") &&
+                    ToolingJson.GetStringArray(locked, "dependencyEdges").Contains("acme.battlepass->ILocalClaimLedger") &&
+                    ToolingJson.GetObjectArray(locked, "saveSchemas").Any(row =>
+                        ToolingJson.GetString(row, "saveKey") == "acme.battlepass.state" && ToolingJson.GetInt(row, "schemaVersion") == 2),
+                    "Incomplete external module lock");
+                Directory.Move(local, local + ".off");
+                Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Any(e => e.Contains("com.acme.hcgf.battlepass")),
+                    "Missing installed module passed verification");
+                Directory.Move(local + ".off", local);
 
                 // 3. Removing a module with persisted SaveSchemas without --confirm-data-impact MUST be blocked
-                var blockedRem = ModulePlanEngine.PlanRemove(tmp, "acme.battlepass", confirmDataImpact: false, extra);
+                var blockedRem = ModulePlanEngine.PlanRemove(tmp, "acme.battlepass", confirmDataImpact: false);
                 Assert(!blockedRem.CanApply && blockedRem.Blockers.Any(b => b.Contains("acme.battlepass.state")), "Expected save-data impact blocker");
 
                 // 4. Core module cannot be deactivated
@@ -325,21 +341,26 @@ namespace HCGF.Tooling.Tests
                 Assert(!coreDeact.CanApply, "Core module deactivation must be blocked");
 
                 // 5. Safe Deactivate succeeds, preserves save key warning, writes [HcgfDeactivateModule], state becomes Deactivated
-                var deactPlan = ModulePlanEngine.PlanDeactivate(tmp, "acme.battlepass", extra);
+                var deactPlan = ModulePlanEngine.PlanDeactivate(tmp, "acme.battlepass");
                 Assert(deactPlan.CanApply && deactPlan.PreservedSaveKeys.Contains("acme.battlepass.state"), "Expected preserved save key in deactivate plan");
                 var deactExec = TransactionalPlanExecutor.Apply(tmp, deactPlan, deactPlan.PreviewToken);
                 Assert(deactExec.Succeeded, "Deactivate apply failed: " + deactExec.Error);
 
-                var catDeact = ModuleCatalogDiscovery.Discover(tmp, extra);
+                var catDeact = ModuleCatalogDiscovery.Discover(tmp);
                 Assert(catDeact.Modules.Any(m => m.Id == "acme.battlepass" && m.State == "Deactivated"), "Expected Deactivated state");
                 Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity broken after deactivate");
 
                 // 6. Transactional Recover rolls back deactivation cleanly back to Registered!
                 var rec = TransactionalPlanExecutor.RecoverLatest(tmp);
                 Assert(rec.Succeeded, "Recover failed: " + rec.Error);
-                var catRecovered = ModuleCatalogDiscovery.Discover(tmp, extra);
+                var catRecovered = ModuleCatalogDiscovery.Discover(tmp);
                 Assert(catRecovered.Modules.Any(m => m.Id == "acme.battlepass" && m.State == "Registered"), "Expected Registered state after RecoverLatest");
                 Assert(ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Lock integrity broken after recover");
+                var remove = ModulePlanEngine.PlanRemove(tmp, "acme.battlepass", confirmDataImpact: true);
+                Assert(TransactionalPlanExecutor.Apply(tmp, remove, remove.PreviewToken).Succeeded &&
+                    !ModuleCatalogDiscovery.Discover(tmp).Modules.Any(m => m.Id == "acme.battlepass") &&
+                    ProjectLockManager.ReadProfile(tmp).LocalModulePackages.Count == 0 &&
+                    ProjectLockManager.VerifyLockIntegrity(tmp).Count == 0, "Module removal left stale sources");
             }
             finally
             {

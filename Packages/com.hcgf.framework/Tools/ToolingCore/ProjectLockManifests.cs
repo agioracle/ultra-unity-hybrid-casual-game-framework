@@ -15,6 +15,7 @@ namespace HCGF.Tooling.Core
         public string Preset { get; set; } = "Minimal";
         public string ConfigSource { get; set; } = "none";
         public List<string> SelectedModules { get; set; } = new List<string> { "hcgf.runtime.core" };
+        public List<string> LocalModulePackages { get; set; } = new List<string>();
     }
 
     public sealed class GamePlatformsManifest
@@ -71,7 +72,8 @@ namespace HCGF.Tooling.Core
                 DisplayName = ToolingJson.GetString(obj, "displayName", "HCGF Ultra Starter"),
                 Preset = ToolingJson.GetString(obj, "preset", "Minimal"),
                 ConfigSource = ToolingJson.GetString(obj, "configSource", "none"),
-                SelectedModules = ToolingJson.GetStringArray(obj, "selectedModules")
+                SelectedModules = ToolingJson.GetStringArray(obj, "selectedModules"),
+                LocalModulePackages = ToolingJson.GetStringArray(obj, "localModulePackages")
             };
             if (prof.SelectedModules.Count == 0) prof.SelectedModules.Add("hcgf.runtime.core");
             return prof;
@@ -188,6 +190,7 @@ namespace HCGF.Tooling.Core
             var packages = Path.Combine(projectRoot, "Packages");
             var manifest = Path.Combine(packages, "manifest.json");
             var core = Path.Combine(packages, "com.hcgf.framework", "package.json");
+            var tracked = new HashSet<string>(ReadProfile(projectRoot)?.LocalModulePackages ?? new List<string>(), StringComparer.Ordinal);
             if (File.Exists(manifest))
             {
                 var json = ToolingJson.ParseObject(File.ReadAllText(manifest));
@@ -195,8 +198,9 @@ namespace HCGF.Tooling.Core
                 {
                     foreach (var pair in dependencies)
                     {
-                        if (!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) ||
+                        if ((!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) && !tracked.Contains(pair.Key)) ||
                             !(pair.Value is string reference) || !reference.StartsWith("file:", StringComparison.Ordinal)) continue;
+                        tracked.Remove(pair.Key);
                         var path = reference.Substring(5);
                         if (string.IsNullOrWhiteSpace(path) || path.StartsWith("//", StringComparison.Ordinal) ||
                             path.StartsWith(@"\\", StringComparison.Ordinal))
@@ -212,6 +216,7 @@ namespace HCGF.Tooling.Core
                     }
                 }
             }
+            foreach (var name in tracked) errors.Add($"Missing file: dependency for installed module package: {name}.");
             return core;
         }
 
@@ -331,7 +336,7 @@ namespace HCGF.Tooling.Core
             return map;
         }
 
-        private static string SerializeProfile(GameProfileManifest p)
+        internal static string SerializeProfile(GameProfileManifest p)
         {
             var sb = new StringBuilder(256);
             sb.AppendLine("{");
@@ -340,6 +345,8 @@ namespace HCGF.Tooling.Core
             sb.AppendLine($"  \"displayName\": \"{Esc(p.DisplayName)}\",");
             sb.AppendLine($"  \"preset\": \"{Esc(p.Preset)}\",");
             sb.AppendLine($"  \"configSource\": \"{Esc(p.ConfigSource)}\",");
+            if (p.LocalModulePackages.Count > 0)
+                sb.AppendLine($"  \"localModulePackages\": [{string.Join(", ", p.LocalModulePackages.Select(m => $"\"{Esc(m)}\""))}],");
             sb.AppendLine($"  \"selectedModules\": [{string.Join(", ", p.SelectedModules.Select(m => $"\"{Esc(m)}\""))}]");
             sb.AppendLine("}");
             return sb.ToString();

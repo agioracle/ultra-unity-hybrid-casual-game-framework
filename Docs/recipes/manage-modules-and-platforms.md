@@ -51,6 +51,8 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 
 ## 2. 接入外部第三方 UPM 模块（场景 D，平权协议）
 
+- 首次安装时向预览和应用传入相同的 `--extra-root`。安装成功后，事务在 `game-profile.json` 的 `localModulePackages` 记录非官方本地包名，路径由 `Packages/manifest.json` 的 `file:` 依赖提供。普通扫描不需要继续传入临时根，也不会遍历无关的外部目录。
+- 去掉 `--extra-root` 执行 `modules list`，确认模块 Registered。检查锁里的模块、依赖边和存档键版本并执行 `lock --verify`。缺少目录或包名不匹配会失败。停用仍保留本地包来源，卸载最后一个活动模块且移除依赖时同步清理来源。
 - 外部 UPM 包（参考夹具 `Tools/Verification/ExternalFixtures/com.acme.hcgf.battlepass`）只需在程序集顶部声明 `[assembly: HcgfModuleAssembly]` 并在模块类上标注 `[HcgfModule]` / `[HcgfRequiresCapability]` / `[HcgfProvidesCapability]`，无需任何 JSON 清单即可被 `modules list --extra-root <dir>` 与 Roslyn 装配自动发现。
 
 ## 3. 四端 Profile 校验与 `TargetPlatforms/` 隔离同步

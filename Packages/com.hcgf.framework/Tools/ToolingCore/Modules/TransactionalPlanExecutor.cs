@@ -103,6 +103,22 @@ namespace HCGF.Tooling.Core.Modules
 
                 // Sync game-profile.json SelectedModules cleanly with active modules while preserving GameId/DisplayName/Preset/ConfigSource
                 var existingProfile = ProjectLockManager.ReadProfile(projectRoot);
+                if (plan.AddedManifestPackages.Count > 0 || plan.RemovedManifestPackages.Count > 0)
+                {
+                    // Persist only explicitly installed module sources. The ordinary
+                    // scanner reads this allowlist before resolving the new lock.
+                    existingProfile ??= new GameProfileManifest();
+                    var tracked = new SortedSet<string>(existingProfile.LocalModulePackages, StringComparer.Ordinal);
+                    tracked.ExceptWith(plan.RemovedManifestPackages);
+                    foreach (var pair in plan.AddedManifestPackages)
+                        if (!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) &&
+                            pair.Value.StartsWith("file:", StringComparison.Ordinal))
+                            tracked.Add(pair.Key);
+                    existingProfile.LocalModulePackages = tracked.ToList();
+                    var profilePath = Path.Combine(projectRoot, "ProjectSettings", "HCGF", "game-profile.json");
+                    Directory.CreateDirectory(Path.GetDirectoryName(profilePath));
+                    File.WriteAllText(profilePath, ProjectLockManager.SerializeProfile(existingProfile), Utf8NoBom);
+                }
                 if (existingProfile != null)
                 {
                     var selected = new HashSet<string>(existingProfile.SelectedModules ?? new List<string>(), StringComparer.Ordinal);

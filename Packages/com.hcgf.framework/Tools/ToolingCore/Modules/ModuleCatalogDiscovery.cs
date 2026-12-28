@@ -61,6 +61,7 @@ namespace HCGF.Tooling.Core.Modules
         public static ModuleCatalogSnapshot Discover(string projectRoot, IEnumerable<string> extraSearchRoots = null)
         {
             var snap = new ModuleCatalogSnapshot();
+            var tracked = ProjectLockManager.ReadProfile(projectRoot)?.LocalModulePackages;
             ReadBootstrapState(projectRoot, snap);
             ReadLockedSaveSchemas(projectRoot, snap);
 
@@ -94,7 +95,8 @@ namespace HCGF.Tooling.Core.Modules
                     var (pkgName, pkgVer, pkgRoot) = FindNearestPackage(fullSource, rootDir);
                     var relPath = FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(projectRoot, fullSource));
 
-                    var state = ComputeModuleState(m.Id, asmName, isExternal, snap);
+                    var external = isExternal || tracked?.Contains(pkgName) == true;
+                    var state = ComputeModuleState(m.Id, asmName, external, snap);
                     snap.Modules.Add(new CatalogModuleEntry
                     {
                         Id = m.Id,
@@ -104,7 +106,7 @@ namespace HCGF.Tooling.Core.Modules
                         PackageName = pkgName ?? string.Empty,
                         PackageRoot = pkgRoot ?? string.Empty,
                         PackageVersion = pkgVer ?? "0.0.0",
-                        IsExternalPackage = isExternal,
+                        IsExternalPackage = external,
                         Platforms = m.Platforms,
                         SourcePath = relPath,
                         Requires = new List<string>(m.Requires),
@@ -135,7 +137,7 @@ namespace HCGF.Tooling.Core.Modules
                         AssemblyName = asmName ?? string.Empty,
                         PackageName = pkgName ?? string.Empty,
                         PackageRoot = pkgRoot ?? string.Empty,
-                        IsExternalPackage = isExternal,
+                        IsExternalPackage = isExternal || tracked?.Contains(pkgName) == true,
                         Platforms = p.Platforms,
                         SourcePath = relPath,
                         Requires = new List<string>(p.Requires)
@@ -150,6 +152,7 @@ namespace HCGF.Tooling.Core.Modules
                 return c != 0 ? c : string.Compare(a.ProviderId, b.ProviderId, StringComparison.Ordinal);
             });
             return snap;
+
         }
 
         private static string ComputeModuleState(string moduleId, string asmName, bool isExternal, ModuleCatalogSnapshot snap)

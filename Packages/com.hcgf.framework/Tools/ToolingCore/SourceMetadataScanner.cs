@@ -426,9 +426,10 @@ namespace HCGF.Tooling.Core
             var json = ToolingJson.ParseObject(File.ReadAllText(manifest));
             if (!json.TryGetValue("dependencies", out var value) ||
                 !(value is Dictionary<string, object> dependencies)) yield break;
+            var tracked = ProjectLockManager.ReadProfile(projectRoot)?.LocalModulePackages;
             foreach (var pair in dependencies.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
-                if (!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) ||
+                if ((!pair.Key.StartsWith("com.hcgf.", StringComparison.Ordinal) && tracked?.Contains(pair.Key) != true) ||
                     !(pair.Value is string reference) || !reference.StartsWith("file:", StringComparison.Ordinal)) continue;
                 var local = reference.Substring(5);
                 if (local.Length == 0 || local.StartsWith("//", StringComparison.Ordinal) ||
