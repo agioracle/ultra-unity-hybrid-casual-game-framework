@@ -3,6 +3,7 @@ using HCGF.Kernel.Identity;
 using HCGF.Economy;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.Modules;
@@ -1822,16 +1823,53 @@ namespace Game.Tests.PlayMode
             StringAssert.Contains("Pool 0/0   Refs 0", view.RenderedStatsText);
             Assert.AreEqual(initial, SceneManager.sceneCount);
             Assert.IsNull(Object.FindObjectOfType<TrailMap>());
+            AssertTrailBundlesReleased();
             Tap(0);
             yield return WaitStatus("Cover");
             StringAssert.Contains("Tiles 1/14", view.RenderedStatsText);
             Assert.AreEqual(1, MarkerRefs());
             Tap(1);
-            Click(view.LiveButton);
+            yield return ExitTrail(root, view, initial);
+            if (remoteTrail && Application.isBatchMode)
+            {
+                // Unity 2022.3 can finalize scene AsyncOperations after PhysicsManager shutdown
+                // when the CLI runs this test alone. Drain only after checking actual release.
+                System.GC.Collect();
+                System.GC.WaitForPendingFinalizers();
+                Debug.Log("[OrbitMerge] Remote Trail scene finalizers drained before batch exit");
+            }
             if (!yoo) Assert.AreEqual(0, MarkerRefs());
-            for (int i = 0; i < 120 && SceneManager.sceneCount != initial; i++) yield return null;
-            Assert.AreEqual(initial, SceneManager.sceneCount);
             StringAssert.Contains("Quest 1/2", view.RenderedStatsText);
+        }
+
+        private static IEnumerator ExitTrail(OrbitMergeLifetimeScope root, OrbitMergeHudViewBehaviour view, int initial)
+        {
+            var stage = root.Container.Resolve<System.Collections.Generic.IEnumerable<IMemoryPressureResponder>>()
+                .OfType<ITrailStage>().Single();
+            Assert.IsTrue(stage.Loaded);
+            Click(view.LiveButton);
+            float deadline = Time.realtimeSinceStartup + 8;
+            while ((stage.Busy || SceneManager.sceneCount != initial) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.AreEqual(initial, SceneManager.sceneCount);
+            Assert.IsFalse(stage.Busy, "Trail exit returned before scene unload completed");
+            Assert.IsFalse(stage.Loaded);
+            Assert.IsNull(Object.FindObjectOfType<TrailMap>());
+            StringAssert.Contains("Pool 0/0   Refs 0", stage.MarkerStats);
+            if (TrailContent.Create != null) StringAssert.StartsWith("Yoo 0   ", stage.MarkerStats);
+            AssertTrailBundlesReleased();
+        }
+
+        private static void AssertTrailBundlesReleased()
+        {
+            foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
+            {
+                bool scene = bundle.isStreamedSceneAssetBundle;
+                var paths = scene ? bundle.GetAllScenePaths() : bundle.GetAllAssetNames();
+                string suffix = scene ? "/OrbitTrail.unity" : "/OrbitTrailMarker.prefab";
+                Assert.IsFalse(paths.Any(path => path.EndsWith(suffix, System.StringComparison.OrdinalIgnoreCase)),
+                    "Trail bundle still loaded: " + bundle.name);
+            }
         }
 
         [UnityTest]
@@ -1897,9 +1935,7 @@ namespace Game.Tests.PlayMode
             deadline = Time.realtimeSinceStartup + 8;
             while (!hud.RenderedStatsText.Contains("Tiles 1/14") && Time.realtimeSinceStartup < deadline) yield return null;
             StringAssert.Contains("Tiles 1/14", hud.RenderedStatsText);
-            Click(hud.LiveButton);
-            while (SceneManager.sceneCount > 1 && Time.realtimeSinceStartup < deadline) yield return null;
-            Assert.AreEqual(1, SceneManager.sceneCount);
+            yield return ExitTrail(next, hud, 1);
             Debug.Log("[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: " +
                 (TrailContent.Create == null ? "Local" : "YooAsset"));
         }
@@ -1955,6 +1991,8 @@ namespace Game.Tests.PlayMode
                 await scenes.UnloadSceneAsync(content == null ? path : "Assets/Game/Scenes/OrbitTrail");
                 Assert.AreEqual(initial, SceneManager.sceneCount);
                 Assert.IsFalse(SceneManager.GetSceneByPath(path).isLoaded);
+                if (content != null) await content.Assets.UnloadUnusedAsync();
+                AssertTrailBundlesReleased();
             });
         }
 

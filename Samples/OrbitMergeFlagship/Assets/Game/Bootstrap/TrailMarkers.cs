@@ -70,7 +70,7 @@ namespace Game.Bootstrap
 
         public void Trim() => _registry?.TrimAllInactive();
 
-        public async UniTask ReleaseAsync()
+        public void Release()
         {
             Clear();
             _registry?.Dispose();
@@ -78,7 +78,8 @@ namespace Game.Bootstrap
             _pool = null;
             _lease.Dispose();
             _lease = default;
-            await _assets.UnloadUnusedAsync();
         }
+
+        public UniTask UnloadUnusedAsync() => _assets.UnloadUnusedAsync();
     }
 }

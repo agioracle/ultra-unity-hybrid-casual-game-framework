@@ -118,15 +118,22 @@ namespace Game.Bootstrap
                 }
                 catch
                 {
-                    await _markers.ReleaseAsync();
-                    await _scenes.UnloadSceneAsync(Path);
-                    _map = null;
+                    await ReleaseStageAsync();
                     throw;
                 }
             }
             catch (OperationCanceledException) { return "Cancelled. Ready to retry."; }
             catch (Exception ex) { return "Load failed: " + ex.Message; }
             finally { Busy = false; _pending = null; }
+        }
+
+        private async UniTask ReleaseStageAsync()
+        {
+            _markers.Release();
+            await _scenes.UnloadSceneAsync(Path);
+            _map = null;
+            // The scene still pins its bundle until the scene service finishes unloading.
+            await _markers.UnloadUnusedAsync();
         }
 
         public async UniTask<string> CloseAsync()
@@ -136,9 +143,7 @@ namespace Game.Bootstrap
             Busy = true;
             try
             {
-                await _markers.ReleaseAsync();
-                await _scenes.UnloadSceneAsync(Path);
-                _map = null;
+                await ReleaseStageAsync();
                 return "Unloaded. Tap Load to play again.";
             }
             catch (Exception ex) { return "Unload failed: " + ex.Message; }
