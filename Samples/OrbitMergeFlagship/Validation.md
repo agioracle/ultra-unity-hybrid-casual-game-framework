@@ -810,7 +810,7 @@ W/T 使用 6d64a876 测试目录的临时副本差异，只针对 [Host Slots](R
 | 第二回合 Cut、Shield、Shield 失败，Clear 后 Charge、Charge、Fire | 回退到第二回合的 8、8、0 与 Hit 7，未重置关卡。重试击败首领 |
 | 从 Live Ops 再开一局，按两回合通关顺序获胜，连点两次 Fight，返回 Live Ops | W 任务 83 → 84、经验 5000 → 5050、活动 100 → 101，金币 1735。T 任务 81 → 82、经验 4250 → 4300、活动 85 → 86，金币 1285。各只结算一次 |
 
-E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2209)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见结果和变更输入 (`ValidationEvidence/163af9a9/Forge.txt`, pruned)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
+E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2555)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见结果和变更输入 (`ValidationEvidence/163af9a9/Forge.txt`, pruned)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
 
 ### 历史证据复用
 

@@ -1,6 +1,6 @@
 # UI 与 Passive MVP 契约（`Modules/UI` · `HCGF.UI`）
 
-从[样本工厂](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L641)对照两种挂接方式。HUD 复用场景中的视图，Expedition 在 Popup 层创建视图。两者都显式调用 `AttachView`。窗口元数据负责描述策略，不能替代视图绑定。见[新增 UI 切片](../recipes/add-ui-feature.md)。
+从[样本工厂](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L656)对照两种挂接方式。HUD 复用场景中的视图，Expedition 在 Popup 层创建视图。两者都显式调用 `AttachView`。窗口元数据负责描述策略，不能替代视图绑定。见[新增 UI 切片](../recipes/add-ui-feature.md)。
 
 ## 1. 职责与边界（Scope & Non-Goals）
 

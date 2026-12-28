@@ -2,6 +2,8 @@
 
 2026-12-28 · [性能复测与限制](Performance.md) · [137 项开发用法与实测](DevelopmentCoverage.md) · [能力与操作矩阵](Validation.md) · [源码索引](SourceIndex.md) · [生产发布待办](ReleaseGates.md)
 
+2026-12-29 增量见 [Samples 性能与回归记录](Performance.md)。独立工程重新验证了按需解析、HUD、资源释放和本地联调。以下各版本的历史范围保持不变。
+
 **开发集成阶段已完成。** 可按下列实测范围开展游戏开发和本地联调。[同版双端大厅和本地云存档](ValidationEvidence/5fdfec5a/CloudSync.txt)已通过，微信首触 P1 仍待人工和真机确认。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
 
 ## PR #1 合并前独立审查与全量修复
@@ -14,7 +16,7 @@
 
 2026-12-28，运行时 `fc6b2ce`，工作流 `38f1d9b`。[失败复现、回归和构建指纹](ValidationEvidence/DevelopmentIntegration/MergeReview.txt)按本轮执行范围记录。历史 137 项沿用各条证据，未逐项重跑。
 
-- D063。`f961b2d` 修复撤权写入失败后继续允许 SDK 的问题。[故障注入](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs#L571)覆盖写失败、超容量、结果不确定、空间不足，断言横幅关闭、埋点停止、重试保存并重新读回。[Samples](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L3159)占用存档后点击撤权，检查提示和重试。若未写入就退出，重启仍可能读回旧授权。
+- D063。`f961b2d` 修复撤权写入失败后继续允许 SDK 的问题。[故障注入](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs#L571)覆盖写失败、超容量、结果不确定、空间不足，断言横幅关闭、埋点停止、重试保存并重新读回。[Samples](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L3515)占用存档后点击撤权，检查提示和重试。若未写入就退出，重启仍可能读回旧授权。
 - D078。`fc6b2ce` 在广告加载、展示和重试前核对授权。[SDK 替身](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/AdBridgeTests.cs#L22)验证抖音迟到加载和重新授权、微信激励与插屏重试被拦截，已展示且满足条件的奖励仍可结算。
 - 严格门禁通过，.NET 232 项、Go 竞态 39 项、Node 49 项。Unity 主工程 EditMode 13 项、PlayMode 2 项、Samples PlayMode 59 项全部通过，包含本地 Go 联调。三进程恢复最终 1 笔发奖、7 宝石、2 个会话。
 - Editor、微信、抖音的 949 项输入和依赖锁一致，基线 `5ac1222b`。双端用官方 SDK 和 `probe` 配置完成 IL2CPP 开发导出，分包与播放器匹配。本轮未在开发者工具重新交互，未验证真实广告库存或真机。
@@ -83,7 +85,7 @@
 
 ## 图形告警的影响
 
-抖音 [Trail 与 Slide 实测](ValidationEvidence/031adcb4/Runtime.txt)中，加载后能看到标记，低内存操作后继续至 14/14。卸载后标记消失，场景、池和引用计数归零。Slide 解完能返回棋盘。操作前后均有 6 次 getInternalformatParameter 的 INVALID_ENUM，未观察到新增 INVALID_OPERATION、缺块或切换失败。Editor 另有[卸载重进](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1683)、[往返](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1876)和[取消重试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1944)断言。告警仍在，计数归零不能证明 GPU 内存释放，微信本版及真机格式支持未确认。
+抖音 [Trail 与 Slide 实测](ValidationEvidence/031adcb4/Runtime.txt)中，加载后能看到标记，低内存操作后继续至 14/14。卸载后标记消失，场景、池和引用计数归零。Slide 解完能返回棋盘。操作前后均有 6 次 getInternalformatParameter 的 INVALID_ENUM，未观察到新增 INVALID_OPERATION、缺块或切换失败。Editor 另有[卸载重进](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1986)、[往返](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2208)和[取消重试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2276)断言。告警仍在，计数归零不能证明 GPU 内存释放，微信本版及真机格式支持未确认。
 
 ## 退出与交接
 

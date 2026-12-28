@@ -1,4 +1,32 @@
-# HCGF 开发集成性能复测 · 2026-12-28
+# Samples 性能与回归记录
+
+## 独立工程优化 · 2026-12-29
+
+从合并后的 main `028235f` 重新采样。样本与回归代码为 `fde5e5d`，双端可选探针为 `6a38b49`。[实测摘要与构建哈希](ValidationEvidence/DevelopmentIntegration/SamplesPerf.txt) · [生命周期与存档检查点](README.md#启动与-hud-分配)
+
+| 同机隔离运行 perf | 优化前 | 优化后 |
+|---|---:|---:|
+| Inbox 主线程分配事件 / 次 | 33.5 | 13.5 |
+| Inbox 同步回调 P95 / P99 ms | 0.015 / 0.023 | 0.010 / 0.011 |
+| 场景加载至 HUD ms | 254.23 | 250.96 |
+| HUD 阶段 ms | 21 | 20 |
+| 空闲计时器 1000 次分配事件 | 0 | 0 |
+| Editor 测量区间每帧分配事件 | 2 | 2 |
+
+先校准 GC.Alloc，再逐帧测量 100 次 Inbox。平均分配次数降低 59.7%，新回归上限为 20 次。实测为事件次数，不能换算成字节或整帧耗时。并行导出期间的全量测试仍为 13.5 次，回调 P95/P99 为 0.017/0.077 ms。单次启动差异较小，无法确认稳定提速。
+
+### 正确性与资源
+
+- 启动时九个受监测实验对象均未解析。收件箱状态变化不替换棋盘快照、不触发格子刷新。交替进入 Duel、Memory、Cargo、Snake、Pulse 并返回 Merge 共 1000 次切换，旧棋盘快照保持不变。Rail 再进入 20 次只创建一个实验外壳。上述操作未推进 HotProgress 序号。
+- `ORBIT_SOAK=1 ./Tools/Scripts/run_unity_tests.sh all` 在本地资源模式下执行五组各 20 次 Trail 往返。每次退出检查场景数量、资源引用、标记和 TrailMap。五组引用均为零，回收后托管差值均为 0 B，Editor 总分配差值有正有负。未据此推断长时间运行或真机峰值。Sound Lab 另测持有、低内存、退出、重进、再持有与显式释放。
+- 默认门禁通过 .NET 270 项、Node 51 项、Go race 46 项顶层测试。Samples 的 Release Doctor 仅拒绝两个模拟商业提供者。Unity 主工程 EditMode 14、PlayMode 2、Samples PlayMode 63 项通过。Editor 联调本地 Go BFF，三进程恢复最终为一次发奖、七颗宝石、两个会话。
+- 框架包和实际存档事务未修改。共享门禁 HotProgress P95 为 7.83 ms。导出完成后串行执行严格模式 P95 为 6.97 ms，4 KiB 直接写入为 7.09 ms，**未达到 5 ms**。保留强制落盘和原子替换。
+
+### 小游戏
+
+两端开发导出各有两个分包与 Player 匹配。微信主目录 1248123 B，抖音 854621 B，均排除分包。探针通过 UseCase 执行消息操作，不模拟触摸，普通导出不注入。抖音工具控制台显示 Inbox 100/100、Host 105/105，宿主提交 P95/P99 为 4/5 ms。微信开发包已生成，界面连接超时且 CLI 服务端口关闭，未取得本轮运行读数。双端未重跑完整远端业务，首触、真机与发布环境仍单列。
+
+## 历史记录 · PR #1 合并前 2026-12-28
 
 对照分支优化前的 `f368c68`。存档运行时为 `3de2999`，含 Samples 调整为 `a1cc84f`。[实测摘要](ValidationEvidence/DevelopmentIntegration/Performance.txt) · [复测命令](../../Docs/runbooks/verification-and-ci.md#性能复测) · [真机和发布条件](ReleaseGates.md)
 

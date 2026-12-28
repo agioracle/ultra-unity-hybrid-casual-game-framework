@@ -15,7 +15,7 @@
 
 | 想学习的内容 | 先看实现 | 再看验证或限制 |
 |---|---|---|
-| 组合根与配置 | [场景绑定](Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245) → [表注册](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L331) → [启动](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L620) | [内置资源、按地址加载与文件读取](../../Docs/modules/resource-and-config.md#按数据来源选择加载入口) |
+| 组合根与配置 | [场景绑定](Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245) → [表注册](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L335) → [启动](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L626) | [内置资源、按地址加载与文件读取](../../Docs/modules/resource-and-config.md#按数据来源选择加载入口) |
 | 新玩法与界面 | [纯逻辑](Assets/Game/Core/ForgeRound.cs) → [用例](Assets/Game/Features/Expedition/ExpeditionUseCase.cs) → [Presenter](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) → [视图](Assets/Game/Features/Expedition/ExpeditionView.cs) | [新增功能](#在样本副本增加功能)和[窗口接线](../../Docs/recipes/add-ui-feature.md) |
 | 资源回收 | Systems → Trail → Load → Unload，观察 [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [YooAsset 可选模式](#trail-切换到-yooasset)和[退出问题复验](ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt) |
 | 商业化与恢复 | Store → Ads 或 IAP，Online → Cloud | [广告](#ad-lab-广告与奖励)、[订单](#order-lab-验单与补单)、[云档冲突](#race-双客户端存档冲突) |
@@ -1085,7 +1085,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 - 点击 Buzz 切换振动，点强度按钮依次切换 Normal、Strong、Weak。开启时点击强度会请求一次 Medium 触感。开发者工具只能检验调用和回调，触感需真机确认。
 - Inbox 和 News 表示两个本地演示计数，初值为 2 和 1。每次点击阅读一条，归零后再点新增一条。标题 Home 显示红点树汇总，重新进入场景后重新初始化。
 - EN / 中文 将选择写入设备 Prefs 桶，演示 `OrbitPreferences` 与隐私、触觉偏好共存。只在提交成功后切换语言。
-- 若撤回时出现 `Off now. Save failed: retry Decline`，本次运行已停用广告和分析。等存档空闲或释放空间后，重新打开 Privacy，点 Decline 确认保存。若未保存就退出，下次启动可能读到原授权。见[状态处理](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L915)和[存档占用测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L3159)。
+- 若撤回时出现 `Off now. Save failed: retry Decline`，本次运行已停用广告和分析。等存档空闲或释放空间后，重新打开 Privacy，点 Decline 确认保存。若未保存就退出，下次启动可能读到原授权。见[状态处理](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L1005)和[存档占用测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L3515)。
 - 点 Privacy 打开[隐私选择页](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)。仅打开、按返回或点 Decline 都不会启用广告或分析。点 Allow 后授予非个性化授权，主页按钮变为 Withdraw Consent。撤回只需一次点击，再点激励广告应被拒且没有发奖。测试包默认使用模拟服务。上线前需按实际提供者、用途及平台要求设计告知和授权流程，不能直接复用示例文案。
 
 ### 本地化字体
@@ -1113,4 +1113,9 @@ Trail 加载和卸载期间暂停 Restart。场景消失后，资源清理仍可
 
 ## 启动与 HUD 分配
 
-组合根传入 `Func<ISaveLab>`，首次访问 Save Lab 时由容器解析单例并管理释放。普通玩法启动无需创建实验账号或预写实验存档。HUD 只缓存最近一次标题、强度与消息计数文本，以及固定格子标签。切换面板后仍重新赋值，避免其他面板留下旧文本。棋盘快照继续独立持有数据，订阅方可以安全保留旧状态。
+普通启动保留存档恢复、商业恢复和隐私检查。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 把八个实验对象的解析延后到首次使用，Save Lab 继续用工厂。新业务优先参考 Expedition 和 Duel。实验室仅用于示范，避免直接复制 QA 沙箱服务。
+
+- **生命周期**　[ExitCurrentMode](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 集中处理模式切换与销毁，按当前模式结束运行、释放订阅或发起卸载。容器保留可复用的面板实例。Vault 与 Save Lab 保留跨访问的实验状态。Sound Lab 离开即释放手动 Hold，重新进入点 Status 应显示 No manual lease。全局音乐和音效缓存仍由音频服务管理。
+- **表现层**　红点订阅负责更新三个计数，随 UseCase 释放。构造 HUD 状态仍逐格比较小棋盘，有变化才发布新的只读快照。模式、结束状态或暂停状态变化时即使格子内容相同也刷新。Duel 和关卡继续由独立 Presenter 绘制。Merge 统计文本只缓存最近值。
+- **存档检查点**　面板切换、消息计数和可重建的临时回合不写 HotProgress。Merge 成功操作把棋盘、领奖标识和本地奖励放入同一批次，撤销只恢复棋盘，远端棋盘应用也须确认写入。结果不确定时先恢复再接受下一次操作。语言设置走 Prefs 单独提交。订单、授权和发奖保持原持久化时机。不要用固定间隔延迟关键写入。
+- **复测**　仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh perf`。加 `ORBIT_SOAK=1` 将本地 Trail 场景往返扩展为五组各 20 次。详见[性能记录](Performance.md)。
