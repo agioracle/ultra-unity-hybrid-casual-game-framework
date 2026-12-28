@@ -5,3 +5,5 @@ Unity 2022.3.62f3。git archive 后同一干净目录运行 run_unity_tests.sh s
 微信 Stable 2.01.2510280。项目选择页 OrbitWeChat 未进入可观察的模拟器，关闭选择窗口后重新连接超时。CLI 端口关闭，未启用。WeChat-runtime.json 只证明磁盘内容，本版启动未验。复验时打开 OrbitWeChat，确认加载 4e004ea91e3fe4b2 代码分包、Unity 进入 Home 并显示棋盘和 Loaded。首触独立保留 P1。
 本次不含小游戏网络、真实登录或分享。预取消用例见 ../DevelopmentIntegration/Bridge.txt。旧版结论仅限各自版本。
 清理前检查路径、进程、打开文件和锁。删除两个新导出副本及归档副本的 Library、已比对的重复暂存内容。可用 25666520 → 30782456 KiB。保留原导出、测试目录、历史备份及日志，清理后复核 compare 和两个 runtime 报告。
+
+Git 输入及 IL2CPP 程序集复核见同目录 InputsAndLink.txt。

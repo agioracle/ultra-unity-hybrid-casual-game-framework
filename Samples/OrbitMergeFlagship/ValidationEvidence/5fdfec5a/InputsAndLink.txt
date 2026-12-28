@@ -1,0 +1,16 @@
+git ls-tree -r + cat-file --batch + SHA-256 5f03bf4adc11a8ae4b70dee4519df346de6a60b0 949 matched, no missing or extra paths in snapshot scope
+Editor 949 inputs 4 artifact hashes f77e9db63a172c6ec3ca4167b8a6430a0866268c9f64716bdec9c10bab802f9c
+WeChat 949 inputs 66 artifact hashes 4b9aef4adedf880016f04c50b3fef74e0c8187ae5c4697c06d8d74c073e4595c
+Douyin 949 inputs 13 artifact hashes a3c7cc5226299c4ff92487fcf368dfc2b83b60a191763c21db87bb2797052bd0
+working tree differences in snapshot scope
+Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll
+Samples/OrbitMergeFlagship/Assets/UniversalRenderPipelineGlobalSettings.asset.meta
+Samples/OrbitMergeFlagship/ProjectSettings/GraphicsSettings.asset
+Samples/OrbitMergeFlagship/ProjectSettings/ProjectSettings.asset
+WeChat export log SHA-256 719765608d62fcee8769860842ec09e2d594012344454caef33e8b7bd460edcb
+il2cpp --convert-to-cpp 74 assembly arguments --assembly=Library/Bee/artifacts/WebGL/ManagedStripped/HCGF.Adapter.WeChat.Bridge.dll Newtonsoft.Json.dll 0
+Douyin export log SHA-256 5db9c074dd47478be2cbe9cc9809bf88eae9a163ff055d287e60872fdcb8748f
+il2cpp --convert-to-cpp 75 assembly arguments --assembly=Library/Bee/artifacts/WebGL/ManagedStripped/HCGF.Adapter.Douyin.Bridge.dll Newtonsoft.Json.dll 0
+
+2026-12-28 CST。路径范围同 orbit-baseline.cjs 的 snapshot。独立枚举 Git 树并逐个计算原始 blob 的 SHA-256，比较三份清单和依赖锁。上列四项工作区差异未进入构建。产物摘要由各自清单 artifacts 重新计算。两端 SDK 指纹与 031adcb4 相同。
+从每端唯一一条 il2cpp --convert-to-cpp 的 --assembly 参数提取全部 HCGF.Adapter.*.Bridge.dll，分别只包含本端桥，均未出现独立 Newtonsoft.Json.dll。此检查不证明宿主登录、分享或回调行为。
