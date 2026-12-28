@@ -911,17 +911,20 @@ namespace Game.Features.OrbitMerge
 
         public bool ConsentGranted => _consent.AllowsThirdPartySdks;
 
+        private bool ConsentSavePending =>
+            _consent is IConsentPersistenceStatus status && status.HasUnsavedDecision;
+
         public void DenyPrivacyConsent()
         {
             var withdrawing = ConsentGranted;
             _consent.ApplyDecision(ConsentState.Denied);
-            PublishState(withdrawing ? "Consent withdrawn" : "Ads and analytics declined");
+            PublishState(ConsentSavePending ? "Off now. Save failed: retry Decline" : withdrawing ? "Consent withdrawn" : "Ads and analytics declined");
         }
 
         public void GrantPrivacyConsent(bool personalized)
         {
             _consent?.ApplyDecision(personalized ? ConsentState.GrantedPersonalized : ConsentState.GrantedNonPersonalized);
-            PublishState(personalized ? "Consent: Personalized" : "Consent: Non-Personalized");
+            PublishState(ConsentSavePending ? "Off now. Save failed: retry choice" : personalized ? "Consent: Personalized" : "Consent: Non-Personalized");
         }
 
         public async UniTask<OperationResult> WatchRewardedDoubleCoinsAsync(CancellationToken ct = default)

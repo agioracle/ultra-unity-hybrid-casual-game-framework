@@ -3156,7 +3156,15 @@ namespace Game.Tests.PlayMode
             Assert.IsNull(GameObject.Find("PrivacyMask"));
             Assert.IsTrue(registry.QueryCapability<IRewardedAdService>().IsOperational);
 
+            // A busy save must not keep SDKs enabled or report a durable withdrawal.
+            using (scope.Container.Resolve<ISaveService>().BeginBatch(SaveBucket.HotProgress))
+                Click(view.ConsentButton);
+            StringAssert.Contains("retry Decline", view.RenderedStatusText);
+            Assert.IsFalse(consent.AllowsThirdPartySdks);
             Click(view.ConsentButton);
+            yield return null;
+            Click(GameObject.Find("PrivacyDecline").GetComponent<Button>());
+            Assert.IsFalse(((IConsentPersistenceStatus)consent).HasUnsavedDecision);
             Assert.AreEqual(ConsentState.Denied, consent.CurrentState);
             Assert.AreEqual("runtime_gate_closed", registry.QueryCapability<IRewardedAdService>().Reason);
             var revokedBalance = inv.GetTotal("coins");

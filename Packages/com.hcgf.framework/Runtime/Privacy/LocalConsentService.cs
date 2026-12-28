@@ -49,7 +49,7 @@ namespace HCGF.Runtime.Privacy
     /// AllowsThirdPartySdks is true ONLY when explicitly GrantedPersonalized or GrantedNonPersonalized.
     /// Registered in CoreRuntimeModule so Boot, Analytics, Attribution, Ads, and IAP all share one compliance gate.
     /// </summary>
-    public sealed class LocalConsentService : IConsentService, IConsentChangeSource
+    public sealed class LocalConsentService : IConsentService, IConsentChangeSource, IConsentPersistenceStatus
     {
         private readonly ConsentPrefsModel _model;
         private readonly ISaveService _save;
@@ -60,11 +60,14 @@ namespace HCGF.Runtime.Privacy
 
         public event Action ConsentChanged;
 
-        public ConsentState CurrentState => _model.State;
-
+        // Save rollback restores the model. It must never restore permission in this session.
+        private ConsentState? _restriction;
+        private bool _needsRecovery;
+        public bool HasUnsavedDecision => _restriction.HasValue;
+        public ConsentState CurrentState => _restriction ?? _model.State;
         public bool AllowsThirdPartySdks =>
-            _model.State == ConsentState.GrantedPersonalized ||
-            _model.State == ConsentState.GrantedNonPersonalized;
+            CurrentState == ConsentState.GrantedPersonalized ||
+            CurrentState == ConsentState.GrantedNonPersonalized;
 
         public LocalConsentService(
             ConsentPrefsModel model,
@@ -80,18 +83,35 @@ namespace HCGF.Runtime.Privacy
         {
             unchecked { _decisionVersion++; }
             var before = CurrentState;
-            if (_save != null && _save.IsLoaded)
+            if (_save == null)
             {
-                using var batch = _save.BeginBatch(SaveBucket.Prefs);
-                _model.SetState(batch, state);
-                _save.Commit(batch);
+                _model.SetState(new MemoryPrefsBatch(), state);
             }
             else
             {
-                var dummy = new MemoryPrefsBatch();
-                _model.SetState(dummy, state);
+                // Do not expose an unconfirmed grant, even during a synchronous store callback.
+                _restriction = state == ConsentState.Denied || before == ConsentState.Denied
+                    ? ConsentState.Denied : ConsentState.Unknown;
+                try
+                {
+                    if (_save.IsLoaded && TryPersist(state)) _restriction = null;
+                }
+                catch (InvalidOperationException) { /* Save busy or owner changed. Retry on explicit decision. */ }
+                catch (System.IO.IOException) { /* Storage unavailable. Keep the restriction. */ }
             }
             if (CurrentState != before) ConsentChanged?.Invoke();
+        }
+
+        private bool TryPersist(ConsentState state)
+        {
+            if (_needsRecovery && _save.RecoveryRequired && !_save.RetryPendingRecovery().Succeeded)
+                return false;
+            _needsRecovery = false;
+            using var batch = _save.BeginBatch(SaveBucket.Prefs);
+            _model.SetState(batch, state);
+            var result = _save.Commit(batch);
+            _needsRecovery = result.Status == SaveCommitStatus.Indeterminate;
+            return result.Succeeded;
         }
 
         public async UniTask<ConsentState> EnsureConsentAsync(CancellationToken ct = default)

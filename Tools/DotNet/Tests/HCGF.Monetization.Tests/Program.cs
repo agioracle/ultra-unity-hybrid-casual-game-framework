@@ -80,6 +80,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate), Fulfillment_TwoPhaseCrashBetween1And2_And_2And3_ZeroDuplicate);
             Run(nameof(Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange), Opportunities_StrategyRouting_AutoContext_And_AtomicCurrencyExchange);
             Run(nameof(AdDispatch_ConsentAndOwnerAtAudioBoundary), AdDispatch_ConsentAndOwnerAtAudioBoundary);
+            Run(nameof(Withdrawal_SaveFaults_BlockAndRetry), Withdrawal_SaveFaults_BlockAndRetry);
             Run(nameof(Banner_Unsupported_Withdrawal_And_Disposal), Banner_Unsupported_Withdrawal_And_Disposal);
             Run(nameof(Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt), Ads_ExplainableTrace_CustomRule_Cooldown_Cap_NoAds_BannerAutoHide_And_AudioInterrupt);
             Run(nameof(Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed), Ads_MultiItemFrozenQuote_PersistedBeforeDispatch_And_HonestUnconfirmed);
@@ -565,6 +566,47 @@ namespace HCGF.Monetization.Tests
             var curExec = orch.ExecuteAsync(opts[2], OperationId.Compose("opp_cur", "1")).GetAwaiter().GetResult();
             Assert(curExec.Succeeded && inv.GetTotal("gems") == 5 && inv.GetTotal("hearts") == 3,
                 $"Atomic currency exchange failed: gems={inv.GetTotal("gems")}, hearts={inv.GetTotal("hearts")}");
+        }
+
+        private static void Withdrawal_SaveFaults_BlockAndRetry()
+        {
+            foreach (var outcome in new[] { BucketWriteOutcome.Failed, BucketWriteOutcome.CapacityExceeded,
+                BucketWriteOutcome.Indeterminate, BucketWriteOutcome.Succeeded })
+            {
+                var store = new InMemoryBucketStore();
+                var prefs = new ConsentPrefsModel();
+                var save = new ShardedSaveService(store, SignIn("withdraw"), new ISaveableModel[] { prefs });
+                save.LoadForCurrentSession();
+                var consent = new LocalConsentService(prefs, save);
+                consent.ApplyDecision(ConsentState.GrantedPersonalized);
+                var provider = new DevSimAdMediationProvider();
+                using var pres = new AdPresentationCoordinator(provider, consent);
+                using var banner = new BannerAdService(pres);
+                Assert(banner.TryShow(), "expected banner before withdrawal");
+                var delivered = new List<AnalyticsEvent>();
+                using var analytics = new AnalyticsPipelineService(new[] { new RecordingSink(delivered) }, consent);
+                Assert(analytics.Track("before_withdrawal"), "analytics enabled before withdrawal");
+                int changes = 0;
+                consent.ConsentChanged += () => changes++;
+                store.NextWriteOutcome = outcome;
+                if (outcome == BucketWriteOutcome.Succeeded) store.SimulatedRemainingBytes = 0;
+                consent.ApplyDecision(ConsentState.Denied);
+                Assert(!consent.AllowsThirdPartySdks && consent.CurrentState == ConsentState.Denied &&
+                    consent.HasUnsavedDecision && changes == 1 && !banner.IsVisible && !banner.TryShow(), "withdrawal must survive " + outcome);
+                Assert(!analytics.Track("after_withdrawal") && delivered.Count == 1, "events leaked after save failure");
+                store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+                store.SimulatedRemainingBytes = null;
+                consent.ApplyDecision(ConsentState.Denied);
+                Assert(!consent.HasUnsavedDecision && !save.RecoveryRequired && changes == 1, "retry duplicated notification or left pending frame");
+                save.LoadForCurrentSession();
+                Assert(new LocalConsentService(prefs, save).CurrentState == ConsentState.Denied, "retry not durable");
+                store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;
+                consent.ApplyDecision(ConsentState.GrantedPersonalized);
+                Assert(!consent.AllowsThirdPartySdks && consent.HasUnsavedDecision, "unconfirmed grant opened gate");
+                store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+                consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+                Assert(consent.AllowsThirdPartySdks && !consent.HasUnsavedDecision && changes == 2, "explicit regrant");
+            }
         }
 
         private static void Banner_Unsupported_Withdrawal_And_Disposal()

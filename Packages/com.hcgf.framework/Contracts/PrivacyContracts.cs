@@ -11,6 +11,12 @@ namespace HCGF.Contracts.Privacy
         Denied = 3
     }
 
+    // When true, the current restriction is in force but a durable decision is not confirmed.
+    public interface IConsentPersistenceStatus
+    {
+        bool HasUnsavedDecision { get; }
+    }
+
     // Optional notification for long-lived displays that must close on withdrawal.
     public interface IConsentChangeSource
     {
