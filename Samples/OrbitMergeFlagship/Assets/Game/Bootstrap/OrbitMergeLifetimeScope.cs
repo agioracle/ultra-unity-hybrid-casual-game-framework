@@ -655,41 +655,7 @@ namespace Game.Bootstrap
                     if (safeArea != null) safeArea.Bind(_platform);
                     _hudPresenter.AttachView(_hudView);
                 }
-                _ui.RegisterFactory(() => _hudPresenter);
-                _ui.RegisterFactory(() =>
-                {
-                    var expedition = new ExpeditionPresenter(_expedition, _useCase.WatchRewardedDoubleCoinsAsync,
-                        _useCase.RefreshWallet, () =>
-                    {
-                        if (_ui.Close<ExpeditionPresenter>()) _ui.OpenAsync<SampleMenuPresenter>(ct).Forget();
-                    });
-                    if (_uiRoot != null) expedition.AttachView(new ExpeditionView(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return expedition;
-                });
-                _ui.RegisterFactory(() =>
-                {
-                    var menu = new SampleMenuPresenter(_ui, _useCase.NavigateToSample, () =>
-                    {
-                        _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
-                    });
-                    if (_uiRoot != null) menu.AttachView(new SampleMenuView(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return menu;
-                });
-                _ui.RegisterFactory(() =>
-                {
-                    var guide = new GuidePresenter(_ui);
-                    if (_hudView != null && _uiRoot != null)
-                        guide.AttachView(_hudView.CreateGuide(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return guide;
-                });
-
-                _ui.RegisterFactory(() =>
-                {
-                    var privacy = new PrivacyChoicePresenter(_ui, _useCase);
-                    if (_hudView != null && _uiRoot != null)
-                        privacy.AttachView(_hudView.CreatePrivacyChoice(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return privacy;
-                });
+                RegisterWindows(ct);
 
                 _useCase.HydrateFromSave();
                 await _ui.OpenAsync<OrbitMergeHudPresenter>(ct);
@@ -710,6 +676,45 @@ namespace Game.Bootstrap
             {
                 Debug.LogException(ex);
             }
+        }
+
+        private void RegisterWindows(CancellationToken ct)
+        {
+            _ui.RegisterFactory(() => _hudPresenter);
+            _ui.RegisterFactory(() =>
+            {
+                var expedition = new ExpeditionPresenter(_expedition, _useCase.WatchRewardedDoubleCoinsAsync,
+                    _useCase.RefreshWallet, () =>
+                {
+                    if (_ui.Close<ExpeditionPresenter>()) _ui.OpenAsync<SampleMenuPresenter>(ct).Forget();
+                });
+                if (_uiRoot != null) expedition.AttachView(new ExpeditionView(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return expedition;
+            });
+            _ui.RegisterFactory(() =>
+            {
+                var menu = new SampleMenuPresenter(_ui, _useCase.NavigateToSample, () =>
+                {
+                    _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
+                });
+                if (_uiRoot != null) menu.AttachView(new SampleMenuView(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return menu;
+            });
+            _ui.RegisterFactory(() =>
+            {
+                var guide = new GuidePresenter(_ui);
+                if (_hudView != null && _uiRoot != null)
+                    guide.AttachView(_hudView.CreateGuide(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return guide;
+            });
+
+            _ui.RegisterFactory(() =>
+            {
+                var privacy = new PrivacyChoicePresenter(_ui, _useCase);
+                if (_hudView != null && _uiRoot != null)
+                    privacy.AttachView(_hudView.CreatePrivacyChoice(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return privacy;
+            });
         }
 
         private void EnableStage(bool commercial)

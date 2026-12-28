@@ -747,7 +747,7 @@ namespace Game.Features.OrbitMerge
             if (_mode == BoardMode.Device)
             {
                 var result = await _device.TapAsync(index, ct);
-                if (!_disposed && result != null && !ct.IsCancellationRequested && _mode == BoardMode.Device && revision == _screenRevision) PublishState(result);
+                if (result != null && IsCurrentScreen(BoardMode.Device, revision, ct)) PublishState(result);
                 return;
             }
             if (_mode == BoardMode.Rail) { PublishState(_rail.Value.Tap(index)); return; }
@@ -756,21 +756,21 @@ namespace Game.Features.OrbitMerge
             if (_mode == BoardMode.Summit)
             {
                 var climb = await _summit.Value.TapAsync(index, ct);
-                if (!_disposed && climb != null && !ct.IsCancellationRequested && _mode == BoardMode.Summit && revision == _screenRevision) PublishState(climb);
+                if (climb != null && IsCurrentScreen(BoardMode.Summit, revision, ct)) PublishState(climb);
                 return;
             }
             if (_mode == BoardMode.OrderLab)
             {
                 PublishState("Checking order...");
                 var orderMessage = await _orderLab.Value.TapAsync(index, ct);
-                if (!_disposed && orderMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.OrderLab && revision == _screenRevision) PublishState(orderMessage);
+                if (orderMessage != null && IsCurrentScreen(BoardMode.OrderLab, revision, ct)) PublishState(orderMessage);
                 return;
             }
             if (_mode == BoardMode.AdLab)
             {
                 if (index == 7) PublishState("Waiting for ad close...");
                 var adMessage = await _adLab.Value.TapAsync(index, ct);
-                if (!_disposed && adMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.AdLab && revision == _screenRevision) PublishState(adMessage);
+                if (adMessage != null && IsCurrentScreen(BoardMode.AdLab, revision, ct)) PublishState(adMessage);
                 return;
             }
             if (_mode == BoardMode.Vault) { PublishState(_vault.Value.Tap(index)); return; }
@@ -782,7 +782,7 @@ namespace Game.Features.OrbitMerge
                 {
                     PublishState("Requesting BFF time...");
                     var status = await _debugLab.Value.SyncAsync(ct);
-                    if (!_disposed && status != null && !ct.IsCancellationRequested && _mode == BoardMode.DebugLab && revision == _screenRevision)
+                    if (status != null && IsCurrentScreen(BoardMode.DebugLab, revision, ct))
                         PublishState(status);
                 }
                 return;
@@ -794,13 +794,13 @@ namespace Game.Features.OrbitMerge
                 {
                     PublishState("Checking archive...");
                     var status = await Lab.RaceAsync(ct);
-                    if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.SaveLab && revision == _screenRevision) PublishState(status);
+                    if (IsCurrentScreen(BoardMode.SaveLab, revision, ct)) PublishState(status);
                 }
                 else if (index == 16 || index == 17)
                 {
                     PublishState("Checking guest migration...");
                     var result = await Lab.MoveAsync(index == 17, ct);
-                    if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.SaveLab && revision == _screenRevision) PublishState(result);
+                    if (IsCurrentScreen(BoardMode.SaveLab, revision, ct)) PublishState(result);
                 }
                 else PublishState(Lab.Tap(index));
                 return;
@@ -812,7 +812,7 @@ namespace Game.Features.OrbitMerge
                 {
                     if (index != 18) PublishState("Fetching Meteor config...");
                     var result = index == 18 ? await _tuning.TestReferencesAsync(ct) : await _tuning.FetchAsync(index == 17, ct);
-                    if (!_disposed && result != null && _mode == BoardMode.Config && revision == _screenRevision && !ct.IsCancellationRequested) PublishState(result);
+                    if (result != null && IsCurrentScreen(BoardMode.Config, revision, ct)) PublishState(result);
                 }
                 else if (index == 15) SelectMode(BoardMode.Meteor);
                 else PublishState(_tuning.Tap(index));
@@ -821,13 +821,13 @@ namespace Game.Features.OrbitMerge
             if (_mode == BoardMode.Sound)
             {
                 var status = await _sound.TapAsync(index, ct);
-                if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.Sound && revision == _screenRevision) PublishState(status);
+                if (IsCurrentScreen(BoardMode.Sound, revision, ct)) PublishState(status);
                 return;
             }
             if (_mode != BoardMode.Live) { PlayCell(index); return; }
             if (index == 15) { SelectMode(BoardMode.Snake); return; }
             var message = await _live.TapAsync(index, ct);
-            if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.Live && revision == _screenRevision) PublishState(message);
+            if (IsCurrentScreen(BoardMode.Live, revision, ct)) PublishState(message);
         }
 
         public void PlayCell(int index)
@@ -1223,16 +1223,42 @@ namespace Game.Features.OrbitMerge
                 beaconPaused: _beacon.Paused,
                 stageWon: _stageGame?.Won == true, stageNumber: _stageGame?.Stage ?? 0,
                 finished: _stageGame?.Finished ?? _trail?.Won ?? _forge?.Finished ?? _beacon.Round?.Finished ?? _snake?.Finished ?? _meteor?.Finished ?? _cargo?.Finished ?? _duel?.Finished ?? false,
-                roundStats: _stageGame != null ? _stageGame.Stats :
-                    _mode == BoardMode.Trail ? (_trail == null ? $"OrbitTrail   Scenes {(_trailStage.Loaded ? 1 : 0)}   {_trailStage.MarkerStats}" :
-                        $"Scenes 1   Tiles {_trail.Count}/{_trail.Target}   {_trailStage.MarkerStats}") : _forge != null ? $"Boss {_forge.Stage}/3   HP {_forge.State.Boss}   You {_forge.State.Health}   Energy {_forge.State.Energy}   Block {_forge.State.Shield}" :
-                    _mode == BoardMode.Rail ? _rail.Value.Stats : _mode == BoardMode.SessionLab ? _sessions.Value.Stats : _mode == BoardMode.EventLab ? _eventsLab.Value.Stats : _mode == BoardMode.Summit ? _summit.Value.Stats : _mode == BoardMode.OrderLab ? _orderLab.Value.Stats : _mode == BoardMode.AdLab ? _adLab.Value.Stats : _mode == BoardMode.Device ? _device.Stats : _mode == BoardMode.Vault ? _vault.Value.Stats : _mode == BoardMode.DebugLab ? _debugLab.Value.Stats : _mode == BoardMode.SaveLab ? Lab.Stats : _beacon.Round != null ? $"Hits {_beacon.Round.Hits}/8   Lives {_beacon.Round.Lives}   {(_beacon.Paused ? "Paused" : _beacon.Round.Finished ? "End" : _beacon.Round.Deadline.ToString("0.##") + "s / tap")}" :
-                    _mode == BoardMode.Config ? _tuning.Stats : _mode == BoardMode.Sound ? _sound.Stats : _mode == BoardMode.Live ? _live.Stats :
-                    _snake != null ? $"Fruit {_snake.Eaten}/5     Length {_body.Length}     Reused {_body.Reused}" :
-                    _meteor != null ? $"Sector {_sector}/4    Cleared {_meteor.Destroyed}/8    Drop in {_meteor.UntilDrop}" :
-                    _cargo != null ? $"Dock {_stage}/2     Steps: {_cargo.Steps}     Redo: {(_moves.CanRedo ? "yes" : "no")}" :
-                    string.Empty);
+                roundStats: ReadRoundStats());
         }
+
+        // Resolve only the active lab. Reading a Lazy.Value here can create the service.
+        private string ReadRoundStats()
+        {
+            if (_stageGame != null) return _stageGame.Stats;
+            if (_mode == BoardMode.Trail)
+                return _trail == null
+                    ? $"OrbitTrail   Scenes {(_trailStage.Loaded ? 1 : 0)}   {_trailStage.MarkerStats}"
+                    : $"Scenes 1   Tiles {_trail.Count}/{_trail.Target}   {_trailStage.MarkerStats}";
+            if (_forge != null) return $"Boss {_forge.Stage}/3   HP {_forge.State.Boss}   You {_forge.State.Health}   Energy {_forge.State.Energy}   Block {_forge.State.Shield}";
+            if (_mode == BoardMode.Rail) return _rail.Value.Stats;
+            if (_mode == BoardMode.SessionLab) return _sessions.Value.Stats;
+            if (_mode == BoardMode.EventLab) return _eventsLab.Value.Stats;
+            if (_mode == BoardMode.Summit) return _summit.Value.Stats;
+            if (_mode == BoardMode.OrderLab) return _orderLab.Value.Stats;
+            if (_mode == BoardMode.AdLab) return _adLab.Value.Stats;
+            if (_mode == BoardMode.Device) return _device.Stats;
+            if (_mode == BoardMode.Vault) return _vault.Value.Stats;
+            if (_mode == BoardMode.DebugLab) return _debugLab.Value.Stats;
+            if (_mode == BoardMode.SaveLab) return Lab.Stats;
+            if (_beacon.Round != null)
+                return $"Hits {_beacon.Round.Hits}/8   Lives {_beacon.Round.Lives}   {(_beacon.Paused ? "Paused" : _beacon.Round.Finished ? "End" : _beacon.Round.Deadline.ToString("0.##") + "s / tap")}";
+            if (_mode == BoardMode.Config) return _tuning.Stats;
+            if (_mode == BoardMode.Sound) return _sound.Stats;
+            if (_mode == BoardMode.Live) return _live.Stats;
+            if (_snake != null) return $"Fruit {_snake.Eaten}/5     Length {_body.Length}     Reused {_body.Reused}";
+            if (_meteor != null) return $"Sector {_sector}/4    Cleared {_meteor.Destroyed}/8    Drop in {_meteor.UntilDrop}";
+            if (_cargo != null) return $"Dock {_stage}/2     Steps: {_cargo.Steps}     Redo: {(_moves.CanRedo ? "yes" : "no")}";
+            return string.Empty;
+        }
+
+        // The same mode can be reopened while a previous request is still in flight.
+        private bool IsCurrentScreen(BoardMode mode, int revision, CancellationToken ct) =>
+            !_disposed && !ct.IsCancellationRequested && _mode == mode && revision == _screenRevision;
 
         public void Dispose()
         {
