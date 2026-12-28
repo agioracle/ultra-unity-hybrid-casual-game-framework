@@ -1,5 +1,9 @@
 # 四端平台差异矩阵与隔离同步契约（`Modules/Platform` + `com.hcgf.adapter.*`）
 
+## 内存告警与主动回收
+
+收到内存告警先释放不再需要的租约、池和缓存。只在诊断或测量过的安全时点调用 `IPlatformService.TriggerGC()`，不要放入帧循环。[微信桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs#L109)调用 `WX.TriggerGC()`，[抖音桥](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs#L148)执行 `GC.Collect()`。两个适配器未注入委托时和默认实现都回退到托管回收。[D069、D070](../../Samples/OrbitMergeFlagship/DevelopmentCoverage.md#五项接入补充)验证委托路由和托管回收，不证明 SDK 或 GPU 内存已释放。参考 [Low Mem](../../Samples/OrbitMergeFlagship/README.md#low-mem-跨模块内存回收)核对实际引用数。
+
 ## 1. 职责与边界（Scope & Non-Goals）
 
 - **管什么**：统一抽象 Android、iOS、微信小游戏（WeChatMiniGame）、抖音小游戏（DouyinMiniGame）的平台能力差异、硬件/包体硬上限校验、原生 SDK 条件编译桥接，以及 `TargetPlatforms/` 隔离目录同步。

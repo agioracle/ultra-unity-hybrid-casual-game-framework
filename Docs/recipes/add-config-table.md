@@ -3,6 +3,8 @@
 - **前置必读**：[Docs/modules/resource-and-config.md](../modules/resource-and-config.md)
 - **黄金样板**：`Samples/OrbitMergeFlagship/Sources/ConfigSource/JSON/` 与 `Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`
 
+以下命令从仓库根目录执行。`--project .` 指宿主，修改独立样本时将所有项目参数换成 `--project Samples/OrbitMergeFlagship`。先核实目标工程的配置源，宿主与样本不共用导出目录。
+
 ## 涉及文件清单
 
 - 修改：`Sources/ConfigSource/JSON/{schema.json,tables/*.json,Localization/*.json}` **或** `Sources/ConfigSource/Luban/`（二者严格单选！）
@@ -29,8 +31,9 @@
    dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- config check --project .
    ```
 4. **在组合根注册新表加载器与外键验证**：
-   - 在 `GameLifetimeScope.Configure` 注册 `IConfigTableLoader`（参考 `OrbitMergeLifetimeScope.cs` 中的 `JsonConfigTableLoader<T>.FromFile(..., ValidateReferences)`）。
-   - 确认 `IConfigService.LoadAllAsync(ct)` 在 `Stage0_Blocking` 期间执行完成。
+   - 内置资源参考 [BindConfig](../../Samples/OrbitMergeFlagship/Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245) 和 [组合根注册](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L331)。新增表时同时绑定导出的 `TextAsset`，传入读取委托、生成的 `ParseJson` 和所需的跨表校验。新增语言要更新绑定列表，按语言名调用 `LoadJsonInto`。
+   - 首屏交互前等待 `IConfigService.LoadAllAsync(ct)`。样本在进入 Stage 0 前完成这一步。按地址或本地文件加载时，参考[加载入口与适用条件](../modules/resource-and-config.md#按数据来源选择加载入口)。
+   - 重载前记录当前表。模拟缺失资源、无效数据和取消，核实旧表仍可读、语言未误切、活动租约归零。恢复有效资源，用新令牌重试。
 5. **在业务代码中使用强类型表与 `LocalizationKeys`**：
    - 经 `IConfigService.Get<MyConfigTable>()` 读取；文案通过 `ILocalizationService.Get(LocalizationKeys.<key>)` 读取，严禁硬编码文案字符串。
 

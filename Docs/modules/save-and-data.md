@@ -15,7 +15,7 @@
 | `Prefs` (0) | **设备域** `__hcgf_device__` | `hcgf.privacy.consent`、`hcgf.audio.prefs`、`hcgf.haptics.prefs` | ❌ 永久保留（切号不丢失） |
 | `HotProgress` (1) | 玩家账号域 | `hcgf.runtime.local_claim_ledger`、`hcgf.economy.inventory`、`hcgf.config.experiments`、业务主进度 | ✅ 清空 |
 | `ColdArchive` (2) | 玩家账号域 | 历史统计、图鉴、低频冷数据 | ✅ 清空 |
-| `CommercialLedger` (3) | 玩家账号域 | `hcgf.monetization.entitlements`、`pending_fulfillments`、`pending_orders`、`frozen_quotes`、`ad_policy_state` | ❌ 默认保留（`preserveCommercialLedger: true`） |
+| `CommercialLedger` (3) | 玩家账号域 | `hcgf.monetization.entitlements`、`hcgf.monetization.pending_fulfillments`、`hcgf.monetization.pending_orders`、`hcgf.monetization.frozen_quotes`、`hcgf.monetization.ad_policy_state` | ❌ 默认保留（`preserveCommercialLedger: true`） |
 
 ```mermaid
 sequenceDiagram

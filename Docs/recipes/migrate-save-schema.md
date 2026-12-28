@@ -1,5 +1,7 @@
 # 配方：存档 Model 加字段与 Schema 版本迁移（`migrate-save-schema`）
 
+先在 [Save Lab](../../Samples/OrbitMergeFlagship/README.md#save-lab-存档恢复)观察旧档升级和失败恢复。对照 [Record 和 AddStars](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/SaveLab.cs#L226)核对二进制字段顺序。实验使用隔离存储。发布前另用脱敏旧档验证实际账号和桶，保留回滚副本。
+
 - **前置必读**：[Docs/modules/save-and-data.md](../modules/save-and-data.md) · [ADR-001](../architecture/adr/ADR-001-contracts-save-codec.md)
 - **核心契约**：`Packages/com.hcgf.framework/Contracts/SaveContracts.cs`（`ISaveableModel`、`ISaveMigrator`、`SaveBinaryIO`、`SaveByteBufferWriter`）
 

@@ -1,5 +1,7 @@
 # 商业化与隐私合规契约（`com.hcgf.monetization` + `Runtime/Privacy`）
 
+先区分三条路径。样本主游戏使用开发模拟广告和内购。Order Lab 可单独连接[本地 Go BFF](../../Server/hcgf-bff/internal/httpapi/router.go)验证订单和奖励恢复。实际商店、广告位及服务端凭据需按[生产发布待办](../../Samples/OrbitMergeFlagship/ReleaseGates.md)验证。用例入口见[新增广告位](../recipes/add-ad-placement.md)和[新增商品](../recipes/add-iap-product.md)。
+
 ## 1. 职责与边界（Scope & Non-Goals）
 
 - **管什么**：隐私同意门控（`LocalConsentService`）、权益账本（`EntitlementService`）、两阶段跨桶履约（`MonetizationFulfillmentService`）、12 规则可解释广告决策 + 冻结报价（`AdPolicyPipeline` / `RewardedAdService` / `InterstitialAdService` / `BannerAdService`）、双协议族 IAP（`PurchaseService` / `PurchaseOrderProcessor`）、机会策略编排（`Opportunities`）、Editor/Dev 仿真（`Simulation`）。

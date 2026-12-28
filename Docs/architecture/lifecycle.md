@@ -3,39 +3,48 @@
 > 覆盖组合根装配（宿主 `GameLifetimeScope` + `GameEntry` / 旗舰样本 `OrbitMergeLifetimeScope` + `OrbitMergeBootEntry`）、`StagedBootPipeline` 三阶段波次并行启动、隐私门控恢复、7 级托管作用域与切号围栏契约。
 > 权威代码参考：`Packages/com.hcgf.framework/Runtime/Bootstrap/StagedBootPipeline.cs`、`Packages/com.hcgf.framework/Runtime/Lifecycle/LifecycleScopes.cs`、`Assets/Game/Bootstrap/GameLifetimeScope.cs`、`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`。
 
-## 1. 冷启动与隐私门控时序（Mermaid）
+## 1. 冷启动与隐私门控时序
+
+- [宿主 Boot](../../Assets/Game/Bootstrap/GameLifetimeScope.cs)通过 `GameEntry.StartAsync` 启动。Stage 0 内先建立本地游客会话，再由依赖该步骤的 `LocalSaveBootStep` 读档。宿主不负责打开旗舰 HUD。
+- 下图对应[独立样本](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L620)。固定本地身份供演示，不能证明渠道登录成功。流水线的首屏标记与样本 HUD 打开后的标记是两个观察点。
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Boot as GameLifetimeScope (VContainer)
-    participant Gen as HcgfGeneratedBootstrap
-    participant Entry as GameEntry / OrbitMergeBootEntry
-    participant Sess as IPlayerSession
+    participant Entry as OrbitMergeBootEntry
+    participant Platform as IPlatformService
+    participant Config as IConfigService
+    participant Sess as PlayerSessionService
     participant Save as ShardedSaveService
     participant Pipe as StagedBootPipeline
-    participant Consent as LocalConsentService (Fail-Closed)
+    participant Consent as LocalConsentService
     participant UI as UIService
 
-    Boot->>Gen: InstallAll(VContainerRegistrar, RuntimeModuleInstallContext)
-    Note over Gen: 静态拓扑顺序安装全部已选模块与 Provider（零反射）
-    Boot->>Entry: Start() -> BootAsync(ct)
-    Entry->>Sess: SignIn(PlatformScope)
+    Entry->>Platform: InitializeAsync(ct)
+    Entry->>Config: LoadAllAsync(ct)
+    Entry->>Sess: SignIn (flagship_p1)
     Entry->>Save: LoadForCurrentSession()
-    Note over Save: 加载 Prefs(设备域) + HotProgress/ColdArchive/CommercialLedger(账号域)
-    Entry->>Pipe: RunStage0Async(onFirstInteractive, ct)
-    Note over Pipe: Stage0_Blocking：DAG 波次并行，完成后标记 FirstInteractiveReached=true
-    Entry->>UI: OpenAsync<MainPresenter>(ct)
+    Entry->>Pipe: RunStage0Async
+    Entry->>UI: 绑定宿主、挂接视图、注册工厂
+    Entry->>Entry: HydrateFromSave()
+    Entry->>UI: OpenAsync (OrbitMergeHudPresenter)
+    Entry->>Entry: FirstInteractiveReached = true
     Entry->>Pipe: RunBackgroundAndCommercialStagesAsync(ct)
     alt Consent.AllowsThirdPartySdks == false
         Pipe-->>Consent: 跳过所有 RequiresPrivacyConsent=true 的 Step（记录入待恢复队列）
         Note over Pipe: 0 次三方广告/归因/埋点 SDK 初始化
-    else 玩家完成授权（Personalized / NonPersonalized）
-        Consent->>Save: 提交 SaveBucket.Prefs（ConsentPrefsModel）
-        Entry->>Pipe: ResumeConsentGatedStepsAsync(ct)
-        Pipe-->>Entry: 按拓扑顺序补跑被门控步骤 -> CommercialReadyReached=true
+    else 已授权
+        Pipe->>Pipe: 执行符合条件的步骤
     end
 ```
+
+### 观察步骤与会话
+
+需要补跑时，调用方在授权后显式调用 `ResumeConsentGatedStepsAsync(ct)`。这是框架提供的恢复入口，图中的样本启动流程没有自动调用它。
+
+在阶段结束后复制 `StagedBootPipeline.Outcomes`，按步骤标识检查。未授权跳过会留下 `SkippedForConsent` 记录。允许降级的步骤可能同时有 `Executed` 和 `DegradedError`。授权恢复会追加执行结果，保留先前的跳过记录，不重跑已完成的降级步骤。同一波的完成顺序不固定。
+
+在持有 `PlayerSessionService` 的组合层订阅 `SessionChanged`，在回调中读取新快照，退出订阅范围时退订。切号会取消旧作用域，服务释放不会再发退出通知。业务通过 `IPlayerSession.Current` 和 `IsCurrent` 检查异步结果是否仍然有效。见[启动及切号回归 D012、D016](../../Samples/OrbitMergeFlagship/DevelopmentCoverage.md#五项接入补充)。
 
 ## 2. 三阶段启动契约（`BootStage`）
 
@@ -43,7 +52,7 @@ sequenceDiagram
 | :--- | :--- | :--- | :--- | :--- |
 | `Stage0_Blocking` | 阻塞首屏可交互（TTFI） | 取消立即抛出 | 仅当 `AllowDegradedFailure == true` 时降级记录 | 配置加载、存档加载、核心表校验、主界面准备 |
 | `Stage1_Background` | 首屏后后台预热 | 静默退出 | 受 `RequiresPrivacyConsent` 严格 Fail-Closed 门控 | 隐私门控后的三方 SDK 初始化、资源后台预载、远端配置拉取 |
-| `Stage2_CommercialReady` | 商业就绪屏障 | 静默退出 | 若有前置或本阶段 Step 因 Consent 跳过，`CommercialReadyReached` 保持 `false` | 商品目录加载（`ProductCatalogBootStep`）、待补单/待履约恢复（`ReconcileAllPending`） |
+| `Stage2_CommercialReady` | 商业就绪屏障 | 静默退出 | 首次执行时，Stage 2 有步骤因未授权或依赖未完成而跳过，就绪标记保持 `false`。独立的 Stage 1 跳过不一定阻塞 Stage 2 | 商品目录加载（`ProductCatalogBootStep`）、待补单/待履约恢复（`ReconcileAllPending`） |
 
 - **依赖声明**：实现 `IDependentBootStep`（`StepId` + `DependsOn`），`StagedBootPipeline` 在构造期执行 Kahn 拓扑波次切分；存在未知依赖、重复 `StepId` 或环依赖时立即抛 `InvalidOperationException`。
 - **进度事件**：每完成一个 Step 自动向 `IEventBus` 发布 `BootProgressEvent(stage, completed, total, progress, description)`。

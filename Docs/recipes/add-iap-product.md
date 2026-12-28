@@ -1,5 +1,7 @@
 # 配方：新增内购商品与补单闭环（`add-iap-product`）
 
+[样本商品源](../../Samples/OrbitMergeFlagship/Sources/ConfigSource/JSON/tables/ProductConfig.json)包含服务端发奖字段。客户端[目录映射](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L90)只读取商品、渠道 SKU 和兜底价格信息。服务端独立决定发奖。用 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)验证重试、撤销和补单，真实渠道验签需另验。下文 `--project .` 针对宿主，操作样本时改用 `--project Samples/OrbitMergeFlagship`，开发模拟配置应被 Release Doctor 拦截。
+
 - **前置必读**：[Docs/modules/monetization-sdk.md](../modules/monetization-sdk.md) · `Server/hcgf-bff/api/openapi.yaml`
 - **黄金样板**：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`（`FlagshipProductCatalogSource`）与 `OrbitMergeUseCase.cs`（`BuyNoAdsPackAsync`）
 

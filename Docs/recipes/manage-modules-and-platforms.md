@@ -37,6 +37,10 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 <HCGF_CLI> modules recover --project .
 ```
 
+### 区分资源提供者和场景提供者
+
+上面的 `IAssetService` 命令只选择资源提供者。若场景也由 YooAsset 管理，还要安装兼容 SDK、启用桥程序集并单独选择 `ISceneService` 的 `hcgf.scenes.yooasset`。每个操作使用各自最新的预览令牌。先在副本按 [Trail 示例](../../Samples/OrbitMergeFlagship/README.md#trail-切换到-yooasset)区分本地默认、Editor 开关与双提供者装配。不要将 Editor 专项补丁当成 Player 配置。
+
 ### 在独立小游戏工程切换平台桥
 
 先在各自隔离副本中安装平台 SDK，启用对应 Bridge，确认 WebGL 目标和渠道宏。用上面的预览与应用流程逐项切换[样本所列契约](../../Samples/OrbitMergeFlagship/Validation.md#发布组合根复验)。例如微信使用 `modules switch-provider IPlatformService hcgf.platform.wechat`。

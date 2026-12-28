@@ -53,7 +53,20 @@ flowchart LR
 - **活代码样板**：
   - 配置源：`Samples/OrbitMergeFlagship/Sources/ConfigSource/JSON/{schema.json,tables/*.json,Localization/*.json}`
   - 导出的纯 POCO 代码：`Samples/OrbitMergeFlagship/Assets/Game/Core/Configs/Generated/*.g.cs`
-  - 运行时装载与引用校验：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`（`JsonConfigTableLoader<T>.FromFile(..., ValidateReferences)`）与 `OrbitMergeBootEntry`（`LocalizationJsonLoader.LoadDirectoryInto`）。
+  - [场景绑定](../../Samples/OrbitMergeFlagship/Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245)在编辑器读取导出的 JSON，给场景序列化三个表和 en、zh-CN 两个语言资源。缺文件时绑定失败。运行时不依赖编辑器目录。
+
+### 按数据来源选择加载入口
+
+| 来源 | 表与语言包接入方式 | 使用边界 |
+|---|---|---|
+| 随场景发布的内置资源 | [样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L331)向 `JsonConfigTableLoader<T>` 传入读取 `TextAsset.text` 的委托和生成的解析器。关卡表另传 `ValidateReferences`。语言用 `LoadJsonInto(loc, language.name, language.text)` 注册 | 业务只读强类型表。改内容后重新导入资源，新增表或语言还要更新绑定和注册 |
+| 需要按地址加载或换源 | [表加载示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L35)使用 `FromAssetService<TextAsset>`，[语言示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L92)使用 `LocalizationJsonLoader.LoadFromAssetAsync` | 组合根向 `IAssetService` 注册地址。两个加载入口负责释放租约。示例中的 `AssetDatabase` 只供 Editor 测试使用。Player 要提供可用的资源后端 |
+| 可读的本地文件或目录 | [FromFile](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs#L80)读取 UTF-8 文件。[LoadDirectoryInto](../../Packages/com.hcgf.framework/Modules/Config/LocalizationService.cs#L54)按文件名注册语言，目录不存在或无 JSON 时返回 0 | 适用于工具和有文件访问权限的运行环境。不要假定打包后仍能从 `Application.dataPath/Game/Configs` 读到原始工程文件 |
+
+[复验 D044、D047](../../Samples/OrbitMergeFlagship/DevelopmentCoverage.md#五项接入补充)时，先检查必需行、范围和非空文本，再发布配置或切换语言。解析器可能接受空行集。换源前检查旧租约和缓存，取消或失败后确认原表、当前语言和显示仍然可用。
+
+### 配置源与导出
+
 - **单一配置源铁律（`HCGF.BaselineGate` + `ConfigPipelineEngine` 双重拦截）**：
   - 宿主工程 `Sources/ConfigSource/` 下只允许存在以下三态之一：空（`None`）、仅 `JSON/schema.json`、或仅 `Luban/luban.conf`；混放 `.json` 与 `.xlsx` 直接失败。
   - 两套建项模板与内置 `.NET 8.0` `Luban.dll` 收纳于 `Tools/Templates/ConfigSource/{JSON,Luban}/`。
@@ -64,9 +77,9 @@ flowchart LR
 
 ## 4. 生命周期与热更/性能契约
 
-- **配置加载时机**：必须在 `Stage0_Blocking` 完成 `IConfigService.LoadAllAsync(ct)`，再开放首屏交互。
+- **配置加载时机**：首屏依赖的表须在交互前加载完成。Samples 在调用 `RunStage0Async` 前等待 `IConfigService.LoadAllAsync(ct)`。其他工程也可将加载安排为阻塞步骤，并显式声明依赖。
 - **A/B 实验一致性**：`ExperimentSaveModel`（Key `hcgf.config.experiments`，存于 `SaveBucket.HotProgress`）跨重启持久化分组与首次曝光记录；`FiveLayerRemoteConfigService` 拒绝 `NaN`/`Infinity` 浮点与空白 Key，数值超界安全回退到低层级默认值。
-- **IL2CPP / 热更安全**：所有生成配置类均为纯 C# POCO + 零反射静态解析器（`ConfigJsonReader.g.cs`），对 IL2CPP High Stripping 与 HybridCLR 零反射安全；新增热更泛型或值类型须在 AOT 侧维持引用并检查裁剪清单。
+- **IL2CPP / 热更安全**：所有生成配置类均为纯 C# POCO + 零反射静态解析器（`ConfigJsonReader.g.cs`），目标平台仍需验证 IL2CPP 裁剪与热更兼容性；新增热更泛型或值类型须在 AOT 侧维持引用并检查裁剪清单。
 
 ## 5. 严禁事项（Anti-Patterns）
 

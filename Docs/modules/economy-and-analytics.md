@@ -1,5 +1,7 @@
 # 双账本经济与埋点管线契约（`Modules/Economy` + `Modules/Analytics`）
 
+从 [Forge Expedition](../../Samples/OrbitMergeFlagship/README.md#forge-expedition-综合示例)观察体力、结算和成长，从 [Live Ops](../../Samples/OrbitMergeFlagship/README.md#live-ops-运营与经济)观察五类模板的领取和防重。核对真实服务端余额时使用[订单实验](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)，不要把独立实验钱包的变化当作服务端入账。
+
 ## 1. 职责与边界（Scope & Non-Goals）
 
 - **管什么**：
