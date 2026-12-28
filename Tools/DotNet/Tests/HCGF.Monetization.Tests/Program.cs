@@ -105,6 +105,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Attribution_WithdrawalStopsSiblingProviders), Attribution_WithdrawalStopsSiblingProviders);
             Run(nameof(Trace_HeadersAndReceiptsAreRedacted), Trace_HeadersAndReceiptsAreRedacted);
             Run(nameof(Analytics_LateResolveAfterWithdrawal), Analytics_LateResolveAfterWithdrawal);
+            Run(nameof(Analytics_NestedRegrantInvalidatesQueue), Analytics_NestedRegrantInvalidatesQueue);
             Run(nameof(Analytics_NoRecursiveRestore), Analytics_NoRecursiveRestore);
             Run(nameof(Analytics_RevocationDuringDispatchStopsFanout), Analytics_RevocationDuringDispatchStopsFanout);
             Run(nameof(Analytics_RevocationPurgesPersistedQueue), Analytics_RevocationPurgesPersistedQueue);
