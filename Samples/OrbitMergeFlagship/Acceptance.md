@@ -23,7 +23,7 @@
 
 `d7fff3a` 修复两个平台收到已取消请求后仍初始化、登录，以及抖音仍发送普通和录屏分享的问题。[修复前后记录](ValidationEvidence/DevelopmentIntegration/Bridge.txt)包括两个新增测试，平台套件 23/23，整套门禁更新为 228 项 .NET 和 39 项 Go 顶层测试通过。两个隔离 Samples 分别加载微信、抖音 SDK，在 Unity Editor 中各通过 1 项预取消 PlayMode 测试。零调用和迟到回调隔离由 SDK 替身验证。已提交给 SDK 的操作不能靠取消令牌撤回。
 
-[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。两端均打开示例大厅。[同版双端与 Go 联调](ValidationEvidence/5fdfec5a/CloudSync.txt)中，微信写入 v1，抖音超时重试后遇到版本冲突，读回匹配后写入 v2。正式登录和分享未验。
+[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。两端均打开示例大厅。[同版双端与 Go 联调](ValidationEvidence/5fdfec5a/CloudSync.txt)中，微信写入 v1，抖音超时重试后遇到版本冲突，读回匹配后写入 v2。Go 同库重启后，用户在微信确认 Board matches v2，SQLite 新增同一 scope 的会话，存档版本、写入时间及内容摘要不变。正式登录和分享未验。
 
 抖音首次导入编辑器工具出现 Newtonsoft.Json 13 解析错误。`7fb4b90` 提供[可选 Editor 依赖](README.md#导出开发包)，在 TTSDK 6.9.4 隔离副本复验后更新器通过，Configure 确认插件对 WebGL 禁用，UPM 清单和锁文件未变。缺该依赖时原错误仍可能出现。TT.Vibrate 的弃用提示仍在，未改变振动行为。生产依赖仍按发布待办单列。
 
@@ -52,7 +52,7 @@
 
 ## 退出与交接
 
-- [五组本地检查](Validation.md#本地退出检查)中，输入和本机存档通过，三端共同交互、图形与设备部分通过，微信输入 P1 待确认。以人工和真机对照结果决定是否需修复，未加入输入补偿。
+- [五组本地检查](Validation.md#本地退出检查)中，3 组通过，覆盖输入一致性与门禁、三端大厅和开发存档交互、本机 Go 存档。图形与设备部分通过，微信输入 P1 待确认。以人工和真机对照结果决定是否需修复，未加入输入补偿。
 - [13 个模块和 30 个提供者](Validation.md#模块与提供者源码索引)按各行证据计实测 29、模拟 8、失败 1、受阻 5。包含历版专项，未在冻结版逐项重跑全部玩法、账号迁移、冲突、权限、停服、配置同步及可选实现。更换 SDK 或服务后须按对应行复验。
 - [发布前置条件](ReleaseGates.md)包括正式网络、身份与验签、统计、CDN、原生桥、广告、支付、账号恢复、性能和设备。按目标渠道逐项关闭，真实支付和广告不得沿用模拟结论。
 - 抖音域名校验已恢复，微信公共和私有配置原为 urlCheck=false，保持原值。两端配置与备份一致。专用 Go 已停止。[清理记录](ValidationEvidence/031adcb4/Cleanup.txt)保留逐批范围和容量。早期空间告警后已分三轮清理，末次可用约 29.35 GiB。两端原始导出与开发者工具副本在清理后再次核对一致。

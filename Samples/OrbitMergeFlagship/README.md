@@ -67,7 +67,7 @@ git archive HEAD | tar -x -C "$scratch"
 )
 ```
 
-在副本的 `Assets/Game/Features` 检查 DailyBonus 的 UseCase、View 接口、ViewBehaviour 和 Presenter，以及 DailyStreak 的 UseCase。在 `Assets/Game/Tests/PlayMode` 应多出两个测试类。当前基线为 52 项，增加后为 54 项。可在 Unity Test Runner 分别筛选 DailyBonusPlayTests 和 DailyStreakPlayTests。两个测试只验证有效操作号，未接入奖励或 UI 交互。修改 Presenter 后重复执行同名生成命令，已存在的文件应保留。要显示窗口还需依照[接线步骤](../../Docs/recipes/add-ui-feature.md)完成组合根注册、视图绑定和入口。用完后仅清理自己创建的临时目录。
+在副本的 `Assets/Game/Features` 检查 DailyBonus 的 UseCase、View 接口、ViewBehaviour 和 Presenter，以及 DailyStreak 的 UseCase。在 `Assets/Game/Tests/PlayMode` 应多出两个测试类。以生成前的 SampleFlagship 测试数为基准，生成后应增加 2 项。[5f03bf4 的 57 项](ValidationEvidence/5fdfec5a/Editor.txt)是未生成这两个示例时的实测数。可在 Unity Test Runner 分别筛选 DailyBonusPlayTests 和 DailyStreakPlayTests。两个测试只验证有效操作号，未接入奖励或 UI 交互。修改 Presenter 后重复执行同名生成命令，已存在的文件应保留。要显示窗口还需依照[接线步骤](../../Docs/recipes/add-ui-feature.md)完成组合根注册、视图绑定和入口。用完后仅清理自己创建的临时目录。
 
 ## Forge Expedition 综合示例
 

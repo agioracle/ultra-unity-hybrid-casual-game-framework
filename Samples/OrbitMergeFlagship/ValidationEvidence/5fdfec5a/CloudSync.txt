@@ -20,3 +20,12 @@ HotProgress|2|104|2026-12-28 10:06:49
 ok
 5d5741bc9e210d51e47aece86ab8cbf875991163ac9b88aedd48df511c49e7a5  -
 7. 抖音忽略域名从 0 到 1 再恢复 0，重编并重开详情确认 0，正常关闭测试工程。微信公共及私有 urlCheck 均保持原值 false，保留 OrbitWeChat 窗口。两端项目配置与备份逐字节一致，orbit-runtime.cjs 报告与启动前一致，微信 65、抖音 12 个非工程配置文件匹配。专用 Go 已停止，私钥已移除，未改系统信任。正式域名、受信证书和真机另验。
+
+8. 同库重启后反向读回。10:08:54 使用原二进制和 test.db 重启 HTTPS 服务，启动前 3 会话、1 scope、HotProgress v2。微信普通重编后显示 Loaded，自动点击 Live Ops 和 Samples 未切页。用户用鼠标在 OrbitWeChat 执行 Live Ops → Save Lab → Restore Board，确认显示 Board matches v2。预期只读匹配版本，不增加版本或改写内容。此处 UI 结果来自用户确认，不代表自动化首触或真机通过。
+9. 10:11:57 本地只读核对 sessions.created_at_ms，新增会话时间 10:11:50，仍仅一个 scope。按第 6 步相同顺序查询，写入时间、版本和摘要均不变。
+4|1
+HotProgress|2|104|2026-12-28 10:06:49
+0
+ok
+5d5741bc9e210d51e47aece86ab8cbf875991163ac9b88aedd48df511c49e7a5  -
+10. 三端 compare、两个 IDE 的 runtime 报告与项目配置再次比对一致。核对进程路径后仅停止本轮 BFF，移除临时私钥，停服后 SQLite integrity_check 为 ok。保留微信工程和两端最新导出。
