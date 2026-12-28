@@ -65,17 +65,27 @@ namespace Game.Features.LimitedEvent
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
+            if (v != SchemaVersion) return;
             var off = 0;
-            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var c)) return;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var c) || c < 0) return;
+            var scores = new Dictionary<string, long>(c, StringComparer.Ordinal);
             for (var i = 0; i < c; i++)
-                if (SaveBinaryIO.TryReadString(p, ref off, out var k) && SaveBinaryIO.TryReadInt64(p, ref off, out var s))
-                    _scores[k] = s;
-            if (SaveBinaryIO.TryReadInt32(p, ref off, out var mc))
             {
-                for (var i = 0; i < mc; i++)
-                    if (SaveBinaryIO.TryReadString(p, ref off, out var mk))
-                        _claimedMilestones.Add(mk);
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var k) ||
+                    !SaveBinaryIO.TryReadInt64(p, ref off, out var s))
+                    return;
+                scores[k] = s;
             }
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var mc) || mc < 0) return;
+            var milestones = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < mc; i++)
+            {
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var mk)) return;
+                milestones.Add(mk);
+            }
+            if (off != p.Length) return;
+            foreach (var kv in scores) _scores[kv.Key] = kv.Value;
+            foreach (var mk in milestones) _claimedMilestones.Add(mk);
         }
     }
 

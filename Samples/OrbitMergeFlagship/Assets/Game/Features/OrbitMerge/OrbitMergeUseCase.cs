@@ -317,6 +317,7 @@ namespace Game.Features.OrbitMerge
         private readonly IDebugLab _debugLab;
         private readonly ReactiveProperty<OrbitMergeHudState> _hudState;
         private string _status = "Ready";
+        private bool _disposed;
 
         public ReadOnlyReactiveProperty<OrbitMergeHudState> HudState => _hudState;
         public OrbitMergeBoard Board => _board;
@@ -705,13 +706,14 @@ namespace Game.Features.OrbitMerge
 
         public async UniTask TapAsync(int index, CancellationToken ct)
         {
-            if (RecoverBeforeAction()) return;
+            if (_disposed || RecoverBeforeAction()) return;
+            var revision = _screenRevision;
             if (index == 18 && (_mode == BoardMode.Sound || _mode == BoardMode.Trail))
             {
                 var mode = _mode;
                 var generation = _trailVersion;
                 await _pressure.TrimMemoryAsync(1, ct);
-                if (mode == _mode && generation == _trailVersion && !ct.IsCancellationRequested)
+                if (!_disposed && mode == _mode && generation == _trailVersion && revision == _screenRevision && !ct.IsCancellationRequested)
                     PublishState("Low memory simulated. Check pool or cache.");
                 return;
             }
@@ -719,7 +721,7 @@ namespace Game.Features.OrbitMerge
             if (_mode == BoardMode.Device)
             {
                 var result = await _device.TapAsync(index, ct);
-                if (result != null && !ct.IsCancellationRequested && _mode == BoardMode.Device) PublishState(result);
+                if (!_disposed && result != null && !ct.IsCancellationRequested && _mode == BoardMode.Device && revision == _screenRevision) PublishState(result);
                 return;
             }
             if (_mode == BoardMode.Rail) { PublishState(_rail.Tap(index)); return; }
@@ -728,21 +730,21 @@ namespace Game.Features.OrbitMerge
             if (_mode == BoardMode.Summit)
             {
                 var climb = await _summit.TapAsync(index, ct);
-                if (climb != null && !ct.IsCancellationRequested && _mode == BoardMode.Summit) PublishState(climb);
+                if (!_disposed && climb != null && !ct.IsCancellationRequested && _mode == BoardMode.Summit && revision == _screenRevision) PublishState(climb);
                 return;
             }
             if (_mode == BoardMode.OrderLab)
             {
                 PublishState("Checking order...");
                 var orderMessage = await _orderLab.TapAsync(index, ct);
-                if (orderMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.OrderLab) PublishState(orderMessage);
+                if (!_disposed && orderMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.OrderLab && revision == _screenRevision) PublishState(orderMessage);
                 return;
             }
             if (_mode == BoardMode.AdLab)
             {
                 if (index == 7) PublishState("Waiting for ad close...");
                 var adMessage = await _adLab.TapAsync(index, ct);
-                if (adMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.AdLab) PublishState(adMessage);
+                if (!_disposed && adMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.AdLab && revision == _screenRevision) PublishState(adMessage);
                 return;
             }
             if (_mode == BoardMode.Vault) { PublishState(_vault.Tap(index)); return; }
@@ -754,7 +756,7 @@ namespace Game.Features.OrbitMerge
                 {
                     PublishState("Requesting BFF time...");
                     var status = await _debugLab.SyncAsync(ct);
-                    if (status != null && !ct.IsCancellationRequested && _mode == BoardMode.DebugLab)
+                    if (!_disposed && status != null && !ct.IsCancellationRequested && _mode == BoardMode.DebugLab && revision == _screenRevision)
                         PublishState(status);
                 }
                 return;
@@ -766,13 +768,13 @@ namespace Game.Features.OrbitMerge
                 {
                     PublishState("Checking archive...");
                     var status = await Lab.RaceAsync(ct);
-                    if (!ct.IsCancellationRequested && _mode == BoardMode.SaveLab) PublishState(status);
+                    if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.SaveLab && revision == _screenRevision) PublishState(status);
                 }
                 else if (index == 16 || index == 17)
                 {
                     PublishState("Checking guest migration...");
                     var result = await Lab.MoveAsync(index == 17, ct);
-                    if (!ct.IsCancellationRequested && _mode == BoardMode.SaveLab) PublishState(result);
+                    if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.SaveLab && revision == _screenRevision) PublishState(result);
                 }
                 else PublishState(Lab.Tap(index));
                 return;
@@ -784,7 +786,7 @@ namespace Game.Features.OrbitMerge
                 {
                     if (index != 18) PublishState("Fetching Meteor config...");
                     var result = index == 18 ? await _tuning.TestReferencesAsync(ct) : await _tuning.FetchAsync(index == 17, ct);
-                    if (result != null && _mode == BoardMode.Config && !ct.IsCancellationRequested) PublishState(result);
+                    if (!_disposed && result != null && _mode == BoardMode.Config && revision == _screenRevision && !ct.IsCancellationRequested) PublishState(result);
                 }
                 else if (index == 15) SelectMode(BoardMode.Meteor);
                 else PublishState(_tuning.Tap(index));
@@ -793,13 +795,13 @@ namespace Game.Features.OrbitMerge
             if (_mode == BoardMode.Sound)
             {
                 var status = await _sound.TapAsync(index, ct);
-                if (!ct.IsCancellationRequested && _mode == BoardMode.Sound) PublishState(status);
+                if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.Sound && revision == _screenRevision) PublishState(status);
                 return;
             }
             if (_mode != BoardMode.Live) { PlayCell(index); return; }
             if (index == 15) { SelectMode(BoardMode.Snake); return; }
             var message = await _live.TapAsync(index, ct);
-            if (!ct.IsCancellationRequested && _mode == BoardMode.Live) PublishState(message);
+            if (!_disposed && !ct.IsCancellationRequested && _mode == BoardMode.Live && revision == _screenRevision) PublishState(message);
         }
 
         public void PlayCell(int index)
@@ -989,19 +991,25 @@ namespace Game.Features.OrbitMerge
 
         public async UniTask<OperationResult> WatchRewardedDoubleCoinsAsync(CancellationToken ct = default)
         {
+            if (_disposed) return OperationResult.Cancelled();
             if (RecoverBeforeAction()) return OperationResult.Unavailable(ErrorCode.SaveRecoveryRequired);
+            var revision = _screenRevision;
             var opId = OperationId.Compose("rv", Guid.NewGuid().ToString("N"));
             var req = RewardedAdRequest.Single("rv_bonus", opId, "coins", 100, multiplierPercent: 200, extraAmount: 0);
             var res = await _ads.Rewarded.ShowQuotedAsync(req, ct);
-            PublishState(res.Succeeded ? "Rewarded Ad +200 Coins!" : $"Rewarded Ad: {res.Status} ({res.Reason})");
+            if (!_disposed && !ct.IsCancellationRequested && revision == _screenRevision)
+                PublishState(res.Succeeded ? "Rewarded Ad +200 Coins!" : $"Rewarded Ad: {res.Status} ({res.Reason})");
             return res;
         }
 
         public async UniTask<OperationResult> TryInterstitialAsync(CancellationToken ct = default)
         {
+            if (_disposed) return OperationResult.Cancelled();
+            var revision = _screenRevision;
             var ctx = new AdPlacementContext("level_end", "inter_end");
             var res = await _ads.Interstitial.TryShowAsync(ctx, ct);
-            PublishState(res.Succeeded ? "Interstitial shown" : $"Interstitial suppressed: {res.Reason}");
+            if (!_disposed && !ct.IsCancellationRequested && revision == _screenRevision)
+                PublishState(res.Succeeded ? "Interstitial shown" : $"Interstitial suppressed: {res.Reason}");
             return res;
         }
 
@@ -1128,20 +1136,9 @@ namespace Game.Features.OrbitMerge
             PublishState("Language -> " + _prefs.Language);
         }
 
-        private void GrantBonusCoins(string src, long amount)
-        {
-            var opId = OperationId.Compose(src, Guid.NewGuid().ToString("N"));
-            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
-            {
-                if (_claims.TryReserveOnce(batch, opId))
-                    _fulfillment?.PrepareGrantLocal(batch, RewardSpec.Local("coins", amount), src, opId);
-                _save.Commit(batch);
-            }
-            PublishState($"+{amount} Coins ({src})");
-        }
-
         private void PublishState(string status)
         {
+            if (_disposed) return;
             _status = status;
             _hudState.Value = BuildSnapshot();
         }
@@ -1202,6 +1199,9 @@ namespace Game.Features.OrbitMerge
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
+            _screenRevision++;
             _body.Clear();
             _pauseSubscription.Dispose();
             if (_mode == BoardMode.Trail) LeaveTrail();

@@ -47,7 +47,12 @@ namespace HCGF.Runtime.Lifecycle
                     foreach (Action<PlayerSessionSnapshot> observer in observers.GetInvocationList())
                     {
                         if (_disposed) break;
-                        observer(_current);
+                        try { observer(_current); }
+                        catch (Exception ex)
+                        {
+                            try { HCGF.Runtime.Diagnostics.HcgfLog.Error("lifecycle", "SessionChanged observer failed.", ex); }
+                            catch (Exception) { }
+                        }
                     }
                 }
                 if (_disposed) throw new ObjectDisposedException(nameof(PlayerSessionService));

@@ -96,6 +96,15 @@ namespace HCGF.Contracts.Save
     /// <summary>WriteSlotBytes checks the final encoded cost before mutating storage.</summary>
     public interface ICapacityCheckedBucketStore : ISaveBucketStore { }
 
+    /// <summary>
+    /// Optional additive contract for HotProgress models carrying commercial state (e.g. Paid currency
+    /// or pinned commercial dedup keys) that must survive ResetProgress(preserveCommercialLedger: true).
+    /// </summary>
+    public interface ICommercialPreservingSaveModel
+    {
+        void ResetNonCommercialState();
+    }
+
     public interface ISaveService
     {
         bool IsLoaded { get; }

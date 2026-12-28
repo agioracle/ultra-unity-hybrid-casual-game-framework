@@ -159,5 +159,43 @@ namespace HCGF.PlatformStudio.Tests
             Assert(result.GetAwaiter().GetResult().Succeeded && ad.Destroyed && !ad.Subscribed &&
                 ad.Loads == 1 && ad.Shows == 1, $"TT interstitial shows={ad.Shows}");
         }
+
+        private static void Wave3_WeChatOnErrorDuringInitialRetry_And_BannerDestroy()
+        {
+            var consent = Granted();
+            var wxBridge = new WeChatSdkBridge(new WeChatAdapterConfig
+            {
+                RewardedAdUnitId = "r",
+                BannerAdUnitId = "b"
+            });
+            var wxProvider = (WeChatAdMediationProvider)wxBridge.CreateAdProvider(consent);
+            var id = OperationId.Parse("op_wx_onerror_retry");
+
+            // 1. onError firing BEFORE ShowFailed must still allow Load -> Show retry to succeed.
+            var task = wxProvider.ShowRewardedAsync("r", id);
+            var ad = WX.Rewarded;
+            ad.Error(new WXADErrorResponse { errCode = 1004, errMsg = "initial preload error" });
+            ad.ShowFailed(new GeneralCallbackResult { errMsg = "show failed" });
+            Assert(ad.Loads == 1, "onError + ShowFailed should trigger exactly one Load retry");
+            ad.Loaded(new GeneralCallbackResult());
+            Assert(ad.Shows == 2, "Retry Show should execute after Load");
+            ad.Close(new WXRewardedVideoAdOnCloseResponse { isEnded = true });
+            Assert(task.GetAwaiter().GetResult().Succeeded, "Rewarded ad should succeed after onError retry");
+
+            // 2. Banner Destroy() on consent withdrawal and provider disposal (WeChat & Douyin)
+            Assert(wxProvider.ShowBanner("b") && WX.Banner != null && WX.Banner.Shows == 1, "WX banner show");
+            var wxBanner = WX.Banner;
+            consent.ApplyDecision(ConsentState.Denied);
+            Assert(wxBanner.Hides == 1 && wxBanner.Destroys == 1, "WX banner must be Destroyed on consent withdrawal");
+
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            var ttBridge = new DouyinSdkBridge(new DouyinAdapterConfig { BannerAdUnitId = "b" });
+            var ttProvider = (DouyinAdMediationProvider)ttBridge.CreateAdProvider(consent);
+            Assert(ttProvider.ShowBanner("b") && TT.Banner != null && TT.Banner.Shows == 1, "TT banner show");
+            var ttBanner = TT.Banner;
+            ttProvider.Dispose();
+            Assert(ttBanner.Hides == 1 && ttBanner.Destroys == 1, "TT banner must be Destroyed on Dispose");
+            wxProvider.Dispose();
+        }
     }
 }

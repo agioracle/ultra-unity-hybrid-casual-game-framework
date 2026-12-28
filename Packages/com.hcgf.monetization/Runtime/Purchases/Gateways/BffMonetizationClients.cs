@@ -81,6 +81,9 @@ namespace HCGF.Monetization.Purchases.Gateways
             var service = _purchases as Services.PurchaseService;
             var generation = service?.PurchaseGeneration;
             var resp = await _bff.GetAuthenticatedAsync(owner.Scope.StorageId, "/v1/monetization/state", allowRetry: true, ct: ct);
+            if (resp.StatusCode == 409 &&
+                string.Equals(MiniJsonReader.ParseObject(resp.Body).GetString("error"), "guest_already_migrated", StringComparison.Ordinal))
+                return OperationResult<int>.Rejected(ErrorCode.OwnerChanged);
             if (!resp.IsSuccess)
                 return OperationResult<int>.Unavailable(ErrorCode.NetworkUnavailable);
             if (!_session.IsCurrent(owner))

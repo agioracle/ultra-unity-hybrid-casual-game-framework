@@ -48,6 +48,7 @@ namespace HCGF.Runtime.Bootstrap
         private readonly IEventBus _eventBus;
         private readonly List<BootStepOutcome> _outcomes = new List<BootStepOutcome>();
         private readonly HashSet<IBootStep> _completedSteps = new HashSet<IBootStep>();
+        private readonly HashSet<IBootStep> _inFlightSteps = new HashSet<IBootStep>();
         private readonly HashSet<string> _completedStepIds = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _skippedStepIds = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<IBootStep> _consentSkippedSteps = new List<IBootStep>();
@@ -116,17 +117,48 @@ namespace HCGF.Runtime.Bootstrap
             try
             {
                 var executed = 0;
-                // Retain both the pending step and its dependency fence until it really completes.
-                foreach (var step in _consentSkippedSteps.ToArray())
+                // Drain until no runnable consent-skipped step remains (including dependents added while resuming).
+                while (!ct.IsCancellationRequested && ConsentGranted() && _consentSkippedSteps.Count > 0)
                 {
-                    if (ct.IsCancellationRequested || !ConsentGranted()) break;
-                    if (!_completedSteps.Contains(step))
+                    var progressed = false;
+                    var snapshot = _consentSkippedSteps.ToArray();
+                    for (var i = 0; i < snapshot.Length; i++)
                     {
+                        if (ct.IsCancellationRequested || !ConsentGranted()) break;
+                        var step = snapshot[i];
+                        if (_completedSteps.Contains(step))
+                        {
+                            _consentSkippedSteps.Remove(step);
+                            progressed = true;
+                            continue;
+                        }
+                        if (_inFlightSteps.Contains(step)) continue;
+                        if (step is IDependentBootStep depStep && depStep.DependsOn != null)
+                        {
+                            var depsReady = true;
+                            for (var d = 0; d < depStep.DependsOn.Count; d++)
+                            {
+                                var depId = depStep.DependsOn[d]?.Trim();
+                                if (!string.IsNullOrEmpty(depId) && !_completedStepIds.Contains(depId))
+                                {
+                                    depsReady = false;
+                                    break;
+                                }
+                            }
+                            if (!depsReady) continue;
+                        }
+
                         await ExecuteSingleStepAsync(step, throwOnCancel: false, ct);
-                        if (!_completedSteps.Contains(step)) break;
+                        if (!_completedSteps.Contains(step))
+                        {
+                            progressed = false;
+                            break;
+                        }
                         executed++;
+                        _consentSkippedSteps.Remove(step);
+                        progressed = true;
                     }
-                    _consentSkippedSteps.Remove(step);
+                    if (!progressed) break;
                 }
                 if (_stage2Total > 0 && _stage2Completed == _stage2Total)
                     CommercialReadyReached = true;
@@ -159,57 +191,68 @@ namespace HCGF.Runtime.Bootstrap
 
         private async UniTask ExecuteSingleStepAsync(IBootStep step, bool throwOnCancel, CancellationToken ct)
         {
-            if (_completedSteps.Contains(step)) return;
-
-            var depSkipped = false;
-            if (step is IDependentBootStep depStep && depStep.DependsOn != null)
-            {
-                for (var i = 0; i < depStep.DependsOn.Count; i++)
-                {
-                    var d = depStep.DependsOn[i]?.Trim();
-                    if (string.IsNullOrEmpty(d) || _completedStepIds.Contains(d)) continue;
-                    // A cancelled prerequisite is unfinished, not consent-skipped.
-                    // Retry it through the stage runner before starting this step.
-                    if (!_skippedStepIds.Contains(d)) return;
-                    depSkipped = true;
-                }
-            }
-
-            if ((step.RequiresPrivacyConsent && !ConsentGranted()) || depSkipped)
-            {
-                if (!_consentSkippedSteps.Contains(step)) _consentSkippedSteps.Add(step);
-                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
-                    _skippedStepIds.Add(ds.StepId.Trim());
-                _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: false, skippedForConsent: true));
-                return;
-            }
+            if (_completedSteps.Contains(step) || !_inFlightSteps.Add(step)) return;
 
             try
             {
-                await step.ExecuteAsync(ct);
-                _completedSteps.Add(step);
-                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                var depSkipped = false;
+                if (step is IDependentBootStep depStep && depStep.DependsOn != null)
                 {
-                    _completedStepIds.Add(ds.StepId.Trim());
-                    _skippedStepIds.Remove(ds.StepId.Trim());
+                    for (var i = 0; i < depStep.DependsOn.Count; i++)
+                    {
+                        var d = depStep.DependsOn[i]?.Trim();
+                        if (string.IsNullOrEmpty(d) || _completedStepIds.Contains(d)) continue;
+                        // A cancelled prerequisite is unfinished, not consent-skipped.
+                        // Retry it through the stage runner before starting this step.
+                        if (!_skippedStepIds.Contains(d)) return;
+                        depSkipped = true;
+                    }
                 }
-                _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false));
-                PublishProgress(step.Stage, step.Description);
-            }
-            catch (OperationCanceledException)
-            {
-                if (throwOnCancel) throw;
-            }
-            catch (Exception ex) when (step.AllowDegradedFailure)
-            {
-                _completedSteps.Add(step);
-                if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+
+                if ((step.RequiresPrivacyConsent && !ConsentGranted()) || depSkipped)
                 {
-                    _completedStepIds.Add(ds.StepId.Trim());
-                    _skippedStepIds.Remove(ds.StepId.Trim());
+                    if (!_consentSkippedSteps.Contains(step)) _consentSkippedSteps.Add(step);
+                    if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                        _skippedStepIds.Add(ds.StepId.Trim());
+                    _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: false, skippedForConsent: true));
+                    return;
                 }
-                _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false, degradedError: ex));
-                PublishProgress(step.Stage, step.Description);
+
+                try
+                {
+                    await step.ExecuteAsync(ct);
+                    if (_completedSteps.Add(step))
+                    {
+                        if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                        {
+                            _completedStepIds.Add(ds.StepId.Trim());
+                            _skippedStepIds.Remove(ds.StepId.Trim());
+                        }
+                        _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false));
+                        PublishProgress(step.Stage, step.Description);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    if (throwOnCancel) throw;
+                }
+                catch (Exception ex) when (step.AllowDegradedFailure)
+                {
+                    if (_completedSteps.Add(step))
+                    {
+                        if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
+                        {
+                            _completedStepIds.Add(ds.StepId.Trim());
+                            _skippedStepIds.Remove(ds.StepId.Trim());
+                        }
+                        _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false, degradedError: ex));
+                        PublishProgress(step.Stage, step.Description);
+                    }
+                }
+            }
+            finally
+            {
+                _inFlightSteps.Remove(step);
             }
         }
 

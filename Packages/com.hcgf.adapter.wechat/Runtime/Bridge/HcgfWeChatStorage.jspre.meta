@@ -5,7 +5,8 @@ PluginImporter:
   serializedVersion: 2
   iconMap: {}
   executionOrder: {}
-  defineConstraints: []
+  defineConstraints:
+  - HCGF_HAS_WECHAT_SDK
   isPreloaded: 0
   isOverridable: 0
   isExplicitlyReferenced: 0

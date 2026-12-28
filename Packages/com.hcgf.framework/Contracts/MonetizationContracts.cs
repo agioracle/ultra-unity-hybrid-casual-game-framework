@@ -462,6 +462,38 @@ namespace HCGF.Contracts.Monetization
         UniTask<OperationResult> AcknowledgeOrConsumeAsync(string storeTransactionToken, CancellationToken ct = default);
     }
 
+    /// <summary>
+    /// Optional additive store query interface allowing Family A (ReceiptPull) channels to reconcile
+    /// interrupted orders that lack a persisted StoreToken.
+    /// Return Completed(storeToken) when found, Completed(null/empty) when the store confirms no pending
+    /// transaction exists, or Unavailable/PendingRecovery when the store cannot be reached.
+    /// </summary>
+    public interface IStorePendingTransactionQuery
+    {
+        UniTask<OperationResult<string>> TryQueryPendingReceiptAsync(string productId, string storeSku, string orderId, CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// Optional additive gateway interface allowing Family B (OrderPrecreatePushPoll) recovery to query
+    /// whether a local idempotency reservation key actually created a server order.
+    /// Return Completed(orderId) when created, Rejected(NotFound) when confirmed never created,
+    /// or Unavailable/PendingRecovery on transient failures.
+    /// </summary>
+    public interface IOrderReservationQuery
+    {
+        UniTask<OperationResult<string>> LookupReservationAsync(string ownerStorageId, string idempotencyKey, string productId, string storeId, CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// Optional additive recovery surface implemented by PurchaseService so interrupted Family A orders
+    /// can attach late receipts and unverified/abandoned orders can converge cleanly without wedging migration.
+    /// </summary>
+    public interface IPurchaseOrderRecoveryService
+    {
+        UniTask<OperationResult> AttachRecoveredReceiptAsync(string orderId, string storeTransactionToken, CancellationToken ct = default);
+        UniTask<OperationResult> AbandonUnverifiedOrderAsync(string orderId, CancellationToken ct = default);
+    }
+
     [HcgfCapability(ProviderCardinality.Single)]
     public interface IPurchaseVerificationGateway
     {
@@ -512,9 +544,10 @@ namespace HCGF.Contracts.Monetization
         /// <summary>Shared lossless ledger reader for purchase recovery and guest migration preflight.</summary>
         public static bool TryReadLedger(ReadOnlySpan<byte> p, int schemaVersion, List<PendingPurchaseOrder> orders)
         {
-            if (schemaVersion != 1) return false;
+            if (orders == null || schemaVersion != 1) return false;
             var off = 0;
             if (!SaveBinaryIO.TryReadInt32(p, ref off, out var count) || count < 0) return false;
+            var parsed = new List<PendingPurchaseOrder>(count);
             for (var i = 0; i < count; i++)
             {
                 if (!SaveBinaryIO.TryReadString(p, ref off, out var oid)) return false;
@@ -529,8 +562,9 @@ namespace HCGF.Contracts.Monetization
                 if (!SaveBinaryIO.TryReadString(p, ref off, out var cur)) return false;
                 if (!SaveBinaryIO.TryReadInt64(p, ref off, out var bits)) return false;
 
+                if (fam > (byte)PurchaseProtocolFamily.OrderPrecreatePushPoll) return false;
                 if (stByte > (byte)PurchaseOrderState.Refunded) return false;
-                orders.Add(new PendingPurchaseOrder
+                parsed.Add(new PendingPurchaseOrder
                 {
                     OrderId = oid,
                     ProductId = pid,
@@ -545,7 +579,9 @@ namespace HCGF.Contracts.Monetization
                     CurrencyCode = string.IsNullOrEmpty(cur) ? "USD" : cur
                 });
             }
-            return off == p.Length;
+            if (off != p.Length) return false;
+            orders.AddRange(parsed);
+            return true;
         }
     }
 

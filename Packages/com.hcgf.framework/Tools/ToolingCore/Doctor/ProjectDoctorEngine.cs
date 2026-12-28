@@ -397,22 +397,28 @@ namespace HCGF.Tooling.Core.Doctor
             var sev = releaseMode ? DoctorSeverity.Error : DoctorSeverity.Warning;
             var hits = 0;
 
+            var platforms = ProjectLockManager.ReadPlatforms(root) ?? new GamePlatformsManifest();
+            if (playerTarget != null) platforms.TargetPlatforms = new List<string> { playerTarget };
+
             // 1. Explicitly selected DevelopmentSimulation providers
+            // In release mode, respect #if guards: a selection guarded to never activate in Release
+            // (e.g. #if UNITY_EDITOR || DEVELOPMENT_BUILD) does not violate HCGF003.
             foreach (var rule in catalog.Selections)
             {
-                if (catalog.Providers.Any(p => p.ContractName == rule.Contract && p.ProviderId == rule.Id && p.Kind == "DevelopmentSimulation"))
-                {
-                    hits++;
-                    Add(r, "CommercialReadiness", sev, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs",
-                        $"DevelopmentSimulation provider '{rule.Id}' selected for '{rule.Contract}'.",
-                        "Release builds will fail with HCGF003.",
-                        "Switch to a Production provider before shipping.");
-                }
+                if (!catalog.Providers.Any(p => p.ContractName == rule.Contract && p.ProviderId == rule.Id && p.Kind == "DevelopmentSimulation"))
+                    continue;
+                if (releaseMode && platforms.TargetPlatforms.Count > 0 &&
+                    platforms.TargetPlatforms.All(target => ReleaseGuard(rule.Guard, target) == false))
+                    continue;
+
+                hits++;
+                Add(r, "CommercialReadiness", sev, "Assets/Game/Bootstrap/Generated/CompositionSelection.g.cs",
+                    $"DevelopmentSimulation provider '{rule.Id}' selected for '{rule.Contract}'.",
+                    "Release builds will fail with HCGF003.",
+                    "Switch to a Production provider before shipping.");
             }
 
             // 2. A bridge reference is not proof of an eligible release provider.
-            var platforms = ProjectLockManager.ReadPlatforms(root) ?? new GamePlatformsManifest();
-            if (playerTarget != null) platforms.TargetPlatforms = new List<string> { playerTarget };
             var activeRequiredCaps = new HashSet<string>(
                 catalog.Modules.Where(m => m.State == "Registered").SelectMany(m => m.Requires.Select(ModuleCatalogDiscovery.ShortTypeName)),
                 StringComparer.Ordinal);

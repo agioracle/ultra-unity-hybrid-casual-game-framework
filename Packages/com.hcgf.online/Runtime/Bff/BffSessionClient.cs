@@ -28,8 +28,15 @@ namespace HCGF.Online.Bff
         // Transport completions can resume concurrently outside Unity's main-thread context.
         private readonly object _authGate = new object();
         private readonly Dictionary<string, string> _tokensByScope = new Dictionary<string, string>(StringComparer.Ordinal);
-        private readonly Dictionary<string, UniTaskCompletionSource<OperationResult>> _inFlightAuth =
-            new Dictionary<string, UniTaskCompletionSource<OperationResult>>(StringComparer.Ordinal);
+        private sealed class InFlightAuth
+        {
+            public readonly UniTaskCompletionSource<OperationResult> Tcs = new UniTaskCompletionSource<OperationResult>();
+            public readonly CancellationTokenSource InnerCts = new CancellationTokenSource();
+            public int ActiveWaiters = 1;
+        }
+
+        private readonly Dictionary<string, InFlightAuth> _inFlightAuth =
+            new Dictionary<string, InFlightAuth>(StringComparer.Ordinal);
 
         public BffSessionClient(
             IHttpService http,
@@ -53,8 +60,8 @@ namespace HCGF.Online.Bff
 
             // Invalidation, cache lookup and reservation must form one atomic decision.
             // Never hold the lock while calling a credential provider, HTTP or a continuation.
-            UniTaskCompletionSource<OperationResult> tcs = null;
-            UniTaskCompletionSource<OperationResult> pending = null;
+            InFlightAuth owned = null;
+            InFlightAuth sharedInFlight = null;
             if (string.IsNullOrEmpty(credential))
             {
                 lock (_authGate)
@@ -65,74 +72,145 @@ namespace HCGF.Online.Bff
                             return OperationResult.Completed(cached);
                         _tokensByScope.Remove(scopeId);
                     }
-                    if (!_inFlightAuth.TryGetValue(scopeId, out pending))
-                        _inFlightAuth[scopeId] = tcs = new UniTaskCompletionSource<OperationResult>();
+                    if (_inFlightAuth.TryGetValue(scopeId, out sharedInFlight))
+                        sharedInFlight.ActiveWaiters++;
+                    else
+                        _inFlightAuth[scopeId] = owned = new InFlightAuth();
                 }
-                if (pending != null)
+                if (sharedInFlight != null)
+                    return await WaitOnInFlightAsync(sharedInFlight, ct);
+            }
+
+            if (owned != null)
+            {
+                // Run the shared auth call against owned.InnerCts so cancelling the leader
+                // never poisons unrelated uncancelled waiters sharing this scope reservation.
+                RunSharedAuthAsync(scopeId, owned).Forget();
+                return await WaitOnInFlightAsync(owned, ct);
+            }
+
+            return await ExecuteAuthRequestAsync(scopeId, credential, ct);
+        }
+
+        private async UniTask<OperationResult> WaitOnInFlightAsync(InFlightAuth inFlight, CancellationToken ct)
+        {
+            var released = false;
+            void ReleaseWaiter()
+            {
+                lock (_authGate)
                 {
-                    var shared = await pending.Task;
-                    ct.ThrowIfCancellationRequested();
-                    return shared;
+                    if (released) return;
+                    released = true;
+                    inFlight.ActiveWaiters--;
+                    if (inFlight.ActiveWaiters <= 0)
+                    {
+                        try { inFlight.InnerCts.Cancel(); } catch (ObjectDisposedException) { }
+                    }
                 }
             }
 
             try
             {
-                var cred = credential;
-                if (string.IsNullOrEmpty(cred) && _credentialProvider != null)
-                    cred = await _credentialProvider(scopeId, ct);
+                if (!ct.CanBeCanceled)
+                    return await inFlight.Tcs.Task;
 
-                ct.ThrowIfCancellationRequested();
-                var body = string.IsNullOrEmpty(cred)
-                    ? $"{{\"scopeId\":\"{MiniJsonReader.EscapeString(scopeId)}\"}}"
-                    : $"{{\"scopeId\":\"{MiniJsonReader.EscapeString(scopeId)}\",\"credential\":\"{MiniJsonReader.EscapeString(cred)}\"}}";
-                var resp = await _http.PostJsonAsync("/v1/auth/session", body, allowRetry: true, ct: ct);
-                ct.ThrowIfCancellationRequested();
-                OperationResult result;
-                if (!resp.IsSuccess)
+                var waiterTcs = new UniTaskCompletionSource<OperationResult>();
+                using var reg = ct.Register(() =>
                 {
-                    result = OperationResult.Unavailable(ErrorCode.NetworkUnavailable);
-                }
-                else
-                {
-                    // A verified platform identity may differ from the current local player.
-                    // Never bind that session to the requested player's cache or retry their write.
-                    var session = MiniJsonReader.ParseObject(resp.Body);
-                    if (!session.TryGetString("scopeId", out var owner) ||
-                        !string.Equals(scopeId, owner, StringComparison.Ordinal) ||
-                        !session.TryGetString("token", out var tok) || string.IsNullOrWhiteSpace(tok))
-                    {
-                        result = OperationResult.Rejected(ErrorCode.VerificationFailed);
-                    }
-                    else
-                    {
-                        lock (_authGate)
-                        {
-                            ct.ThrowIfCancellationRequested();
-                            _tokensByScope[scopeId] = tok;
-                        }
-                        result = OperationResult.Completed(tok);
-                    }
-                }
-
-                ReleaseReservation(scopeId, tcs);
-                tcs?.TrySetResult(result);
-                return result;
+                    ReleaseWaiter();
+                    waiterTcs.TrySetCanceled(ct);
+                });
+                BindCompletion(inFlight.Tcs.Task, waiterTcs).Forget();
+                var res = await waiterTcs.Task;
+                ct.ThrowIfCancellationRequested();
+                return res;
             }
-            catch (Exception ex)
+            finally
             {
-                ReleaseReservation(scopeId, tcs);
-                tcs?.TrySetException(ex);
-                throw;
+                ReleaseWaiter();
             }
         }
 
-        private void ReleaseReservation(string scopeId, UniTaskCompletionSource<OperationResult> tcs)
+        private static async UniTaskVoid BindCompletion(UniTask<OperationResult> source, UniTaskCompletionSource<OperationResult> target)
         {
-            if (tcs == null) return;
+            try
+            {
+                var r = await source;
+                target.TrySetResult(r);
+            }
+            catch (OperationCanceledException ex)
+            {
+                target.TrySetCanceled(ex.CancellationToken);
+            }
+            catch (Exception ex)
+            {
+                target.TrySetException(ex);
+            }
+        }
+
+        private async UniTaskVoid RunSharedAuthAsync(string scopeId, InFlightAuth owned)
+        {
+            try
+            {
+                var result = await ExecuteAuthRequestAsync(scopeId, null, owned.InnerCts.Token, owned);
+                ReleaseReservation(scopeId, owned);
+                owned.Tcs.TrySetResult(result);
+            }
+            catch (OperationCanceledException ex)
+            {
+                ReleaseReservation(scopeId, owned);
+                owned.Tcs.TrySetCanceled(ex.CancellationToken);
+            }
+            catch (Exception ex)
+            {
+                ReleaseReservation(scopeId, owned);
+                owned.Tcs.TrySetException(ex);
+            }
+            finally
+            {
+                owned.InnerCts.Dispose();
+            }
+        }
+
+        private async UniTask<OperationResult> ExecuteAuthRequestAsync(string scopeId, string credential, CancellationToken ct, InFlightAuth owned = null)
+        {
+            var cred = credential;
+            if (string.IsNullOrEmpty(cred) && _credentialProvider != null)
+                cred = await _credentialProvider(scopeId, ct);
+
+            ct.ThrowIfCancellationRequested();
+            var body = string.IsNullOrEmpty(cred)
+                ? $"{{\"scopeId\":\"{MiniJsonReader.EscapeString(scopeId)}\"}}"
+                : $"{{\"scopeId\":\"{MiniJsonReader.EscapeString(scopeId)}\",\"credential\":\"{MiniJsonReader.EscapeString(cred)}\"}}";
+            var resp = await _http.PostJsonAsync("/v1/auth/session", body, allowRetry: true, ct: ct);
+            ct.ThrowIfCancellationRequested();
+            if (!resp.IsSuccess)
+                return OperationResult.Unavailable(ErrorCode.NetworkUnavailable);
+
+            // A verified platform identity may differ from the current local player.
+            // Never bind that session to the requested player's cache or retry their write.
+            var session = MiniJsonReader.ParseObject(resp.Body);
+            if (!session.TryGetString("scopeId", out var owner) ||
+                !string.Equals(scopeId, owner, StringComparison.Ordinal) ||
+                !session.TryGetString("token", out var tok) || string.IsNullOrWhiteSpace(tok))
+                return OperationResult.Rejected(ErrorCode.VerificationFailed);
+
             lock (_authGate)
             {
-                if (_inFlightAuth.TryGetValue(scopeId, out var current) && ReferenceEquals(current, tcs))
+                ct.ThrowIfCancellationRequested();
+                if (owned != null && owned.ActiveWaiters <= 0)
+                    throw new OperationCanceledException(ct);
+                _tokensByScope[scopeId] = tok;
+            }
+            return OperationResult.Completed(tok);
+        }
+
+        private void ReleaseReservation(string scopeId, InFlightAuth owned)
+        {
+            if (owned == null) return;
+            lock (_authGate)
+            {
+                if (_inFlightAuth.TryGetValue(scopeId, out var current) && ReferenceEquals(current, owned))
                     _inFlightAuth.Remove(scopeId);
             }
         }

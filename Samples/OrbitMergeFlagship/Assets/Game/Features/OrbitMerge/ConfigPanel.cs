@@ -39,17 +39,20 @@ namespace Game.Features.OrbitMerge
         private readonly IExperimentService _experiments;
         private readonly IMeteorPolicy _policy;
         private readonly Func<CancellationToken, UniTask<string>> _testReferences;
+        private readonly bool _allowDevMutators;
         private int _row;
 
         public ConfigPanel(IConfigService tables, IRemoteConfigService remote,
             IExperimentService experiments, IMeteorPolicy policy,
-            Func<CancellationToken, UniTask<string>> testReferences)
+            Func<CancellationToken, UniTask<string>> testReferences,
+            bool allowDevMutators = true)
         {
             _tables = tables;
             _remote = remote;
             _experiments = experiments;
             _policy = policy;
             _testReferences = testReferences;
+            _allowDevMutators = allowDevMutators;
         }
 
         public bool Stopped => _remote.IsEmergencyStopped(StopKey);
@@ -66,6 +69,8 @@ namespace Game.Features.OrbitMerge
 
         public string Tap(int cell)
         {
+            if (!_allowDevMutators && cell != 0 && cell != 7 && cell != 14)
+                return "Development build only";
             switch (cell)
             {
                 case 0:

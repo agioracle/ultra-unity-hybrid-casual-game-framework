@@ -37,10 +37,10 @@
 
 | 检查 | 状态 | 复验与关闭条件 |
 | --- | --- | --- |
-| 输入一致性与门禁 | 通过 | 5f03bf4 的 [949 项输入](ValidationEvidence/5fdfec5a/InputsAndLink.txt)与三端一致，[Samples 57 项和三次发奖重启](ValidationEvidence/5fdfec5a/Editor.txt)通过。历史记录见[冻结版三端比对](ValidationEvidence/031adcb4/Compare.txt)、[门禁](ValidationEvidence/031adcb4/Terminal.txt)。历史对照见[a572c4d9 三端比对](ValidationEvidence/a572c4d9/Compare.txt)、[f2a5e42b 三端比对](ValidationEvidence/f2a5e42b/Compare.txt)、[de2f2c3e 三端比对及渲染](#同版渲染复验-de2f2c3e)、[随包分析器与严格检查](#基线-bec5cb5a)、[7b694658 比对](ValidationEvidence/7b694658/Compare.txt)、[bf25b091 比对](ValidationEvidence/bf25b091/Compare.txt)、[Vault 开发包](#基线-f0e2ad0c)和[联网开发包](#基线-6c29a99f)。[三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
+| 输入一致性与门禁 | 通过 | 5f03bf4 的 [949 项输入](ValidationEvidence/5fdfec5a/InputsAndLink.txt)与三端一致，[Samples 57 项和三次发奖重启](ValidationEvidence/5fdfec5a/Editor.txt)通过。历史记录见[冻结版三端比对](ValidationEvidence/031adcb4/Compare.txt)、[门禁](ValidationEvidence/031adcb4/Terminal.txt)。历史对照见a572c4d9 三端比对 (`ValidationEvidence/a572c4d9/Compare.txt`, pruned)、f2a5e42b 三端比对 (`ValidationEvidence/f2a5e42b/Compare.txt`, pruned)、[de2f2c3e 三端比对及渲染](#同版渲染复验-de2f2c3e)、[随包分析器与严格检查](#基线-bec5cb5a)、7b694658 比对 (`ValidationEvidence/7b694658/Compare.txt`, pruned)、bf25b091 比对 (`ValidationEvidence/bf25b091/Compare.txt`, pruned)、[Vault 开发包](#基线-f0e2ad0c)和[联网开发包](#基线-6c29a99f)。[三端与测试汇总](#同版检查与限制)。输入哈希和锁一致，离线、Editor、Samples 与三进程发奖均通过。任一变更需重算影响范围 |
 | 三端共同交互 | 通过（大厅与开发存档） | 5fdfec5a [E 棋盘恢复与冲突保护](ValidationEvidence/5fdfec5a/Editor.txt)、[W/T 大厅、W 写 v1、T 读回并写 v2](ValidationEvidence/5fdfec5a/CloudSync.txt)通过。G 同库重启后，用户在 W 确认 Board matches v2，数据库新增同一 scope 的会话，未改写 v2。未逐项复测三端全部玩法。历史记录见[031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt) T 场景、同步、补单成功，W 加载后未触发同步。[a572c4d9](#未付款取消-a572c4d9) T 完成取消和云同步，W 未进入大厅。[f2a5e42b](#轮询错误恢复-f2a5e42b) T 完成关灯挑战和模拟补单，W 仅确认加载。[前版 Cargo、Slide 与远征](#基线-6d64a876) 通过。以下为历史专项。 Device → 数字挑战 → 结算。E/W 验不支持降级，T 录屏中通关。W 首触另列为平台兼容性待确认，[W/T 已补测远征、Cargo 和 Slide](#微信重载与三端玩法对照)，T 使用导出后处理 |
-| 微信冷启动 | P1 待确认，未通过 | [5fdfec5a 进入大厅成功，重编后自动点击未切页，人工读回成功](ValidationEvidence/5fdfec5a/CloudSync.txt)。不阻塞开发集成和其余验证。[7b694658 仍未触发](#同版存档复验-7b694658)、[既有窗口未同步](ValidationEvidence/bec5cb5a/WeChat.txt)、[bf25b091 同步未触发](#同版开发包-bf25b091)。[Vault 入口未打开](#基线-f0e2ad0c)。[历史成功](#基线-6d64a876)与[失败对照](#微信重载与三端玩法对照)均保留。原生 Canvas 也能复现，根因与真机影响未知。见[原生画布与校准](#w-原生画布对照) |
-| Go 存档 | 本机通过，[T 首连在 Go 接入前等待](#抖音本机连接计时)，根因待查 | [5fdfec5a 双端同库](ValidationEvidence/5fdfec5a/CloudSync.txt) T 首连 19.61 秒，重试遇冲突，读回一致后同步。历史记录见[031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt) T 首连 20.41 秒，重试 v2。[f2a5e42b T 首连 18.71 秒，重试成功](ValidationEvidence/f2a5e42b/Runtime.txt)。[e1ab79f1 E/G、T/G 会话表故障保留 v1](#会话存储故障-e1ab79f1)。[de2f2c3e 首连 23.65 秒，重试及重启读回通过](#抖音同库重启联调-de2f2c3e)。[7b694658 T/G 合并、迁移与复读](#同版存档复验-7b694658)。[跨环境拒绝与同库重启](#基线-bf25b091)。[并发迁移和回滚](#基线-25e42b20)。[同版跨端棋盘与停服恢复](#基线-6c29a99f)。[同版 W/T 续期与徽章合并](#基线-9fd81c31)。 [双写冲突及 T 棋盘保护](#基线-82789233)。 [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
+| 微信冷启动 | P1 待确认，未通过 | [5fdfec5a 进入大厅成功，重编后自动点击未切页，人工读回成功](ValidationEvidence/5fdfec5a/CloudSync.txt)。不阻塞开发集成和其余验证。[7b694658 仍未触发](#同版存档复验-7b694658)、既有窗口未同步 (`ValidationEvidence/bec5cb5a/WeChat.txt`, pruned)、[bf25b091 同步未触发](#同版开发包-bf25b091)。[Vault 入口未打开](#基线-f0e2ad0c)。[历史成功](#基线-6d64a876)与[失败对照](#微信重载与三端玩法对照)均保留。原生 Canvas 也能复现，根因与真机影响未知。见[原生画布与校准](#w-原生画布对照) |
+| Go 存档 | 本机通过，[T 首连在 Go 接入前等待](#抖音本机连接计时)，根因待查 | [5fdfec5a 双端同库](ValidationEvidence/5fdfec5a/CloudSync.txt) T 首连 19.61 秒，重试遇冲突，读回一致后同步。历史记录见[031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt) T 首连 20.41 秒，重试 v2。f2a5e42b T 首连 18.71 秒，重试成功 (`ValidationEvidence/f2a5e42b/Runtime.txt`, pruned)。[e1ab79f1 E/G、T/G 会话表故障保留 v1](#会话存储故障-e1ab79f1)。[de2f2c3e 首连 23.65 秒，重试及重启读回通过](#抖音同库重启联调-de2f2c3e)。[7b694658 T/G 合并、迁移与复读](#同版存档复验-7b694658)。[跨环境拒绝与同库重启](#基线-bf25b091)。[并发迁移和回滚](#基线-25e42b20)。[同版跨端棋盘与停服恢复](#基线-6c29a99f)。[同版 W/T 续期与徽章合并](#基线-9fd81c31)。 [双写冲突及 T 棋盘保护](#基线-82789233)。 [本轮三端与 G](#同版双端本地服务)。 E/G、W/G 冲突合并、无权限拒绝和读回见[Go 修复增量](#go-存档必填字段与权益对照)。[T 本机调试联调通过](#抖音本机联调补测)，正常校验仍需受信域名 |
 | 图形与设备 | 部分通过 | [031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt) T 过关、切换、卸载后引用归零，6 条查询告警未增加。[T 纹理与场景](#抖音三维纹理增量回归) 通过，格式查询仍有 6 条告警。需真机核验渲染、切换与内存，复核 SNORM 格式支持 |
 
 以上 5 组为 3 通过（含本机）、1 部分（图形与设备）、1 项 P1 待确认。共同交互限本轮大厅与开发存档路径。另有[外部验收表](#渠道与真机复验) 10 组均未关闭，含受信服务、验证器、统计、CDN、原生、广告、支付、平台账号、性能与首次使用者、设备实测。各组条件、动作和通过标准见表。按目标渠道选用的能力须逐项关闭，未接入的可选渠道不得宣称支持。微信发布前须由人工鼠标和 Android、iOS 微信真机分别对照原生画布与 Samples，冷启动后直点应准确命中一次，连续操作及前后台恢复不得丢失、偏移、误触或重复。暂停自动化首触专项，不做输入补偿。确认 Unity 或框架有独立缺陷后再针对根因修复。正式发布还需关闭图形兼容性、身份与资金风险及[发布清单](../../Docs/runbooks/release-checklist.md)。临时放宽网络校验的联调不计入生产验收。
@@ -58,7 +58,7 @@
 | T + G | [031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt)。Full on ACK 后重载 Fulfilled，两次 Recover 后 Completed。验单与发货各一次，钱包 500。真实渠道已消耗凭证重试待验 |
 | W | 同版加载，未触发云同步，无订单恢复结论 |
 
-[输入](ValidationEvidence/031adcb4/Editor-inputs.json)相比 a572c4d9 变更 6 项，Go 未变。[Unity 结果](ValidationEvidence/031adcb4/Editor.json) · [前后对照与数据库](ValidationEvidence/031adcb4/Terminal.txt)。严格门禁 .NET 225、Go -race 39、主工程 13 + 2、Samples 54 与三阶段重启通过。
+输入 (`ValidationEvidence/031adcb4/Editor-inputs.json`, pruned)相比 a572c4d9 变更 6 项，Go 未变。[Unity 结果](ValidationEvidence/031adcb4/Editor.json) · [前后对照与数据库](ValidationEvidence/031adcb4/Terminal.txt)。严格门禁 .NET 225、Go -race 39、主工程 13 + 2、Samples 54 与三阶段重启通过。
 
 ## 未付款取消 a572c4d9
 
@@ -69,12 +69,12 @@
 | .NET | RefundSync_Cancelled 先失败后通过。可修正旧版未验单推送记录，拒绝已履约订单、冲突字段和未知状态。没有本地记录时不创建订单 |
 | G | [双进程 HTTP](../../Tools/Verification/orbit-bff.test.cjs) 16 轮推送与退款竞争，两个权益视图与查单终态一致。Go -race 39 项通过 |
 | E + G | [Order Lab](README.md#order-lab-验单与补单) 先退礼包再复购，TT 创建未付款订单。[运行器](../../Tools/Scripts/run_unity_tests.sh)通过本机 HTTP 取消该单。[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 两轮 Sync Refunds → Reload → Poll → Check Wallet，均为 Rows 2、Handled 1、Bundle True、Cancelled、Pending 0，钱包 2000/50 匹配。SQLite 同账号按顺序为 REFUNDED、PAID、CANCELLED。仅开发回执和模拟商店 |
-| T + G [导出](ValidationEvidence/a572c4d9/Douyin-summary.txt) · [文件](ValidationEvidence/a572c4d9/Douyin-runtime.json) | TT → Poll 等待，运行器对同单发送两次取消，SQLite CANCELLED、1 条撤销。首次 Poll 提示 Rejected verification_failed。Sync Refunds → Reload 显示 Cancelled，重复同步后 Poll Cancelled，Handled 0，钱包 0/0 Match。发起云同步时两次登录迟到，21.53 秒及 12.38 秒，恢复后写入 v1、v2 |
-| W [导出](ValidationEvidence/a572c4d9/WeChat-summary.txt) · [文件](ValidationEvidence/a572c4d9/WeChat-runtime.json) | 恢复主界面，Samples 未打开。W/G 订单未验，首触 P1 待人工复核 |
+| T + G 导出 (`ValidationEvidence/a572c4d9/Douyin-summary.txt`, pruned) · 文件 (`ValidationEvidence/a572c4d9/Douyin-runtime.json`, pruned) | TT → Poll 等待，运行器对同单发送两次取消，SQLite CANCELLED、1 条撤销。首次 Poll 提示 Rejected verification_failed。Sync Refunds → Reload 显示 Cancelled，重复同步后 Poll Cancelled，Handled 0，钱包 0/0 Match。发起云同步时两次登录迟到，21.53 秒及 12.38 秒，恢复后写入 v1、v2 |
+| W 导出 (`ValidationEvidence/a572c4d9/WeChat-summary.txt`, pruned) · 文件 (`ValidationEvidence/a572c4d9/WeChat-runtime.json`, pruned) | 恢复主界面，Samples 未打开。W/G 订单未验，首触 P1 待人工复核 |
 
-[三端比对](ValidationEvidence/a572c4d9/Compare.txt) · [运行记录与清理](ValidationEvidence/a572c4d9/Runtime.txt)。T 临时忽略域名后已恢复并重编复查，W 沿用既有调试配置。真实支付和渠道验签仍受阻。
+三端比对 (`ValidationEvidence/a572c4d9/Compare.txt`, pruned) · 运行记录与清理 (`ValidationEvidence/a572c4d9/Runtime.txt`, pruned)。T 临时忽略域名后已恢复并重编复查，W 沿用既有调试配置。真实支付和渠道验签仍受阻。
 
-[输入清单](ValidationEvidence/a572c4d9/Editor-inputs.json) 947 项，相比 f2a5e42b 变更 8 项。[Unity 结果](ValidationEvidence/a572c4d9/Editor.json) · [失败、回归和数据库摘录](ValidationEvidence/a572c4d9/Cancellation.txt)。严格门禁 .NET 223、主工程 13 + 2、Samples 54 及三次重启阶段通过。
+输入清单 (`ValidationEvidence/a572c4d9/Editor-inputs.json`, pruned) 947 项，相比 f2a5e42b 变更 8 项。Unity 结果 (`ValidationEvidence/a572c4d9/Editor.json`, pruned) · 失败、回归和数据库摘录 (`ValidationEvidence/a572c4d9/Cancellation.txt`, pruned)。严格门禁 .NET 223、主工程 13 + 2、Samples 54 及三次重启阶段通过。
 
 ## 轮询错误恢复 f2a5e42b
 
@@ -84,18 +84,18 @@
 | --- | --- |
 | .NET [双协议测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) | 正常 PENDING 后模拟断网，修复前误报成功，修复后 PendingRecovery 与 NetworkUnavailable，重试只加 500 |
 | E + G [Order Lab](README.md#order-lab-验单与补单) | [脚本](../../Tools/Scripts/run_unity_tests.sh)和[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)在三笔待处理订单中只破坏 TT 钻石订单。正常 Poll 等待推送，503 时显示 Poll PendingRecovery network_unavailable，Reload 保留三单、2000/550、Ack 3。恢复后双发推送并反复查询，2000/1650、Pending 0、Ack 3，钱包一致 |
-| T + G [导出](ValidationEvidence/f2a5e42b/Douyin-summary.txt) · [运行文件](ValidationEvidence/f2a5e42b/Douyin-runtime.json) | 云同步首次超时，重试 v1。Order Lab → TT → Poll 正常等待，注入 503 后显示 PendingRecovery network_unavailable。重载保留一单，修复后重复模拟推送只加 500，复查钱包一致。Lights Out 两步通关。开发身份和模拟支付，真实渠道待验 |
-| W [导出](ValidationEvidence/f2a5e42b/WeChat-summary.txt) · [运行文件](ValidationEvidence/f2a5e42b/WeChat-runtime.json) | 重载显示 Loaded，常规 Cloud Sync CAS 一次未触发，G 未见新会话或写入。该版订单路径未验。按 P1 保留现象，待人工和真机复核 |
+| T + G 导出 (`ValidationEvidence/f2a5e42b/Douyin-summary.txt`, pruned) · 运行文件 (`ValidationEvidence/f2a5e42b/Douyin-runtime.json`, pruned) | 云同步首次超时，重试 v1。Order Lab → TT → Poll 正常等待，注入 503 后显示 PendingRecovery network_unavailable。重载保留一单，修复后重复模拟推送只加 500，复查钱包一致。Lights Out 两步通关。开发身份和模拟支付，真实渠道待验 |
+| W 导出 (`ValidationEvidence/f2a5e42b/WeChat-summary.txt`, pruned) · 运行文件 (`ValidationEvidence/f2a5e42b/WeChat-runtime.json`, pruned) | 重载显示 Loaded，常规 Cloud Sync CAS 一次未触发，G 未见新会话或写入。该版订单路径未验。按 P1 保留现象，待人工和真机复核 |
 
-[三端输入与依赖比对](ValidationEvidence/f2a5e42b/Compare.txt) · [两端操作与数据库观察](ValidationEvidence/f2a5e42b/Runtime.txt) · [缓存清理范围](ValidationEvidence/f2a5e42b/Cleanup.txt)。测试工程配置与操作前备份逐字节相同。
+三端输入与依赖比对 (`ValidationEvidence/f2a5e42b/Compare.txt`, pruned) · 两端操作与数据库观察 (`ValidationEvidence/f2a5e42b/Runtime.txt`, pruned) · 缓存清理范围 (`ValidationEvidence/f2a5e42b/Cleanup.txt`, pruned)。测试工程配置与操作前备份逐字节相同。
 
-[输入](ValidationEvidence/f2a5e42b/Editor-inputs.json) 947 项，相比 a46e4962 仅 PurchaseService、样本测试和脚本改变。[Editor 结果](ValidationEvidence/f2a5e42b/Editor.json) · [回归摘录](ValidationEvidence/f2a5e42b/Poll.txt)。严格门禁 .NET 222、Go -race 39、双进程 HTTP、主工程 13 + 2、Samples 54 与三阶段重启发奖通过。
+输入 (`ValidationEvidence/f2a5e42b/Editor-inputs.json`, pruned) 947 项，相比 a46e4962 仅 PurchaseService、样本测试和脚本改变。Editor 结果 (`ValidationEvidence/f2a5e42b/Editor.json`, pruned) · 回归摘录 (`ValidationEvidence/f2a5e42b/Poll.txt`, pruned)。严格门禁 .NET 222、Go -race 39、双进程 HTTP、主工程 13 + 2、Samples 54 与三阶段重启发奖通过。
 
 清理前核对历史基线、路径、停止标记、锁和进程占用。e8264bad 的 acct826、orders826 和 4b67f257 的 local 三份 BFF 与各自 cfg2 完全一致，仅移除重复二进制，卷可用 1652296 → 1753588 KiB。保留数据库和日志。确认成功导出后移除 qkIucjAi 和 eRAHXli0 两份 Library 下的 Artifacts、BurstCache 及 10ep1KtV 的 BurstCache，1643276 → 2116636 KiB，保留原始构建与运行目录。
 
 ## 取消订单与迟到推送 a46e4962
 
-2026-12-27，G 1e3122d。[订单实验](README.md#order-lab-验单与补单) · [核对规则与升级](../../Docs/modules/monetization-sdk.md#礼包清单与旧订单升级) · [故障与恢复记录](ValidationEvidence/a46e4962/Cancel.txt)。模拟渠道，未验证真实付款或平台通知。
+2026-12-27，G 1e3122d。[订单实验](README.md#order-lab-验单与补单) · [核对规则与升级](../../Docs/modules/monetization-sdk.md#礼包清单与旧订单升级) · 故障与恢复记录 (`ValidationEvidence/a46e4962/Cancel.txt`, pruned)。模拟渠道，未验证真实付款或平台通知。
 
 | 环境 | 操作与结果 |
 | --- | --- |
@@ -104,11 +104,11 @@
 | T de2f2c3e + G | TT → Poll 后取消该单。缺事件、状态回退均未发奖，恢复后 Pending 0，Check Wallet 一致。**旧客户端 Poll 503 仍提示正常等待，失败**。未支付取消在同步后本地标为 Refunded，服务端为 CANCELLED。首连超时，重试可达。域名校验已恢复复查 |
 | W | 未进入 Live Ops，宿主内存告警及本次订单测试未验，不再对首触做自动化专项 |
 
-[输入](ValidationEvidence/a46e4962/Editor-inputs.json) 947 项，仅 Go、迁移、测试和脚本变化。[Editor 结果](ValidationEvidence/a46e4962/Editor.json)。完成后核对路径、锁和占用，移除 orbit-orderguard.ClOZrM5Y/src 共 32 个复制缓存及编译目录，卷可用 1747772 → 1761592 KiB，保留日志和实验库。
+输入 (`ValidationEvidence/a46e4962/Editor-inputs.json`, pruned) 947 项，仅 Go、迁移、测试和脚本变化。Editor 结果 (`ValidationEvidence/a46e4962/Editor.json`, pruned)。完成后核对路径、锁和占用，移除 orbit-orderguard.ClOZrM5Y/src 共 32 个复制缓存及编译目录，卷可用 1747772 → 1761592 KiB，保留日志和实验库。
 
 ## 撤销与原单失联 f52aaf45
 
-2026-12-27，G c6be266。[只读检查及恢复边界](../../Docs/modules/monetization-sdk.md#礼包清单与旧订单升级) · [Order Lab 操作](README.md#order-lab-验单与补单) · [HTTP、HUD 与数据库记录](ValidationEvidence/f52aaf45/Refund.txt)。使用开发回执，未验渠道签名、真实退款和设备。W 本项未复测。微信首触维持 P1 待确认。
+2026-12-27，G c6be266。[只读检查及恢复边界](../../Docs/modules/monetization-sdk.md#礼包清单与旧订单升级) · [Order Lab 操作](README.md#order-lab-验单与补单) · HTTP、HUD 与数据库记录 (`ValidationEvidence/f52aaf45/Refund.txt`, pruned)。使用开发回执，未验渠道签名、真实退款和设备。W 本项未复测。微信首触维持 P1 待确认。
 
 | 环境 | 实测与判据 |
 | --- | --- |
@@ -116,13 +116,13 @@
 | E + G [隔离脚本](../../Tools/Scripts/run_unity_tests.sh) | Order Lab 先模拟清单缺项，再恢复清单并断开订单关联。两次同步失败均保留双币和权益。重新关联后扣回两项，复购后重放未误扣 |
 | T de2f2c3e + G | 仅测试工程临时忽略域名，原值未选，结束后恢复并重编复核。目录首次超时，21.65 秒迟到 200，重试 4 ms。Bundle 开发验单后模拟退款，断开原单时 state 503，重载保留 2000/50 与权益。恢复原单后两次同步 200，仅处理一次，钱包 0/0 Match |
 
-[Editor 输入](ValidationEvidence/f52aaf45/Editor-inputs.json) 946 项，对比 cdb5d801 仅 Go 存储、迁移、Go 与 PlayMode 测试、隔离脚本五处变化。小程序运行代码未变，复用既有导出，未重新构建三端。[Editor 结果指纹](ValidationEvidence/f52aaf45/Editor.json)。严格门禁 .NET 222、Go -race 38、双进程 HTTP、主工程 13 + 2、Samples 54 与跨进程奖励三阶段通过。
+Editor 输入 (`ValidationEvidence/f52aaf45/Editor-inputs.json`, pruned) 946 项，对比 cdb5d801 仅 Go 存储、迁移、Go 与 PlayMode 测试、隔离脚本五处变化。小程序运行代码未变，复用既有导出，未重新构建三端。Editor 结果指纹 (`ValidationEvidence/f52aaf45/Editor.json`, pruned)。严格门禁 .NET 222、Go -race 38、双进程 HTTP、主工程 13 + 2、Samples 54 与跨进程奖励三阶段通过。
 
 清理前核对来源、实际路径、锁与占用。orbit-move.uI0qyjDx/pass 的 28 个临时 bin/obj 清理前后可用 1962376 → 1967200 KiB。orbit-refundstate.Af954rMS/src 的 32 个复制缓存与编译目录清理前后 2048760 → 2068532 KiB。两次可用空间共增加约 24 MiB，保留日志、测试库、最新导出和在用工程。
 
 ## 礼包清单缺项 cdb5d801
 
-2026-12-27，Go a0cebae。修复前截断 starter_pack 订单清单时，回调 200 且已标 PAID，实际只发 2000 金币、0 宝石。[升级规则与限制](../../Docs/modules/monetization-sdk.md#礼包清单与旧订单升级) · [Order Lab 操作](README.md#order-lab-验单与补单) · [故障、回归和抖音记录](ValidationEvidence/cdb5d801/Bundle.txt)。
+2026-12-27，Go a0cebae。修复前截断 starter_pack 订单清单时，回调 200 且已标 PAID，实际只发 2000 金币、0 宝石。[升级规则与限制](../../Docs/modules/monetization-sdk.md#礼包清单与旧订单升级) · [Order Lab 操作](README.md#order-lab-验单与补单) · 故障、回归和抖音记录 (`ValidationEvidence/cdb5d801/Bundle.txt`, pruned)。
 
 | 入口与代码 | 验收步骤和实际结果 |
 | --- | --- |
@@ -132,11 +132,11 @@
 | T/G Samples → Store → IAP → Catalog → Bundle | 模拟收据，实际 HTTPS。目录首请求 20.33 秒迟到，重试 4.56 秒。清单少一项时退款 503、Replay 显示 PendingRecovery。恢复原文后退款成功。再移除第二项，Sync Refunds 503，Reload 仍有礼包与两项余额。复原后同号退款未二次扣款，客户端同步 Rows 1 Handled 1、Bundle False，重复同步后 Server 0/0 Match。项目域名豁免已恢复并核对 |
 | W 与外部条件 | 微信本次未复测。T 复用 de2f2c3e 客户端，G 的 25 项输入与 E 相同。未验证真实商店、回调验签与设备。项数不能证明每项内容，也不能还原升级前已缺失的明细 |
 
-[Editor 输入](ValidationEvidence/cdb5d801/Editor-inputs.json) 945 项，相比 e1ab79f1 仅 Go、迁移、测试及隔离脚本变化。[Editor 结果指纹](ValidationEvidence/cdb5d801/Editor.json)。严格门禁 .NET 222、Go -race 37、双进程 HTTP、主工程 13 + 2、Samples 54、跨进程奖励三阶段通过。核对路径、进程和锁后移除 orbit-frozengrants.CvbGo0iW 中隔离包缓存及 bin、obj，保留证据。可用量 1940168 → 1959236 KiB。
+Editor 输入 (`ValidationEvidence/cdb5d801/Editor-inputs.json`, pruned) 945 项，相比 e1ab79f1 仅 Go、迁移、测试及隔离脚本变化。Editor 结果指纹 (`ValidationEvidence/cdb5d801/Editor.json`, pruned)。严格门禁 .NET 222、Go -race 37、双进程 HTTP、主工程 13 + 2、Samples 54、跨进程奖励三阶段通过。核对路径、进程和锁后移除 orbit-frozengrants.CvbGo0iW 中隔离包缓存及 bin、obj，保留证据。可用量 1940168 → 1959236 KiB。
 
 ## 会话存储故障 e1ab79f1
 
-2026-12-27，Go 0488979。入口为 Samples PlayMode 的 [LocalGoBff_SessionStorageOutage_RetainsTokenAndSave](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，从仓库根运行 [run_unity_tests.sh sample](../../Tools/Scripts/run_unity_tests.sh)。仅在测试脚本的独立 SQLite 内注入故障。见[服务契约与接入说明](../../Docs/modules/save-and-data.md)、[失败和复验记录](ValidationEvidence/e1ab79f1/Session.txt)。
+2026-12-27，Go 0488979。入口为 Samples PlayMode 的 [LocalGoBff_SessionStorageOutage_RetainsTokenAndSave](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，从仓库根运行 [run_unity_tests.sh sample](../../Tools/Scripts/run_unity_tests.sh)。仅在测试脚本的独立 SQLite 内注入故障。见[服务契约与接入说明](../../Docs/modules/save-and-data.md)、失败和复验记录 (`ValidationEvidence/e1ab79f1/Session.txt`, pruned)。
 
 | 场景 | 预期及实测 |
 | --- | --- |
@@ -147,13 +147,13 @@
 | T/G [Cloud Move](Assets/Game/Bootstrap/SaveLab.cs) | 首次迁移成功后，仅使游客会话时间字段不可读。重放得到 503，不重登。恢复字段后重放成功。再单独使游客过期，两次请求分别在 27.55、16.59 秒后返回 401，均晚于 HUD 报错。网络恢复后原编号重试只续期游客，会员会话不变。旧写 409、游客空档、会员 v1，迁移记录仍为一条。运行中延迟根因未定，不能只评估首连 |
 | W/G | 已打开的 W 棋盘点 Cloud Sync CAS 后仍为 Loaded，T 请求前空库仍无会话、无存档。未验证此次后端修复，P1 专项继续暂停 |
 
-[两端操作与本机数据库证据](ValidationEvidence/e1ab79f1/MiniGame-Session.txt)。沿用 [de2f2c3e 客户端](#同版渲染复验-de2f2c3e)，新版服务 23 个输入与 Editor 一致。抖音项目域名豁免由未选临时改为选中，结束后恢复并重新编译复核。微信未改。两端配置与备份一致。未验证正式域名、真实账号或真机。
+两端操作与本机数据库证据 (`ValidationEvidence/e1ab79f1/MiniGame-Session.txt`, pruned)。沿用 [de2f2c3e 客户端](#同版渲染复验-de2f2c3e)，新版服务 23 个输入与 Editor 一致。抖音项目域名豁免由未选临时改为选中，结束后恢复并重新编译复核。微信未改。两端配置与备份一致。未验证正式域名、真实账号或真机。
 
-[全量 6f79514b](ValidationEvidence/e1ab79f1/Editor-all.json) 相比 de2f2c3e 的 943 项输入仅 5 个 Go 文件不同。严格门禁 .NET 222、Go -race 34、双进程联调、主工程 13 + 2、Samples 53 和跨进程奖励三阶段通过。[复验输入](ValidationEvidence/e1ab79f1/Editor-inputs.json)仅再变更 PlayMode 测试与隔离脚本，[复验产物](ValidationEvidence/e1ab79f1/Editor.json)对应 Samples 54 和奖励三阶段通过。清理 orbit-sessionio.cQ2YJ9Wa 的隔离包缓存、bin 和 obj 前已检查进程、锁及路径，保留日志和证据。卷可用量 2186528 → 2206984 KiB。
+全量 6f79514b (`ValidationEvidence/e1ab79f1/Editor-all.json`, pruned) 相比 de2f2c3e 的 943 项输入仅 5 个 Go 文件不同。严格门禁 .NET 222、Go -race 34、双进程联调、主工程 13 + 2、Samples 53 和跨进程奖励三阶段通过。复验输入 (`ValidationEvidence/e1ab79f1/Editor-inputs.json`, pruned)仅再变更 PlayMode 测试与隔离脚本，复验产物 (`ValidationEvidence/e1ab79f1/Editor.json`, pruned)对应 Samples 54 和奖励三阶段通过。清理 orbit-sessionio.cQ2YJ9Wa 的隔离包缓存、bin 和 obj 前已检查进程、锁及路径，保留日志和证据。卷可用量 2186528 → 2206984 KiB。
 
 ## 首次导入与渲染设置
 
-2026-12-27，`a760dae`。按[独立工程说明](README.md#同一输入基线验收)从干净检出运行 `./Tools/Scripts/run_unity_tests.sh all`，指定空的证据目录。对比 [60979b4a](ValidationEvidence/60979b4a/Editor.json) 和 [de2f2c3e](ValidationEvidence/de2f2c3e/Editor.json)。[新输入](ValidationEvidence/de2f2c3e/Editor-inputs.json) 与 [日志摘录](ValidationEvidence/de2f2c3e/Import.txt) 包含修复前警告、修复后变更摘要及回归结果。
+2026-12-27，`a760dae`。按[独立工程说明](README.md#同一输入基线验收)从干净检出运行 `./Tools/Scripts/run_unity_tests.sh all`，指定空的证据目录。对比 60979b4a (`ValidationEvidence/60979b4a/Editor.json`, pruned) 和 de2f2c3e (`ValidationEvidence/de2f2c3e/Editor.json`, pruned)。新输入 (`ValidationEvidence/de2f2c3e/Editor-inputs.json`, pruned) 与 日志摘录 (`ValidationEvidence/de2f2c3e/Import.txt`, pruned) 包含修复前警告、修复后变更摘要及回归结果。
 
 | 复验点 | 期望和实测 |
 | --- | --- |
@@ -169,18 +169,18 @@
 
 ### 同版渲染复验 de2f2c3e
 
-2026-12-27，`a760dae`。[三端比对](ValidationEvidence/de2f2c3e/Compare.txt)确认共同输入和 UPM 锁一致。[开发者工具观察记录](ValidationEvidence/de2f2c3e/Runtime.txt)仅覆盖开发包。先确认原运行目录与 7b694658 一致，再备份并替换变化的脚本和分包。重载后重新检查导出、运行目录、测试 AppID 和配置。渲染检查时两端均未改动域名校验。后续[补测 T/G](#抖音同库重启联调-de2f2c3e)，W/G 未复跑。Editor 联调见上表。
+2026-12-27，`a760dae`。三端比对 (`ValidationEvidence/de2f2c3e/Compare.txt`, pruned)确认共同输入和 UPM 锁一致。开发者工具观察记录 (`ValidationEvidence/de2f2c3e/Runtime.txt`, pruned)仅覆盖开发包。先确认原运行目录与 7b694658 一致，再备份并替换变化的脚本和分包。重载后重新检查导出、运行目录、测试 AppID 和配置。渲染检查时两端均未改动域名校验。后续[补测 T/G](#抖音同库重启联调-de2f2c3e)，W/G 未复跑。Editor 联调见上表。
 
 | 平台 | 预期和实际 |
 | --- | --- |
-| [抖音导出](ValidationEvidence/de2f2c3e/Douyin-summary.txt) · [运行目录](ValidationEvidence/de2f2c3e/Douyin-runtime.json) | 主目录 854532 字节。12 个非配置文件匹配。控制台确认新数据包 1aad6e5a85beab78，提示缺少 StreamingAssets 分包后继续加载。主场景恢复 105 分，1530 币。Lights Out 按 0、10 后全灭，下一关步数归零。两次振动回调成功，仅证明模拟器接口 |
-| [微信导出](ValidationEvidence/de2f2c3e/WeChat-summary.txt) · [运行目录](ValidationEvidence/de2f2c3e/WeChat-runtime.json) | 主目录 1247790 字节。65 个非配置文件匹配，未独立确认内存中的包指纹。重新加载 OrbitWeChat 后显示原棋盘、105 分、1735 币。点一次 Lights Out 仍为 Loaded，P1 未通过。控制台有 worker 不支持错误，未确认关联 |
+| 抖音导出 (`ValidationEvidence/de2f2c3e/Douyin-summary.txt`, pruned) · 运行目录 (`ValidationEvidence/de2f2c3e/Douyin-runtime.json`, pruned) | 主目录 854532 字节。12 个非配置文件匹配。控制台确认新数据包 1aad6e5a85beab78，提示缺少 StreamingAssets 分包后继续加载。主场景恢复 105 分，1530 币。Lights Out 按 0、10 后全灭，下一关步数归零。两次振动回调成功，仅证明模拟器接口 |
+| 微信导出 (`ValidationEvidence/de2f2c3e/WeChat-summary.txt`, pruned) · 运行目录 (`ValidationEvidence/de2f2c3e/WeChat-runtime.json`, pruned) | 主目录 1247790 字节。65 个非配置文件匹配，未独立确认内存中的包指纹。重新加载 OrbitWeChat 后显示原棋盘、105 分、1735 币。点一次 Lights Out 仍为 Loaded，P1 未通过。控制台有 worker 不支持错误，未确认关联 |
 
 缓存清理按占用、锁、路径和验收摘要分别核查。保留开发者工具工程、备份、原始构建和日志，清理前后复核 T 13、W 66 个文件。卷可用量（KiB）在移除本版隔离工程 Bee 和副本 PackageCache 前后为 qkIucjAi 1185456 → 1947196、eRAHXli0 1125632 → 1611612。7b694658 仅移除 Bee，XGLwtaeh 1026400 → 1198032、UsvpMHUH 1193404 → 1361524。
 
 ### 抖音同库重启联调 de2f2c3e
 
-2026-12-27，复用上节导出。Go 源码及依赖清单共 23 个输入与 [Editor 基线](ValidationEvidence/de2f2c3e/Editor-inputs.json)一致。按[本机 HTTPS 联调](README.md#本机-https-联调)运行，仅监听 127.0.0.1:49690，独立空库，开发鉴权。详见[客户端、Network 和数据库记录](ValidationEvidence/de2f2c3e/Douyin-Go.txt)。
+2026-12-27，复用上节导出。Go 源码及依赖清单共 23 个输入与 Editor 基线 (`ValidationEvidence/de2f2c3e/Editor-inputs.json`, pruned)一致。按[本机 HTTPS 联调](README.md#本机-https-联调)运行，仅监听 127.0.0.1:49690，独立空库，开发鉴权。详见客户端、Network 和数据库记录 (`ValidationEvidence/de2f2c3e/Douyin-Go.txt`, pruned)。
 
 [客户端时限](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs#L260)与[首次时限验证](#基线-eeb14372)相比，文件改动涉及 URL 解析和缺少服务地址时的返回，单次请求的截止和取消逻辑未变。本版隔离 unity.log 确认 Network_StalledLoopback_Timeout_And_Cancel_While_Paused 通过。抖音中，客户端结束等待后，开发者工具仍可显示 Pending。即使调用 Abort，也不能据此认定服务端未执行。会话迟到后的数据库读回见下表。
 
@@ -195,7 +195,7 @@
 
 ## 目标工程发布检查
 
-2026-12-27，`9ab35bb`。按 [Samples 四端同步](README.md#核对四端同步)生成隔离目标，对实际目标运行 `doctor --release` 与 `lock --verify`。[命令结果](ValidationEvidence/60979b4a/Doctor.txt)和[回归记录](ValidationEvidence/60979b4a/Regression.txt)覆盖以下场景。
+2026-12-27，`9ab35bb`。按 [Samples 四端同步](README.md#核对四端同步)生成隔离目标，对实际目标运行 `doctor --release` 与 `lock --verify`。命令结果 (`ValidationEvidence/60979b4a/Doctor.txt`, pruned)和回归记录 (`ValidationEvidence/60979b4a/Regression.txt`, pruned)覆盖以下场景。
 
 | 入口与复验方法 | 预期与实际 | 代码 |
 | --- | --- | --- |
@@ -203,22 +203,22 @@
 | 正确同步的 Android 目标，在隔离仓库临时移走微信适配包，随后恢复 | 缺包时 scan 仍成功，13 模块、25 提供者，两项检查均报该包缺失。恢复后锁通过。正常目标与 Samples 发布检查因模拟广告、内购失败，根工程通过 | [包校验与锁比对](../../Packages/com.hcgf.framework/Tools/ToolingCore/ProjectLockManifests.cs) |
 | 运行 `Doctor_RejectsUnresolvedPackagesAndStaleCatalog`，分别破坏包名、模块源码和锁中四个字段 | 均按预期拒绝。升级先检查受管文件与本地包，允许新版本改变模块集合，在影子工程验证新锁。版本、冲突和回滚测试通过 | [回归用例](../../Tools/DotNet/Tests/HCGF.Tooling.Tests/Program.cs)、[升级](../../Packages/com.hcgf.framework/Tools/ToolingCore/Upgrade/FrameworkUpgradeEngine.cs) |
 
-仅校验 manifest 声明的本地 HCGF 包及锁中记录的模块、提供者选择、依赖边与存档结构。锁未记录全部可选提供者，仍需核对目标平台清单和实际运行。[Editor 输入](ValidationEvidence/60979b4a/Editor-inputs.json)相对 7b694658 只有上述三份 ToolingCore 文件变化。CLI 和 .NET 用例另见提交。W/T 未重导，沿用[上轮运行记录](#同版存档复验-7b694658)及其限制。Android 仅验证工程文件，未构建原生包。
+仅校验 manifest 声明的本地 HCGF 包及锁中记录的模块、提供者选择、依赖边与存档结构。锁未记录全部可选提供者，仍需核对目标平台清单和实际运行。Editor 输入 (`ValidationEvidence/60979b4a/Editor-inputs.json`, pruned)相对 7b694658 只有上述三份 ToolingCore 文件变化。CLI 和 .NET 用例另见提交。W/T 未重导，沿用[上轮运行记录](#同版存档复验-7b694658)及其限制。Android 仅验证工程文件，未构建原生包。
 
-[隔离 Editor 60979b4a](ValidationEvidence/60979b4a/Editor.json) 主工程 EditMode 13、PlayMode 2、Samples PlayMode 53 和跨进程奖励 3 阶段通过。Go 记录依次为 1|7|1、1|7|2、1|7|2（操作、宝石、会话）。严格门禁 .NET 222、Go 33 和双进程 BFF 通过。门禁编译期间更正了内部方法名和诊断文字，最终文件另用 Unity 的编译器以 netstandard2.1 和 -warnaserror 复编通过，后续 .NET 与 Editor 均使用最终文件。隔离导入报告 23 个变化路径，未回写主工程。
+隔离 Editor 60979b4a (`ValidationEvidence/60979b4a/Editor.json`, pruned) 主工程 EditMode 13、PlayMode 2、Samples PlayMode 53 和跨进程奖励 3 阶段通过。Go 记录依次为 1|7|1、1|7|2、1|7|2（操作、宝石、会话）。严格门禁 .NET 222、Go 33 和双进程 BFF 通过。门禁编译期间更正了内部方法名和诊断文字，最终文件另用 Unity 的编译器以 netstandard2.1 和 -warnaserror 复编通过，后续 .NET 与 Editor 均使用最终文件。隔离导入报告 23 个变化路径，未回写主工程。
 
 核实路径、Unity 锁、进程及打开文件后，仅清理本轮副本的 bin、obj 和复制的包缓存。卷可用量（KiB）在 orbit-doctor.Z6PjmIPT 为 2124216 → 2126224，在 orbit-doctorgates.EMkFqMJO 为 2048040 → 2067488。保留复现工程、日志、输入与最新小游戏导出。
 
 ## 存档确认与撤销
 
-2026-12-27，框架 `3c29698`。[输入清单](ValidationEvidence/7b694658/Editor-inputs.json)与 36b0f8ef 相比，仅 [ShardedSaveService](../../Packages/com.hcgf.framework/Runtime/Save/ShardedSaveService.cs)、[GuestAccountMigrationService](../../Packages/com.hcgf.online/Runtime/CloudSave/GuestAccountMigrationService.cs) 和样本 PlayMode 测试变化。[修复前后与门禁](ValidationEvidence/7b694658/Recovery.txt)保留了原始缺陷、修复中发现的首写空档迁移问题及重跑记录。首次全量运行 Roslyn 抛出 MissingMethodException。相同代码设置 DOTNET_PROCESSOR_COUNT=2、DOTNET_TieredCompilation=0 重跑，严格检查、.NET 221、Go -race 33、双进程通过。编译器异常的根因未定。
+2026-12-27，框架 `3c29698`。输入清单 (`ValidationEvidence/7b694658/Editor-inputs.json`, pruned)与 36b0f8ef 相比，仅 [ShardedSaveService](../../Packages/com.hcgf.framework/Runtime/Save/ShardedSaveService.cs)、[GuestAccountMigrationService](../../Packages/com.hcgf.online/Runtime/CloudSave/GuestAccountMigrationService.cs) 和样本 PlayMode 测试变化。修复前后与门禁 (`ValidationEvidence/7b694658/Recovery.txt`, pruned)保留了原始缺陷、修复中发现的首写空档迁移问题及重跑记录。首次全量运行 Roslyn 抛出 MissingMethodException。相同代码设置 DOTNET_PROCESSOR_COUNT=2、DOTNET_TieredCompilation=0 重跑，严格检查、.NET 221、Go -race 33、双进程通过。编译器异常的根因未定。
 
 | 步骤 | 通过标准 | 实测与范围 |
 | --- | --- | --- |
 | [小游戏桥测试](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) 先让写入落地再抛异常，剩余容量设为 0 后 Retry | 原帧相同即可确认，写入计数不增加。静默丢写不得解锁 | N 模拟通过。存储未知容量和小于编码容量的拒绝一并回归，未在设备上写满 |
 | [运行时测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) 提交不确定时由另一实例推进序号，再由旧实例重试和回滚 | 拒绝旧实例，保留新值 88。正常撤销后重载不能出现已撤销领取记录 | N 通过。只覆盖已有更新的检测，不保证并发互斥 |
 | [游客迁移](../../Tools/DotNet/Tests/HCGF.FitnessAndConsumers.Tests/Program.cs) 先让目标账号首次提交不确定并回滚，再迁入游客 777 币。重放不确定写入并注入清理失败 | 目标空帧不能阻挡迁入。失败保留源，成功后只保留目标 777 币 | N 本地存储和模拟传输通过。真实游客凭证、跨设备迁移仍待验 |
-| [Samples 文件测试](README.md#确认丢失后的磁盘检查)。实写临时目录，注入确认丢失与空间不足，每步另开实例读回 | 首笔撤销序号 0，重新提交后零空间确认序号 1，无额外写入。第二笔撤销失败锁定，恢复可写后只留第一笔 | [E](ValidationEvidence/7b694658/Editor.json) 通过。主工程 13+2、旗舰 53/53，含 Save Lab 面板操作。E/G 另跑补发三次启动，均为 1 笔 7 钻，会话 1→2→2 |
+| [Samples 文件测试](README.md#确认丢失后的磁盘检查)。实写临时目录，注入确认丢失与空间不足，每步另开实例读回 | 首笔撤销序号 0，重新提交后零空间确认序号 1，无额外写入。第二笔撤销失败锁定，恢复可写后只留第一笔 | E (`ValidationEvidence/7b694658/Editor.json`, pruned) 通过。主工程 13+2、旗舰 53/53，含 Save Lab 面板操作。E/G 另跑补发三次启动，均为 1 笔 7 钻，会话 1→2→2 |
 
 清理前核查进程、路径和锁，保留日志、失败复现和输入。卷可用量（KiB）在 orbit-recovery.paUqoBps 清理 14 个 bin、obj 前后为 3067328 → 3069976，orbit-recoverygates.vF49FTOh 清理包缓存和 bin、obj 前后为 2958384 → 2980224。
 
@@ -226,14 +226,14 @@
 
 ### 同版存档复验 7b694658
 
-2026-12-27，从 `88b394b` 对应的已过门禁副本顺序导出。首次导入克隆 UPM 缓存，其余由 Unity 生成。[三端输入与依赖一致](ValidationEvidence/7b694658/Compare.txt)。对比 bf25b091，两个 SDK 的指纹和各自构建改动路径集合未变。平台选择为 HTTPS 回环端口 49690、开发身份、模拟广告和购买。
+2026-12-27，从 `88b394b` 对应的已过门禁副本顺序导出。首次导入克隆 UPM 缓存，其余由 Unity 生成。三端输入与依赖一致 (`ValidationEvidence/7b694658/Compare.txt`, pruned)。对比 bf25b091，两个 SDK 的指纹和各自构建改动路径集合未变。平台选择为 HTTPS 回环端口 49690、开发身份、模拟广告和购买。
 
 | 环境 | 原始导出与启动 | 实测边界 |
 | --- | --- | --- |
-| T 4.27.0.1 | [导出](ValidationEvidence/7b694658/Douyin-summary.txt)主目录 854532 字节，[运行副本](ValidationEvidence/7b694658/Douyin-runtime.json) 12 个文件及测试 ID 匹配。控制台确认数据 7d3b7b71dff0220e、Wasm ea6a2457eed7ce40 | 105 分、1530 币、100 模拟钻石。Host Slots 17→18，Compile 后继续 18→19→20，剩余容量未知。另在内存实验 Upgrade → Unsure → +10 拒绝 → Retry → Reload，Seq 2、Score 20、Stars 1 |
-| W Stable 2.01.2510280 | [导出](ValidationEvidence/7b694658/WeChat-summary.txt)主目录 1247790 字节，[运行副本](ValidationEvidence/7b694658/WeChat-runtime.json) 65 个文件及测试 ID 匹配。重载后核对 OrbitWeChat 路径，控制台未取得实际运行哈希 | 105 分、1735 币、200 模拟钻石，仍见 worker not support。一次 Cloud Sync CAS 后保持 Loaded，库内会话和存档未增加。W/G 未通过，未再排查首触，不认定为网络失败 |
+| T 4.27.0.1 | 导出 (`ValidationEvidence/7b694658/Douyin-summary.txt`, pruned)主目录 854532 字节，运行副本 (`ValidationEvidence/7b694658/Douyin-runtime.json`, pruned) 12 个文件及测试 ID 匹配。控制台确认数据 7d3b7b71dff0220e、Wasm ea6a2457eed7ce40 | 105 分、1530 币、100 模拟钻石。Host Slots 17→18，Compile 后继续 18→19→20，剩余容量未知。另在内存实验 Upgrade → Unsure → +10 拒绝 → Retry → Reload，Seq 2、Score 20、Stars 1 |
+| W Stable 2.01.2510280 | 导出 (`ValidationEvidence/7b694658/WeChat-summary.txt`, pruned)主目录 1247790 字节，运行副本 (`ValidationEvidence/7b694658/WeChat-runtime.json`, pruned) 65 个文件及测试 ID 匹配。重载后核对 OrbitWeChat 路径，控制台未取得实际运行哈希 | 105 分、1735 币、200 模拟钻石，仍见 worker not support。一次 Cloud Sync CAS 后保持 Loaded，库内会话和存档未增加。W/G 未通过，未再排查首触，不认定为网络失败 |
 
-[界面记录与 SQLite 汇总](ValidationEvidence/7b694658/Joint.txt)。T 首次同步未确认结果。进入 Live Ops → Save Lab，依次点 Race 五次。[冲突演练](Assets/Game/Bootstrap/CloudRace.cs)显示旧版本冲突、重试拦截、合并至 v2 三徽章、拒写后热档 0 和归档 2。Cloud Move 显示游客 v0、会员 v1、重放成功、旧写入被拒。主盘同步 v1，Restore Board 在重编前后均显示匹配。全新本机库共 6 会话、4 身份、3 存档、1 迁移、1 条游客失效记录，完整性正常。未捕获逐请求日志，未验证真实账号、平台容量耗尽或确认丢失的宿主故障。
+界面记录与 SQLite 汇总 (`ValidationEvidence/7b694658/Joint.txt`, pruned)。T 首次同步未确认结果。进入 Live Ops → Save Lab，依次点 Race 五次。[冲突演练](Assets/Game/Bootstrap/CloudRace.cs)显示旧版本冲突、重试拦截、合并至 v2 三徽章、拒写后热档 0 和归档 2。Cloud Move 显示游客 v0、会员 v1、重放成功、旧写入被拒。主盘同步 v1，Restore Board 在重编前后均显示匹配。全新本机库共 6 会话、4 身份、3 存档、1 迁移、1 条游客失效记录，完整性正常。未捕获逐请求日志，未验证真实账号、平台容量耗尽或确认丢失的宿主故障。
 
 T 临时忽略域名后编译，结束取消、重编、重开详情核实。正常校验再同步出现 21100 域名拒绝。W 项目及私有校验原为关闭，保持不变。两端配置均与操作前逐字节一致。未启用 CLI 服务端口，已停服并移除临时私钥。
 
@@ -248,76 +248,76 @@ T 临时忽略域名后编译，结束取消、重编、重开详情核实。正
 
 | 步骤 | 合格条件 | 实测 |
 | --- | --- | --- |
-| 干净副本分别 sync、scan 与检查依赖 | 外部八包仍指向原位置，模块和提供者与源一致 | [前后对照](ValidationEvidence/36b0f8ef/Sync.txt)。340ba3f 均报告成功但发现 0/0。修复后四端均为 13/30。抖音目标 Doctor 提示广告与购买为模拟 |
+| 干净副本分别 sync、scan 与检查依赖 | 外部八包仍指向原位置，模块和提供者与源一致 | 前后对照 (`ValidationEvidence/36b0f8ef/Sync.txt`, pruned)。340ba3f 均报告成功但发现 0/0。修复后四端均为 13/30。抖音目标 Doctor 提示广告与购买为模拟 |
 | 目标加入过期业务文件，再次同步，比较 manifest 哈希并运行 lock --verify 与 platform validate。另对原错误目标同步 | 清理过期业务文件，保护平台依赖。发现无效框架引用时先拒绝写入 | 四端均符合。Sync.txt 末段的四次 FAIL 是预期拒绝。样本干净检出未带 UPM 锁，路径含空格、已有自定义锁与失败前不写入由 [专项测试](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs) 验证 |
-| 干净副本执行严格门禁、Go 双进程及 Unity all | 未改动样本运行输入，确保编辑器能编译同步工具 | [输入](ValidationEvidence/36b0f8ef/Editor-inputs.json)与 ce805c20 相比只变更三份 ToolingCore 源码，含此前升级修复。[回归](ValidationEvidence/36b0f8ef/Regression.txt) .NET 221、Go -race 33 和双进程通过。[Editor](ValidationEvidence/36b0f8ef/Editor.json) 主工程 13+2、样本 52 和奖励三次启动通过 |
-| 在微信新目标补齐 Assets/Packages、TMP、根 meta 与 ProjectSettings。仅在临时副本改 run_unity_tests.sh 的样本路径及包缓存来源，运行 sample | E 加载八包、检查 13 个模块、奖励跨进程仅到账一次 | [目标工程日志](ValidationEvidence/36b0f8ef/Target.txt)已去掉临时根路径。52 项通过，三次启动均为 1 笔、7 钻，会话数 1→2→2。此衍生工程另测，未使用主样本指纹代替 |
+| 干净副本执行严格门禁、Go 双进程及 Unity all | 未改动样本运行输入，确保编辑器能编译同步工具 | 输入 (`ValidationEvidence/36b0f8ef/Editor-inputs.json`, pruned)与 ce805c20 相比只变更三份 ToolingCore 源码，含此前升级修复。回归 (`ValidationEvidence/36b0f8ef/Regression.txt`, pruned) .NET 221、Go -race 33 和双进程通过。Editor (`ValidationEvidence/36b0f8ef/Editor.json`, pruned) 主工程 13+2、样本 52 和奖励三次启动通过 |
+| 在微信新目标补齐 Assets/Packages、TMP、根 meta 与 ProjectSettings。仅在临时副本改 run_unity_tests.sh 的样本路径及包缓存来源，运行 sample | E 加载八包、检查 13 个模块、奖励跨进程仅到账一次 | 目标工程日志 (`ValidationEvidence/36b0f8ef/Target.txt`, pruned)已去掉临时根路径。52 项通过，三次启动均为 1 笔、7 钻，会话数 1→2→2。此衍生工程另测，未使用主样本指纹代替 |
 
 两次验证结束后核对路径、锁与占用，只清理副本中的包缓存和 .NET bin、obj。卷可用量（KiB）在 orbit-syncgates.d6ojIk1t 清理前后为 3191836 → 3165916（期间目标工程运行），orbit-sync.OW6VVl25 为 3324852 → 3332252。克隆共享磁盘块，无法单独归因实际释放量。保留目标、旧引用复现与日志。
 
 ## 独立工程升级演练
 
-2026-12-27，代码 `8d0ae17`。基线 a578da67 是升级后的**隔离测试副本**。[输入清单](ValidationEvidence/a578da67/Editor-inputs.json)相对 ce805c20 变更两处 ToolingCore 文件，另含用于验证保留业务修改的 OrbitMergeBoard.cs 注释和升级产生的锁历史。新增 .NET 测试不在该清单内。仓库中的样本锁、业务文件和本地包版本均未改动。
+2026-12-27，代码 `8d0ae17`。基线 a578da67 是升级后的**隔离测试副本**。输入清单 (`ValidationEvidence/a578da67/Editor-inputs.json`, pruned)相对 ce805c20 变更两处 ToolingCore 文件，另含用于验证保留业务修改的 OrbitMergeBoard.cs 注释和升级产生的锁历史。新增 .NET 测试不在该清单内。仓库中的样本锁、业务文件和本地包版本均未改动。
 
 | 入口与步骤 | 合格条件 | 实际结果 |
 | --- | --- | --- |
-| [升级预演](README.md#核对独立工程升级)。保留原 1.0.0 本地包，尝试 1.1.0。另在临时副本分别移出组合选择、本地包描述、Android 配置 | 不应放行未安装的本地版本。缺失文件不能被重新生成的锁掩盖 | [修复前后](ValidationEvidence/a578da67/Upgrade.txt)。之前可错误写入 1.1.0，锁中模块由 13 变成 0。修复后版本不符、受管文件和包描述缺失在写入前阻断。平台配置缺失在临时验证环节拒绝。项目内容均未变 |
+| [升级预演](README.md#核对独立工程升级)。保留原 1.0.0 本地包，尝试 1.1.0。另在临时副本分别移出组合选择、本地包描述、Android 配置 | 不应放行未安装的本地版本。缺失文件不能被重新生成的锁掩盖 | 修复前后 (`ValidationEvidence/a578da67/Upgrade.txt`, pruned)。之前可错误写入 1.1.0，锁中模块由 13 变成 0。修复后版本不符、受管文件和包描述缺失在写入前阻断。平台配置缺失在临时验证环节拒绝。项目内容均未变 |
 | [CLI 升级与恢复](../../Docs/recipes/manage-modules-and-platforms.md#独立工程的升级与恢复)。仅将测试副本中旧锁版本模拟为 0.9.0，加入业务注释，执行 plan 和 apply 1.0.0，modules recover 后重放 | 相对引用和配置保持原样，模块、依赖及存档声明完整。恢复后内容一致 | 13 模块、18 依赖、11 存档声明、7 受管文件。相对原 1.0.0 锁仅新增一条迁移记录。恢复后 Assets、Packages、ProjectSettings 和 Sources 的 387 个文件路径与摘要均一致，再次升级结果相同。另用 [N 测试](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs)验证自定义字段保留、备份时间排序和缺失清单拒绝 |
-| E/G 用重放后的副本运行严格门禁、双进程回环及隔离 Unity all | 能编译和运行，重启后没有重复发奖 | [回归结果](ValidationEvidence/a578da67/Regression.txt)和 [Editor 清单](ValidationEvidence/a578da67/Editor.json)。220 项 .NET、33 项 Go、宿主 13+2、Samples 52 通过，最终 1 笔、7 宝石、2 会话。Doctor 仍提示广告与购买使用开发模拟 |
+| E/G 用重放后的副本运行严格门禁、双进程回环及隔离 Unity all | 能编译和运行，重启后没有重复发奖 | 回归结果 (`ValidationEvidence/a578da67/Regression.txt`, pruned)和 Editor 清单 (`ValidationEvidence/a578da67/Editor.json`, pruned)。220 项 .NET、33 项 Go、宿主 13+2、Samples 52 通过，最终 1 笔、7 宝石、2 会话。Doctor 仍提示广告与购买使用开发模拟 |
 
 本轮验证本地锁迁移与工具行为，未使用真实旧版包、用户生产数据或远程注册表。小游戏端不执行升级工具，未重跑 W/T。核对进程、路径和锁后清理 orbit-upgrade.isLMFv3E/src 的 .NET bin、obj，卷可用量 3146184 → 3148996 KiB。orbit-upgradecheck.C3Z8D2JK/src 清理两份 PackageCache 和临时 bin、obj，3440284 → 3461008 KiB。保留前后锁、失败工程和验证日志。
 
 ## 基线 ce805c20
 
-2026-12-27，`9e6975b`。对比 [Editor 输入](ValidationEvidence/ce805c20/Editor-inputs.json)与 d9f1ae9b 仅建项引擎变化。另改 CLI、引擎测试及说明，不在此输入清单内。客户端和服务端运行代码不变。W/T 不执行建项，本次未重新导出或实测。Unity 向导使用同一引擎，未人工点击向导。
+2026-12-27，`9e6975b`。对比 Editor 输入 (`ValidationEvidence/ce805c20/Editor-inputs.json`, pruned)与 d9f1ae9b 仅建项引擎变化。另改 CLI、引擎测试及说明，不在此输入清单内。客户端和服务端运行代码不变。W/T 不执行建项，本次未重新导出或实测。Unity 向导使用同一引擎，未人工点击向导。
 
 | 入口与步骤 | 合格标准 | 实测 |
 | --- | --- | --- |
-| [建项流程](../../Docs/recipes/manage-modules-and-platforms.md)，在不同临时目录选择 JSON、Luban、None。修改配置后用不同游戏 ID 再次初始化，另对 Samples 副本尝试建项 | 有模板时产生单一配置源，无模板或目标冲突时在写入前退出 | [修复前后](ValidationEvidence/ce805c20/Scaffold.txt)。原版在外部空目录漏复制模板，在已有模板的工程覆盖配置及身份。修复后三种选择均通过锁检查，拒绝重建后 12 个和 938 个文件的路径及哈希均不变。缺失模板、批量导入冲突、非法参数已验 |
+| [建项流程](../../Docs/recipes/manage-modules-and-platforms.md)，在不同临时目录选择 JSON、Luban、None。修改配置后用不同游戏 ID 再次初始化，另对 Samples 副本尝试建项 | 有模板时产生单一配置源，无模板或目标冲突时在写入前退出 | 修复前后 (`ValidationEvidence/ce805c20/Scaffold.txt`, pruned)。原版在外部空目录漏复制模板，在已有模板的工程覆盖配置及身份。修复后三种选择均通过锁检查，拒绝重建后 12 个和 938 个文件的路径及哈希均不变。缺失模板、批量导入冲突、非法参数已验 |
 | 使用 Samples 包引用和四份平台配置新建 Casual 游戏，导表、创建 DailyBonus，修改 Presenter 后再次执行生成 | 导表无漂移、保留修改，识别尚缺的启动接线 | 8 个导表输出。归属、锁和平台检查通过。Doctor 零错误，提示缺 LifetimeScope。裸目录不含平台配置，Doctor 报四项错误。未生成可玩场景，未执行真实工程原地升级 |
-| [在样本副本增加功能](README.md#在样本副本增加功能)，带 UI 和无 UI 各一次，运行隔离 PlayMode 并核对两条新增测试名称 | 生成 5 和 2 个文件，重复生成 0，两条操作号测试均通过 | [专项 54 项](ValidationEvidence/ce805c20/Scaffold.txt)。在 98f2c7a 副本强制核对两条新增 XML 记录。9e6975b 再生成的 7 个文件逐字节相同。未手工绑定新窗口，也未验证新窗口实际交互 |
-| 修复后执行严格门禁、双进程回环和原始工程 all | 正常回归不依赖额外功能文件 | [回归](ValidationEvidence/ce805c20/Regression.txt)及 [Editor 清单](ValidationEvidence/ce805c20/Editor.json)。219 项 .NET、33 项 Go、宿主 13+2、Samples 52 通过，三进程恢复后发奖一笔、7 宝石、2 会话 |
+| [在样本副本增加功能](README.md#在样本副本增加功能)，带 UI 和无 UI 各一次，运行隔离 PlayMode 并核对两条新增测试名称 | 生成 5 和 2 个文件，重复生成 0，两条操作号测试均通过 | 专项 54 项 (`ValidationEvidence/ce805c20/Scaffold.txt`, pruned)。在 98f2c7a 副本强制核对两条新增 XML 记录。9e6975b 再生成的 7 个文件逐字节相同。未手工绑定新窗口，也未验证新窗口实际交互 |
+| 修复后执行严格门禁、双进程回环和原始工程 all | 正常回归不依赖额外功能文件 | 回归 (`ValidationEvidence/ce805c20/Regression.txt`, pruned)及 Editor 清单 (`ValidationEvidence/ce805c20/Editor.json`, pruned)。219 项 .NET、33 项 Go、宿主 13+2、Samples 52 通过，三进程恢复后发奖一笔、7 宝石、2 会话 |
 
 磁盘记录（KiB）。核验锁、物理路径和占用后清理两个隔离副本 src 内的 PackageCache 及 .NET bin、obj。orbit-scaffold.yWa7nszb 可用量 3665384 → 3677804，orbit-create.dZS2xVm5 为 3642324 → 3663820。保留建项结果、失败样例与验证日志。
 
 ## 基线 d9f1ae9b
 
-2026-12-27，`c9a42f3`。抖音 [导出检查](../../Tools/Verification/Douyin/check-export.cjs)曾放行引用旧分包的启动脚本。修复后按当前 TTSDK 样板核对静态配置。[931 项输入](ValidationEvidence/d9f1ae9b/Editor-inputs.json)与 bec5cb5a 相比只变更导出脚本、检查和测试。客户端、Go 与编译器未变。本轮没有重新构建小游戏或重启开发工具。
+2026-12-27，`c9a42f3`。抖音 [导出检查](../../Tools/Verification/Douyin/check-export.cjs)曾放行引用旧分包的启动脚本。修复后按当前 TTSDK 样板核对静态配置。931 项输入 (`ValidationEvidence/d9f1ae9b/Editor-inputs.json`, pruned)与 bec5cb5a 相比只变更导出脚本、检查和测试。客户端、Go 与编译器未变。本轮没有重新构建小游戏或重启开发工具。
 
 | 复验入口 | 预期 | 实际 |
 | --- | --- | --- |
-| T 离线，按[导出开发包](README.md#导出开发包)检查 bf25b091 构建副本，仅将 game.js 换成较早导出的启动脚本 | 文件内容与 Player 一致时，仍应识别错误引用 | [修复前后](ValidationEvidence/d9f1ae9b/Loader.txt)。旧版返回 0，新版拒绝 wasmcode。另一历史临时副本的 Player 与分包不同，也被拒绝。新增 [9 项检查](../../Tools/Verification/Douyin/check-export.test.cjs)，导出相关 Node 测试共 47 项通过 |
-| T 离线，恢复完整配套目录，指定测试 AppID 后检查开发包和非开发包 | 启动配置、WASM、数据文件、测试身份一致，主目录不超过 4 MiB | 开发包主目录 854532 字节，复核 [12 文件清单](ValidationEvidence/bf25b091/Douyin-runtime.json)一致。非开发包主目录 510538 字节，[符号归档与分包报告](ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json)逐字节一致。未验证运行时缓存、正式签名与设备表现 |
-| E/G 严格门禁、双进程回环和全部隔离 Unity 测试 | 无失败，重启不重复发奖 | [回归结果](ValidationEvidence/d9f1ae9b/Regression.txt)及 [Editor 清单](ValidationEvidence/d9f1ae9b/Editor.json)。218 项 .NET、33 项 Go、宿主 13+2、Samples 52 和回环通过。三进程最终 1 笔、7 宝石、2 会话 |
+| T 离线，按[导出开发包](README.md#导出开发包)检查 bf25b091 构建副本，仅将 game.js 换成较早导出的启动脚本 | 文件内容与 Player 一致时，仍应识别错误引用 | 修复前后 (`ValidationEvidence/d9f1ae9b/Loader.txt`, pruned)。旧版返回 0，新版拒绝 wasmcode。另一历史临时副本的 Player 与分包不同，也被拒绝。新增 [9 项检查](../../Tools/Verification/Douyin/check-export.test.cjs)，导出相关 Node 测试共 47 项通过 |
+| T 离线，恢复完整配套目录，指定测试 AppID 后检查开发包和非开发包 | 启动配置、WASM、数据文件、测试身份一致，主目录不超过 4 MiB | 开发包主目录 854532 字节，复核 12 文件清单 (`ValidationEvidence/bf25b091/Douyin-runtime.json`, pruned)一致。非开发包主目录 510538 字节，符号归档与分包报告 (`ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json`, pruned)逐字节一致。未验证运行时缓存、正式签名与设备表现 |
+| E/G 严格门禁、双进程回环和全部隔离 Unity 测试 | 无失败，重启不重复发奖 | 回归结果 (`ValidationEvidence/d9f1ae9b/Regression.txt`, pruned)及 Editor 清单 (`ValidationEvidence/d9f1ae9b/Editor.json`, pruned)。218 项 .NET、33 项 Go、宿主 13+2、Samples 52 和回环通过。三进程最终 1 笔、7 宝石、2 会话 |
 
 核对实际路径、锁与进程占用后，仅清理 orbit-ttloader.aP786BiY/src 内两份 PackageCache 和 30 个 .NET bin、obj。卷可用量 3899048 → 3919308 KiB。保留故障复现副本与原始导出。
 
 ## 基线 bec5cb5a
 
-2026-12-27。修复 `921f3ba`。从 Git 归档重新采集的 [930 项输入](ValidationEvidence/bec5cb5a/Editor-inputs.json)与实际运行副本逐字节一致。此前全量脚本会先重建 DLL，掩盖了直接检出的编译失败。复现与修复均采用隔离工程，先运行 Unity，再执行全量门禁。[分析器指纹和差异](ValidationEvidence/bec5cb5a/Analyzer.txt)与[开发者操作说明](../../Docs/runbooks/verification-and-ci.md)。
+2026-12-27。修复 `921f3ba`。从 Git 归档重新采集的 930 项输入 (`ValidationEvidence/bec5cb5a/Editor-inputs.json`, pruned)与实际运行副本逐字节一致。此前全量脚本会先重建 DLL，掩盖了直接检出的编译失败。复现与修复均采用隔离工程，先运行 Unity，再执行全量门禁。分析器指纹和差异 (`ValidationEvidence/bec5cb5a/Analyzer.txt`, pruned)与[开发者操作说明](../../Docs/runbooks/verification-and-ci.md)。
 
 | 操作 | 合格条件 | 结果 |
 | --- | --- | --- |
-| E 在干净检出中直接运行 `./Tools/Scripts/run_unity_tests.sh sample`，检查 [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) 的提供者列表依赖 | 能编译并进入 PlayMode | a2b7eb1 在第 238 行报 CS0117，随包 DLL 缺少 GetSelectedProviders 的生成逻辑。更新已跟踪的 Roslyn 分析器，GUID 不变。[修复后运行 all](ValidationEvidence/bec5cb5a/Regression.txt)，宿主 13+2、独立样本 52 全部通过，三进程发奖最终 1/7/2。见 [Editor 清单](ValidationEvidence/bec5cb5a/Editor.json) |
+| E 在干净检出中直接运行 `./Tools/Scripts/run_unity_tests.sh sample`，检查 [DebugLab](Assets/Game/Bootstrap/DebugLab.cs) 的提供者列表依赖 | 能编译并进入 PlayMode | a2b7eb1 在第 238 行报 CS0117，随包 DLL 缺少 GetSelectedProviders 的生成逻辑。更新已跟踪的 Roslyn 分析器，GUID 不变。修复后运行 all (`ValidationEvidence/bec5cb5a/Regression.txt`, pruned)，宿主 13+2、独立样本 52 全部通过，三进程发奖最终 1/7/2。见 Editor 清单 (`ValidationEvidence/bec5cb5a/Editor.json`, pruned) |
 | 从仓库根运行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh` | 发现旧版时拒绝并保留原文件，一致时继续门禁 | 旧包退出 1，文件未变。另在阶段 1 隔离测试缺失 DLL 和变更源码，均拒绝，默认重建后通过。新版严格全量检查通过 218 项 .NET、33 项 Go |
-| W/T 对比 bf25b091 导出目录内分析器与新提交，W 在已加载棋盘点 Cloud Sync CAS | 分析器字节相同。微信新库应有会话及云档 | 两份 DLL 均相同。未重新导出。[W 实际操作](ValidationEvidence/bec5cb5a/WeChat.txt)仍为 Loaded，开发工具 Network 标签也未切换，独立库无会话或云档。无法判定输入丢失位置，未通过。未改调试设置，未重跑首触专项。T 本轮只核文件 |
+| W/T 对比 bf25b091 导出目录内分析器与新提交，W 在已加载棋盘点 Cloud Sync CAS | 分析器字节相同。微信新库应有会话及云档 | 两份 DLL 均相同。未重新导出。W 实际操作 (`ValidationEvidence/bec5cb5a/WeChat.txt`, pruned)仍为 Loaded，开发工具 Network 标签也未切换，独立库无会话或云档。无法判定输入丢失位置，未通过。未改调试设置，未重跑首触专项。T 本轮只核文件 |
 
 相对 ea6b97f2 实测输入仅验证脚本变化。相对 bf25b091 另有服务端、测试与脚本变化，历史客户端结果不包括后续服务端行为。核对路径、锁及占用后清理本轮 orbit-packagecheck.yAHheV32/src 下两份 PackageCache 和 30 个 .NET bin、obj，卷可用 4007060 → 4031036 KiB。保留原件、失败复现和日志。
 
 ## 基线 ea6b97f2
 
-2026-12-27，bcdea76 修复跨账号合并时的订单编号冲突，e062d71 增加 Samples 联调。对比[本轮 930 项输入](ValidationEvidence/ea6b97f2/Editor-inputs.json)与 [f1c817b5](ValidationEvidence/f1c817b5/Editor-inputs.json)，变动为 Go 存储及测试、Samples PlayMode、隔离运行脚本。另更新 OpenAPI、双进程验证脚本和接入说明。游戏运行代码未变。T 复用 [bf25b091 开发包](ValidationEvidence/bf25b091/Douyin-runtime.json)，磁盘清单一致。W 未复测。
+2026-12-27，bcdea76 修复跨账号合并时的订单编号冲突，e062d71 增加 Samples 联调。对比本轮 930 项输入 (`ValidationEvidence/ea6b97f2/Editor-inputs.json`, pruned)与 f1c817b5 (`ValidationEvidence/f1c817b5/Editor-inputs.json`, pruned)，变动为 Go 存储及测试、Samples PlayMode、隔离运行脚本。另更新 OpenAPI、双进程验证脚本和接入说明。游戏运行代码未变。T 复用 bf25b091 开发包 (`ValidationEvidence/bf25b091/Douyin-runtime.json`, pruned)，磁盘清单一致。W 未复测。
 
 | 环境与操作 | 合格条件 | 结果 |
 | --- | --- | --- |
-| G [六种订单组合](../../Server/hcgf-bff/internal/httpapi/migration_orders_test.go)，分别让两端使用同号订单、交叉引用服务端单号、复用预下单键 | 不能合并会共用履约编号的订单，拒绝后保留双方数据。互不相关的编号不阻断 | [修复前后](ValidationEvidence/ea6b97f2/Migration.txt)。此前三种冲突错误返回 200，预下单键冲突返回 500。现在四种均为 409，空客户端编号及不同用途的键通过 |
-| G [双进程回环](../../Tools/Verification/orbit-bff.test.cjs)，两份不同云档和同编号独立付款，两个进程并发迁移后重启 | 两次 409，存档、订单、权益与钱包均保持原值。后续测试退款不影响另一方 | [验证结果](ValidationEvidence/ea6b97f2/Loopback.txt)。两边各保留 100 宝石和免广告。仅在隔离实验中将游客迁至空白测试账号，沿用原迁移号重放成功，退款后新账号余额为零，原冲突目标仍有 100 和免广告 |
-| E/G [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，两边用相同幂等键预下单再迁移 | 客户端收到 Rejected / VerificationFailed，双方均能查到自己的待支付单 | [Unity](ValidationEvidence/ea6b97f2/Editor.txt)新旧迁移用例均通过，宿主 13+2、独立样本 52，三进程发奖最终 1/7/2。[门禁](ValidationEvidence/ea6b97f2/Gates.txt)通过 218 项 .NET 与 33 项 Go |
-| T/G Live Ops → Save Lab → Cloud Move。临时空库首次写游客档时以测试触发器生成同幂等键、不同账号的两笔模拟待支付订单 | 拒绝后原档完整，无成功迁移或游客停用记录 | [抖音与只读查询](ValidationEvidence/ea6b97f2/Douyin.txt)。前两次会话 23.46 秒、9.67 秒迟到。重试后存档 200，迁移 409，界面 verification_failed。各持一单，游客 v1，迁移和停用均为零 |
-| T/G 备份后移除测试触发器，仅使模拟目标订单的键不再冲突。同一界面和账号对再点 Cloud Move | 原迁移编号可重试，重放不重复转移，旧端写入拒绝 | [恢复记录](ValidationEvidence/ea6b97f2/Douyin.txt)。迁移 200/200，旧写 409，双方读回 200/200。游客 v0、目标 v1。两单归目标，迁移和停用各一条 |
-| G 升级前按[商业接入说明](../../Docs/modules/monetization-sdk.md#订单与撤销编号兼容性)查历史订单，并运行[内存样例](../../Tools/Verification/orbit-order-collisions.test.sql) | 同账号不同订单共用编号时列出所有相关行，跨账号重号不误报，快照保持不变 | [只读检查](ValidationEvidence/ea6b97f2/OrderAudit.txt)。复用上面两份开发库快照，拒绝与恢复状态均无账号内冲突。独立副本注入同号和交叉引用，均只命中预期两行。未检查正式库 |
+| G [六种订单组合](../../Server/hcgf-bff/internal/httpapi/migration_orders_test.go)，分别让两端使用同号订单、交叉引用服务端单号、复用预下单键 | 不能合并会共用履约编号的订单，拒绝后保留双方数据。互不相关的编号不阻断 | 修复前后 (`ValidationEvidence/ea6b97f2/Migration.txt`, pruned)。此前三种冲突错误返回 200，预下单键冲突返回 500。现在四种均为 409，空客户端编号及不同用途的键通过 |
+| G [双进程回环](../../Tools/Verification/orbit-bff.test.cjs)，两份不同云档和同编号独立付款，两个进程并发迁移后重启 | 两次 409，存档、订单、权益与钱包均保持原值。后续测试退款不影响另一方 | 验证结果 (`ValidationEvidence/ea6b97f2/Loopback.txt`, pruned)。两边各保留 100 宝石和免广告。仅在隔离实验中将游客迁至空白测试账号，沿用原迁移号重放成功，退款后新账号余额为零，原冲突目标仍有 100 和免广告 |
+| E/G [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，两边用相同幂等键预下单再迁移 | 客户端收到 Rejected / VerificationFailed，双方均能查到自己的待支付单 | Unity (`ValidationEvidence/ea6b97f2/Editor.txt`, pruned)新旧迁移用例均通过，宿主 13+2、独立样本 52，三进程发奖最终 1/7/2。门禁 (`ValidationEvidence/ea6b97f2/Gates.txt`, pruned)通过 218 项 .NET 与 33 项 Go |
+| T/G Live Ops → Save Lab → Cloud Move。临时空库首次写游客档时以测试触发器生成同幂等键、不同账号的两笔模拟待支付订单 | 拒绝后原档完整，无成功迁移或游客停用记录 | 抖音与只读查询 (`ValidationEvidence/ea6b97f2/Douyin.txt`, pruned)。前两次会话 23.46 秒、9.67 秒迟到。重试后存档 200，迁移 409，界面 verification_failed。各持一单，游客 v1，迁移和停用均为零 |
+| T/G 备份后移除测试触发器，仅使模拟目标订单的键不再冲突。同一界面和账号对再点 Cloud Move | 原迁移编号可重试，重放不重复转移，旧端写入拒绝 | 恢复记录 (`ValidationEvidence/ea6b97f2/Douyin.txt`, pruned)。迁移 200/200，旧写 409，双方读回 200/200。游客 v0、目标 v1。两单归目标，迁移和停用各一条 |
+| G 升级前按[商业接入说明](../../Docs/modules/monetization-sdk.md#订单与撤销编号兼容性)查历史订单，并运行[内存样例](../../Tools/Verification/orbit-order-collisions.test.sql) | 同账号不同订单共用编号时列出所有相关行，跨账号重号不误报，快照保持不变 | 只读检查 (`ValidationEvidence/ea6b97f2/OrderAudit.txt`, pruned)。复用上面两份开发库快照，拒绝与恢复状态均无账号内冲突。独立副本注入同号和交叉引用，均只命中预期两行。未检查正式库 |
 
-[本次空间清理明细](ValidationEvidence/ea6b97f2/Cleanup.txt)。只删除 25 份无占用的历史本地测试服务程序，卷可用量从 3231892 增至 4044312 KiB，保留最新程序、诊断副本、所有数据库和证据。
+本次空间清理明细 (`ValidationEvidence/ea6b97f2/Cleanup.txt`, pruned)。只删除 25 份无占用的历史本地测试服务程序，卷可用量从 3231892 增至 4044312 KiB，保留最新程序、诊断副本、所有数据库和证据。
 
 仅开发身份和模拟订单。正式账本冲突必须[先对账](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复)，不能照搬测试数据调整或改绑玩家。抖音项目临时豁免从关到开，结束后关闭、复核并重编，配置与备份一致。已停服并移除测试私钥。确认进程退出且无占用后，清理 orbit-movekeys.PLokHgX6/src 的两个 PackageCache 副本和 .NET bin、obj。保留构建、日志和冲突前后证据。卷可用量 3203464 → 3220656 KiB，净增 17192 KiB。
 
@@ -325,45 +325,45 @@ T 临时忽略域名后编译，结束取消、重编、重开详情核实。正
 
 2026-12-27，0aab375。旧 BFF 接受 Unity 无法解析的撤销号和客户端订单号。退款列表遇到这类记录时，[同步服务](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs)可能中途退出，影响同一玩家后续退款。现按[编号兼容性说明](../../Docs/modules/monetization-sdk.md#订单与撤销编号兼容性)在写入前拒绝不兼容编号，保留旧客户端未填订单号的路径。已入库的历史记录需单独检查。
 
-对比[本轮输入](ValidationEvidence/f1c817b5/Editor-inputs.json)与 [1f1fdf61](ValidationEvidence/1f1fdf61/Editor-inputs.json)，929 项中变更或新增三项，分别为 Go 存储、Go HTTP 测试和 Unity 隔离脚本。OpenAPI 与只读 SQL 独立核查。T 复用 [bf25b091 开发包](ValidationEvidence/bf25b091/Douyin-runtime.json)，清单一致。W 未复测。
+对比本轮输入 (`ValidationEvidence/f1c817b5/Editor-inputs.json`, pruned)与 1f1fdf61 (`ValidationEvidence/1f1fdf61/Editor-inputs.json`, pruned)，929 项中变更或新增三项，分别为 Go 存储、Go HTTP 测试和 Unity 隔离脚本。OpenAPI 与只读 SQL 独立核查。T 复用 bf25b091 开发包 (`ValidationEvidence/bf25b091/Douyin-runtime.json`, pruned)，清单一致。W 未复测。
 
 | 环境与步骤 | 合格标准 | 实际结果 |
 | --- | --- | --- |
-| G [TestRefundOperationKeys](../../Server/hcgf-bff/internal/httpapi/refund_keys_test.go)，验单与退款各提交非法字符及超长编号 | HTTP 400，余额和撤销记录不变。153 位订单和 160 位事件可用，重试不多扣 | [修复前后](ValidationEvidence/f1c817b5/Refund.txt)。改前不合法编号仍返回 200 并改变状态。改后通过，含空格、换行、非 ASCII、内嵌零字符和长度上限 |
-| G [只读查询](../../Tools/Verification/orbit-refund-keys.sql)，历史开发库独立备份及八组人工构造数据 | 定位不兼容记录，文件不变 | [检查结果](ValidationEvidence/f1c817b5/Refund.txt)。历史两单一撤销未发现异常。单独副本命中超长、非法字符、非 ASCII、空白、内嵌零字符和空撤销号，边界及旧版空订单号未误报。未检查生产库 |
-| E/G [隔离脚本](../../Tools/Scripts/run_unity_tests.sh)运行 all，Order Lab 模拟礼包退款前先发送非法键 | 两次 400，订单仍 PAID。合法退款在服务异常恢复后可同步，重放不损害复购 | [Unity](ValidationEvidence/f1c817b5/Editor.txt)宿主 13+2，独立样本 51，跨进程奖励最终 1/7/2。[离线门禁](ValidationEvidence/f1c817b5/Gates.txt)通过 218 项 .NET 和 32 项 Go，[双进程联调](ValidationEvidence/f1c817b5/Loopback.txt)通过 |
-| T/G [Order Lab](README.md#order-lab-验单与补单) → Catalog、Bundle。服务端发送两次非法退款，再 Sync Refunds 和 Check Wallet | 不产生退款，不改变钱包 | [界面、网络和数据库](ValidationEvidence/f1c817b5/Douyin.txt)。首次目录迟到 17.74 秒，重试成功。斜杠和 161 位编号均 400，PAID、Rows 0、Bundle True、2000/50 |
-| T/G 发送 160 位编号，同号和异号重放，Sync Refunds → Reload → 再同步 → 再购再同步 | 只撤销第一单，重复事件不扣第二单 | [同次记录](ValidationEvidence/f1c817b5/Douyin.txt)。三次 200，仅首次 newlyRevoked。同步后 0/0，Rows 1、Handled 1。复购后仍只处理一次，权益有效，2000/50。数据库两条事件指向同一退款单，另一单 PAID，完整性正常 |
+| G [TestRefundOperationKeys](../../Server/hcgf-bff/internal/httpapi/refund_keys_test.go)，验单与退款各提交非法字符及超长编号 | HTTP 400，余额和撤销记录不变。153 位订单和 160 位事件可用，重试不多扣 | 修复前后 (`ValidationEvidence/f1c817b5/Refund.txt`, pruned)。改前不合法编号仍返回 200 并改变状态。改后通过，含空格、换行、非 ASCII、内嵌零字符和长度上限 |
+| G [只读查询](../../Tools/Verification/orbit-refund-keys.sql)，历史开发库独立备份及八组人工构造数据 | 定位不兼容记录，文件不变 | 检查结果 (`ValidationEvidence/f1c817b5/Refund.txt`, pruned)。历史两单一撤销未发现异常。单独副本命中超长、非法字符、非 ASCII、空白、内嵌零字符和空撤销号，边界及旧版空订单号未误报。未检查生产库 |
+| E/G [隔离脚本](../../Tools/Scripts/run_unity_tests.sh)运行 all，Order Lab 模拟礼包退款前先发送非法键 | 两次 400，订单仍 PAID。合法退款在服务异常恢复后可同步，重放不损害复购 | Unity (`ValidationEvidence/f1c817b5/Editor.txt`, pruned)宿主 13+2，独立样本 51，跨进程奖励最终 1/7/2。离线门禁 (`ValidationEvidence/f1c817b5/Gates.txt`, pruned)通过 218 项 .NET 和 32 项 Go，双进程联调 (`ValidationEvidence/f1c817b5/Loopback.txt`, pruned)通过 |
+| T/G [Order Lab](README.md#order-lab-验单与补单) → Catalog、Bundle。服务端发送两次非法退款，再 Sync Refunds 和 Check Wallet | 不产生退款，不改变钱包 | 界面、网络和数据库 (`ValidationEvidence/f1c817b5/Douyin.txt`, pruned)。首次目录迟到 17.74 秒，重试成功。斜杠和 161 位编号均 400，PAID、Rows 0、Bundle True、2000/50 |
+| T/G 发送 160 位编号，同号和异号重放，Sync Refunds → Reload → 再同步 → 再购再同步 | 只撤销第一单，重复事件不扣第二单 | 同次记录 (`ValidationEvidence/f1c817b5/Douyin.txt`, pruned)。三次 200，仅首次 newlyRevoked。同步后 0/0，Rows 1、Handled 1。复购后仍只处理一次，权益有效，2000/50。数据库两条事件指向同一退款单，另一单 PAID，完整性正常 |
 
 开发商店和本机管理回调不覆盖真实支付。抖音临时豁免从关到开，结束后关闭、复核并重编，配置逐字节一致。已停服并移除临时密钥。确认进程退出且无占用后，清理 orbit-refundid.p6FdKEfh/src 的两个 PackageCache 副本和 .NET 项目 bin、obj。保留证据、测试库及构建。卷可用量 3362104 → 3382320 KiB，净增 20216 KiB。
 
 ## 基线 1f1fdf61
 
-2026-12-27，506b093 固定 BFF 实例环境，f02160d 增加活动资格演练。对比[本版 928 项输入](ValidationEvidence/1f1fdf61/Editor-inputs.json)与 [bf25b091](ValidationEvidence/bf25b091/Editor-inputs.json)，七个差异全部在 Go 后端及测试。E/G 全量复跑，T 使用上版 IL2CPP 开发包连接新版服务，重新核对[运行清单](ValidationEvidence/bf25b091/Douyin-runtime.json)一致。W 未重跑，旧包云同步未触发的结论保留。
+2026-12-27，506b093 固定 BFF 实例环境，f02160d 增加活动资格演练。对比本版 928 项输入 (`ValidationEvidence/1f1fdf61/Editor-inputs.json`, pruned)与 bf25b091 (`ValidationEvidence/bf25b091/Editor-inputs.json`, pruned)，七个差异全部在 Go 后端及测试。E/G 全量复跑，T 使用上版 IL2CPP 开发包连接新版服务，重新核对运行清单 (`ValidationEvidence/bf25b091/Douyin-runtime.json`, pruned)一致。W 未重跑，旧包云同步未触发的结论保留。
 
 | 环境、入口与代码 | 通过标准 | 结果与证据 |
 | --- | --- | --- |
-| G [同一存储实例重复创建路由](../../Server/hcgf-bff/internal/httpapi/router_mode_test.go)，内存与持久库各验两个方向 | 同模式可复用。跨模式在注册接口前拒绝。原正式模式缺验证器时不发奖、不入账 | [修复前后](ValidationEvidence/1f1fdf61/Router.txt)。此前两个接口返回 200 且钱包变化。现在配置冲突在构造期 panic，测试捕获后确认原正式路由验单和发奖均为 501，原开发路由仍为 200。仅涉及同一实例混用环境，参考程序单路由启动未观察到此误配 |
-| G [Order Lab 服务端资格演练](README.md#order-lab-验单与补单)，参照 [HTTPS 示例](../../Server/hcgf-bff/internal/httpapi/reward_eligibility_test.go) | 一份资格只对应一个操作号。换凭据、重启后不可重复入账 | [真实回环 HTTPS、模拟资格](ValidationEvidence/1f1fdf61/Router.txt)。缺证明、错玩家、来源、额外奖励均 403。首次 200，换号 403，重启后换凭据换号仍为 403。原号 200 不再发奖，原号改来源 409，钱包 7/0。生产验证器须自行接入，开发模式默认不执行此资格策略 |
-| G 运行 [orbit-bff.test.cjs](../../Tools/Verification/orbit-bff.test.cjs) | 进程隔离、重启一致，竞争只入账一次 | [双进程](ValidationEvidence/1f1fdf61/Loopback.txt)通过。包括 64 次存档竞争、16 对迁移、16 次并发奖励及订单和退款 |
-| E/G 隔离执行 verify_all.sh 和 run_unity_tests.sh all | 所有门禁通过，三次游戏启动后奖励仍一份 | [门禁](ValidationEvidence/1f1fdf61/Gates.txt)通过 218 项 .NET、31 项 Go。[Unity](ValidationEvidence/1f1fdf61/Editor.txt)通过宿主 13+2、样本 51。操作数、宝石和会话从 1/7/1 到 1/7/2，再次启动仍为 1/7/2 |
-| T/G Live Ops → Config Lab → V1 → BFF 503 → Fetch → Undo | 超时和 503 保值，正常请求可应用、撤销 | [抖音记录](ValidationEvidence/1f1fdf61/Douyin.txt)。首次会话 18.63 秒迟到，重试会话 1.89 秒。503 后仍为 Drop 3，200 后为 4，撤销回 3。首连延迟风险保留 |
-| T/G Debug Lab → Order Lab → Catalog、DropAck、Reload、Recover、Replay、Check Wallet，再 Mixed、Reload、Mixed | 开发回执和混合奖励各入账一次 | [界面和 SQLite](ValidationEvidence/1f1fdf61/Douyin.txt)。两次验单均 200，Pending 1→0，Ack 1→2，单张测试订单 500。两次履约均 200，权威奖励一份 7，本地星 0→4。开发身份和模拟商店，未验证真实渠道 |
+| G [同一存储实例重复创建路由](../../Server/hcgf-bff/internal/httpapi/router_mode_test.go)，内存与持久库各验两个方向 | 同模式可复用。跨模式在注册接口前拒绝。原正式模式缺验证器时不发奖、不入账 | 修复前后 (`ValidationEvidence/1f1fdf61/Router.txt`, pruned)。此前两个接口返回 200 且钱包变化。现在配置冲突在构造期 panic，测试捕获后确认原正式路由验单和发奖均为 501，原开发路由仍为 200。仅涉及同一实例混用环境，参考程序单路由启动未观察到此误配 |
+| G [Order Lab 服务端资格演练](README.md#order-lab-验单与补单)，参照 [HTTPS 示例](../../Server/hcgf-bff/internal/httpapi/reward_eligibility_test.go) | 一份资格只对应一个操作号。换凭据、重启后不可重复入账 | 真实回环 HTTPS、模拟资格 (`ValidationEvidence/1f1fdf61/Router.txt`, pruned)。缺证明、错玩家、来源、额外奖励均 403。首次 200，换号 403，重启后换凭据换号仍为 403。原号 200 不再发奖，原号改来源 409，钱包 7/0。生产验证器须自行接入，开发模式默认不执行此资格策略 |
+| G 运行 [orbit-bff.test.cjs](../../Tools/Verification/orbit-bff.test.cjs) | 进程隔离、重启一致，竞争只入账一次 | 双进程 (`ValidationEvidence/1f1fdf61/Loopback.txt`, pruned)通过。包括 64 次存档竞争、16 对迁移、16 次并发奖励及订单和退款 |
+| E/G 隔离执行 verify_all.sh 和 run_unity_tests.sh all | 所有门禁通过，三次游戏启动后奖励仍一份 | 门禁 (`ValidationEvidence/1f1fdf61/Gates.txt`, pruned)通过 218 项 .NET、31 项 Go。Unity (`ValidationEvidence/1f1fdf61/Editor.txt`, pruned)通过宿主 13+2、样本 51。操作数、宝石和会话从 1/7/1 到 1/7/2，再次启动仍为 1/7/2 |
+| T/G Live Ops → Config Lab → V1 → BFF 503 → Fetch → Undo | 超时和 503 保值，正常请求可应用、撤销 | 抖音记录 (`ValidationEvidence/1f1fdf61/Douyin.txt`, pruned)。首次会话 18.63 秒迟到，重试会话 1.89 秒。503 后仍为 Drop 3，200 后为 4，撤销回 3。首连延迟风险保留 |
+| T/G Debug Lab → Order Lab → Catalog、DropAck、Reload、Recover、Replay、Check Wallet，再 Mixed、Reload、Mixed | 开发回执和混合奖励各入账一次 | 界面和 SQLite (`ValidationEvidence/1f1fdf61/Douyin.txt`, pruned)。两次验单均 200，Pending 1→0，Ack 1→2，单张测试订单 500。两次履约均 200，权威奖励一份 7，本地星 0→4。开发身份和模拟商店，未验证真实渠道 |
 
 抖音本机调试豁免从关到开，联调后关闭、重开详情确认并重编，配置与备份一致。已停止服务并删除临时私钥。确认测试进程退出且无占用后，只清理 orbit-router.DeGmxrNW/src 两个 PackageCache 副本以及该副本 .NET 项目的 bin、obj。日志、结果、测试库与构建保留。卷可用量 3656564 → 3675288 KiB，净增 18724 KiB。
 
 ## 基线 bf25b091
 
-2026-12-27，代码 86e11f4。持久化 BFF 在迁移和监听前核对数据库环境。对比 [Editor 输入](ValidationEvidence/bf25b091/Editor-inputs.json)与 [8ca6888f](ValidationEvidence/8ca6888f/Editor-inputs.json)，仅 Go 入口、SQLite 存储和新增的环境测试变化，共 926 项。第一轮重启专项中，T 复用 [f0e2ad0c 开发包](ValidationEvidence/f0e2ad0c/Douyin-runtime.json)，W 未复验。入口见[样本本机联调](README.md#连接本机-go-bff)，升级步骤见[持久库环境隔离](../../Docs/modules/save-and-data.md#go-持久库环境隔离)。
+2026-12-27，代码 86e11f4。持久化 BFF 在迁移和监听前核对数据库环境。对比 Editor 输入 (`ValidationEvidence/bf25b091/Editor-inputs.json`, pruned)与 8ca6888f (`ValidationEvidence/8ca6888f/Editor-inputs.json`, pruned)，仅 Go 入口、SQLite 存储和新增的环境测试变化，共 926 项。第一轮重启专项中，T 复用 f0e2ad0c 开发包 (`ValidationEvidence/f0e2ad0c/Douyin-runtime.json`, pruned)，W 未复验。入口见[样本本机联调](README.md#连接本机-go-bff)，升级步骤见[持久库环境隔离](../../Docs/modules/save-and-data.md#go-持久库环境隔离)。
 
 | 操作 | 预期与实测 |
 | --- | --- |
-| G 在仓库根运行 [node --test Tools/Verification/orbit-bff.test.cjs](../../Tools/Verification/orbit-bff.test.cjs)。创建订单，停止开发服务，关闭开发身份后尝试用原库启动。另建正式模式库反向测试 | [修复前后](ValidationEvidence/bf25b091/Isolation.txt)。改前错误模式开始监听，改后两个方向均在监听前退出。同模式重启保留会话、存档、钱包和权益。隔离正式模式库未接身份验证器，登录返回 501 |
+| G 在仓库根运行 [node --test Tools/Verification/orbit-bff.test.cjs](../../Tools/Verification/orbit-bff.test.cjs)。创建订单，停止开发服务，关闭开发身份后尝试用原库启动。另建正式模式库反向测试 | 修复前后 (`ValidationEvidence/bf25b091/Isolation.txt`, pruned)。改前错误模式开始监听，改后两个方向均在监听前退出。同模式重启保留会话、存档、钱包和权益。隔离正式模式库未接身份验证器，登录返回 501 |
 | G [独立存储回归](../../Server/hcgf-bff/internal/store/environment_test.go) 开启竞态检测重复 20 轮 | 两种环境的旧库声明、文件改名、无关库拒绝、首次并发绑定均通过。允许 SQLite 忙时启动失败，重试只能有一种模式打开 |
-| G 只读备份 [上轮抖音订单库](ValidationEvidence/8ca6888f/Douyin.txt)，在副本上演练旧版升级 | [升级记录](ValidationEvidence/bf25b091/Upgrade.txt)。无声明和错误声明均失败。按原开发模式声明后成功，错误环境即使声明也不能改绑。同模式去掉声明可重启。订单、钱包、撤销记录、会话和权益五表摘要相同，开发回执仍 PAID，推送订单仍 REFUNDED，500 宝石、一次撤销 |
+| G 只读备份 上轮抖音订单库 (`ValidationEvidence/8ca6888f/Douyin.txt`, pruned)，在副本上演练旧版升级 | 升级记录 (`ValidationEvidence/bf25b091/Upgrade.txt`, pruned)。无声明和错误声明均失败。按原开发模式声明后成功，错误环境即使声明也不能改绑。同模式去掉声明可重启。订单、钱包、撤销记录、会话和权益五表摘要相同，开发回执仍 PAID，推送订单仍 REFUNDED，500 宝石、一次撤销 |
 | T/G 新建开发库，Cloud Sync CAS → Live Ops → Save Lab → Restore Board → 返回主盘同步 | 首次鉴权 23.47 秒才 200，客户端先显示 network_unavailable。恢复读取返回无档，本地 105 分、1530 币未变。同步成功写入 v1。首连延迟未关闭 |
-| T/G 停服，以正式模式指向该测试库，确认退出后按原模式重启。Restore Board → 同步 → Restore Board | [库与进程记录](ValidationEvidence/bf25b091/Douyin.txt)。正式模式拒绝启动，存档版本、内容、更新时间摘要不变。开发模式重启后原会话显示 Board matches v1，Cloud synced v2，再读 Board matches v2。库内仅一份 HotProgress v2，两个会话，完整性检查正常 |
-| E/G 隔离副本运行 verify_all.sh 和 run_unity_tests.sh all | [门禁](ValidationEvidence/bf25b091/Gates.txt)通过 218 项 .NET、29 项 Go。[Unity](ValidationEvidence/bf25b091/Editor.txt)通过宿主 13+2、样本 51、三进程发奖恢复。最终操作数、宝石和会话为 1/7/2 |
+| T/G 停服，以正式模式指向该测试库，确认退出后按原模式重启。Restore Board → 同步 → Restore Board | 库与进程记录 (`ValidationEvidence/bf25b091/Douyin.txt`, pruned)。正式模式拒绝启动，存档版本、内容、更新时间摘要不变。开发模式重启后原会话显示 Board matches v1，Cloud synced v2，再读 Board matches v2。库内仅一份 HotProgress v2，两个会话，完整性检查正常 |
+| E/G 隔离副本运行 verify_all.sh 和 run_unity_tests.sh all | 门禁 (`ValidationEvidence/bf25b091/Gates.txt`, pruned)通过 218 项 .NET、29 项 Go。Unity (`ValidationEvidence/bf25b091/Editor.txt`, pruned)通过宿主 13+2、样本 51、三进程发奖恢复。最终操作数、宝石和会话为 1/7/2 |
 
 该保护由参考启动程序使用。旧版服务和低层存储构造函数不会自动核对环境。旧库必须先核实来源并备份，不能仅凭声明把测试记录作为真实资产。开发鉴权与本机 HTTPS 不覆盖正式账号或支付。抖音测试项目域名校验恢复后重编译，配置与备份逐字节相同。已停服并移除临时私钥。
 
@@ -371,9 +371,9 @@ T 临时忽略域名后编译，结束取消、重编、重开详情核实。正
 
 ### 同版开发包 bf25b091
 
-2026-12-27，沿用上表 E/G 门禁，重新导出 W/T。比对 [E、W、T 输入和依赖](ValidationEvidence/bf25b091/Compare.txt)一致。[W 导出](ValidationEvidence/bf25b091/WeChat-summary.txt)和 [T 导出](ValidationEvidence/bf25b091/Douyin-summary.txt)排除分包后的主目录分别为 1,247,790 和 854,532 字节。测试 AppID 匹配，[W 65 个文件](ValidationEvidence/bf25b091/WeChat-runtime.json)与 [T 12 个文件](ValidationEvidence/bf25b091/Douyin-runtime.json)均与导出内容一致，排除项目配置。此处只核对磁盘文件。
+2026-12-27，沿用上表 E/G 门禁，重新导出 W/T。比对 E、W、T 输入和依赖 (`ValidationEvidence/bf25b091/Compare.txt`, pruned)一致。W 导出 (`ValidationEvidence/bf25b091/WeChat-summary.txt`, pruned)和 T 导出 (`ValidationEvidence/bf25b091/Douyin-summary.txt`, pruned)排除分包后的主目录分别为 1,247,790 和 854,532 字节。测试 AppID 匹配，W 65 个文件 (`ValidationEvidence/bf25b091/WeChat-runtime.json`, pruned)与 T 12 个文件 (`ValidationEvidence/bf25b091/Douyin-runtime.json`, pruned)均与导出内容一致，排除项目配置。此处只核对磁盘文件。
 
-[操作记录和 SQLite 只读结果](ValidationEvidence/bf25b091/Joint.txt)来自独立开发库和本机 HTTPS。以下为本次实际范围。未重跑的配置故障、停服重启、真实渠道和其余玩法仍按各自版本评估。
+操作记录和 SQLite 只读结果 (`ValidationEvidence/bf25b091/Joint.txt`, pruned)来自独立开发库和本机 HTTPS。以下为本次实际范围。未重跑的配置故障、停服重启、真实渠道和其余玩法仍按各自版本评估。
 
 | 环境与步骤 | 应观察到 | 实际结果 |
 | --- | --- | --- |
@@ -393,19 +393,19 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 
 ## 基线 8ca6888f
 
-2026-12-27，02239b4。[Editor 输入](ValidationEvidence/8ca6888f/Editor-inputs.json)与 [25e42b20](ValidationEvidence/25e42b20/Editor-inputs.json) 的 925 项中仅 [SQLite 存储](../../Server/hcgf-bff/internal/store/sqlite_store.go)变化。沿用 [f0e2ad0c 抖音客户端](ValidationEvidence/f0e2ad0c/Douyin-runtime.json)。本轮实测 E/G、T/G，W 未复测，未形成新的统一三端验收。
+2026-12-27，02239b4。Editor 输入 (`ValidationEvidence/8ca6888f/Editor-inputs.json`, pruned)与 25e42b20 (`ValidationEvidence/25e42b20/Editor-inputs.json`, pruned) 的 925 项中仅 [SQLite 存储](../../Server/hcgf-bff/internal/store/sqlite_store.go)变化。沿用 f0e2ad0c 抖音客户端 (`ValidationEvidence/f0e2ad0c/Douyin-runtime.json`, pruned)。本轮实测 E/G、T/G，W 未复测，未形成新的统一三端验收。
 
 两个 Go 进程共用同一 WAL 库。改前分别让一个接口并发、其他步骤顺序执行，验单、预订、推送、退款均出现 HTTP 500。修复后四条路径先取得写锁再判断状态，验单在外部验证后重新核对回执绑定。参见[订单写入与重放](../../Docs/modules/monetization-sdk.md#多进程订单重放)。
 
 | 环境和入口 | 预期与实测 |
 | --- | --- |
-| G 从仓库根运行 [node --test Tools/Verification/orbit-bff.test.cjs](../../Tools/Verification/orbit-bff.test.cjs) | [修复前后](ValidationEvidence/8ca6888f/Replay.txt)。五个独立库共 80 笔开发回执、80 笔推送订单。相同请求返回同一订单，100 宝石只发一次。两个退款请求只有一个首次撤销。重启后查单仍为 REFUNDED，迟到推送不还原权益，两处权益视图一致，钱包为 0 |
+| G 从仓库根运行 [node --test Tools/Verification/orbit-bff.test.cjs](../../Tools/Verification/orbit-bff.test.cjs) | 修复前后 (`ValidationEvidence/8ca6888f/Replay.txt`, pruned)。五个独立库共 80 笔开发回执、80 笔推送订单。相同请求返回同一订单，100 宝石只发一次。两个退款请求只有一个首次撤销。重启后查单仍为 REFUNDED，迟到推送不还原权益，两处权益视图一致，钱包为 0 |
 | G 同一账号跨渠道预订免广告包，推送与退款并发 | 另 80 组均为一笔成功、一笔 409 order_pending。按先后顺序核对 CANCELLED 或 REFUNDED，迟到推送后无残留余额和权益。未分别统计两种时序次数 |
-| E/G 隔离运行两个门禁脚本 | [离线门禁](ValidationEvidence/8ca6888f/Gates.txt)通过 218 项 .NET 和 26 项 Go。[Unity](ValidationEvidence/8ca6888f/Editor.txt)宿主 13+2，样本 51，含 OrderLab 回执绑定与丢失确认、迁移后旧账号商业写入拒绝。三进程发奖最终 1/7/2 |
+| E/G 隔离运行两个门禁脚本 | 离线门禁 (`ValidationEvidence/8ca6888f/Gates.txt`, pruned)通过 218 项 .NET 和 26 项 Go。Unity (`ValidationEvidence/8ca6888f/Editor.txt`, pruned)宿主 13+2，样本 51，含 OrderLab 回执绑定与丢失确认、迁移后旧账号商业写入拒绝。三进程发奖最终 1/7/2 |
 | T/G Live Ops → Debug Lab → [Order Lab](Assets/Game/Bootstrap/OrderLab.cs) → Catalog → TT | 预期目录和鉴权正常，首次均未达到。客户端提示不可用，Network 中 catalog 和 session 分别在 23.05 秒和 12.47 秒后 200。未发奖。重试目录 199 ms，3 件商品，重试鉴权 5 ms |
 | T/G TT 重试并再点一次 → Poll，两个本机服务对同一开发订单各模拟一次推送 → Reload → Poll 两次 → Check Wallet | 预订两次为同一订单，Pending 1，推送前为 0。两次推送均返回 PAID，数据库只有一笔。轮询后 Pending 0，客户端与服务端均为 500 |
 | T/G DropAck → Reload → Recover → Check Wallet | 第二笔开发回执模拟丢确认，Pending 1、Ack 1。恢复后 Pending 0、Ack 2，钱包 1000 Match |
-| T/G 只对第一笔同时发两次相同退款，再发两次迟到推送。Check Wallet → Sync Refunds → Reload → Sync Refunds → Recover → Poll → Replay → Check Wallet | 两次退款均 200，首次标志一真一假，迟到推送均返回 REFUNDED。同步前 500 Mismatch，同步后客户端从 1000 扣至 500。再同步仍为 Rows 1 Handled 1，Poll Refunded，重放后 500 Match。[数据库核对](ValidationEvidence/8ca6888f/Douyin.txt)同一账号两笔订单，只有推送订单被撤销，开发回执仍 PAID，完整性检查正常 |
+| T/G 只对第一笔同时发两次相同退款，再发两次迟到推送。Check Wallet → Sync Refunds → Reload → Sync Refunds → Recover → Poll → Replay → Check Wallet | 两次退款均 200，首次标志一真一假，迟到推送均返回 REFUNDED。同步前 500 Mismatch，同步后客户端从 1000 扣至 500。再同步仍为 Rows 1 Handled 1，Poll Refunded，重放后 500 Match。数据库核对 (`ValidationEvidence/8ca6888f/Douyin.txt`, pruned)同一账号两笔订单，只有推送订单被撤销，开发回执仍 PAID，完整性检查正常 |
 
 [样本说明](README.md#order-lab-验单与补单)。实际运行抖音开发者工具和 HTTPS 回环，身份、回执和回调为开发模拟。回调密钥只在本地测试服务和测试驱动中使用。未验证平台扣费、正式签名、可信域名、真机或多机数据库。[首连迟到分段计时](#抖音本机连接计时)见下文。仅本项目临时打开调试豁免，结束后恢复未勾选并重新编译，配置与原备份逐字节一致。两进程均已停止，一次性私钥和回调密钥已删除。
 
@@ -413,7 +413,7 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 
 ### 抖音本机连接计时
 
-2026-12-27。[时间线、直连对照与数据库](ValidationEvidence/8ca6888f/DouyinTiming.txt)。本次只判定本机观测到的等待阶段。**目录和鉴权均超时，重试通过**。两次请求相隔约 14 秒，Go 却几乎同时接到两条连接。由此推断主要等待发生在 Go 接入前。无法仅凭这次记录区分宿主排队、代理、开发工具网络实现或系统网络栈。没有证据说明真机或正式域名存在相同延迟。
+2026-12-27。时间线、直连对照与数据库 (`ValidationEvidence/8ca6888f/DouyinTiming.txt`, pruned)。本次只判定本机观测到的等待阶段。**目录和鉴权均超时，重试通过**。两次请求相隔约 14 秒，Go 却几乎同时接到两条连接。由此推断主要等待发生在 Go 接入前。无法仅凭这次记录区分宿主排队、代理、开发工具网络实现或系统网络栈。没有证据说明真机或正式域名存在相同延迟。
 
 | UTC 时间 | 开发者工具或对照操作 | 服务端记录 |
 | --- | --- | --- |
@@ -424,20 +424,20 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 
 复验时在 [Go 启动入口](../../Server/hcgf-bff/cmd/hcgf-bff/main.go) 的临时副本中，给 http.Server.ConnState 记录 StateNew、Active、Idle 和 Closed，用 tls.Config.GetConfigForClient 记录 ClientHello 并返回 nil、nil 以保留原配置。在 router.ServeHTTP 前后记录白名单路径和耗时，不记录正文、请求头和身份。使用独立空库、回环 HTTPS、开发身份和同机 UTC 时间。抖音编译后从 Live Ops → Debug Lab → Order Lab 操作，记录点击起止与 Network Timing。首个请求仍等待时直连同一端点作对照。此处只为诊断增加临时计时，未改交付服务或延长客户端期限。
 
-本次 [微信](ValidationEvidence/f0e2ad0c/WeChat-runtime.json) 65 个和[抖音](ValidationEvidence/f0e2ad0c/Douyin-runtime.json) 12 个运行文件在操作前后均重新核对，结果与归档一致。抖音项目调试豁免已取消，重新编译后配置与原件一致。服务已停，私钥已移除。微信现有会话点击 Samples 后仍在主盘，未执行本轮订单联调，未继续自动化排查。两端客户端来自 f0e2ad0c，服务端使用 02239b4 的临时计时副本，不能据此关闭统一版本验收。
+本次 微信 (`ValidationEvidence/f0e2ad0c/WeChat-runtime.json`, pruned) 65 个和抖音 (`ValidationEvidence/f0e2ad0c/Douyin-runtime.json`, pruned) 12 个运行文件在操作前后均重新核对，结果与归档一致。抖音项目调试豁免已取消，重新编译后配置与原件一致。服务已停，私钥已移除。微信现有会话点击 Samples 后仍在主盘，未执行本轮订单联调，未继续自动化排查。两端客户端来自 f0e2ad0c，服务端使用 02239b4 的临时计时副本，不能据此关闭统一版本验收。
 
 正式复验需启用域名校验、受信证书和正式授权测试域名。对照开发者工具及两种真机系统，冷启动与停服恢复均须在客户端期限内完成。迟到写入应先核对远端版本和内容，重试不得重复发放或覆盖其他进度。
 
 ## 基线 25e42b20
 
-2026-12-27，d5f8662。对比 [Editor 输入](ValidationEvidence/25e42b20/Editor-inputs.json)和 [f0e2ad0c](ValidationEvidence/f0e2ad0c/Editor-inputs.json)，925 项中仅 [SQLite 存储](../../Server/hcgf-bff/internal/store/sqlite_store.go)变化。客户端未改。抖音复用 f0e2ad0c 导出，微信本轮未操作，三端统一基线仍待验。
+2026-12-27，d5f8662。对比 Editor 输入 (`ValidationEvidence/25e42b20/Editor-inputs.json`, pruned)和 f0e2ad0c (`ValidationEvidence/f0e2ad0c/Editor-inputs.json`, pruned)，925 项中仅 [SQLite 存储](../../Server/hcgf-bff/internal/store/sqlite_store.go)变化。客户端未改。抖音复用 f0e2ad0c 导出，微信本轮未操作，三端统一基线仍待验。
 
 | 复验方法 | 通过标准与实测 |
 | --- | --- |
-| G 在仓库根执行 `node --test Tools/Verification/orbit-bff.test.cjs`。两个进程共享临时 SQLite，使用同一编号并发迁移同一游客 | [修复前后](ValidationEvidence/25e42b20/Replay.txt)。改前一个请求返回 500。改为在事务内先按迁移编号条件写入，避免先读后写升级旧快照。五轮独立库，每轮 16 对请求都返回 200。更换目标或旧游客续写返回 409。被拒的新编号可由正确目标使用。重启重放后目标存档 v1、钱包 7/4，源 v0、钱包 0/0 |
+| G 在仓库根执行 `node --test Tools/Verification/orbit-bff.test.cjs`。两个进程共享临时 SQLite，使用同一编号并发迁移同一游客 | 修复前后 (`ValidationEvidence/25e42b20/Replay.txt`, pruned)。改前一个请求返回 500。改为在事务内先按迁移编号条件写入，避免先读后写升级旧快照。五轮独立库，每轮 16 对请求都返回 200。更换目标或旧游客续写返回 409。被拒的新编号可由正确目标使用。重启重放后目标存档 v1、钱包 7/4，源 v0、钱包 0/0 |
 | G 单独故障注入。临时库预置游客存档和奖励，执行 `CREATE TRIGGER reject_last BEFORE INSERT ON migrated_guests BEGIN SELECT RAISE(ABORT,'fixture'); END`，迁移后删除触发器，由另一进程复用原编号再试 | 预期失败时不留部分迁移。实测 500，guest_migrations、migrated_guests、cloud_saves_v2、wallets、authoritative_rewards 逐行与操作前一致。重试 200，服务重启再重放，五表不变。此项为独立实验，未把触发器写入发布库或常规测试 |
-| E/G 隔离运行 verify_all.sh 与 run_unity_tests.sh all | [离线门禁](ValidationEvidence/25e42b20/Gates.txt)通过 218 项 .NET、26 项 Go。[Editor](ValidationEvidence/25e42b20/Editor.txt)宿主 13+2、样本 51、发奖三进程通过，包含迁移重放、账号隔离和旧游客商业操作拒绝 |
-| T/G 在 [Save Lab](Assets/Game/Bootstrap/SaveLab.cs) 选择 Cloud Move，首次失败后等鉴权返回，再点两次 | 控制台显示 DouyinMiniGame，WASM 65c0f60de4d229fd、数据 6dfa2bf0e5836e42 与[导入清单](ValidationEvidence/f0e2ad0c/Douyin-runtime.json)对应。首次提示 BFF guest write failed，Network 仅见 session，23.70 秒后 200，Timing 显示 Stalled 23.70 秒。重试鉴权 3 ms、写入 4 ms。两轮均见迁移及重放 200、旧写入 409、两次读取 200。界面均显示 guest v0, member v1, replay OK, stale blocked。[数据库](ValidationEvidence/25e42b20/Douyin.txt)仅一条迁移、一条退休记录、一份目标 HotProgress v1，载荷与样本相符 |
+| E/G 隔离运行 verify_all.sh 与 run_unity_tests.sh all | 离线门禁 (`ValidationEvidence/25e42b20/Gates.txt`, pruned)通过 218 项 .NET、26 项 Go。Editor (`ValidationEvidence/25e42b20/Editor.txt`, pruned)宿主 13+2、样本 51、发奖三进程通过，包含迁移重放、账号隔离和旧游客商业操作拒绝 |
+| T/G 在 [Save Lab](Assets/Game/Bootstrap/SaveLab.cs) 选择 Cloud Move，首次失败后等鉴权返回，再点两次 | 控制台显示 DouyinMiniGame，WASM 65c0f60de4d229fd、数据 6dfa2bf0e5836e42 与导入清单 (`ValidationEvidence/f0e2ad0c/Douyin-runtime.json`, pruned)对应。首次提示 BFF guest write failed，Network 仅见 session，23.70 秒后 200，Timing 显示 Stalled 23.70 秒。重试鉴权 3 ms、写入 4 ms。两轮均见迁移及重放 200、旧写入 409、两次读取 200。界面均显示 guest v0, member v1, replay OK, stale blocked。数据库 (`ValidationEvidence/25e42b20/Douyin.txt`, pruned)仅一条迁移、一条退休记录、一份目标 HotProgress v1，载荷与样本相符 |
 
 仅限开发身份和本机 HTTPS。抖音本项目临时忽略域名校验，结束后恢复未勾选并重新编译，项目配置与备份逐字节一致。已停止服务并移除一次性私钥。首登延迟仍未解决，Stalled 分类不能单独确定根因。未验证正式域名、平台身份、真机或多机部署。
 
@@ -452,7 +452,7 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 
 ## 基线 f0e2ad0c
 
-2026-12-27，代码 472fd62。[三端比较](ValidationEvidence/f0e2ad0c/Compare.txt)确认 925 项输入及依赖锁一致。与 6c29a99f 相比只变更六个样本脚本及测试文件，框架与 Go 未改。[离线门禁](ValidationEvidence/f0e2ad0c/Gates-summary.txt)通过 218 项 .NET 和 26 项 Go 测试。[Unity 隔离运行](ValidationEvidence/f0e2ad0c/Editor-summary.txt)通过宿主 13+2、样本 51 和三次独立进程发奖验证，最终操作数、钻石、会话为 1/7/2。包含本机 Go 测试及 Vault 回拨、扣回、过期和切号用例。小游戏本轮只测本地功能，联网沿用[前版记录](#基线-6c29a99f)。
+2026-12-27，代码 472fd62。三端比较 (`ValidationEvidence/f0e2ad0c/Compare.txt`, pruned)确认 925 项输入及依赖锁一致。与 6c29a99f 相比只变更六个样本脚本及测试文件，框架与 Go 未改。离线门禁 (`ValidationEvidence/f0e2ad0c/Gates-summary.txt`, pruned)通过 218 项 .NET 和 26 项 Go 测试。Unity 隔离运行 (`ValidationEvidence/f0e2ad0c/Editor-summary.txt`, pruned)通过宿主 13+2、样本 51 和三次独立进程发奖验证，最终操作数、钻石、会话为 1/7/2。包含本机 Go 测试及 Vault 回拨、扣回、过期和切号用例。小游戏本轮只测本地功能，联网沿用[前版记录](#基线-6c29a99f)。
 
 [操作说明](README.md#vault-双账本与离线恢复)与[组合根实现](Assets/Game/Bootstrap/VaultLab.cs)。切换 PlayerSessionService 后按会话重新加载同一内存存储中的独立账本。时间由按钮推进，余额按免费/模拟付费列出。不验证真实登录、进程退出后持久化或远端付费资产。
 
@@ -464,20 +464,20 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 | 切 B，加 30 秒，Sync，再选 B | 恢复一次，不重复发放 | 390 秒 4/0，Seq 4 不变 |
 | 切 A，返回后由 Live Ops → Vault 重进，Reset AB，再选 B | 保留 A，重置清空两档，不影响主盘 | A 仍为 2/2，钥匙 0。重置后两档均为 300 秒 3/2、Seq 1。主盘仍为 105 分、1530 币、100 PaidGems、NoAds True，T1 T1 T3 T2 |
 
-- [抖音导出](ValidationEvidence/f0e2ad0c/Douyin-summary.txt)与[导入核对](ValidationEvidence/f0e2ad0c/Douyin-runtime.json)匹配 12 个运行文件。项目 urlCheck 保持 true。
-- [微信导出](ValidationEvidence/f0e2ad0c/WeChat-summary.txt)与[导入核对](ValidationEvidence/f0e2ad0c/WeChat-runtime.json)匹配 65 个运行文件。项目和私有 urlCheck 原值均为 false，未改。Stable 2.01.2510280 重载显示 105 分、1735 币、200 PaidGems，仍见 worker not support。点击 Live Ops 后界面位置变化，菜单未打开。入口操作失败，以上切号步骤未执行。保留 P1，未重试或补偿输入，不据此推断真机影响。
+- 抖音导出 (`ValidationEvidence/f0e2ad0c/Douyin-summary.txt`, pruned)与导入核对 (`ValidationEvidence/f0e2ad0c/Douyin-runtime.json`, pruned)匹配 12 个运行文件。项目 urlCheck 保持 true。
+- 微信导出 (`ValidationEvidence/f0e2ad0c/WeChat-summary.txt`, pruned)与导入核对 (`ValidationEvidence/f0e2ad0c/WeChat-runtime.json`, pruned)匹配 65 个运行文件。项目和私有 urlCheck 原值均为 false，未改。Stable 2.01.2510280 重载显示 105 分、1735 币、200 PaidGems，仍见 worker not support。点击 Live Ops 后界面位置变化，菜单未打开。入口操作失败，以上切号步骤未执行。保留 P1，未重试或补偿输入，不据此推断真机影响。
 - 清理前核对临时工程路径和占用，仅删除已结束的 orbit-douyin.LVkDF8jJ、orbit-wechat.QcvOIFxA 中的 WebGL il2cppOutput、GameAssembly、Artifacts 和 PackageCache，以及 orbit-vault.VZ3dtlfI/src 的 PackageCache 与 Codegen bin、obj。磁盘可用量依次为 2088328 → 4468388、1629712 → 3795452、3788604 → 3799968 KiB，各次净增约 2.27 GiB、2.07 GiB、11 MiB。保留日志、导出、导入工程与备份。
 
 ## 基线 6c29a99f
 
-2026-12-27。使用 5272dac 中的门禁脚本、隔离工程和重建分析器。[三端比较](ValidationEvidence/6c29a99f/Compare.txt)通过，925 个输入和解析依赖锁相同。对照 [Editor](ValidationEvidence/6c29a99f/Editor-inputs.json)、[微信](ValidationEvidence/6c29a99f/WeChat-inputs.json)、[抖音](ValidationEvidence/6c29a99f/Douyin-inputs.json)。[Editor 实测](#分析器可重复构建)覆盖样本 PlayMode、回环 HTTP 和独立临时库。两端为 IL2CPP 开发包，均使用本机 HTTPS 49690、开发身份和模拟商业提供者，SDK、桥接选择和场景参数有平台差异。仅以下路径计入本轮。离线非开发包沿用 [7c6bb8f2](#非开发-il2cpp-导出与无地址降级)。
+2026-12-27。使用 5272dac 中的门禁脚本、隔离工程和重建分析器。三端比较 (`ValidationEvidence/6c29a99f/Compare.txt`, pruned)通过，925 个输入和解析依赖锁相同。对照 Editor (`ValidationEvidence/6c29a99f/Editor-inputs.json`, pruned)、微信 (`ValidationEvidence/6c29a99f/WeChat-inputs.json`, pruned)、抖音 (`ValidationEvidence/6c29a99f/Douyin-inputs.json`, pruned)。[Editor 实测](#分析器可重复构建)覆盖样本 PlayMode、回环 HTTP 和独立临时库。两端为 IL2CPP 开发包，均使用本机 HTTPS 49690、开发身份和模拟商业提供者，SDK、桥接选择和场景参数有平台差异。仅以下路径计入本轮。离线非开发包沿用 [7c6bb8f2](#非开发-il2cpp-导出与无地址降级)。
 
 | 工具 | 导入和运行核对 | 环境边界 |
 | --- | --- | --- |
-| 微信 Stable 2.01.2510280，基础库 3.18.1 | [导出](ValidationEvidence/6c29a99f/WeChat-summary.txt)主目录 1,247,790 字节。[运行目录](ValidationEvidence/6c29a99f/WeChat-runtime.json)匹配 65 个文件和测试身份，完整重载。仍见 worker not support | 原开发工程项目及私有 urlCheck 均为 false，全程未改。微信首触 P1 未关闭 |
-| 抖音，运行时 4.27.0.1 | [导出](ValidationEvidence/6c29a99f/Douyin-summary.txt)主目录 854,532 字节。[运行目录](ValidationEvidence/6c29a99f/Douyin-runtime.json)匹配 12 个文件和测试身份，控制台 WASM e526e68b9f25b204、数据 38698963aa324e38 | 项目 urlCheck 原为 true，两次本地对照仅临时勾选本项目免校验。各轮完成后取消，复核界面及文件均已恢复 |
+| 微信 Stable 2.01.2510280，基础库 3.18.1 | 导出 (`ValidationEvidence/6c29a99f/WeChat-summary.txt`, pruned)主目录 1,247,790 字节。运行目录 (`ValidationEvidence/6c29a99f/WeChat-runtime.json`, pruned)匹配 65 个文件和测试身份，完整重载。仍见 worker not support | 原开发工程项目及私有 urlCheck 均为 false，全程未改。微信首触 P1 未关闭 |
+| 抖音，运行时 4.27.0.1 | 导出 (`ValidationEvidence/6c29a99f/Douyin-summary.txt`, pruned)主目录 854,532 字节。运行目录 (`ValidationEvidence/6c29a99f/Douyin-runtime.json`, pruned)匹配 12 个文件和测试身份，控制台 WASM e526e68b9f25b204、数据 38698963aa324e38 | 项目 urlCheck 原为 true，两次本地对照仅临时勾选本项目免校验。各轮完成后取消，复核界面及文件均已恢复 |
 
-主目录字节数不含分包。匹配依据为[微信清单](ValidationEvidence/6c29a99f/WeChat.json)、[抖音清单](ValidationEvidence/6c29a99f/Douyin.json)及工具实际导入路径，配置文件单列。以下界面、耗时、状态码为开发者工具现场观察，[服务与数据库分段记录](ValidationEvidence/6c29a99f/Saves.txt)为独立核对。未改变系统信任，测试后停止服务并移除一次性私钥。
+主目录字节数不含分包。匹配依据为微信清单 (`ValidationEvidence/6c29a99f/WeChat.json`, pruned)、抖音清单 (`ValidationEvidence/6c29a99f/Douyin.json`, pruned)及工具实际导入路径，配置文件单列。以下界面、耗时、状态码为开发者工具现场观察，服务与数据库分段记录 (`ValidationEvidence/6c29a99f/Saves.txt`, pruned)为独立核对。未改变系统信任，测试后停止服务并移除一次性私钥。
 
 | 入口与复验步骤 | 预期与实测 |
 | --- | --- |
@@ -496,17 +496,17 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 
 ## 分析器可重复构建
 
-2026-12-27。用相同源码在两个目录执行 [verify_all.sh](../../Tools/Scripts/verify_all.sh) 的首阶段，旧脚本产物不同。固定编译输入顺序并启用确定性编译后，两份产物和第三个目录全量门禁生成的 DLL 逐字节相同。在第四个副本增加独立类型后摘要变化。见[前后指纹](ValidationEvidence/6c29a99f/Analyzer.json)与[复验命令](../../Docs/runbooks/verification-and-ci.md)。仅在本机同一工具链验证。取新分支后先执行全量门禁重建分析器，当前工作区原有的 DLL 改动未纳入提交。
+2026-12-27。用相同源码在两个目录执行 [verify_all.sh](../../Tools/Scripts/verify_all.sh) 的首阶段，旧脚本产物不同。固定编译输入顺序并启用确定性编译后，两份产物和第三个目录全量门禁生成的 DLL 逐字节相同。在第四个副本增加独立类型后摘要变化。见前后指纹 (`ValidationEvidence/6c29a99f/Analyzer.json`, pruned)与[复验命令](../../Docs/runbooks/verification-and-ci.md)。仅在本机同一工具链验证。取新分支后先执行全量门禁重建分析器，当前工作区原有的 DLL 改动未纳入提交。
 
-[门禁](ValidationEvidence/6c29a99f/Gates-summary.txt)通过 218 项 .NET、26 项 Go（允许测试缓存），BaselineGate 零违规。[Editor 与本机 Go](ValidationEvidence/6c29a99f/Editor-summary.txt)主工程 13+2、样本 50、重启发奖 3 阶段通过。会话 1 → 2，发奖保持 1 笔、余额 7。[925 个输入](ValidationEvidence/6c29a99f/Editor-inputs.json)相对 7c6bb8f2 仅门禁脚本和分析器不同。[本轮输出](ValidationEvidence/6c29a99f/Editor.json)记录 Editor 测试输出，后续已用同一分析器[补齐双端开发导出与联调](#基线-6c29a99f)。
+门禁 (`ValidationEvidence/6c29a99f/Gates-summary.txt`, pruned)通过 218 项 .NET、26 项 Go（允许测试缓存），BaselineGate 零违规。Editor 与本机 Go (`ValidationEvidence/6c29a99f/Editor-summary.txt`, pruned)主工程 13+2、样本 50、重启发奖 3 阶段通过。会话 1 → 2，发奖保持 1 笔、余额 7。925 个输入 (`ValidationEvidence/6c29a99f/Editor-inputs.json`, pruned)相对 7c6bb8f2 仅门禁脚本和分析器不同。本轮输出 (`ValidationEvidence/6c29a99f/Editor.json`, pruned)记录 Editor 测试输出，后续已用同一分析器[补齐双端开发导出与联调](#基线-6c29a99f)。
 
 分别在两次隔离回归结束后核对路径和占用，清理这两份临时副本内主工程和样本的 PackageCache、HCGF.Codegen 的 bin 和 obj。卷可用空间先后为 3,244,240 → 3,146,724 KiB 和 3,512,592 → 3,523,224 KiB，首次与另一隔离工程导入重叠，无法单独计量释放量。保留 SDK 工程、导出物、复现实验和日志。
 
 ## 非开发 IL2CPP 导出与无地址降级
 
-源码 `faa8df3`，见[本地复验流程](README.md#非开发-il2cpp-本地验收)。[离线门禁](ValidationEvidence/7c6bb8f2/Gates-summary.txt)通过 218 项 .NET 和 26 项 Go 测试。[Unity 与本地 Go](ValidationEvidence/7c6bb8f2/Editor-summary.txt)主工程 13+2、独立样本 50、跨进程恢复 3 阶段通过。覆盖鉴权、校时、云存档冲突与隔离、迁移后旧账号拒绝、订单确认丢失和配置重试。发奖始终一笔，余额 7。使用本机开发身份与测试凭据。
+源码 `faa8df3`，见[本地复验流程](README.md#非开发-il2cpp-本地验收)。离线门禁 (`ValidationEvidence/7c6bb8f2/Gates-summary.txt`, pruned)通过 218 项 .NET 和 26 项 Go 测试。Unity 与本地 Go (`ValidationEvidence/7c6bb8f2/Editor-summary.txt`, pruned)主工程 13+2、独立样本 50、跨进程恢复 3 阶段通过。覆盖鉴权、校时、云存档冲突与隔离、迁移后旧账号拒绝、订单确认丢失和配置重试。发奖始终一笔，余额 7。使用本机开发身份与测试凭据。
 
-[输入清单](ValidationEvidence/7c6bb8f2/Editor-inputs.json)与 9cc0889d 相比变动为 UnityHttpService、分析器重建与两个纹理脚本。两端最终导出使用相同网络实现和分析器，SDK、场景输入适配、条件选择和临时构建驱动有差异。以下为平台增量证据，未执行开发包的三端统一快照比较。
+输入清单 (`ValidationEvidence/7c6bb8f2/Editor-inputs.json`, pruned)与 9cc0889d 相比变动为 UnityHttpService、分析器重建与两个纹理脚本。两端最终导出使用相同网络实现和分析器，SDK、场景输入适配、条件选择和临时构建驱动有差异。以下为平台增量证据，未执行开发包的三端统一快照比较。
 
 2026-12-27。复用[显式选择平台桥](#双端非开发脚本复验)的独立 SDK 副本。将场景恢复为源工程版本，开发 BFF 端口为 0。只在隔离副本的测试驱动中将抖音 isDevBuild 设为 false、buildOptions 设为 None，微信 DevelopBuild 设为 false，CDN 使用不可解析的占位地址。两个测试 ID 都按环境变量核对。未使用签名发布流程或正式后端。
 
@@ -514,14 +514,14 @@ T 项目临时忽略域名，测试后取消、重开详情核对并重编。W �
 2. 原版纹理适配器在压缩输出上报 Review Unity upload for texImage3D。用 `b011ac6` 的 [texture-depth.cjs](../../Tools/Verification/WebGL/texture-depth.cjs) 对各自副本执行适配，复跑不应再次写入。用 [微信](../../Tools/Verification/WeChat/check-export.cjs) 和 [抖音](../../Tools/Verification/Douyin/check-export.cjs) 校验器对照分包与原始 Player。主目录大小排除分包，不能用于认定真机包体或内存通过。
 3. 抖音工具 4.5.6 首次加载修复前的 WASM 874ba3805e3d8fc2、数据 ccb5bf9e33fd2e5d。启动与点击 Cloud Sync CAS 均见 InvalidOperationException，缺失 baseOrigin 的 /v1/auth/session 请求抛出异常。Merge Pair 加 30 币，点击同步后提示仍停在合成。未配置服务时预期拒绝同步、保留棋盘，不发送网络请求。
 4. [UnityHttpService](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs) 对没有基地址的相对请求返回状态 0 和 base_origin_missing。[回归用例](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)先复现抛异常，修复后验证无传输和退避、取消仍生效、公共 HTTPS 请求不带默认凭据。
-5. 抖音工具重新编译，看到新 WASM e5944b8e3372f12c、数据 3a042b434165ad7c。棋盘和 30 币保留。Cloud Sync CAS 提示 network_unavailable，Merge Pair 得 60 币，再同步仍 60 币。Samples → Systems → Trail → Load，场景和引用各 1，Unload 后各 0。控制台显示 8 条警告，未再看到原异常。主目录 510,538 字节，TTSDK 测试配置未压缩 WASM。[裁剪与分包](ValidationEvidence/7c6bb8f2/Douyin-fixed.json)及[导入核对](ValidationEvidence/7c6bb8f2/Douyin-runtime.json)匹配 12 个运行文件和测试身份。
-6. 微信工具 Stable 2.01.2510280 新建本地工程 OrbitIL2CPP-W，未启用云开发。观察到 Platform ready: WeChatMiniGame。主界面 0 币，Cloud Sync CAS 返回 network_unavailable，Merge Pair 后得 30 币，棋盘出现 T2。控制台仍有一条 [worker] Uncaught (in promise) Error: not support，栈指向 index.js:5，另有 12 条警告。未阻断上述流程，尚未确认对真机的影响。首触 P1 保留。主目录 901,337 字节，[分包清单](ValidationEvidence/7c6bb8f2/WeChat-fixed.json)和[导入核对](ValidationEvidence/7c6bb8f2/WeChat-runtime.json)匹配 65 个运行文件及测试身份。新工程项目与私有配置 urlCheck 均为 true。抖音未改域名开关，配置文件未声明此字段。
+5. 抖音工具重新编译，看到新 WASM e5944b8e3372f12c、数据 3a042b434165ad7c。棋盘和 30 币保留。Cloud Sync CAS 提示 network_unavailable，Merge Pair 得 60 币，再同步仍 60 币。Samples → Systems → Trail → Load，场景和引用各 1，Unload 后各 0。控制台显示 8 条警告，未再看到原异常。主目录 510,538 字节，TTSDK 测试配置未压缩 WASM。裁剪与分包 (`ValidationEvidence/7c6bb8f2/Douyin-fixed.json`, pruned)及导入核对 (`ValidationEvidence/7c6bb8f2/Douyin-runtime.json`, pruned)匹配 12 个运行文件和测试身份。
+6. 微信工具 Stable 2.01.2510280 新建本地工程 OrbitIL2CPP-W，未启用云开发。观察到 Platform ready: WeChatMiniGame。主界面 0 币，Cloud Sync CAS 返回 network_unavailable，Merge Pair 后得 30 币，棋盘出现 T2。控制台仍有一条 [worker] Uncaught (in promise) Error: not support，栈指向 index.js:5，另有 12 条警告。未阻断上述流程，尚未确认对真机的影响。首触 P1 保留。主目录 901,337 字节，分包清单 (`ValidationEvidence/7c6bb8f2/WeChat-fixed.json`, pruned)和导入核对 (`ValidationEvidence/7c6bb8f2/WeChat-runtime.json`, pruned)匹配 65 个运行文件及测试身份。新工程项目与私有配置 urlCheck 均为 true。抖音未改域名开关，配置文件未声明此字段。
 
-补验导入副本。对以上原始包、待导入副本和离线归档运行[只读检查](../../Tools/Verification/orbit-release.cjs)，WASM 和数据指纹与上一轮实测一致。[微信归档](ValidationEvidence/7c6bb8f2/WeChat-stage-proof.json)含 62,672 项，原表、解压后的 Brotli 表与 Player 一致。[抖音归档](ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json)含 86,656 项，索引与 Player 一致，1,973 项名称有差异，例如末尾的 const 或 .1。保留两份原件，SDK 归档与 SDK 输出逐字节一致。未实测故障堆栈还原。未重新启动开发者工具。命令见[本地验收](README.md#非开发-il2cpp-本地验收)。
+补验导入副本。对以上原始包、待导入副本和离线归档运行[只读检查](../../Tools/Verification/orbit-release.cjs)，WASM 和数据指纹与上一轮实测一致。微信归档 (`ValidationEvidence/7c6bb8f2/WeChat-stage-proof.json`, pruned)含 62,672 项，原表、解压后的 Brotli 表与 Player 一致。抖音归档 (`ValidationEvidence/7c6bb8f2/Douyin-stage-proof.json`, pruned)含 86,656 项，索引与 Player 一致，1,973 项名称有差异，例如末尾的 const 或 .1。保留两份原件，SDK 归档与 SDK 输出逐字节一致。未实测故障堆栈还原。未重新启动开发者工具。命令见[本地验收](README.md#非开发-il2cpp-本地验收)。
 
 Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-depth 和 WeChat/check-export 的测试共 38 项全过。新增 7 项覆盖双端正常转换、校验关闭、归档错误、压缩表错配、私有配置、额外文件、框架脚本改动与符号引用。标识缺省不推断为已开启。检查通过后仍需在工具中核对本地调试设置和真实表现。
 
-[编译记录](ValidationEvidence/7c6bb8f2/Export.txt)列出失败及修复后用例、平台宏、桥接引用和 Player 分包对比。导入核对仅证明磁盘文件匹配，操作和控制台结果为现场观察。正式打包前须在流水线验证符号归档、域名校验、主包与分包配额，并用配置了受信服务的实际发布候选包复验。
+编译记录 (`ValidationEvidence/7c6bb8f2/Export.txt`, pruned)列出失败及修复后用例、平台宏、桥接引用和 Player 分包对比。导入核对仅证明磁盘文件匹配，操作和控制台结果为现场观察。正式打包前须在流水线验证符号归档、域名校验、主包与分包配额，并用配置了受信服务的实际发布候选包复验。
 
 磁盘清理逐项核对本轮副本来源、实际路径和进程占用，保留原始导出、独立运行目录、失败记录及离线符号。卷可用空间变化如下，单位 KiB，受共享块和同期写入影响。
 
@@ -535,11 +535,11 @@ Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-de
 
 ## 双端非开发脚本复验
 
-[离线门禁](ValidationEvidence/9cc0889d/Gates-summary.txt)通过 217 项 .NET、26 项 Go 测试。[Editor 回归](ValidationEvidence/9cc0889d/Editor-summary.txt)主工程 13+2、独立样本 50、跨进程恢复三阶段通过。Go 仍只有一次发奖，余额 7。[Editor 差异记录](ValidationEvidence/9cc0889d/Editor.json)对应本轮隔离工程。与 2cebbf1e 对照，输入变化限于 ModulePlanEngine、TransactionalPlanExecutor、重建的分析器和新增预检脚本。
+离线门禁 (`ValidationEvidence/9cc0889d/Gates-summary.txt`, pruned)通过 217 项 .NET、26 项 Go 测试。Editor 回归 (`ValidationEvidence/9cc0889d/Editor-summary.txt`, pruned)主工程 13+2、独立样本 50、跨进程恢复三阶段通过。Go 仍只有一次发奖，余额 7。Editor 差异记录 (`ValidationEvidence/9cc0889d/Editor.json`, pruned)对应本轮隔离工程。与 2cebbf1e 对照，输入变化限于 ModulePlanEngine、TransactionalPlanExecutor、重建的分析器和新增预检脚本。
 
 完成验证并核对路径与占用后，两次清理本轮隔离项目的 6 份 PackageCache 及两个 SDK 副本的 Library/Artifacts。卷可用空间 5,384,132 → 5,544,132 和 5,715,592 → 5,730,512 KiB，两次观测净增约 171 MiB，受共享块和同期写入影响。保留 Player 程序集、失败日志、最新导出和开发者工具项目。未清理其他仍有活动或保留复现材料的工程。
 
-源码 `7628975`。使用已有 SDK 工程的独立副本，保留原导出与 IDE 工程。执行[预检步骤](README.md#小游戏非开发脚本预检)。Unity 2022.3.62f3 先编译 Editor，再通过 PlayerBuildInterface 编译 WebGL Player 脚本。见[两端日志摘要与程序集指纹](ValidationEvidence/9cc0889d/Player.txt)。
+源码 `7628975`。使用已有 SDK 工程的独立副本，保留原导出与 IDE 工程。执行[预检步骤](README.md#小游戏非开发脚本预检)。Unity 2022.3.62f3 先编译 Editor，再通过 PlayerBuildInterface 编译 WebGL Player 脚本。见两端日志摘要与程序集指纹 (`ValidationEvidence/9cc0889d/Player.txt`, pruned)。
 
 | 对照 | 微信 | 抖音 |
 | --- | --- | --- |
@@ -548,11 +548,11 @@ Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-de
 | 新版 CLI 对旧选择重新预览、逐项应用 | Editor 和 Player 均通过。只含微信 Bridge | 均通过。只含抖音 Bridge |
 | 修复后再次提交旧预览令牌 | 拒绝，生成文件与锁文件哈希未变 | 同样拒绝。两端 lock --verify、doctor --release 均通过 |
 
-两端最终复验使用与 [Editor 输入](ValidationEvidence/9cc0889d/Editor-inputs.json) 相同的分析器和预检脚本。Game 下除平台装配生成代码外的 C# 一致。SDK、场景、程序集引用和导入元数据存在平台差异。两端 Player 编译参数均含对应渠道宏和 UNITY_WEBGL，均未定义 DEVELOPMENT_BUILD 或 UNITY_EDITOR。输出含 Game.Core、Game.Features 和 Game.Bootstrap，未含 Online、Monetization 的 Simulation 程序集。DLL 中的渠道标识仅用于核对静态选择。此步骤没有执行 IL2CPP、首包、真机或平台服务验证，未改开发者工具域名校验。
+两端最终复验使用与 Editor 输入 (`ValidationEvidence/9cc0889d/Editor-inputs.json`, pruned) 相同的分析器和预检脚本。Game 下除平台装配生成代码外的 C# 一致。SDK、场景、程序集引用和导入元数据存在平台差异。两端 Player 编译参数均含对应渠道宏和 UNITY_WEBGL，均未定义 DEVELOPMENT_BUILD 或 UNITY_EDITOR。输出含 Game.Core、Game.Features 和 Game.Bootstrap，未含 Online、Monetization 的 Simulation 程序集。DLL 中的渠道标识仅用于核对静态选择。此步骤没有执行 IL2CPP、首包、真机或平台服务验证，未改开发者工具域名校验。
 
 ## 发布组合根复验
 
-[输入](ValidationEvidence/2cebbf1e/Editor-inputs.json)与 9fd81c31 比对，924 个文件中仅重建的分析器 DLL 不同。[Editor 记录](ValidationEvidence/2cebbf1e/Editor.json)的依赖锁与前版一致。[全量离线门禁](ValidationEvidence/2cebbf1e/Gates-summary.txt)通过 216 项 .NET 和 26 项 Go 测试。[Unity 隔离回归](ValidationEvidence/2cebbf1e/Editor-summary.txt)通过主工程 EditMode 13、PlayMode 2、独立样本 PlayMode 50 和跨进程恢复 3 阶段。Go 发奖流水始终 1 笔、余额 7，重启后会话从 1 变为 2。两端原导出物与实际导入工程重新比对，均与 9fd81c31 的运行清单一致。本次没有重新导出或操作两端开发者工具。
+输入 (`ValidationEvidence/2cebbf1e/Editor-inputs.json`, pruned)与 9fd81c31 比对，924 个文件中仅重建的分析器 DLL 不同。Editor 记录 (`ValidationEvidence/2cebbf1e/Editor.json`, pruned)的依赖锁与前版一致。全量离线门禁 (`ValidationEvidence/2cebbf1e/Gates-summary.txt`, pruned)通过 216 项 .NET 和 26 项 Go 测试。Unity 隔离回归 (`ValidationEvidence/2cebbf1e/Editor-summary.txt`, pruned)通过主工程 EditMode 13、PlayMode 2、独立样本 PlayMode 50 和跨进程恢复 3 阶段。Go 发奖流水始终 1 笔、余额 7，重启后会话从 1 变为 2。两端原导出物与实际导入工程重新比对，均与 9fd81c31 的运行清单一致。本次没有重新导出或操作两端开发者工具。
 
 清理前核实本轮创建的三个 CLI 对照副本和两份 PackageCache 的路径与进程占用。卷可用空间分别为 8,585,736 → 8,849,344 KiB 和 9,753,156 → 9,763,932 KiB。包含并行测试和克隆共享块的影响。保留原导出物、实际导入工程、回归输入和日志。
 
@@ -560,7 +560,7 @@ Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-de
 
 | 检查 | 复验与预期 | 实测与边界 |
 | --- | --- | --- |
-| [非开发编译](../../Tools/DotNet/HCGF.Codegen/HcgfBootstrapGenerator.cs) | [HCGF003 用例](../../Tools/DotNet/Tests/HCGF.Codegen.Tests/Program.cs)注册自定义 sim.assets，分别用 Android、iOS、微信、抖音符号编译。额外定义 HCGF_DEV_TEST 仍应拒绝模拟实现，Editor 与 Development Build 允许 | 修复前漏报，修复后四组通过。Unity 2022.3.62f3 自带 csc 另测 W/T，见[编译与提供者清单](ValidationEvidence/2cebbf1e/Composition.txt)。未观察到内置模拟程序集进入正式包 |
+| [非开发编译](../../Tools/DotNet/HCGF.Codegen/HcgfBootstrapGenerator.cs) | [HCGF003 用例](../../Tools/DotNet/Tests/HCGF.Codegen.Tests/Program.cs)注册自定义 sim.assets，分别用 Android、iOS、微信、抖音符号编译。额外定义 HCGF_DEV_TEST 仍应拒绝模拟实现，Editor 与 Development Build 允许 | 修复前漏报，修复后四组通过。Unity 2022.3.62f3 自带 csc 另测 W/T，见编译与提供者清单 (`ValidationEvidence/2cebbf1e/Composition.txt`, pruned)。未观察到内置模拟程序集进入正式包 |
 | Doctor | 对独立样本运行 `doctor` 和 `doctor --release`。仅有模拟广告和购买渠道时，预期两条警告升级为两条错误 | 符合。装入对应平台桥的 W/T 副本预检均通过，但预检不能证明目标平台选择唯一 |
 | 单一契约多候选 | 在上述 W/T 工程读取 Game.Bootstrap.asmdef 引用和 Library/ScriptAssemblies，编译 CompositionSelection 与 MiniGameDevelopment。非开发组去掉两个仅开发可用的 Simulation 引用，使用 WECHAT_MINIGAME 或 DOUYIN_MINIGAME，开发组加 DEVELOPMENT_BUILD 并保留模拟引用 | 非开发组复现 HCGF004。按下表选定后两端各 13 项均为 Production，其中微信侧边栏与录屏为 null 降级。开发组广告、购买和验单仍模拟。两组显式选择前后分别比对新旧生成器，成功组的生成源码逐字节相同。仅验证 Stage B，未做正式 Player 构建或签名 |
 
@@ -575,7 +575,7 @@ Node 22 执行 orbit-baseline、orbit-runtime、orbit-release、WebGL/texture-de
 
 ## 抖音宿主内存告警
 
-2026-12-26，复用 [eeb14372](#基线-eeb14372) 开发包，抖音 4.27.0.1、iPhone 15 Pro 67%。[复验步骤](README.md#从宿主触发内存告警) · [控制台摘录、HUD 与系统输出峰值](ValidationEvidence/eeb14372/HostMemory.txt)。结束后重算 W、T 的运行副本报告，均与原归档一致。此项不依赖 Go。
+2026-12-26，复用 [eeb14372](#基线-eeb14372) 开发包，抖音 4.27.0.1、iPhone 15 Pro 67%。[复验步骤](README.md#从宿主触发内存告警) · 控制台摘录、HUD 与系统输出峰值 (`ValidationEvidence/eeb14372/HostMemory.txt`, pruned)。结束后重算 W、T 的运行副本报告，均与原归档一致。此项不依赖 Go。
 
 开发工具模拟系统压力，实际走 [DouyinLifecycle.Handle](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs) 和 [MemoryPressureService](../../Packages/com.hcgf.framework/Runtime/Lifecycle/MemoryPressureService.cs)。未按样本 Low Mem。LOW 与 CRITICAL 分别出现 level 10 和 15，适配器均转成 1。以下结果不证明真机内存峰值、操作系统真实告警或分档策略。
 
@@ -592,12 +592,12 @@ T 胶囊仍连续触发 onHide 与 onShow，未取得足够长的隐藏窗口，
 
 2026-12-26，1176383。以 8d82c1b 干净副本叠加本次四个文件并重建分析器，排除主工作区已有的包锁和项目设置差异。对比 82789233，输入变化为 [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)、[PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)和重建的分析器。开发身份、模拟广告与本地 HTTPS，未验证真实身份或平台验奖。
 
-- [改前失败](ValidationEvidence/9fd81c31/Before.txt)与[改后门禁](ValidationEvidence/9fd81c31/Gates-summary.txt)。[合成传输测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)在首次登录与 401 续期等待期间各修改一次调用方字典。两次发送均应使用最初的附加凭证，只有登录头更新。直接传入混合大小写 Authorization 时不登录、不上传。修复后 .NET 216、Go race 26、[Node 31](ValidationEvidence/9fd81c31/Node-summary.txt) 通过。
-- [Editor](ValidationEvidence/9fd81c31/Editor-summary.txt) Host 13+2、Samples 50、Grant 三次各 1 通过。LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation 用本机 Go 签发两个开发会话。附带另一账户登录头的 POST 在客户端返回 reserved_authorization_header。原账户正常写入 v1，另一账户仍为空。
-- [抖音](ValidationEvidence/9fd81c31/Douyin-summary.txt) → [Race](README.md#race-双客户端存档冲突) → [数据库](ValidationEvidence/9fd81c31/Saves.txt)。前两次 A read failed，随后两次鉴权到达，尚无存档。重试 A v1 Red+Gold。在临时库仅将此实验账号三条会话的 created_at_ms 设为 0。B 续期后提示冲突，重复写被阻止。合并并复读 v2 三徽章，Hot 0、离线 2/0。再次将新会话设为过期，C/D 策略拦截、无效证明拒绝、读回 Hot 0 Cold 2，重复一次仍一致。控制台可见 401、409、403，库中一条新会话，ColdArchive v2 解码为 7，其他桶无行。此处注入过期，未等待自然到期。临时忽略域名已关闭，重新编译后 Cloud Sync CAS 再现 21100 和 url not in domain list。
-- [微信](ValidationEvidence/9fd81c31/WeChat-summary.txt)重载后进入 Live Ops → Save Lab → Race。按上述同一顺序在 v1、v2 各使微信实验账号的一条会话过期，另一账号不变。两次续期后分别验证冲突和无效凭证，控制台见 401、409、403，重复第 4、5 步读回一致。两端各一个 ColdArchive v2，均为三徽章。Cloud Move 显示 guest v0、member v1、replay OK、stale blocked，库中一次迁移，无旧游客存档。启动时仍见 worker not support，未阻断本轮流程，微信首触 P1 不关闭。
+- 改前失败 (`ValidationEvidence/9fd81c31/Before.txt`, pruned)与改后门禁 (`ValidationEvidence/9fd81c31/Gates-summary.txt`, pruned)。[合成传输测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)在首次登录与 401 续期等待期间各修改一次调用方字典。两次发送均应使用最初的附加凭证，只有登录头更新。直接传入混合大小写 Authorization 时不登录、不上传。修复后 .NET 216、Go race 26、Node 31 (`ValidationEvidence/9fd81c31/Node-summary.txt`, pruned) 通过。
+- Editor (`ValidationEvidence/9fd81c31/Editor-summary.txt`, pruned) Host 13+2、Samples 50、Grant 三次各 1 通过。LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation 用本机 Go 签发两个开发会话。附带另一账户登录头的 POST 在客户端返回 reserved_authorization_header。原账户正常写入 v1，另一账户仍为空。
+- 抖音 (`ValidationEvidence/9fd81c31/Douyin-summary.txt`, pruned) → [Race](README.md#race-双客户端存档冲突) → 数据库 (`ValidationEvidence/9fd81c31/Saves.txt`, pruned)。前两次 A read failed，随后两次鉴权到达，尚无存档。重试 A v1 Red+Gold。在临时库仅将此实验账号三条会话的 created_at_ms 设为 0。B 续期后提示冲突，重复写被阻止。合并并复读 v2 三徽章，Hot 0、离线 2/0。再次将新会话设为过期，C/D 策略拦截、无效证明拒绝、读回 Hot 0 Cold 2，重复一次仍一致。控制台可见 401、409、403，库中一条新会话，ColdArchive v2 解码为 7，其他桶无行。此处注入过期，未等待自然到期。临时忽略域名已关闭，重新编译后 Cloud Sync CAS 再现 21100 和 url not in domain list。
+- 微信 (`ValidationEvidence/9fd81c31/WeChat-summary.txt`, pruned)重载后进入 Live Ops → Save Lab → Race。按上述同一顺序在 v1、v2 各使微信实验账号的一条会话过期，另一账号不变。两次续期后分别验证冲突和无效凭证，控制台见 401、409、403，重复第 4、5 步读回一致。两端各一个 ColdArchive v2，均为三徽章。Cloud Move 显示 guest v0、member v1、replay OK、stale blocked，库中一次迁移，无旧游客存档。启动时仍见 worker not support，未阻断本轮流程，微信首触 P1 不关闭。
 - W Samples → Store → Fulfillment → Mixed 在远端 7、本地 0 中断，停服后 Reload → Mixed 返回 PendingRecovery network_unavailable。同库重启后补发至 7/4，Reload 后再点两次仍 7/4，库中一笔。仅开发验奖，未验证广告平台证明。W 返回 Merge 同步 v1，按[棋盘恢复步骤](README.md#跨设备恢复合成棋盘)用第二个本地 HTTPS 客户端提交相同 v2、不同 v4、原样恢复 v5。两次旧版上传均提示冲突。确认 v2 后可保存 v3，分歧时保留两份，上传返回 restore_required，库中仍 v4。匹配 v5 后保存 v6，库中载荷与备份 v3 逐字节相同。
-- [Editor](ValidationEvidence/9fd81c31/Editor-inputs.json)、[W](ValidationEvidence/9fd81c31/WeChat-inputs.json)、[T](ValidationEvidence/9fd81c31/Douyin-inputs.json) 经 orbit-baseline.cjs compare 核对 924 项输入和解析依赖一致。[W 65 文件](ValidationEvidence/9fd81c31/WeChat-runtime.json)、[T 12 文件](ValidationEvidence/9fd81c31/Douyin-runtime.json)及测试 ID 匹配，主目录分别 1,247,790 和 854,532 字节。运行副本核验覆盖磁盘文件，未独立验证工具内存缓存。W 项目和私有配置保持原有 urlCheck=false，T 恢复 true，三份文件与原件一致。服务已停，临时私钥已删除。本版 T 已补测 [Mixed、Cloud Move 和棋盘 v1–v6](#抖音同版恢复复验)，前版证据见 [809a35a5](#基线-809a35a5)、[82789233](#基线-82789233)。未复测玩法及渠道仍按各行历史版本判定。
+- Editor (`ValidationEvidence/9fd81c31/Editor-inputs.json`, pruned)、W (`ValidationEvidence/9fd81c31/WeChat-inputs.json`, pruned)、T (`ValidationEvidence/9fd81c31/Douyin-inputs.json`, pruned) 经 orbit-baseline.cjs compare 核对 924 项输入和解析依赖一致。W 65 文件 (`ValidationEvidence/9fd81c31/WeChat-runtime.json`, pruned)、T 12 文件 (`ValidationEvidence/9fd81c31/Douyin-runtime.json`, pruned)及测试 ID 匹配，主目录分别 1,247,790 和 854,532 字节。运行副本核验覆盖磁盘文件，未独立验证工具内存缓存。W 项目和私有配置保持原有 urlCheck=false，T 恢复 true，三份文件与原件一致。服务已停，临时私钥已删除。本版 T 已补测 [Mixed、Cloud Move 和棋盘 v1–v6](#抖音同版恢复复验)，前版证据见 [809a35a5](#基线-809a35a5)、[82789233](#基线-82789233)。未复测玩法及渠道仍按各行历史版本判定。
 
 磁盘清理仅限已核对成功日志、路径和文件占用的副本。保留工程、导出包、运行副本和日志。以下为各阶段可用 KiB，构建并行期间也有其他写入。
 
@@ -611,9 +611,9 @@ T 胶囊仍连续触发 onHide 与 onShow，未取得足够长的隐藏窗口，
 
 ### 抖音跨日远征复验
 
-2026-12-27 00:29–00:31 UTC。运行前后核对 [T](ValidationEvidence/9fd81c31/Douyin-runtime.json) 与 [W](ValidationEvidence/9fd81c31/WeChat-runtime.json)，磁盘文件报告与 9fd81c31 归档一致。沿用上一个 UTC 日的宿主本地存档，未修改设备时间，未清缓存。观察的是跨日后再进入的状态，不是午夜时刻保持窗口打开的刷新。
+2026-12-27 00:29–00:31 UTC。运行前后核对 T (`ValidationEvidence/9fd81c31/Douyin-runtime.json`, pruned) 与 W (`ValidationEvidence/9fd81c31/WeChat-runtime.json`, pruned)，磁盘文件报告与 9fd81c31 归档一致。沿用上一个 UTC 日的宿主本地存档，未修改设备时间，未清缓存。观察的是跨日后再进入的状态，不是午夜时刻保持窗口打开的刷新。
 
-Samples → [Play Forge Expedition](README.md#forge-expedition-综合示例)。对照 [每日进度与结算](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)、[持久化字段](Assets/Game/Features/Expedition/ExpeditionProgress.cs)、[界面交互](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) 和[同版 Editor 三项回归](ValidationEvidence/9fd81c31/Editor-summary.txt)。
+Samples → [Play Forge Expedition](README.md#forge-expedition-综合示例)。对照 [每日进度与结算](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)、[持久化字段](Assets/Game/Features/Expedition/ExpeditionProgress.cs)、[界面交互](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) 和同版 Editor 三项回归 (`ValidationEvidence/9fd81c31/Editor-summary.txt`, pruned)。
 
 | 操作 | 抖音开发者工具实测 |
 | --- | --- |
@@ -626,7 +626,7 @@ W 普通编译后主界面仍为 1735 币，点击 Samples 未进入远征。W �
 
 ### 抖音同版恢复复验
 
-2026-12-26，9fd81c31。复用 1176383 的 IL2CPP 开发包和相同 Go 二进制，另开空库。测试前后 W、T 运行文件报告与归档一致。对应 [SQLite 分段观察](ValidationEvidence/9fd81c31/Douyin-recovery.txt) 只记录计数、版本与内容比对结果。两条 HotProgress 分别属于迁移后的成员账号和主棋盘账号。
+2026-12-26，9fd81c31。复用 1176383 的 IL2CPP 开发包和相同 Go 二进制，另开空库。测试前后 W、T 运行文件报告与归档一致。对应 SQLite 分段观察 (`ValidationEvidence/9fd81c31/Douyin-recovery.txt`, pruned) 只记录计数、版本与内容比对结果。两条 HotProgress 分别属于迁移后的成员账号和主棋盘账号。
 
 | 入口与步骤 | 通过标准和实测 |
 | --- | --- |
@@ -637,40 +637,40 @@ W 普通编译后主界面仍为 1735 币，点击 Samples 未进入远征。W �
 
 ## 基线 82789233
 
-2026-12-26，6652cc0。[Editor 输入](ValidationEvidence/82789233/Editor-inputs.json) 共 924 项，与 809a35a5 相比仅 Go 存储及重建的分析器 DLL 有差异。[W](ValidationEvidence/eeb14372/WeChat-runtime.json)、[T](ValidationEvidence/eeb14372/Douyin-runtime.json) 运行文件报告与 eeb14372 一致。复用开发包连接新版 G，未重建小游戏。W 点击同步仍显示 Loaded，未取得本轮 W 写入证据，不重试首触专项。
+2026-12-26，6652cc0。Editor 输入 (`ValidationEvidence/82789233/Editor-inputs.json`, pruned) 共 924 项，与 809a35a5 相比仅 Go 存储及重建的分析器 DLL 有差异。W (`ValidationEvidence/eeb14372/WeChat-runtime.json`, pruned)、T (`ValidationEvidence/eeb14372/Douyin-runtime.json`, pruned) 运行文件报告与 eeb14372 一致。复用开发包连接新版 G，未重建小游戏。W 点击同步仍显示 Loaded，未取得本轮 W 写入证据，不重试首触专项。
 
 | 环境与预期 | 操作及实测 |
 | --- | --- |
-| G 同版双写只能有一个成功，冲突方应得到当前记录 | [改前 POST 500](ValidationEvidence/82789233/Before.txt)。[条件写入](../../Server/hcgf-bff/internal/store/sqlite_store.go) 后，[双进程](../../Tools/Verification/orbit-bff.test.cjs) 共享 SQLite，空桶带版本 3 返回 409 和 v0。64 轮 PUT 与 POST 分别提交不同内容，每轮一笔 200、一笔 409，remote 等于成功响应。重启读回 v64，另一账户和 ColdArchive 未变。[Node 31 项](ValidationEvidence/82789233/Node-summary.txt) |
-| E+G 现有存档与商业流程不回退 | [隔离运行](ValidationEvidence/82789233/Editor-summary.txt) Host 13+2、Samples 50、Grant 三次各 1 通过，含本地 Go 冲突与账号隔离。[门禁](ValidationEvidence/82789233/Gates-summary.txt) .NET 215、Go race 26 |
-| T+G 同一棋盘出现较新版本时不得直接覆盖 | [操作入口](README.md#跨设备恢复合成棋盘) · [实现](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) · [数据库分段记录](ValidationEvidence/82789233/Saves.txt)。空库首次 Cloud Sync CAS 报 network_unavailable，重试 v1。第二个本地 HTTPS 客户端用同一开发账号原样写 v2。T 连点两次同步均 cloud_version_conflict，仍 v2。Live Ops → Save Lab → Restore Board 提示 Board matches v2，返回 Merge 同步至 v3 |
+| G 同版双写只能有一个成功，冲突方应得到当前记录 | 改前 POST 500 (`ValidationEvidence/82789233/Before.txt`, pruned)。[条件写入](../../Server/hcgf-bff/internal/store/sqlite_store.go) 后，[双进程](../../Tools/Verification/orbit-bff.test.cjs) 共享 SQLite，空桶带版本 3 返回 409 和 v0。64 轮 PUT 与 POST 分别提交不同内容，每轮一笔 200、一笔 409，remote 等于成功响应。重启读回 v64，另一账户和 ColdArchive 未变。Node 31 项 (`ValidationEvidence/82789233/Node-summary.txt`, pruned) |
+| E+G 现有存档与商业流程不回退 | 隔离运行 (`ValidationEvidence/82789233/Editor-summary.txt`, pruned) Host 13+2、Samples 50、Grant 三次各 1 通过，含本地 Go 冲突与账号隔离。门禁 (`ValidationEvidence/82789233/Gates-summary.txt`, pruned) .NET 215、Go race 26 |
+| T+G 同一棋盘出现较新版本时不得直接覆盖 | [操作入口](README.md#跨设备恢复合成棋盘) · [实现](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) · 数据库分段记录 (`ValidationEvidence/82789233/Saves.txt`, pruned)。空库首次 Cloud Sync CAS 报 network_unavailable，重试 v1。第二个本地 HTTPS 客户端用同一开发账号原样写 v2。T 连点两次同步均 cloud_version_conflict，仍 v2。Live Ops → Save Lab → Restore Board 提示 Board matches v2，返回 Merge 同步至 v3 |
 | T+G 不同棋盘保留双方进度，核对一致后解除保护 | 第二客户端备份 v3，写入初始棋盘 v4。T 同步期间切页尝试恢复提示不可用，后续一次读取 network_unavailable，重试显示 「Local board differs. Kept both.」。回到 Merge 同步提示 restore_required，库仍 v4。第二客户端写回备份成为 v5。T 恢复提示 Board matches v5，同步至 v6，库中载荷与 v3 逐字节一致。只验证拒绝覆盖和重新确认，未自动合并两个棋盘 |
 
 T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domain list，库仍 v6。两端配置均与原件一致。临时 G 已停止，私钥已删除。仅清理 orbit-cas.k8NlTIYR 隔离工程内两个无占用的 Library/PackageCache，可用空间从 4,245,740 到 4,255,564 KiB，净增约 9.6 MiB。保留日志与复现数据。正式域名、真实身份和长时间锁竞争未验。
 
 ## 基线 809a35a5
 
-2026-12-26，859a3c4。[Editor 输入](ValidationEvidence/809a35a5/Editor-inputs.json) 与 eeb14372 相比，924 项中差异为 Go 存储、两个回归文件、会话迁移和重建的分析器 DLL。复核 [W](ValidationEvidence/eeb14372/WeChat-runtime.json) 与 [T](ValidationEvidence/eeb14372/Douyin-runtime.json) 运行文件报告均与 eeb14372 逐字节一致。仅 T 用原开发包接新版 G，本轮未重建小游戏。
+2026-12-26，859a3c4。Editor 输入 (`ValidationEvidence/809a35a5/Editor-inputs.json`, pruned) 与 eeb14372 相比，924 项中差异为 Go 存储、两个回归文件、会话迁移和重建的分析器 DLL。复核 W (`ValidationEvidence/eeb14372/WeChat-runtime.json`, pruned) 与 T (`ValidationEvidence/eeb14372/Douyin-runtime.json`, pruned) 运行文件报告均与 eeb14372 逐字节一致。仅 T 用原开发包接新版 G，本轮未重建小游戏。
 
 | 操作与预期 | 实测与范围 |
 | --- | --- |
-| G 两连接在验奖间隙交错写同一操作号，同单回原记录，异单报冲突 | [改前四例均报 UNIQUE](ValidationEvidence/809a35a5/Before.txt)。[修复](../../Server/hcgf-bff/internal/store/sqlite_store.go) 后 [四种交错](../../Server/hcgf-bff/internal/store/reward_replay_test.go) 通过。[全量门禁](ValidationEvidence/809a35a5/Gates-summary.txt) .NET 215、Go race 26 |
-| G [双进程 HTTP](../../Tools/Verification/orbit-bff.test.cjs) 共库 16 次并发，只能新增一笔 | [Node 12 通过](ValidationEvidence/809a35a5/Node-summary.txt)。重启后回原记录，换账户、来源、明细顺序或金额均 409。两钱包分别 7/4、0/0 |
-| E+G 远端入账后跨进程恢复，重复启动不增发 | [Host 13+2、样本 50、Grant 1+1+1 通过](ValidationEvidence/809a35a5/Editor-summary.txt)。三阶段均 1 笔、余额 7 |
-| T+G Samples → Store → Fulfillment → [Mixed](Assets/Game/Bootstrap/OrderLab.cs)，开发身份，HTTPS 回环，预期远端一次、本地一次 | 首次超时 PendingRecovery network_unavailable，[库中无会话和奖励](ValidationEvidence/809a35a5/Rewards.txt)。原页重试 Interrupted Remote 7 Stars 0。停 G，Reload → Mixed 仍待恢复。同库重启 G 后 Mixed 显示 Applied Remote 7 Stars 4。Reload 后再点两次仍 7/4，数据库一笔。Reset 后新实验账户依次 7/0、7/4、7/4，数据库两账户各 7。Reload 只重读内存，未杀客户端 |
+| G 两连接在验奖间隙交错写同一操作号，同单回原记录，异单报冲突 | 改前四例均报 UNIQUE (`ValidationEvidence/809a35a5/Before.txt`, pruned)。[修复](../../Server/hcgf-bff/internal/store/sqlite_store.go) 后 [四种交错](../../Server/hcgf-bff/internal/store/reward_replay_test.go) 通过。全量门禁 (`ValidationEvidence/809a35a5/Gates-summary.txt`, pruned) .NET 215、Go race 26 |
+| G [双进程 HTTP](../../Tools/Verification/orbit-bff.test.cjs) 共库 16 次并发，只能新增一笔 | Node 12 通过 (`ValidationEvidence/809a35a5/Node-summary.txt`, pruned)。重启后回原记录，换账户、来源、明细顺序或金额均 409。两钱包分别 7/4、0/0 |
+| E+G 远端入账后跨进程恢复，重复启动不增发 | Host 13+2、样本 50、Grant 1+1+1 通过 (`ValidationEvidence/809a35a5/Editor-summary.txt`, pruned)。三阶段均 1 笔、余额 7 |
+| T+G Samples → Store → Fulfillment → [Mixed](Assets/Game/Bootstrap/OrderLab.cs)，开发身份，HTTPS 回环，预期远端一次、本地一次 | 首次超时 PendingRecovery network_unavailable，库中无会话和奖励 (`ValidationEvidence/809a35a5/Rewards.txt`, pruned)。原页重试 Interrupted Remote 7 Stars 0。停 G，Reload → Mixed 仍待恢复。同库重启 G 后 Mixed 显示 Applied Remote 7 Stars 4。Reload 后再点两次仍 7/4，数据库一笔。Reset 后新实验账户依次 7/0、7/4、7/4，数据库两账户各 7。Reload 只重读内存，未杀客户端 |
 | 调试设置与未验范围 | T 临时忽略域名后已关闭，配置与原件一致，重编译后 Cloud Sync 再现 21100、url not in domain list 和 network_unavailable。W 配置未变，点击 Samples 仍停留首页，本轮未复验 W Mixed，保留 P1。未验正式域名、真实广告验奖、跨库和第三方副作用防重，两个进程可能都调用验奖方 |
 
 临时服务已停止，临时私钥已移除。仅清理本轮 orbit-reward.EZ4nwA9Q 隔离副本中 Host、Samples 两个无占用的 Library/PackageCache。可用空间从 4,378,924 到 4,390,576 KiB，净增约 11 MiB，保留日志和运行工程。
 
 ## 基线 6e7fa710
 
-2026-12-26，ab8d21d。仅修改 Go 存储与迁移、测试和说明。对比 [Editor 输入](ValidationEvidence/6e7fa710/Editor-inputs.json) 与 [eeb14372](#基线-eeb14372)，923 项中仅存储实现、会话回归、0005 SQL 和重建分析器 DLL 存在差异。W/T 沿用 eeb14372 开发包，复核 [W 65 文件](ValidationEvidence/eeb14372/WeChat-runtime.json) 和 [T 12 文件](ValidationEvidence/eeb14372/Douyin-runtime.json) 的运行报告与原归档逐字节相同。这里验证旧客户端与升级后服务端的兼容性，不计作三端重新构建。
+2026-12-26，ab8d21d。仅修改 Go 存储与迁移、测试和说明。对比 Editor 输入 (`ValidationEvidence/6e7fa710/Editor-inputs.json`, pruned) 与 [eeb14372](#基线-eeb14372)，923 项中仅存储实现、会话回归、0005 SQL 和重建分析器 DLL 存在差异。W/T 沿用 eeb14372 开发包，复核 W 65 文件 (`ValidationEvidence/eeb14372/WeChat-runtime.json`, pruned) 和 T 12 文件 (`ValidationEvidence/eeb14372/Douyin-runtime.json`, pruned) 的运行报告与原归档逐字节相同。这里验证旧客户端与升级后服务端的兼容性，不计作三端重新构建。
 
-[复验步骤](README.md#开发会话过期与设备共存) · [客户端续期](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) · [SQLite 签发](../../Server/hcgf-bff/internal/store/sqlite_store.go) · [索引升级](../../Server/hcgf-bff/migrations/0005_session_expiry.sql) · [数据库观察](ValidationEvidence/6e7fa710/Expiry.txt)
+[复验步骤](README.md#开发会话过期与设备共存) · [客户端续期](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) · [SQLite 签发](../../Server/hcgf-bff/internal/store/sqlite_store.go) · [索引升级](../../Server/hcgf-bff/migrations/0005_session_expiry.sql) · 数据库观察 (`ValidationEvidence/6e7fa710/Expiry.txt`, pruned)
 
 | 环境与操作 | 预期与实测 |
 | --- | --- |
-| G 未交付的令牌过期后重启，再签发 | [修复前](ValidationEvidence/6e7fa710/Before.txt) 仍留 1 条。[回归测试](../../Server/hcgf-bff/internal/store/session_test.go) 现通过。单次签发最多清理 64 条。65 条过期记录时注入插入失败，事务回滚仍有 65 条。成功签发剩 1 条，剩余过期令牌不能使用 |
+| G 未交付的令牌过期后重启，再签发 | 修复前 (`ValidationEvidence/6e7fa710/Before.txt`, pruned) 仍留 1 条。[回归测试](../../Server/hcgf-bff/internal/store/session_test.go) 现通过。单次签发最多清理 64 条。65 条过期记录时注入插入失败，事务回滚仍有 65 条。成功签发剩 1 条，剩余过期令牌不能使用 |
 | G 复制上轮回环库，5 条会话创建时间设为 0，保留云档，启动新版服务 | 迁移记录 4 → 5。查询计划使用 sessions_by_created_at。启动后仍有 5 条，符合登录时回收的设计 |
 | W 不重新加载，Live Ops → Config Lab → Fetch | 旧配置 go-5 变为 go-4。过期会话 5 → 0，总数 1。保存有效会话快照供比对 |
 | T 编译并 Fetch，首次超时后手动重试 | 首次保留 Drop 2，重试后 go-4。数据库变为同一开发身份的 3 条会话，含 W 有效会话。仅将 T 新增两条的创建时间置为 0 |
@@ -678,21 +678,21 @@ T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domai
 
 使用专用库调整时间戳，未等待自然过期。依据界面、过期注入及数据库变化判断续期成功，未单独抓取中间 401 报文。W 维持工程原有调试配置，T 撤销临时豁免后编译，确认 21100 和 network_unavailable。复核配置与原备份一致。临时服务已关闭、私钥已移除。清理无占用的两份隔离 PackageCache，卷可用 KiB 4,593,768 → 4,606,160。真实平台身份、生产库建索引耗时及并发容量未验。24 小时内有效的迟到会话仍可能共存，长期无登录时不主动清库。
 
-[门禁](ValidationEvidence/6e7fa710/Gates-summary.txt) 215 项 .NET 和 25 项 Go -race 通过。[Editor](ValidationEvidence/6e7fa710/Editor-summary.txt) 主工程 13 + 2 项、Samples 50 项通过，三次独立进程发奖保持一笔 7 宝石。[工具测试](ValidationEvidence/6e7fa710/Node-summary.txt) 12 项通过。
+门禁 (`ValidationEvidence/6e7fa710/Gates-summary.txt`, pruned) 215 项 .NET 和 25 项 Go -race 通过。Editor (`ValidationEvidence/6e7fa710/Editor-summary.txt`, pruned) 主工程 13 + 2 项、Samples 50 项通过，三次独立进程发奖保持一笔 7 宝石。工具测试 (`ValidationEvidence/6e7fa710/Node-summary.txt`, pruned) 12 项通过。
 
 ## 基线 eeb14372
 
 2026-12-26，4c78fc5。相对上一基线，输入变化为 [UnityHttpService](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs)、[样本测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)、[门禁](../../Tools/Scripts/run_unity_tests.sh)和重建的分析器。内置传输按单次尝试检查真实时间，截止后首次观察到的完成也丢弃。自定义 IHttpTransport 仍须自行实现时限。见[时限与限制](../../Docs/modules/platform-matrix.md)。
 
-- [门禁](ValidationEvidence/eeb14372/Gates-summary.txt) 215 项 .NET、23 项 Go -race 通过。[工具](ValidationEvidence/eeb14372/Node-summary.txt) 12 项通过。[Editor](ValidationEvidence/eeb14372/Editor-summary.txt) 13 + 2 + 50 项通过，跨进程发奖保持一笔、7 宝石。Network_StalledLoopback_Timeout_And_Cancel_While_Paused 在 timeScale 为零时向本机只监听不响应的服务请求，单次 1 秒、无重试，断言 0.75–3 秒返回失败、状态 0。第二次请求主动取消得到 OperationCanceledException。Editor 此项不区分原生与兜底超时。
-- [抖音导出](ValidationEvidence/eeb14372/Douyin-summary.txt) 主目录 854,532 字节。[运行副本](ValidationEvidence/eeb14372/Douyin-runtime.json) 12 文件、测试 ID 一致。工具 subpackage ready 确认数据 a4ac1801731c36a5、Wasm fb486e11d4d564ec。两次对照前后都核对工程原值 urlCheck=true，仅本机联调临时关闭，结束取消豁免并编译，文件与原始备份逐字节相同。
+- 门禁 (`ValidationEvidence/eeb14372/Gates-summary.txt`, pruned) 215 项 .NET、23 项 Go -race 通过。工具 (`ValidationEvidence/eeb14372/Node-summary.txt`, pruned) 12 项通过。Editor (`ValidationEvidence/eeb14372/Editor-summary.txt`, pruned) 13 + 2 + 50 项通过，跨进程发奖保持一笔、7 宝石。Network_StalledLoopback_Timeout_And_Cancel_While_Paused 在 timeScale 为零时向本机只监听不响应的服务请求，单次 1 秒、无重试，断言 0.75–3 秒返回失败、状态 0。第二次请求主动取消得到 OperationCanceledException。Editor 此项不区分原生与兜底超时。
+- 抖音导出 (`ValidationEvidence/eeb14372/Douyin-summary.txt`, pruned) 主目录 854,532 字节。运行副本 (`ValidationEvidence/eeb14372/Douyin-runtime.json`, pruned) 12 文件、测试 ID 一致。工具 subpackage ready 确认数据 a4ac1801731c36a5、Wasm fb486e11d4d564ec。两次对照前后都核对工程原值 urlCheck=true，仅本机联调临时关闭，结束取消豁免并编译，文件与原始备份逐字节相同。
 
-- [微信导出](ValidationEvidence/eeb14372/WeChat-summary.txt) 主目录 1,247,790 字节。[运行副本](ValidationEvidence/eeb14372/WeChat-runtime.json) 65 文件及测试 ID 一致，项目与私有配置均维持校验关闭。完整重载后普通业务操作有效。P1 首触专项暂停，不据此关闭。
-- [Editor](ValidationEvidence/eeb14372/Editor-inputs.json)、[微信](ValidationEvidence/eeb14372/WeChat-inputs.json)、[抖音](ValidationEvidence/eeb14372/Douyin-inputs.json) 经冻结副本 orbit-baseline.cjs compare 复核 921 项输入和解析依赖相同。基于 b342097 干净副本叠加 4c78fc5 的四个文件并重建分析器。工作区其余差异不在验证范围。
+- 微信导出 (`ValidationEvidence/eeb14372/WeChat-summary.txt`, pruned) 主目录 1,247,790 字节。运行副本 (`ValidationEvidence/eeb14372/WeChat-runtime.json`, pruned) 65 文件及测试 ID 一致，项目与私有配置均维持校验关闭。完整重载后普通业务操作有效。P1 首触专项暂停，不据此关闭。
+- Editor (`ValidationEvidence/eeb14372/Editor-inputs.json`, pruned)、微信 (`ValidationEvidence/eeb14372/WeChat-inputs.json`, pruned)、抖音 (`ValidationEvidence/eeb14372/Douyin-inputs.json`, pruned) 经冻结副本 orbit-baseline.cjs compare 复核 921 项输入和解析依赖相同。基于 b342097 干净副本叠加 4c78fc5 的四个文件并重建分析器。工作区其余差异不在验证范围。
 
 ### 抖音请求时限对照
 
-在独立的本机 [Go 入口](../../Server/hcgf-bff/cmd/hcgf-bff/main.go) 副本加计时中间件。仅无查询参数的 GET /v1/dev/meteor 在转发给原路由前等待 9 秒或上下文取消。鉴权、503、存档不注入延迟。Go 监听回环 HTTPS 49690，开发身份、初始空库、间隔 6。两包单次时限 5 秒、重试 0。下表时间是工具点击到界面采样的间隔，非帧级耗时。[Go 时间记录与 SQLite 汇总](ValidationEvidence/eeb14372/Deadline.txt) 仅含路径、耗时及计数。
+在独立的本机 [Go 入口](../../Server/hcgf-bff/cmd/hcgf-bff/main.go) 副本加计时中间件。仅无查询参数的 GET /v1/dev/meteor 在转发给原路由前等待 9 秒或上下文取消。鉴权、503、存档不注入延迟。Go 监听回环 HTTPS 49690，开发身份、初始空库、间隔 6。两包单次时限 5 秒、重试 0。下表时间是工具点击到界面采样的间隔，非帧级耗时。Go 时间记录与 SQLite 汇总 (`ValidationEvidence/eeb14372/Deadline.txt`, pruned) 仅含路径、耗时及计数。
 
 | 操作 | 结果 |
 | --- | --- |
@@ -704,7 +704,7 @@ T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domai
 
 ### 微信请求时限与跨端冲突
 
-同一 Go 临时服务及数据库，服务与 SQLite 记录见[对照日志](ValidationEvidence/eeb14372/Deadline.txt)。W 正常进入大厅，Cloud Sync CAS 返回 cloud_version_conflict。前一轮微信未进 Config Lab 的缺口在本版补测。
+同一 Go 临时服务及数据库，服务与 SQLite 记录见对照日志 (`ValidationEvidence/eeb14372/Deadline.txt`, pruned)。W 正常进入大厅，Cloud Sync CAS 返回 cloud_version_conflict。前一轮微信未进 Config Lab 的缺口在本版补测。
 
 | 操作 | 结果 |
 | --- | --- |
@@ -720,11 +720,11 @@ T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domai
 
 [Config Lab 复验步骤](README.md#config-lab-本机-go-配置分发)。开发接口只声明 401、404、503 三种错误。小游戏断连也可能合成 500，因此其他失败统一提示 BFF unavailable。真实的未约定 500 同样只显示通用提示，需对照网络与服务日志。未修改通用 HTTP 状态码、鉴权或支付语义。
 
-- [离线门禁](ValidationEvidence/77ec2e4a/Gates-summary.txt) 215 项 .NET 和 23 项 Go -race 通过。[工具测试](ValidationEvidence/77ec2e4a/Node-summary.txt) 12 项通过。首次 Go 缓存受限，切换临时缓存复跑。
-- [Editor](ValidationEvidence/77ec2e4a/Editor-summary.txt) 首次在进入 PlayMode 时停在 FindXcodeApplications → MDQueryExecute。隔离副本的 Unity 可执行文件与原安装逐字节一致，仅保留 Mac 与 WebGL 模块，输入复核相同。重跑 all 通过 13 + 2 + 49 项，含本地 Go 503 完整提示、重试、冻结与玩法。三次独立进程的发奖记录、宝石、会话依次为 1/7/1、1/7/2、1/7/2。
-- [微信导出](ValidationEvidence/77ec2e4a/WeChat-summary.txt) 主目录 1,247,790 字节。[运行副本](ValidationEvidence/77ec2e4a/WeChat-runtime.json) 65 文件和测试 ID 一致，原有两处域名校验均关闭。Stable 2.01.2510280、iPhone 12/13 Pro 75% 完整重载见 Loaded、1735 币。窗口位置变化，复点 Live Ops 仍未进入。普通编译也未进入，Config Lab 的新提示未验。保留 [P1 兼容性限制](#本地退出检查)。
+- 离线门禁 (`ValidationEvidence/77ec2e4a/Gates-summary.txt`, pruned) 215 项 .NET 和 23 项 Go -race 通过。工具测试 (`ValidationEvidence/77ec2e4a/Node-summary.txt`, pruned) 12 项通过。首次 Go 缓存受限，切换临时缓存复跑。
+- Editor (`ValidationEvidence/77ec2e4a/Editor-summary.txt`, pruned) 首次在进入 PlayMode 时停在 FindXcodeApplications → MDQueryExecute。隔离副本的 Unity 可执行文件与原安装逐字节一致，仅保留 Mac 与 WebGL 模块，输入复核相同。重跑 all 通过 13 + 2 + 49 项，含本地 Go 503 完整提示、重试、冻结与玩法。三次独立进程的发奖记录、宝石、会话依次为 1/7/1、1/7/2、1/7/2。
+- 微信导出 (`ValidationEvidence/77ec2e4a/WeChat-summary.txt`, pruned) 主目录 1,247,790 字节。运行副本 (`ValidationEvidence/77ec2e4a/WeChat-runtime.json`, pruned) 65 文件和测试 ID 一致，原有两处域名校验均关闭。Stable 2.01.2510280、iPhone 12/13 Pro 75% 完整重载见 Loaded、1735 币。窗口位置变化，复点 Live Ops 仍未进入。普通编译也未进入，Config Lab 的新提示未验。保留 [P1 兼容性限制](#本地退出检查)。
 
-- [抖音导出](ValidationEvidence/77ec2e4a/Douyin-summary.txt) 主目录 854,532 字节。[运行副本](ValidationEvidence/77ec2e4a/Douyin-runtime.json) 12 文件和测试 ID 一致。控制台 subpackage ready 读到数据 142aa50b9526a31e、Wasm 4b6e12ae94b2a4bf。三端 [E](ValidationEvidence/77ec2e4a/Editor-inputs.json)、[W](ValidationEvidence/77ec2e4a/WeChat-inputs.json)、[T](ValidationEvidence/77ec2e4a/Douyin-inputs.json) 经冻结副本 orbit-baseline.cjs compare 核对，921 项输入及解析依赖相同。仅代表本轮冻结输入。
+- 抖音导出 (`ValidationEvidence/77ec2e4a/Douyin-summary.txt`, pruned) 主目录 854,532 字节。运行副本 (`ValidationEvidence/77ec2e4a/Douyin-runtime.json`, pruned) 12 文件和测试 ID 一致。控制台 subpackage ready 读到数据 142aa50b9526a31e、Wasm 4b6e12ae94b2a4bf。三端 E (`ValidationEvidence/77ec2e4a/Editor-inputs.json`, pruned)、W (`ValidationEvidence/77ec2e4a/WeChat-inputs.json`, pruned)、T (`ValidationEvidence/77ec2e4a/Douyin-inputs.json`, pruned) 经冻结副本 orbit-baseline.cjs compare 核对，921 项输入及解析依赖相同。仅代表本轮冻结输入。
 
 抖音开发者工具 → Live Ops → Config Lab，本机 HTTPS 49690，开发身份，独立 SQLite。下表为人工可见的界面、工具日志及进程观察。用 SELECT count(*) FROM sessions 检查会话数。服务仅记录启动日志，未以此推断每个 HTTP 响应。
 
@@ -742,16 +742,16 @@ T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domai
 
 ## 基线 7ef1a6d6
 
-2026-12-26，提交 e8b619b 对应的构建输入。使用 50cfdc0 的干净副本，加上两个导出脚本、共享纹理处理与基线采集变更，隔离重建分析器。用该副本的 orbit-baseline.cjs compare 对照 [Editor](ValidationEvidence/7ef1a6d6/Editor-inputs.json)、[微信](ValidationEvidence/7ef1a6d6/WeChat-inputs.json)和[抖音](ValidationEvidence/7ef1a6d6/Douyin-inputs.json)，921 项输入和解析依赖一致。当前工作区另有未提交的 Unity 设置、锁、分析器和资源差异，直接对工作区比较不匹配，结论限于冻结副本。与 6d64a876 相比，除工具与重建 DLL 外仅改 Forge 测试。沿用原玩法和可选安装器的专项记录，W/T 本轮主要复验启动、存储和网络。
+2026-12-26，提交 e8b619b 对应的构建输入。使用 50cfdc0 的干净副本，加上两个导出脚本、共享纹理处理与基线采集变更，隔离重建分析器。用该副本的 orbit-baseline.cjs compare 对照 Editor (`ValidationEvidence/7ef1a6d6/Editor-inputs.json`, pruned)、微信 (`ValidationEvidence/7ef1a6d6/WeChat-inputs.json`, pruned)和抖音 (`ValidationEvidence/7ef1a6d6/Douyin-inputs.json`, pruned)，921 项输入和解析依赖一致。当前工作区另有未提交的 Unity 设置、锁、分析器和资源差异，直接对工作区比较不匹配，结论限于冻结副本。与 6d64a876 相比，除工具与重建 DLL 外仅改 Forge 测试。沿用原玩法和可选安装器的专项记录，W/T 本轮主要复验启动、存储和网络。
 
-- [全量门禁](ValidationEvidence/7ef1a6d6/Gates-summary.txt) 的 .NET 215 项及 Go race 23 项通过。[导出与基线检查](ValidationEvidence/7ef1a6d6/Node-summary.txt) 30 项通过。[Unity 回归](ValidationEvidence/7ef1a6d6/Editor-summary.txt) 主工程 13 + 2，样本 49 通过。E/G 包括会话隔离、校时、归档冲突、游客迁移、开发订单丢确认、配置失败重试。发奖三次启动为 1/7/1、1/7/2、1/7/2。
-- W 首轮导入停在回收阶段，采样见 fork 锁等待。核对路径与进程树后停止该隔离实例。新副本仅为构建进程设置 MallocXzone=0 后成功，未证明因果。微信转换后与抖音旧问题一致，4×3 RGBA8 三层视图实测仅 48 字节，应为 144。[共享修复](../../Tools/Verification/WebGL/texture-depth.cjs) 只改导出脚本的已知三维视图。[W](ValidationEvidence/7ef1a6d6/WeChat-textures.txt)、[T](ValidationEvidence/7ef1a6d6/Douyin-textures.txt) 各 12 种长度及偏移通过，空指针和缓冲区偏移也复核。非默认跨层布局未验。
-- [W 导出](ValidationEvidence/7ef1a6d6/WeChat-summary.txt) 主目录 1,247,790 字节，[运行副本](ValidationEvidence/7ef1a6d6/WeChat-runtime.json) 65 文件及测试 ID 匹配。数据 9f7e3a4900cb1430，8,009,014 字节。完整重载首点 Live Ops 成功，日志筛选未见 texImage3D，尚有 GL_TEXTURE_RECTANGLE_ARB。前版原包首触失败仍未排除。微信原有工程及私有域名校验均为关闭，本轮未改。
-- [T 导出](ValidationEvidence/7ef1a6d6/Douyin-summary.txt) 主目录 854,532 字节，[运行副本](ValidationEvidence/7ef1a6d6/Douyin-runtime.json) 12 文件及测试 ID 匹配。工具实际加载数据 999916749f7cf0a5，Wasm f1a01cfe514747b3。仅该临时工程启用调试域名豁免，结束撤销并 Compile，复核 checkbox 0、项目文件与原值相同、回环鉴权 21100、界面 network_unavailable，数据库无变化。两端均未验证正式域名、真机首包和真机内存。
+- 全量门禁 (`ValidationEvidence/7ef1a6d6/Gates-summary.txt`, pruned) 的 .NET 215 项及 Go race 23 项通过。导出与基线检查 (`ValidationEvidence/7ef1a6d6/Node-summary.txt`, pruned) 30 项通过。Unity 回归 (`ValidationEvidence/7ef1a6d6/Editor-summary.txt`, pruned) 主工程 13 + 2，样本 49 通过。E/G 包括会话隔离、校时、归档冲突、游客迁移、开发订单丢确认、配置失败重试。发奖三次启动为 1/7/1、1/7/2、1/7/2。
+- W 首轮导入停在回收阶段，采样见 fork 锁等待。核对路径与进程树后停止该隔离实例。新副本仅为构建进程设置 MallocXzone=0 后成功，未证明因果。微信转换后与抖音旧问题一致，4×3 RGBA8 三层视图实测仅 48 字节，应为 144。[共享修复](../../Tools/Verification/WebGL/texture-depth.cjs) 只改导出脚本的已知三维视图。W (`ValidationEvidence/7ef1a6d6/WeChat-textures.txt`, pruned)、T (`ValidationEvidence/7ef1a6d6/Douyin-textures.txt`, pruned) 各 12 种长度及偏移通过，空指针和缓冲区偏移也复核。非默认跨层布局未验。
+- W 导出 (`ValidationEvidence/7ef1a6d6/WeChat-summary.txt`, pruned) 主目录 1,247,790 字节，运行副本 (`ValidationEvidence/7ef1a6d6/WeChat-runtime.json`, pruned) 65 文件及测试 ID 匹配。数据 9f7e3a4900cb1430，8,009,014 字节。完整重载首点 Live Ops 成功，日志筛选未见 texImage3D，尚有 GL_TEXTURE_RECTANGLE_ARB。前版原包首触失败仍未排除。微信原有工程及私有域名校验均为关闭，本轮未改。
+- T 导出 (`ValidationEvidence/7ef1a6d6/Douyin-summary.txt`, pruned) 主目录 854,532 字节，运行副本 (`ValidationEvidence/7ef1a6d6/Douyin-runtime.json`, pruned) 12 文件及测试 ID 匹配。工具实际加载数据 999916749f7cf0a5，Wasm f1a01cfe514747b3。仅该临时工程启用调试域名豁免，结束撤销并 Compile，复核 checkbox 0、项目文件与原值相同、回环鉴权 21100、界面 network_unavailable，数据库无变化。两端均未验证正式域名、真机首包和真机内存。
 
 ### 同版双端本地服务
 
-[复验入口与配置](README.md#本机-https-联调) · [服务端 SQLite 汇总与查询](ValidationEvidence/7ef1a6d6/Go.txt)。本机 HTTPS 49690，开发身份，W 使用空库，T 从[前版独立库](ValidationEvidence/6d64a876/Douyin-Go.txt)升级。只比对各实验作用域的增量。真实平台登录、支付、广告验签均不在本组结果内。
+[复验入口与配置](README.md#本机-https-联调) · 服务端 SQLite 汇总与查询 (`ValidationEvidence/7ef1a6d6/Go.txt`, pruned)。本机 HTTPS 49690，开发身份，W 使用空库，T 从前版独立库 (`ValidationEvidence/6d64a876/Douyin-Go.txt`, pruned)升级。只比对各实验作用域的增量。真实平台登录、支付、广告验签均不在本组结果内。
 
 | 操作与预期 | 实测与限制 |
 | --- | --- |
@@ -765,23 +765,23 @@ T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domai
 
 ## 基线 6d64a876
 
-2026-12-26，冻结源码 `eeb4f2b`，用相同的重建分析器导出。对比 [E](ValidationEvidence/6d64a876/Editor-inputs.json)、[W](ValidationEvidence/6d64a876/WeChat-inputs.json)、[T](ValidationEvidence/6d64a876/Douyin-inputs.json) 的 921 项输入和依赖锁一致。平台 SDK、项目设置和输出不同。[门禁](ValidationEvidence/6d64a876/Gates-summary.txt) 复用已核对的 919 项输入对应的离线结果，.NET 215 项、Go race 23 项。新增的两个抖音脚本另随导出验证。相对 a2966ca3，另四处变化为分析器、Go 路由和测试、抖音导出脚本。重测两个宿主、存档和图形。未重测的录制、侧边栏、振动和 Device 降级只保留原版本的证据。
+2026-12-26，冻结源码 `eeb4f2b`，用相同的重建分析器导出。对比 E (`ValidationEvidence/6d64a876/Editor-inputs.json`, pruned)、W (`ValidationEvidence/6d64a876/WeChat-inputs.json`, pruned)、T (`ValidationEvidence/6d64a876/Douyin-inputs.json`, pruned) 的 921 项输入和依赖锁一致。平台 SDK、项目设置和输出不同。门禁 (`ValidationEvidence/6d64a876/Gates-summary.txt`, pruned) 复用已核对的 919 项输入对应的离线结果，.NET 215 项、Go race 23 项。新增的两个抖音脚本另随导出验证。相对 a2966ca3，另四处变化为分析器、Go 路由和测试、抖音导出脚本。重测两个宿主、存档和图形。未重测的录制、侧边栏、振动和 Device 降级只保留原版本的证据。
 
 | 路径与复验 | 本次观察 | 边界 |
 | --- | --- | --- |
-| [Unity 隔离运行](ValidationEvidence/6d64a876/Editor-summary.txt) 与 [49 项样本用例](ValidationEvidence/6d64a876/PlayMode-cases.txt) | 主工程 EditMode 13、PlayMode 2，样本 49 全过。E/G 发奖三次启动，操作数、宝石、会话数依次 1/7/1、1/7/2、1/7/2 | 开发订单，不含商店验证 |
-| [W 导出](ValidationEvidence/6d64a876/WeChat-summary.txt) 与 [运行目录](ValidationEvidence/6d64a876/WeChat-runtime.json) | 测试 ID 和 65 文件一致，主目录 1,247,774 字节。Stable 2.01.2510280 换包普通编译报 fileSize=0、mismatch data size。Reload This Project 后日志为 8,009,014 字节，Loaded 首击 Live Ops 成功。同包普通编译再次加载成功，首击 Samples 成功 | 均未预触或切后台。换包后须重载并核对数据量。保留 GL_TEXTURE_RECTANGLE_ARB 告警。两次成功不能排除历史首触失败 |
-| [T 导出](ValidationEvidence/6d64a876/Douyin-summary.txt) 与 [运行目录](ValidationEvidence/6d64a876/Douyin-runtime.json) | 测试 ID 和 12 文件一致，主目录 854,532 字节。清编译缓存后仍见旧包，Refresh 后数据 a744cdedf3a09428、Wasm f1a01cfe514747b3，首击 Live Ops 成功。自动调整纹理深度，[12 项视图检查](ValidationEvidence/6d64a876/Texture.txt)，未见 texImage3D 错误 | 仍有 6 条 getInternalformatParameter 告警。不代表平台审核包体或真机 |
+| Unity 隔离运行 (`ValidationEvidence/6d64a876/Editor-summary.txt`, pruned) 与 49 项样本用例 (`ValidationEvidence/6d64a876/PlayMode-cases.txt`, pruned) | 主工程 EditMode 13、PlayMode 2，样本 49 全过。E/G 发奖三次启动，操作数、宝石、会话数依次 1/7/1、1/7/2、1/7/2 | 开发订单，不含商店验证 |
+| W 导出 (`ValidationEvidence/6d64a876/WeChat-summary.txt`, pruned) 与 运行目录 (`ValidationEvidence/6d64a876/WeChat-runtime.json`, pruned) | 测试 ID 和 65 文件一致，主目录 1,247,774 字节。Stable 2.01.2510280 换包普通编译报 fileSize=0、mismatch data size。Reload This Project 后日志为 8,009,014 字节，Loaded 首击 Live Ops 成功。同包普通编译再次加载成功，首击 Samples 成功 | 均未预触或切后台。换包后须重载并核对数据量。保留 GL_TEXTURE_RECTANGLE_ARB 告警。两次成功不能排除历史首触失败 |
+| T 导出 (`ValidationEvidence/6d64a876/Douyin-summary.txt`, pruned) 与 运行目录 (`ValidationEvidence/6d64a876/Douyin-runtime.json`, pruned) | 测试 ID 和 12 文件一致，主目录 854,532 字节。清编译缓存后仍见旧包，Refresh 后数据 a744cdedf3a09428、Wasm f1a01cfe514747b3，首击 Live Ops 成功。自动调整纹理深度，12 项视图检查 (`ValidationEvidence/6d64a876/Texture.txt`, pruned)，未见 texImage3D 错误 | 仍有 6 条 getInternalformatParameter 告警。不代表平台审核包体或真机 |
 | W/T Cargo、Slide，按[同一序列](#微信重载与三端玩法对照) | 5 → Undo → 0 → Redo 后 P=0、1 步、Redo no。两关分别 2、5 步 Delivered。Slide 依次点 1、4、5、8 后 Solved，返回 Merge | 本地玩法，未请求 G |
 | W/T Samples → Play Forge Expedition，第三关 Charge → Fire → Shield 后 W 普通编译、T Refresh | 两端均恢复 Boss 20、HP 13、能量 0、体力 0。蓄力两次、防御、开火、蓄力、开火，三关分别加 20、40、60。W 第 9 轮 1615 → 1735 币，24 → 27 胜。T 第 8 轮 1165 → 1285 币，21 → 24 胜 | 宿主本地恢复，未验证写满和真机强杀 |
-| W/G Live Ops → Save Lab → Race 连按六次，[SQLite 复核](ValidationEvidence/6d64a876/WeChat-Go.json) | A v1、B 冲突且禁止原样重试、合并 v2、读回 3 枚、C/D 错误凭据拒绝、再次读回 v2。完整性 ok，1 会话，仅 ColdArchive v2，HotProgress 和 CommercialLedger 各 0 行 | 本机 HTTPS、开发身份、W 原有调试配置。服务已停并移除临时私钥。T 后续见[调试联调](#抖音本机联调补测) |
-| [可选安装器补丁](YooAssetProviders.patch) 按 [说明](README.md#trail-切换到-yooasset) 分别执行离线和本机远程模式 | [两次各 49 项及安装器标记](ValidationEvidence/6d64a876/YooAsset.txt)，资源和场景契约由生成安装器注册并共享租约。热缓存复用，主备 503 后仅恢复缺失的 marker 包 | 额外源码差异见 881d6f7，SDK 2.3.18。仅 E 专项，默认工程仍走 Local。未验 Player 自动选择和公网 CDN |
+| W/G Live Ops → Save Lab → Race 连按六次，SQLite 复核 (`ValidationEvidence/6d64a876/WeChat-Go.json`, pruned) | A v1、B 冲突且禁止原样重试、合并 v2、读回 3 枚、C/D 错误凭据拒绝、再次读回 v2。完整性 ok，1 会话，仅 ColdArchive v2，HotProgress 和 CommercialLedger 各 0 行 | 本机 HTTPS、开发身份、W 原有调试配置。服务已停并移除临时私钥。T 后续见[调试联调](#抖音本机联调补测) |
+| [可选安装器补丁](../../Tools/Verification/Patches/YooAssetProviders.patch) 按 [说明](README.md#trail-切换到-yooasset) 分别执行离线和本机远程模式 | 两次各 49 项及安装器标记 (`ValidationEvidence/6d64a876/YooAsset.txt`, pruned)，资源和场景契约由生成安装器注册并共享租约。热缓存复用，主备 503 后仅恢复缺失的 marker 包 | 额外源码差异见 881d6f7，SDK 2.3.18。仅 E 专项，默认工程仍走 Local。未验 Player 自动选择和公网 CDN |
 
 清理前确认本次隔离工程退出、无锁、路径与打开文件。仅删除 T、W 的 Library 构建缓存及冻结副本主工程、样本、可选变体的 PackageCache。卷可用 KiB 分别从 5,106,972 到 7,709,652、5,007,396 到 7,195,460、7,202,920 到 7,221,960。三次窗口净增合计约 4.59 GiB，最后约 6.89 GiB 可用。卷同时有其他写入，未按目录大小推算。保留导出、开发者工具工程、日志、源码和失败复现。
 
 ### 抖音本机联调补测
 
-2026-12-26，T 4.27.0.1，iPhone 15 Pro 67%，[运行包](ValidationEvidence/6d64a876/Douyin-runtime.json) 6d64a876 对照同版 G，本机 HTTPS 49690，独立 SQLite，开发身份和模拟渠道。仅为该项目临时开启调试豁免，完整 Compile 后生效。关闭豁免并重编后复现 21100，项目配置与操作前逐字节一致，12 个运行文件和测试 AppID 复核一致。未改系统信任。见[查询及结果](ValidationEvidence/6d64a876/Douyin-Go.txt)。
+2026-12-26，T 4.27.0.1，iPhone 15 Pro 67%，运行包 (`ValidationEvidence/6d64a876/Douyin-runtime.json`, pruned) 6d64a876 对照同版 G，本机 HTTPS 49690，独立 SQLite，开发身份和模拟渠道。仅为该项目临时开启调试豁免，完整 Compile 后生效。关闭豁免并重编后复现 21100，项目配置与操作前逐字节一致，12 个运行文件和测试 AppID 复核一致。未改系统信任。见查询及结果 (`ValidationEvidence/6d64a876/Douyin-Go.txt`, pruned)。
 
 | 路径 | 检查和观察 |
 | --- | --- |
@@ -810,17 +810,17 @@ W/T 使用 6d64a876 测试目录的临时副本差异，只针对 [Host Slots](R
 | 第二回合 Cut、Shield、Shield 失败，Clear 后 Charge、Charge、Fire | 回退到第二回合的 8、8、0 与 Hit 7，未重置关卡。重试击败首领 |
 | 从 Live Ops 再开一局，按两回合通关顺序获胜，连点两次 Fight，返回 Live Ops | W 任务 83 → 84、经验 5000 → 5050、活动 100 → 101，金币 1735。T 任务 81 → 82、经验 4250 → 4300、活动 85 → 86，金币 1285。各只结算一次 |
 
-E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2209)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见[结果和变更输入](ValidationEvidence/163af9a9/Forge.txt)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
+E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L2209)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见结果和变更输入 (`ValidationEvidence/163af9a9/Forge.txt`, pruned)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
 
 ### 历史证据复用
 
-对比 [a2966ca3 输入](ValidationEvidence/a2966ca3/Editor-inputs.json) 与 [7f0c7b45](ValidationEvidence/7f0c7b45/Editor-inputs.json) 有 5 个变动，涉及抖音桥、Device、HUD、测试及分析器。故采用本次回流、录制、降级和首触结果。对比 [7c62098f](ValidationEvidence/7c62098f/Editor-inputs.json) 有 11 个变动，还包括组合根、网络、云档和 Go 路由等。Cargo 核心与命令历史未变，可参考双端玩法结果，界面和网络不外推。[fd11fbb1](ValidationEvidence/fd11fbb1/Editor-inputs.json) 相差 40 项，YooAsset 仅保留专项记录。
+对比 a2966ca3 输入 (`ValidationEvidence/a2966ca3/Editor-inputs.json`, pruned) 与 7f0c7b45 (`ValidationEvidence/7f0c7b45/Editor-inputs.json`, pruned) 有 5 个变动，涉及抖音桥、Device、HUD、测试及分析器。故采用本次回流、录制、降级和首触结果。对比 7c62098f (`ValidationEvidence/7c62098f/Editor-inputs.json`, pruned) 有 11 个变动，还包括组合根、网络、云档和 Go 路由等。Cargo 核心与命令历史未变，可参考双端玩法结果，界面和网络不外推。fd11fbb1 (`ValidationEvidence/fd11fbb1/Editor-inputs.json`, pruned) 相差 40 项，YooAsset 仅保留专项记录。
 
 历史缓存复核覆盖 consent、budget、move、pool、adguard、native 六个专项。核对各自 Editor 证据、隔离测试结束记录、工程路径、锁及打开文件，只移除 7 对主工程与旗舰副本内部的 Library/PackageCache，保留所有源码、日志、复现材料、当前构建和独立编辑器。14 份缓存目录合计 23,878,120 KiB，卷可用空间从 8,661,976 到 8,762,476 KiB，净增加约 98 MiB，余约 8.36 GiB。目录统计不代表实际释放量。仍在写日志、留锁或来源不确定的副本及共享缓存均未动。
 
 ### 微信重载与三端玩法对照
 
-2026-12-26，W Stable 2.01.2510280，iPhone 12/13 Pro 75%。[运行目录](ValidationEvidence/a2966ca3/WeChat-runtime.json) 在原包操作前后及撤销诊断后均重新比对，65 个文件和测试 AppID 匹配。日志数据包 8,009,014 字节。保留原有工程配置。T 使用[纹理增量包](#抖音三维纹理增量回归)，E 见[用例](ValidationEvidence/a2966ca3/PlayMode-cases.txt)。本组走本地游戏和宿主存储，未请求 Go，未切 Home。
+2026-12-26，W Stable 2.01.2510280，iPhone 12/13 Pro 75%。运行目录 (`ValidationEvidence/a2966ca3/WeChat-runtime.json`, pruned) 在原包操作前后及撤销诊断后均重新比对，65 个文件和测试 AppID 匹配。日志数据包 8,009,014 字节。保留原有工程配置。T 使用[纹理增量包](#抖音三维纹理增量回归)，E 见用例 (`ValidationEvidence/a2966ca3/PlayMode-cases.txt`, pruned)。本组走本地游戏和宿主存储，未请求 Go，未切 Home。
 
 | 入口 | W 原包实测 | 对照 |
 | --- | --- | --- |
@@ -849,9 +849,9 @@ Samples → Puzzles → Prism。[玩法](Assets/Game/Features/Stages/PrismUseCas
 
 ### 抖音三维纹理增量回归
 
-修复提交 `4acdef0`。隔离副本执行 verify_all.sh 通过 215 项 .NET、22 项 Go -race。run_unity_tests.sh all 通过主工程 13 + 2 项、独立工程 49 项，逐项与[既有清单](ValidationEvidence/a2966ca3/PlayMode-cases.txt)一致。三进程发放记录、宝石、会话分别为 1/7/1、1/7/2、1/7/2。Node 验证 11 项通过。进程退出并确认无占用后清理本次两个 PackageCache 克隆，卷可用空间 8,483,128 → 8,494,056 KiB。
+修复提交 `4acdef0`。隔离副本执行 verify_all.sh 通过 215 项 .NET、22 项 Go -race。run_unity_tests.sh all 通过主工程 13 + 2 项、独立工程 49 项，逐项与既有清单 (`ValidationEvidence/a2966ca3/PlayMode-cases.txt`, pruned)一致。三进程发放记录、宝石、会话分别为 1/7/1、1/7/2、1/7/2。Node 验证 11 项通过。进程退出并确认无占用后清理本次两个 PackageCache 克隆，卷可用空间 8,483,128 → 8,494,056 KiB。
 
-2026-12-26，在 [原始抖音开发导出](ValidationEvidence/a2966ca3/Douyin.json) 的独立副本上运行[导出后处理](../../Tools/Verification/WebGL/texture-depth.cjs)和 [check-export](../../Tools/Verification/Douyin/check-export.cjs)，未重新编译 IL2CPP。[增量校验](ValidationEvidence/a2966ca3/Douyin-texture-depth.json) 仅替换 webgl.framework.js 哈希后重新计算输出摘要，用 orbit-runtime 比对 12 个文件和测试 AppID，域名校验保持开启。原始清单仅对应修改前的导出。W/E 未使用此转换。
+2026-12-26，在 原始抖音开发导出 (`ValidationEvidence/a2966ca3/Douyin.json`, pruned) 的独立副本上运行[导出后处理](../../Tools/Verification/WebGL/texture-depth.cjs)和 [check-export](../../Tools/Verification/Douyin/check-export.cjs)，未重新编译 IL2CPP。增量校验 (`ValidationEvidence/a2966ca3/Douyin-texture-depth.json`, pruned) 仅替换 webgl.framework.js 哈希后重新计算输出摘要，用 orbit-runtime 比对 12 个文件和测试 AppID，域名校验保持开启。原始清单仅对应修改前的导出。W/E 未使用此转换。
 
 - Unity 原始调用使用 heap 和偏移。TTSDK 6.9.4 转换后调用二维视图函数，忽略 depth。取导出函数在 Node 中以模拟 GL 接收数据。RGBA8 4 × 3 × 3、偏移 64，修前 48 字节，预期 144，修后 144。对 texImage3D 与 texSubImage3D 分别验证深度 1、3、0，单通道元素 1 和 4 字节，另验 null 和缓冲区偏移。此对照只验证传参。支持范围见[平台说明](../../Docs/modules/platform-matrix.md#抖音开发包)。
 - T 清编译缓存再 Compile。数据分包 36a30386c26dfbdf，代码分包 e67f1f96d5e8cc93，平台就绪。按 INVALID 筛选，未再见 texImage3D INVALID_OPERATION。余 6 次 INVALID_ENUM 均位于 webgl.framework.js 第 14323 行。短暂记录 getInternalformatParameter 返回 null 时的实参，target 36161、pname 32937，internalformat 依次 36756、36757、36759、36760、36761、36763。对应 Unity 自带 GLES 头文件的 GL_RENDERBUFFER、GL_SAMPLES 和 R、RG、RGBA 的 8 位及 16 位 SNORM。Unity 原始导出同样有该查询，返回 null 即退出。未屏蔽告警或伪造支持。移除日志并复编，仍为六条。未确认真机支持或像素正确性。
@@ -860,17 +860,17 @@ Samples → Puzzles → Prism。[玩法](Assets/Game/Features/Stages/PrismUseCas
 
 ## Go 存档必填字段与权益对照
 
-2026-12-26。Go 服务修复 `3a10b52`，独立 HTTP 回归 `f08310d`。原 [a2966ca3 微信包](ValidationEvidence/a2966ca3/WeChat-runtime.json) 未重新导出。服务端代码有变化，本节是增量证据，不能替代同一源码全平台验收。
+2026-12-26。Go 服务修复 `3a10b52`，独立 HTTP 回归 `f08310d`。原 a2966ca3 微信包 (`ValidationEvidence/a2966ca3/WeChat-runtime.json`, pruned) 未重新导出。服务端代码有变化，本节是增量证据，不能替代同一源码全平台验收。
 
-[修复前](ValidationEvidence/bff-3a10b52/before.txt)，对已保存 AQID 的 v1 只传 expectedVersion=1，PUT 和 POST 都返回 200 并覆盖成空 v2。省略版本也会误建冷档。[处理器](../../Server/hcgf-bff/internal/httpapi/router.go) 现在区分缺字段和显式零值。已覆盖的旧数据不会自动恢复，需从有效副本找回。此检查不判断有效业务内容，显式空字符串仍可写入。
+修复前 (`ValidationEvidence/bff-3a10b52/before.txt`, pruned)，对已保存 AQID 的 v1 只传 expectedVersion=1，PUT 和 POST 都返回 200 并覆盖成空 v2。省略版本也会误建冷档。[处理器](../../Server/hcgf-bff/internal/httpapi/router.go) 现在区分缺字段和显式零值。已覆盖的旧数据不会自动恢复，需从有效副本找回。此检查不判断有效业务内容，显式空字符串仍可写入。
 
 | 复验 | 预期与观察 |
 | --- | --- |
-| [Go 回归](../../Server/hcgf-bff/internal/httpapi/router_test.go) → TestSaveRequiredFieldsPreserveLastGoodVersion | 两种写法均拒绝漏传、null、负版本，旧档仍为 v1。冷档显式 0 和空字符串成功，热档正常更新。见[门禁](ValidationEvidence/bff-3a10b52/after.txt) |
+| [Go 回归](../../Server/hcgf-bff/internal/httpapi/router_test.go) → TestSaveRequiredFieldsPreserveLastGoodVersion | 两种写法均拒绝漏传、null、负版本，旧档仍为 v1。冷档显式 0 和空字符串成功，热档正常更新。见门禁 (`ValidationEvidence/bff-3a10b52/after.txt`, pruned) |
 | [本地联调](README.md#本机-go-联调) → [独立 HTTP 客户端](../../Tools/Verification/orbit-bff.test.cjs) | Node 22 通过回环 TCP 连接实际 Go 进程。A 先 PUT 再 POST，B 反向。无会话 401，缺字段等 400，账本与无效凭证 403，读回 v1 未变。旧版本 409 返回原文档，按 v1 写入成功。重启服务后 A、B 分别读回 Bw==、BQ== 的 v2。热档和账本 v0 |
-| 同一脚本核对 /v1/account/entitlements 与 /v1/monetization/state | 两路未授权均 401。逐次比较完整响应。开发收据授予 no_ads，重启仍有权益和 100 宝石。缺回调凭证退款 403，权益未变。两次合法开发退款后仅一条撤销，余额 0，B 始终无权益或撤销。见[实测输出](ValidationEvidence/bff-3a10b52/loopback.tap)。未使用商店沙箱、真实验签或平台登录 |
-| W → Live Ops → Save Lab → Race 六次 | 原包 65 文件与测试 AppID 相符。使用原微信调试设置和独立 HTTPS 开发库。Red+Gold v1 → Retry blocked → Red+Gold+Blue v2 → Verified 3 badges、Hot v0、Offline 2/0 → C/D blocked、Proof rejected → 再次 Verified。[SQLite](ValidationEvidence/bff-3a10b52/WeChat-Go.json) 完整性 ok，仅冷档 v2。服务已停，临时私钥已移除 |
-| E → run_unity_tests.sh all | 主工程 13 + 2 通过，Samples 49 项与[原用例清单](ValidationEvidence/a2966ca3/PlayMode-cases.txt)逐项一致。三进程重启确认仅发放一次。游戏走 POST，PUT 与两个权益别名的直接对照由独立客户端完成。T 的域名条件未变，未复测 |
+| 同一脚本核对 /v1/account/entitlements 与 /v1/monetization/state | 两路未授权均 401。逐次比较完整响应。开发收据授予 no_ads，重启仍有权益和 100 宝石。缺回调凭证退款 403，权益未变。两次合法开发退款后仅一条撤销，余额 0，B 始终无权益或撤销。见实测输出 (`ValidationEvidence/bff-3a10b52/loopback.tap`, pruned)。未使用商店沙箱、真实验签或平台登录 |
+| W → Live Ops → Save Lab → Race 六次 | 原包 65 文件与测试 AppID 相符。使用原微信调试设置和独立 HTTPS 开发库。Red+Gold v1 → Retry blocked → Red+Gold+Blue v2 → Verified 3 badges、Hot v0、Offline 2/0 → C/D blocked、Proof rejected → 再次 Verified。SQLite (`ValidationEvidence/bff-3a10b52/WeChat-Go.json`, pruned) 完整性 ok，仅冷档 v2。服务已停，临时私钥已移除 |
+| E → run_unity_tests.sh all | 主工程 13 + 2 通过，Samples 49 项与原用例清单 (`ValidationEvidence/a2966ca3/PlayMode-cases.txt`, pruned)逐项一致。三进程重启确认仅发放一次。游戏走 POST，PUT 与两个权益别名的直接对照由独立客户端完成。T 的域名条件未变，未复测 |
 
 本次全量门禁通过 215 项 .NET、23 项 Go -race，工具测试 31 项。验证结束仅清理本轮两份无占用的 PackageCache 克隆，卷可用空间 8,141,940 → 8,153,044 KiB。
 
@@ -880,7 +880,7 @@ Samples → Puzzles → Prism。[玩法](Assets/Game/Features/Stages/PrismUseCas
 
 ### 侧边栏与录屏
 
-原实现把 homepage 的其他入口、字符串局部匹配和单独的 021036 都当作回流，并在普通回前台后保留旧结果。[修复前](ValidationEvidence/a2966ca3/Sidebar-before.txt) 注入 homepage 和 other 即复现误报。现在只信任初始化环境及最近一次 OnShow 的来源与位置组合。导航能力、导航成功与实际回流分别处理。[桥接测试](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs) 还注入了冷启动、生效后清空、缺失或部分匹配、高价值区、宿主不支持和取消后迟到的能力回调。这些是模拟测试。
+原实现把 homepage 的其他入口、字符串局部匹配和单独的 021036 都当作回流，并在普通回前台后保留旧结果。修复前 (`ValidationEvidence/a2966ca3/Sidebar-before.txt`, pruned) 注入 homepage 和 other 即复现误报。现在只信任初始化环境及最近一次 OnShow 的来源与位置组合。导航能力、导航成功与实际回流分别处理。[桥接测试](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs) 还注入了冷启动、生效后清空、缺失或部分匹配、高价值区、宿主不支持和取消后迟到的能力回调。这些是模拟测试。
 
 | 入口与预期 | 本轮开发者工具实测 |
 | --- | --- |
@@ -889,30 +889,30 @@ Samples → Puzzles → Prism。[玩法](Assets/Game/Features/Stages/PrismUseCas
 | T 通过右上角胶囊触发普通前后台，再查来源，应不沿用前次结果 | 看到 onHide、onShow，scene 为 990001，未带侧边栏字段。Sidebar 再次显示 unconfirmed。模拟器工具栏 Pause 后重启属于另一次冷启动，不计入本项 |
 | T Record → Status → 按 1 到 8 完成挑战 → Stop → Status → Discard → Status | RECORD_STARTED，Win，RecordComplete 返回非空临时 WebM 路径，HUD 为 Ready，丢弃引用后 Discarded。未分享、未播放文件，不能证明真机可用 |
 | E/W 同一入口应降级，不阻断玩法 | E 的 Device_UnsupportedRecording_AndNumberRush 通过。W 显示 Rec N/A，Open Bar 返回 Sidebar unavailable，数字挑战 Win |
-| W 从 Device → Live Ops → Save Lab → Race 六步，复验 [冲突和权限拒绝](#基线-7f0c7b45) | 新库 HTTPS 回环，v1 → 409 → 合并并读回 v2 → 403 → 再读三枚徽章。[SQLite](ValidationEvidence/a2966ca3/WeChat-Go.json) 仅冷档 v2，热档和账本零行。服务已停止，单日私钥已移除 |
+| W 从 Device → Live Ops → Save Lab → Race 六步，复验 [冲突和权限拒绝](#基线-7f0c7b45) | 新库 HTTPS 回环，v1 → 409 → 合并并读回 v2 → 403 → 再读三枚徽章。SQLite (`ValidationEvidence/a2966ca3/WeChat-Go.json`, pruned) 仅冷档 v2，热档和账本零行。服务已停止，单日私钥已移除 |
 
 **微信首触未通过**。Stable 2.01.2510280，iPhone 12/13 Pro 75%，工程重开，窗口先激活，Loaded 后读到 1495 币。此前校准点与按钮中心均未进入。Home → 1001 后直接点可见中心成功。未给业务加坐标补偿。T 启动期间另见 WebGL INVALID_ENUM 和 texImage3D INVALID_OPERATION 警告，未阻止本次交互，真机图形兼容性待验。
 
 ### 同版检查与限制
 
-- [门禁](ValidationEvidence/a2966ca3/Gates-summary.txt) .NET 215 项、Go -race 22 项通过。复用独立单测目录时曾缺 runtimeconfig.json，改用干净副本重新跑全量门禁。[Unity 摘要](ValidationEvidence/a2966ca3/Editor-summary.txt) 主工程 13 EditMode、2 PlayMode，[Samples 49 项](ValidationEvidence/a2966ca3/PlayMode-cases.txt)通过。三次发奖进程各通过一项，Go 发放记录、宝石和会话数依次 1/7/1、1/7/2、1/7/2。
-- [E](ValidationEvidence/a2966ca3/Editor.json)、[W](ValidationEvidence/a2966ca3/WeChat.json)、[T](ValidationEvidence/a2966ca3/Douyin.json) 输入和依赖锁比对通过。与上版相比，919 项输入中只有抖音桥、DevicePanel、HUD、PlayMode 测试及重建的分析器 DLL 变化。第一次 T 导出沿用旧工作目录，分析器不同的 94c103db 只作编译对照。按物理目录复核 919 项后重新导出，模拟器载入数据分包 36a30386c26dfbdf。
-- [W 主目录](ValidationEvidence/a2966ca3/WeChat-summary.txt) 1,247,774 字节，[T 主目录](ValidationEvidence/a2966ca3/Douyin-summary.txt) 854,516 字节，均排除分包。[W 65 个文件](ValidationEvidence/a2966ca3/WeChat-runtime.json)、[T 12 个文件](ValidationEvidence/a2966ca3/Douyin-runtime.json) 与导出一致，另核对测试 AppID。W 沿用测试工程原有调试豁免。T 域名校验保持开启，未重复尝试受阻的回环请求。
+- 门禁 (`ValidationEvidence/a2966ca3/Gates-summary.txt`, pruned) .NET 215 项、Go -race 22 项通过。复用独立单测目录时曾缺 runtimeconfig.json，改用干净副本重新跑全量门禁。Unity 摘要 (`ValidationEvidence/a2966ca3/Editor-summary.txt`, pruned) 主工程 13 EditMode、2 PlayMode，Samples 49 项 (`ValidationEvidence/a2966ca3/PlayMode-cases.txt`, pruned)通过。三次发奖进程各通过一项，Go 发放记录、宝石和会话数依次 1/7/1、1/7/2、1/7/2。
+- E (`ValidationEvidence/a2966ca3/Editor.json`, pruned)、W (`ValidationEvidence/a2966ca3/WeChat.json`, pruned)、T (`ValidationEvidence/a2966ca3/Douyin.json`, pruned) 输入和依赖锁比对通过。与上版相比，919 项输入中只有抖音桥、DevicePanel、HUD、PlayMode 测试及重建的分析器 DLL 变化。第一次 T 导出沿用旧工作目录，分析器不同的 94c103db 只作编译对照。按物理目录复核 919 项后重新导出，模拟器载入数据分包 36a30386c26dfbdf。
+- W 主目录 (`ValidationEvidence/a2966ca3/WeChat-summary.txt`, pruned) 1,247,774 字节，T 主目录 (`ValidationEvidence/a2966ca3/Douyin-summary.txt`, pruned) 854,516 字节，均排除分包。W 65 个文件 (`ValidationEvidence/a2966ca3/WeChat-runtime.json`, pruned)、T 12 个文件 (`ValidationEvidence/a2966ca3/Douyin-runtime.json`, pruned) 与导出一致，另核对测试 AppID。W 沿用测试工程原有调试豁免。T 域名校验保持开启，未重复尝试受阻的回环请求。
 - 开发集成可参考上述范围。**生产发布未通过**。真机测试账号须分别从抖音首页卡片冷启动、热回流，再普通回前台，逐次对照来源与 HUD。高价值区另验。录屏须在真机确认可播放、中断恢复及平台文件寿命。入口标记不用于发奖。其余未复测范围和外部条件见[渠道与真机复验](#渠道与真机复验)。
 
 仅清理本次工程已退出且物理路径、占用均已核实的缓存。T 对照工程 Library 2,916,920 KiB，W 的 Library/PackageCache、Artifacts 和 Bee/artifacts 合计 2,359,156 KiB，T 验收工程 Library 2,915,584 KiB，共约 7.81 GiB。各次可用空间分别为 4.6 → 7.1、4.7 → 6.4、5.7 → 8.3 GiB，受并行构建影响。保留两端导出、开发者工具项目、日志和对照记录。
 
 ## 基线 7f0c7b45
 
-2026-12-26，`eb74423` 修复客户端写入权限检查，`ae5e929` 扩展 Save Lab。三端共用的 [919 项输入](ValidationEvidence/7f0c7b45/Editor-inputs.json) 中，918 项与 ae5e929 的 Git 对象逐字节相同，另 1 项 HCGF.Codegen.dll 由门禁重建。没有覆盖工作区的同名文件。
+2026-12-26，`eb74423` 修复客户端写入权限检查，`ae5e929` 扩展 Save Lab。三端共用的 919 项输入 (`ValidationEvidence/7f0c7b45/Editor-inputs.json`, pruned) 中，918 项与 ae5e929 的 Git 对象逐字节相同，另 1 项 HCGF.Codegen.dll 由门禁重建。没有覆盖工作区的同名文件。
 
 ### 云存档权限与失败恢复
 
 [接入约定](../../Docs/modules/save-and-data.md) · [路由](../../Server/hcgf-bff/internal/httpapi/router.go) · [Go 用例](../../Server/hcgf-bff/internal/httpapi/router_test.go) · [客户端接线](Assets/Game/Bootstrap/CloudRace.cs) · [操作说明](README.md#race-双客户端存档冲突)
 
-- 修复前，未配置验证器时带无效凭证的写入和 URL 中带空格的商业账本桶名都能落库。现在先规范化桶名，拒绝客户端写 CommercialLedger。未配置验证器时仍支持普通 CAS，提交权威凭证不能降级成普通写入。启用验证器后所有写入都要通过校验。Go 测试注入验证器，绑定账号、桶、版本和内容，验证有效写入 200、重放 409、无效或缺失凭证 403。正式签发、轮换、撤销及有效凭证的端到端流程待接。Unity 的敏感请求头限制见 [EditMode](ValidationEvidence/7f0c7b45/HostEditMode-cases.txt)。
+- 修复前，未配置验证器时带无效凭证的写入和 URL 中带空格的商业账本桶名都能落库。现在先规范化桶名，拒绝客户端写 CommercialLedger。未配置验证器时仍支持普通 CAS，提交权威凭证不能降级成普通写入。启用验证器后所有写入都要通过校验。Go 测试注入验证器，绑定账号、桶、版本和内容，验证有效写入 200、重放 409、无效或缺失凭证 403。正式签发、轮换、撤销及有效凭证的端到端流程待接。Unity 的敏感请求头限制见 EditMode (`ValidationEvidence/7f0c7b45/HostEditMode-cases.txt`, pruned)。
 - E+G、W+G 进入 Live Ops → Save Lab，每次等状态更新再点 Race。A 写入 v1，B 的旧版写入 409，直接重试被拦截。合并后三枚徽章，复读 ColdArchive v2、HotProgress v0，离线读回 2/0。第五步在客户端拦截商业账本和缺凭证请求，另向独立热档提交无效测试凭证。应见 Proof rejected，版本仍为 0/2。第六步再次核对三枚徽章及离线状态。离线为实验内注入，不代表物理断网。
-- W 使用已有测试项目的调试设置，HTTPS 回环 49690，控制台见 409 和 403。第六步后[只读 SQLite 摘要](ValidationEvidence/7f0c7b45/WeChat-Go.json)为一个会话，冷档 v2 的 Bw== 对应三个徽章位，热档与账本均零行。已停止服务并移除单日测试私钥。未验证正式域名或证书。
+- W 使用已有测试项目的调试设置，HTTPS 回环 49690，控制台见 409 和 403。第六步后只读 SQLite 摘要 (`ValidationEvidence/7f0c7b45/WeChat-Go.json`, pruned)为一个会话，冷档 v2 的 Bw== 对应三个徽章位，热档与账本均零行。已停止服务并移除单日测试私钥。未验证正式域名或证书。
 - W Stable 2.01.2510280 首次同步后 Compile 仍引用旧的 66d40edd9a002a4b，出现 wasm not found 和 mismatch data size。磁盘 game.js 引用 0c1f1377a5ba37f9，关闭工程后从项目列表重开解决，未清除存档。恢复 1395 金币、200 模拟宝石、免广告及 Consent False。窗口激活时位置变化，随后点可见按钮及校准点均停留 Home 3。Actions → Home → 1001 后同一校准点可进入 Live Ops。**微信免切后台首触仍未通过**。
 
 ### 两端操作与适用范围
@@ -927,8 +927,8 @@ Save Lab 两行使用内存存储注入故障，未向真实宿主写入损坏�
 
 ### 证据与结论
 
-- [门禁](ValidationEvidence/7f0c7b45/Gates-summary.txt) .NET 214、Go -race 22 通过。[Editor](ValidationEvidence/7f0c7b45/Editor-summary.txt) 主工程 13 EditMode、2 PlayMode。[样本 49 项](ValidationEvidence/7f0c7b45/PlayMode-cases.txt)通过。首次样本导入 300 秒超时，复跑前保留旧输入清单，隔离串行重跑输入完全相同。GrantStart、GrantResume、GrantDone 三个独立进程各通过一项，Go 发放记录数 / 宝石数 / 会话数为 1/7/1、1/7/2、1/7/2。
-- [E](ValidationEvidence/7f0c7b45/Editor.json)、[W](ValidationEvidence/7f0c7b45/WeChat.json)、[T](ValidationEvidence/7f0c7b45/Douyin.json) 输入与依赖锁 compare 通过。[微信导出](ValidationEvidence/7f0c7b45/WeChat-summary.txt) 19/19，主目录 1,247,774 字节。[抖音导出](ValidationEvidence/7f0c7b45/Douyin-summary.txt) 主目录 854,516 字节。均不含分包。开发者工具工程 [W](ValidationEvidence/7f0c7b45/WeChat-runtime.json) 65 个和 [T](ValidationEvidence/7f0c7b45/Douyin-runtime.json) 12 个运行文件与导出一致，配置单独核对测试 AppID。
+- 门禁 (`ValidationEvidence/7f0c7b45/Gates-summary.txt`, pruned) .NET 214、Go -race 22 通过。Editor (`ValidationEvidence/7f0c7b45/Editor-summary.txt`, pruned) 主工程 13 EditMode、2 PlayMode。样本 49 项 (`ValidationEvidence/7f0c7b45/PlayMode-cases.txt`, pruned)通过。首次样本导入 300 秒超时，复跑前保留旧输入清单，隔离串行重跑输入完全相同。GrantStart、GrantResume、GrantDone 三个独立进程各通过一项，Go 发放记录数 / 宝石数 / 会话数为 1/7/1、1/7/2、1/7/2。
+- E (`ValidationEvidence/7f0c7b45/Editor.json`, pruned)、W (`ValidationEvidence/7f0c7b45/WeChat.json`, pruned)、T (`ValidationEvidence/7f0c7b45/Douyin.json`, pruned) 输入与依赖锁 compare 通过。微信导出 (`ValidationEvidence/7f0c7b45/WeChat-summary.txt`, pruned) 19/19，主目录 1,247,774 字节。抖音导出 (`ValidationEvidence/7f0c7b45/Douyin-summary.txt`, pruned) 主目录 854,516 字节。均不含分包。开发者工具工程 W (`ValidationEvidence/7f0c7b45/WeChat-runtime.json`, pruned) 65 个和 T (`ValidationEvidence/7f0c7b45/Douyin-runtime.json`, pruned) 12 个运行文件与导出一致，配置单独核对测试 AppID。
 - **开发集成**可参考本节已验证的冲突处理、拒绝路径和本地存档恢复。**生产发布未通过**。默认 Go 启动程序不能用作 Mode D 权威服务。微信首触、抖音联网和[渠道与真机复验](#渠道与真机复验)仍有缺口。此前其他基线的记录仅供追溯，未据此计算全框架通过率。
 
 磁盘不足时暂停后续导出。逐个核实物理路径和进程占用后清理本次微信隔离工程的 Library/PackageCache、Artifacts、Bee/artifacts（2,359,000 KiB，可用从 4.9 到 7.0 GiB），已结束门禁的独立源码副本（115,592 KiB），以及抖音隔离工程 Library（2,916,600 KiB，可用从 6.9 到 9.4 GiB）。共移除约 5.14 GiB。并行进程会影响可用空间净变化。保留原始导出、IDE 工程、失败日志和证据。
@@ -939,7 +939,7 @@ Save Lab 两行使用内存存储注入故障，未向真实宿主写入损坏�
 
 ### 命令结果与恢复
 
-[生命周期约定](../../Docs/architecture/lifecycle.md) · [直接故障注入](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) · [离线门禁](ValidationEvidence/7c62098f/Gates-summary.txt) · [PlayMode](ValidationEvidence/7c62098f/PlayMode-cases.txt)
+[生命周期约定](../../Docs/architecture/lifecycle.md) · [直接故障注入](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) · 离线门禁 (`ValidationEvidence/7c62098f/Gates-summary.txt`, pruned) · PlayMode (`ValidationEvidence/7c62098f/PlayMode-cases.txt`, pruned)
 
 - 原 Queue_BrokenObserver 只测 SerialAsyncQueue。新用例 Commands_FailingListenersCannotChangeOutcome 在修复前报 listener，Runtime 40/41。修复后 41/41。队列保留业务异常，重新 Drain 只执行剩余命令。历史变化和命令结果的首个监听器抛错，后续监听器仍收到通知。过期监听器可安全退订。抛异常的监听器只在 .NET 注入。
 - Live Ops → [Forge Duel](Assets/Game/Bootstrap/ForgeTurn.cs) → Charge、Fire、Fire、Fight。低能量应回滚，Back 换 Shield 后 Fight、Stop 取消也应保留计划。再次 Fight，首领和玩家各剩 8，能量 0。Charge、Charge、Fire、Fight 后胜利。E 覆盖失败、取消、战败、三次胜利和退出。
@@ -952,7 +952,7 @@ Save Lab 两行使用内存存储注入故障，未向真实宿主写入损坏�
 
 E 手动时钟推进 60 秒，缓存关闭期间推进一天，关闭时不改隐藏视图，重开恢复满体力且每日胜场清零。W/T 用本机时钟，Samples → Play Forge Expedition → Fight、Charge、Fire，停留跨分钟，不切后台、不重新进入。预期体力自动回升，首领 8、HP 14、盾 0、能量 0、距攻击 1 步及 Your move 均不变。再 Charge 两次、Fire 两次，末次不重复结算。
 
-W 在 iPhone 12/13 Pro 75% 自动重载后，首次点 Cloud Sync CAS 可见中心却打开 Privacy。点 Decline 保持 Consent False。沿用模拟器坐标校准，无需 Home 即可同步。此次没有证明全新冷启动触点准确。控制台仍有微信插件启动上报提示。界面 Cloud synced v1，[独立 SQLite](ValidationEvidence/7c62098f/WeChat-Go.json) 会话 0 → 1，HotProgress 76 字节，105 分、3 次合并、首行 1/1/3/2，与画面一致。回环 HTTPS 49690、开发鉴权，沿用微信测试工程已有的域名调试设置。服务已停止，临时私钥已删除。
+W 在 iPhone 12/13 Pro 75% 自动重载后，首次点 Cloud Sync CAS 可见中心却打开 Privacy。点 Decline 保持 Consent False。沿用模拟器坐标校准，无需 Home 即可同步。此次没有证明全新冷启动触点准确。控制台仍有微信插件启动上报提示。界面 Cloud synced v1，独立 SQLite (`ValidationEvidence/7c62098f/WeChat-Go.json`, pruned) 会话 0 → 1，HotProgress 76 字节，105 分、3 次合并、首行 1/1/3/2，与画面一致。回环 HTTPS 49690、开发鉴权，沿用微信测试工程已有的域名调试设置。服务已停止，临时私钥已删除。
 
 | 开发者工具实测 | W | T |
 | --- | --- | --- |
@@ -964,16 +964,16 @@ W 在 iPhone 12/13 Pro 75% 自动重载后，首次点 Cloud Sync CAS 可见中�
 
 ### 同版核对和适用范围
 
-- [Editor](ValidationEvidence/7c62098f/Editor.json)、[微信](ValidationEvidence/7c62098f/WeChat.json)、[抖音](ValidationEvidence/7c62098f/Douyin.json) 输入与依赖锁 compare 通过。独立副本取自 Git，叠加这两次提交的文件，逐一 cmp 核对，分析器由门禁重建。未包含工作区内无关的编辑器自动改动。
-- [Editor 摘要](ValidationEvidence/7c62098f/Editor-summary.txt) 主工程 12 EditMode、2 PlayMode，Samples 49 PlayMode，GrantStart、GrantResume、GrantDone 各 1。GrantStart 启动较慢，在超时前自行完成。三次运行 Go 发放操作数 / 宝石数 / 会话数依次 1/7/1、1/7/2、1/7/2。Go 开发鉴权和模拟交易不能验证渠道收款。离线 .NET 214 项、Go -race 20 项通过。
-- [微信导出](ValidationEvidence/7c62098f/WeChat-summary.txt) 检查 19/19，主目录 1,247,774 字节。[抖音导出](ValidationEvidence/7c62098f/Douyin-summary.txt) 主目录 854,516 字节。均不含分包，未测真机包体和内存。[W 65 文件](ValidationEvidence/7c62098f/WeChat-runtime.json)、[T 12 文件](ValidationEvidence/7c62098f/Douyin-runtime.json) 与导出一致，项目配置另核对测试 AppID。T 保留域名校验，iPhone 15 Pro 67%、基础库 4.27.0.1，重新 Compile，控制台数据分包 2315e61d301ffef1，首点 Samples 打开大厅。合规域名条件未变化，未重试 21100，未再次关闭校验。
+- Editor (`ValidationEvidence/7c62098f/Editor.json`, pruned)、微信 (`ValidationEvidence/7c62098f/WeChat.json`, pruned)、抖音 (`ValidationEvidence/7c62098f/Douyin.json`, pruned) 输入与依赖锁 compare 通过。独立副本取自 Git，叠加这两次提交的文件，逐一 cmp 核对，分析器由门禁重建。未包含工作区内无关的编辑器自动改动。
+- Editor 摘要 (`ValidationEvidence/7c62098f/Editor-summary.txt`, pruned) 主工程 12 EditMode、2 PlayMode，Samples 49 PlayMode，GrantStart、GrantResume、GrantDone 各 1。GrantStart 启动较慢，在超时前自行完成。三次运行 Go 发放操作数 / 宝石数 / 会话数依次 1/7/1、1/7/2、1/7/2。Go 开发鉴权和模拟交易不能验证渠道收款。离线 .NET 214 项、Go -race 20 项通过。
+- 微信导出 (`ValidationEvidence/7c62098f/WeChat-summary.txt`, pruned) 检查 19/19，主目录 1,247,774 字节。抖音导出 (`ValidationEvidence/7c62098f/Douyin-summary.txt`, pruned) 主目录 854,516 字节。均不含分包，未测真机包体和内存。W 65 文件 (`ValidationEvidence/7c62098f/WeChat-runtime.json`, pruned)、T 12 文件 (`ValidationEvidence/7c62098f/Douyin-runtime.json`, pruned) 与导出一致，项目配置另核对测试 AppID。T 保留域名校验，iPhone 15 Pro 67%、基础库 4.27.0.1，重新 Compile，控制台数据分包 2315e61d301ffef1，首点 Samples 打开大厅。合规域名条件未变化，未重试 21100，未再次关闭校验。
 - 开发集成可按本节复用，生产发布未通过。真实登录、商业回调、分析 SDK、受信域名、CDN、原生与真机仍按[渠道与真机复验](#渠道与真机复验)执行。
 
 磁盘从约 13 GiB 起步，导出期间低至 3.7 GiB。按实际路径和进程占用逐项核对后，删除本轮旧隔离源码与两个命令测试副本（287 MiB）、微信导出工程空闲的 Library/PackageCache、Artifacts、Bee/artifacts（2.25 GiB）与抖音导出工程 Library（2.79 GiB），合计约 5.32 GiB。保留编译器占用文件、导出结果、开发者工具工程与日志。并行构建与测试脚本退出也会改变净空间，最后约 12 GiB 可用。
 
 ## 基线 dfe2d9c7
 
-2026-12-26，样本提交 72e9318。[输入清单](ValidationEvidence/dfe2d9c7/Editor-inputs.json)包含异步授权修复、配置取消保护与 Test Refs。重新用 Roslyn 检查了 [107 个接口](SourceIndex.md)的声明、成员、派生类型所在文件及样本引用。34 个未直接命名，不据此计算实测通过率。
+2026-12-26，样本提交 72e9318。输入清单 (`ValidationEvidence/dfe2d9c7/Editor-inputs.json`, pruned)包含异步授权修复、配置取消保护与 Test Refs。重新用 Roslyn 检查了 [107 个接口](SourceIndex.md)的声明、成员、派生类型所在文件及样本引用。34 个未直接命名，不据此计算实测通过率。
 
 ### Test Refs 和游戏配置隔离
 
@@ -985,7 +985,7 @@ W 在 iPhone 12/13 Pro 75% 自动重载后，首次点 Cloud Sync CAS 可见中�
 | 再点 Table 三次 | 游戏实例和试验实例不共享配置写入 | 游戏的两张表实例未变，50 coins → 80 coins → 5 gems |
 | V1 → BFF 503 → Fetch，冻结与重试 | 网络失败保留旧值，有效载荷可重新应用 | LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play 通过。G 参与远程配置，不参与内存表校验 |
 
-[门禁](ValidationEvidence/dfe2d9c7/Gates-summary.txt)通过 213 项 .NET、20 项 Go。[Editor 实测](ValidationEvidence/dfe2d9c7/Editor-summary.txt)主工程 12+2、[独立样本 48 项](ValidationEvidence/dfe2d9c7/PlayMode-cases.txt)、三次冷启动恢复通过。静态表候选数据为内存注入，广告为模拟，延迟隐私桥只有测试入口。
+门禁 (`ValidationEvidence/dfe2d9c7/Gates-summary.txt`, pruned)通过 213 项 .NET、20 项 Go。Editor 实测 (`ValidationEvidence/dfe2d9c7/Editor-summary.txt`, pruned)主工程 12+2、独立样本 48 项 (`ValidationEvidence/dfe2d9c7/PlayMode-cases.txt`, pruned)、三次冷启动恢复通过。静态表候选数据为内存注入，广告为模拟，延迟隐私桥只有测试入口。
 
 ### 微信配置和实战
 
@@ -996,7 +996,7 @@ Stable 2.01.2510280、基础库 3.18.1、iPhone 12/13 Pro 75%。完整重载见�
 | Config Lab → Test Refs 三次 → Table 三次 | 试验显示故障保留 50、取消保留 50、重试生效 90，正式表仍为 50 coins、80 coins、5 gems |
 | V1 → BFF 503 → Fetch → 再 Fetch 后 Undo | 本机 [MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs) 走 [Go 开发接口](../../Server/hcgf-bff/internal/httpapi/router.go)。控制台和界面均为 HTTP 503，保留 Drop 3 v1。重试显示 BFF applied、Drop 6 go-6。再取同版后回滚到 Drop 3 v1 |
 | Privacy → Decline → Watch Rewarded Ad → Fetch → Play | 激励返回 consent_required。陨石第一关显示 Drop in 6。按从左到右 1–4 号炮台射击 11244，第五发后剩 1，第六发点 4 后新一波出现，计数恢复 6。再射 223444、334111、441，8/8 Sector clear。Continue 到第二关，仍为 6 |
-| Merge → Cloud Sync CAS | 微信显示 Cloud synced v1、105 分、首行 1/1/3/2、金币 1255、Consent False。[SQLite 脱敏核对](ValidationEvidence/dfe2d9c7/WeChat-Go.json)会话 0 → 1，HotProgress v1 解码为 76 字节，105 分、3 次合并，棋盘一致，完整性检查通过 |
+| Merge → Cloud Sync CAS | 微信显示 Cloud synced v1、105 分、首行 1/1/3/2、金币 1255、Consent False。SQLite 脱敏核对 (`ValidationEvidence/dfe2d9c7/WeChat-Go.json`, pruned)会话 0 → 1，HotProgress v1 解码为 76 字节，105 分、3 次合并，棋盘一致，完整性检查通过 |
 
 本轮服务只监听 127.0.0.1:49690，开发鉴权，独立空库，HCGF_DEV_METEOR_INTERVAL=6，单日临时证书。微信沿用已有测试配置，未改系统信任。联调后已停止服务、移除私钥。此项证明本地开发网络可用，仍待正式域名、受信证书及真实登录验收。
 
@@ -1008,7 +1008,7 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 
 ### 三连棋与远征同版复测
 
-沿用上面的 W/T 工程与存档，操作后两份 runtime 清单逐字节匹配，compare 仍为 dfe2d9c7。以下为开发者工具画面读数，W 沿用恢复后的输入坐标，未解决冷启动。E 对照 [PlayMode 用例](ValidationEvidence/dfe2d9c7/PlayMode-cases.txt) 中 Duel 和 Expedition 各两项。
+沿用上面的 W/T 工程与存档，操作后两份 runtime 清单逐字节匹配，compare 仍为 dfe2d9c7。以下为开发者工具画面读数，W 沿用恢复后的输入坐标，未解决冷启动。E 对照 PlayMode 用例 (`ValidationEvidence/dfe2d9c7/PlayMode-cases.txt`, pruned) 中 Duel 和 Expedition 各两项。
 
 - Live Ops → Line Duel（[规则](Assets/Game/Core/LineDuel.cs)、[结算](Assets/Game/Features/Duel/DuelUseCase.cs)）。4×4 按行从 0 编号，依次点 1、2、3、9，首行 OXXX 获胜。再点空格 9，New Round 后点 0、1、3、10，电脑在 5、2、8 斜线获胜，再点 10。两端终局均锁定，只有玩家胜局记一次。返回后 Quest / XP / Event 在 W 从 71 / 4400 / 88 到 72 / 4450 / 89，在 T 从 70 / 3700 / 74 到 71 / 3750 / 75。
 - Samples → Play Forge Expedition（[操作](Assets/Game/Features/Expedition/ExpeditionPresenter.cs)、[交易](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)、[存档](Assets/Game/Features/Expedition/ExpeditionProgress.cs)）。护甲已满、今日宝箱已领、未授权。双击 Fight，尝试 Fire，再 Charge、Fire，回 Samples 重进。两端均显示 Battle resumed，Boss 8、HP 14、盾 0、能量 0、距攻击 1 步，体力 2/3。依次 Charge 两次、Fire 两次，末次不重复发奖。第二关 Fight 后 Charge、Fire、Charge 两次、Fire、Cut。第三关 Fight 后 Charge、Fire、Shield、Charge 两次、Shield、Fire、Charge、Fire。
@@ -1017,7 +1017,7 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 
 ### 构建和磁盘核对
 
-[Editor](ValidationEvidence/dfe2d9c7/Editor.json)、[微信](ValidationEvidence/dfe2d9c7/WeChat.json)、[抖音](ValidationEvidence/dfe2d9c7/Douyin.json) compare 通过，输入和已解析依赖一致。两端各自测试 AppID 以及 [W 65 个文件](ValidationEvidence/dfe2d9c7/WeChat-runtime.json)、[T 12 个文件](ValidationEvidence/dfe2d9c7/Douyin-runtime.json)匹配。排除分包后[微信主目录](ValidationEvidence/dfe2d9c7/WeChat-summary.txt) 1247774 字节，[抖音主目录](ValidationEvidence/dfe2d9c7/Douyin-summary.txt) 854516 字节。两端 websockify 均记录 54998 占用。未验证调试连接、平台最终包体、真机内存及全玩法同版回归。
+Editor (`ValidationEvidence/dfe2d9c7/Editor.json`, pruned)、微信 (`ValidationEvidence/dfe2d9c7/WeChat.json`, pruned)、抖音 (`ValidationEvidence/dfe2d9c7/Douyin.json`, pruned) compare 通过，输入和已解析依赖一致。两端各自测试 AppID 以及 W 65 个文件 (`ValidationEvidence/dfe2d9c7/WeChat-runtime.json`, pruned)、T 12 个文件 (`ValidationEvidence/dfe2d9c7/Douyin-runtime.json`, pruned)匹配。排除分包后微信主目录 (`ValidationEvidence/dfe2d9c7/WeChat-summary.txt`, pruned) 1247774 字节，抖音主目录 (`ValidationEvidence/dfe2d9c7/Douyin-summary.txt`, pruned) 854516 字节。两端 websockify 均记录 54998 占用。未验证调试连接、平台最终包体、真机内存及全玩法同版回归。
 
 仅移除本轮 orbit-wechat.ISUt6DPn 与 orbit-douyin.Khyrdb8F 下独立样本的 Library。已核对导出日志、物理路径、进程、Unity 锁和文件占用，清理前后复核导出包和运行副本。保留工程、导出与日志。可用空间 8959592 → 14036976 KiB，净增约 4.84 GiB。
 
@@ -1025,34 +1025,34 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 
 ### 取消跨表校验后保留可用配置
 
-2026-12-26。[本次输入](ValidationEvidence/3d23bb15/Editor-inputs.json)与 0e55b016 相比，仅 [ConfigService](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) 和重建的分析器发生变化。服务在等待加载器后、替换配置前检查取消令牌。
+2026-12-26。本次输入 (`ValidationEvidence/3d23bb15/Editor-inputs.json`, pruned)与 0e55b016 相比，仅 [ConfigService](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs) 和重建的分析器发生变化。服务在等待加载器后、替换配置前检查取消令牌。
 
 | 入口和步骤 | 预期与证据 |
 | --- | --- |
-| [.NET 回归](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) Config_CanceledReloadPreservesSnapshot。发布 v1，在校验器读到暂存 v2 时取消。捕获取消后用新请求重试 | 应收到取消异常，IsLoaded 仍为真，继续读到 v1，重试后才读到 v2。[旧版失败](ValidationEvidence/3d23bb15/Before.txt)，[修复后通过](ValidationEvidence/3d23bb15/Gates-summary.txt)，共 213 项 .NET、20 项 Go 通过 |
+| [.NET 回归](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) Config_CanceledReloadPreservesSnapshot。发布 v1，在校验器读到暂存 v2 时取消。捕获取消后用新请求重试 | 应收到取消异常，IsLoaded 仍为真，继续读到 v1，重试后才读到 v2。旧版失败 (`ValidationEvidence/3d23bb15/Before.txt`, pruned)，修复后通过 (`ValidationEvidence/3d23bb15/Gates-summary.txt`, pruned)，共 213 项 .NET、20 项 Go 通过 |
 | [样本注册](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) → Live Ops → Config Lab → [Table](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) | 正常路径读取已校验的关卡与奖励道具。样本使用生成表的 ValidateReferences 委托，尚无玩家可操作的坏引用和校验取消注入。上述失败恢复仅在 .NET 验证，W/T 尚未重建，Go 不参与静态表校验 |
 
-[隔离 Editor 结果](ValidationEvidence/3d23bb15/Editor-summary.txt)主工程 12+2 和[独立样本 48 项](ValidationEvidence/3d23bb15/PlayMode-cases.txt)通过，包含本机 Go 联调。三次独立启动后仍只有一笔发放，余额 7，未重复到账。
+隔离 Editor 结果 (`ValidationEvidence/3d23bb15/Editor-summary.txt`, pruned)主工程 12+2 和独立样本 48 项 (`ValidationEvidence/3d23bb15/PlayMode-cases.txt`, pruned)通过，包含本机 Go 联调。三次独立启动后仍只有一笔发放，余额 7，未重复到账。
 
 ## 基线 0e55b016
 
-2026-12-26，提交 5b00ecc。[输入清单](ValidationEvidence/0e55b016/Editor-inputs.json)相对 86a55d41 更新了 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs)、样本 PlayMode 测试及门禁重建的分析器。此版只复验 E 和 G，以下 W/T 包未包含这次异步修复。
+2026-12-26，提交 5b00ecc。输入清单 (`ValidationEvidence/0e55b016/Editor-inputs.json`, pruned)相对 86a55d41 更新了 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs)、样本 PlayMode 测试及门禁重建的分析器。此版只复验 E 和 G，以下 W/T 包未包含这次异步修复。
 
 ### 授权提示返回晚于拒绝或取消
 
-[.NET 复现](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)的两个测试在[修复前](ValidationEvidence/0e55b016/Before.txt)均错误开放了 SDK。运行 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 的 Privacy_LateNativeReply_CannotOverrideDenialOrCancellation，用延迟桥模拟平台提示。调用 EnsureConsentAsync 后先明确拒绝，或取消请求，然后让桥返回允许。预期旧响应不能重新开放 SDK，后续新请求仍可用。实现检查决定版本及取消令牌。此入口仅用于测试，不会在游戏内调用真实隐私 SDK。
+[.NET 复现](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)的两个测试在修复前 (`ValidationEvidence/0e55b016/Before.txt`, pruned)均错误开放了 SDK。运行 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 的 Privacy_LateNativeReply_CannotOverrideDenialOrCancellation，用延迟桥模拟平台提示。调用 EnsureConsentAsync 后先明确拒绝，或取消请求，然后让桥返回允许。预期旧响应不能重新开放 SDK，后续新请求仍可用。实现检查决定版本及取消令牌。此入口仅用于测试，不会在游戏内调用真实隐私 SDK。
 
-[离线门禁](ValidationEvidence/0e55b016/Gates-summary.txt)两个回归用例均通过，共 212 项 .NET、20 项 Go 通过。[Editor 结果](ValidationEvidence/0e55b016/Editor-summary.txt)主工程 12+2、[样本 48 项](ValidationEvidence/0e55b016/PlayMode-cases.txt)和三次独立进程恢复均通过，含本地 Go 存档冲突和重放。G 不参与授权判断。接入真实平台桥后仍需复验原生弹窗延迟、撤回和取消期间零 SDK 调用。
+离线门禁 (`ValidationEvidence/0e55b016/Gates-summary.txt`, pruned)两个回归用例均通过，共 212 项 .NET、20 项 Go 通过。Editor 结果 (`ValidationEvidence/0e55b016/Editor-summary.txt`, pruned)主工程 12+2、样本 48 项 (`ValidationEvidence/0e55b016/PlayMode-cases.txt`, pruned)和三次独立进程恢复均通过，含本地 Go 存档冲突和重放。G 不参与授权判断。接入真实平台桥后仍需复验原生弹窗延迟、撤回和取消期间零 SDK 调用。
 
 ## 基线 86a55d41
 
-2026-12-26。样本提交 786b19e。[917 项输入](ValidationEvidence/86a55d41/Editor-inputs.json)包含独立样本、框架、BFF 及导出脚本。相对 c7fd8ed4 变化集中在微信校准工具、隐私选择、PlayMode 测试和门禁重建的分析器。下述点击使用样本显式决定，不经过异步平台提示桥。
+2026-12-26。样本提交 786b19e。917 项输入 (`ValidationEvidence/86a55d41/Editor-inputs.json`, pruned)包含独立样本、框架、BFF 及导出脚本。相对 c7fd8ed4 变化集中在微信校准工具、隐私选择、PlayMode 测试和门禁重建的分析器。下述点击使用样本显式决定，不经过异步平台提示桥。
 
 ### 防止误触授权
 
 [主页](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) → Privacy → [PrivacyChoicePresenter](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs) → [用例](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) → IConsentService。由[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注册独立 Popup。选择页不缓存，关闭时解绑两个按钮。仅针对误点一次便授予权限的风险，微信原生首触问题见[独立对照](#微信原生坐标对照)。
 
-[旧实现](ValidationEvidence/86a55d41/Before.txt)在打开选择时即允许 SDK。修复后在[主场景 PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)执行 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence。实际按钮通过 EventSystem 射线命中，旧按钮回调由测试显式触发。
+旧实现 (`ValidationEvidence/86a55d41/Before.txt`, pruned)在打开选择时即允许 SDK。修复后在[主场景 PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)执行 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence。实际按钮通过 EventSystem 射线命中，旧按钮回调由测试显式触发。
 
 | 步骤 | 预期 | E 开发模拟实测 |
 | --- | --- | --- |
@@ -1061,7 +1061,7 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 | Allow → Withdraw Consent → 激励广告 | 仅授予非个性化权限，撤回立即生效，不能到账 | GrantedNonPersonalized → Denied，奖励前后余额相同 |
 | 再次允许，模拟展示前同步撤回，再次允许并完成观看 | 中途撤回应阻止发奖，新的有效请求才可获奖 | consent_required，重新允许后模拟观看到账。真实 SDK 和平台授权流程未测 |
 
-[Editor 结果](ValidationEvidence/86a55d41/Editor-summary.txt)主工程 12+2、[独立样本 47 项](ValidationEvidence/86a55d41/PlayMode-cases.txt)、三次独立进程恢复通过。[离线门禁](ValidationEvidence/86a55d41/Gates-summary.txt) 210 项 .NET 和 20 项 Go 通过。
+Editor 结果 (`ValidationEvidence/86a55d41/Editor-summary.txt`, pruned)主工程 12+2、独立样本 47 项 (`ValidationEvidence/86a55d41/PlayMode-cases.txt`, pruned)、三次独立进程恢复通过。离线门禁 (`ValidationEvidence/86a55d41/Gates-summary.txt`, pruned) 210 项 .NET 和 20 项 Go 通过。
 
 ### 双端授权弹窗
 
@@ -1069,38 +1069,38 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 
 | 环境及导出证据 | 首次点击 | 遮罩、拒绝、允许、撤回实测 |
 | --- | --- | --- |
-| [W 65 个文件](ValidationEvidence/86a55d41/WeChat-runtime.json)，Stable 2.01.2510280，iPhone 12/13 Pro 75%，[下载数据 8002500 字节](ValidationEvidence/86a55d41/WeChat-summary.txt) | **失败**。冷启动点窗口 (111,549) 无反应。Home 返回后中心仍未打开，改用校准位置 (100,611) 打开 | 重复点 (100,611) 仍显示两项选择。Decline 后 consent_required，金币 1255 不变。明确允许才变 True，撤回后 False。只确认校准后的流程 |
-| [T 12 个文件](ValidationEvidence/86a55d41/Douyin-runtime.json)，基础库 4.27.0.1，iPhone 15 Pro 67%，[导出摘要](ValidationEvidence/86a55d41/Douyin-summary.txt) | Compile 加载 d7f7bcc2700958c5 数据包，首次点 (138,577) 打开，未切后台 | 重复点原位未授权。Decline 后 consent_required，金币 805 不变。Allow 后 True，撤回后 False。域名校验开启 |
+| W 65 个文件 (`ValidationEvidence/86a55d41/WeChat-runtime.json`, pruned)，Stable 2.01.2510280，iPhone 12/13 Pro 75%，下载数据 8002500 字节 (`ValidationEvidence/86a55d41/WeChat-summary.txt`, pruned) | **失败**。冷启动点窗口 (111,549) 无反应。Home 返回后中心仍未打开，改用校准位置 (100,611) 打开 | 重复点 (100,611) 仍显示两项选择。Decline 后 consent_required，金币 1255 不变。明确允许才变 True，撤回后 False。只确认校准后的流程 |
+| T 12 个文件 (`ValidationEvidence/86a55d41/Douyin-runtime.json`, pruned)，基础库 4.27.0.1，iPhone 15 Pro 67%，导出摘要 (`ValidationEvidence/86a55d41/Douyin-summary.txt`, pruned) | Compile 加载 d7f7bcc2700958c5 数据包，首次点 (138,577) 打开，未切后台 | 重复点原位未授权。Decline 后 consent_required，金币 805 不变。Allow 后 True，撤回后 False。域名校验开启 |
 
-[微信清单](ValidationEvidence/86a55d41/WeChat.json)与[抖音清单](ValidationEvidence/86a55d41/Douyin.json)记录分包。两次导出均有 websockify 端口 54998 占用，未验证调试连接。微信启动控制台有一条错误未归因。以上不涵盖真实 SDK、真机、平台网络或发布包体。
+微信清单 (`ValidationEvidence/86a55d41/WeChat.json`, pruned)与抖音清单 (`ValidationEvidence/86a55d41/Douyin.json`, pruned)记录分包。两次导出均有 websockify 端口 54998 占用，未验证调试连接。微信启动控制台有一条错误未归因。以上不涵盖真实 SDK、真机、平台网络或发布包体。
 
 核对导出日志、物理路径、Unity 锁、进程和打开文件后，只移除本次 orbit-wechat.GJFtI0Pr 与 orbit-douyin.XtP85gOa 隔离工程的样本 Library。磁盘可用 10.26 → 15.10 GiB，净增 4.84 GiB。保留导出包、工具项目与日志，清理前后两端运行文件校验一致。
 
 ## 基线 c7fd8ed4
 
-2026-12-26。交易与存档修复 `8e4342a`。[共同输入](ValidationEvidence/c7fd8ed4/Editor-inputs.json) · [迁移规则](../../Docs/modules/save-and-data.md#游客迁移的顺序与恢复) · [交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复) · [Go 契约](../../Server/hcgf-bff/api/openapi.yaml)
+2026-12-26。交易与存档修复 `8e4342a`。共同输入 (`ValidationEvidence/c7fd8ed4/Editor-inputs.json`, pruned) · [迁移规则](../../Docs/modules/save-and-data.md#游客迁移的顺序与恢复) · [交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复) · [Go 契约](../../Server/hcgf-bff/api/openapi.yaml)
 
 ### 迁移中及迁移后的交易
 
-[修复前](ValidationEvidence/c7fd8ed4/Before.txt)，旧游客预下单、验单、权威发奖均返回 200，迁移中的验单和验奖也能回写。迁移旧订单与数据库不可用都可能返回 404，导致客户端终止订单。只改网关后，购买服务仍可能把账号变更当作普通等待，返回恢复成功。
+修复前 (`ValidationEvidence/c7fd8ed4/Before.txt`, pruned)，旧游客预下单、验单、权威发奖均返回 200，迁移中的验单和验奖也能回写。迁移旧订单与数据库不可用都可能返回 404，导致客户端终止订单。只改网关后，购买服务仍可能把账号变更当作普通等待，返回恢复成功。
 
 | 入口与适用环境 | 验证步骤与通过条件 | 实测与边界 |
 | --- | --- | --- |
-| [Go HTTP 和 SQLite](../../Server/hcgf-bff/internal/httpapi/router_test.go)，TestGuestMigrationDuringVerification、TestGuestMigrationRetires | 两条连接在验证回调内完成迁移，再返回验单或验奖成功。另一组先预下单，再迁移，旧账号重试写入；原订单重复推送两次 | [Go race](ValidationEvidence/c7fd8ed4/Gates-summary.txt) 两次迟到写入均拒绝，钱包未写入。旧端三种写入及查单返回 409，未调用验证器，目标只到账 500 |
+| [Go HTTP 和 SQLite](../../Server/hcgf-bff/internal/httpapi/router_test.go)，TestGuestMigrationDuringVerification、TestGuestMigrationRetires | 两条连接在验证回调内完成迁移，再返回验单或验奖成功。另一组先预下单，再迁移，旧账号重试写入；原订单重复推送两次 | Go race (`ValidationEvidence/c7fd8ed4/Gates-summary.txt`, pruned) 两次迟到写入均拒绝，钱包未写入。旧端三种写入及查单返回 409，未调用验证器，目标只到账 500 |
 | G，TestStorageErrorsNeverReportEmptyWalletOrState | 暂时让测试库订单表不可用，轮询原订单，恢复表后再查 | 先 503 storage_unavailable，后 200。活跃的无关账号仍不可读他人订单 |
 | [.NET + G](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)，RealGoBff_SubprocessHttpLoopback | 保留原玩家会话和待处理推送单，另一账号迁移后调用 RecoverPendingAsync，重新加载原玩家商业账本 | 返回 PendingRecovery、OwnerChanged，订单仍 StorePending，未确认。使用本机 HTTP 与内存桶 |
-| [独立样本 E + G](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，LocalGoBff_RetiredGuest_CannotResumeCommerce | 运行 run_unity_tests.sh sample。旧端尝试下新单、询单、验单、发奖，目标账号查询原单并重放迁移 | [PlayMode](ValidationEvidence/c7fd8ed4/PlayMode-cases.txt) 新预下单拒绝，后三项待恢复，错误均为 owner_changed。目标持有待支付订单。Save Lab → Cloud Move 的面板仅演示存档迁移 |
+| [独立样本 E + G](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，LocalGoBff_RetiredGuest_CannotResumeCommerce | 运行 run_unity_tests.sh sample。旧端尝试下新单、询单、验单、发奖，目标账号查询原单并重放迁移 | PlayMode (`ValidationEvidence/c7fd8ed4/PlayMode-cases.txt`, pruned) 新预下单拒绝，后三项待恢复，错误均为 owner_changed。目标持有待支付订单。Save Lab → Cloud Move 的面板仅演示存档迁移 |
 
-[Unity 结果](ValidationEvidence/c7fd8ed4/Editor-summary.txt)主工程 12+2、样本 47 项、跨进程三阶段均通过。最终干净副本全量门禁 210 项 .NET、20 项 Go 通过。中间版本曾因 Roslyn 内部 MissingMethodException 中断，不计入最终结果。仅使用开发身份及测试订单。升级前确认旧客户端可识别 409 guest_already_migrated，避免把待恢复订单误取消。
+Unity 结果 (`ValidationEvidence/c7fd8ed4/Editor-summary.txt`, pruned)主工程 12+2、样本 47 项、跨进程三阶段均通过。最终干净副本全量门禁 210 项 .NET、20 项 Go 通过。中间版本曾因 Roslyn 内部 MissingMethodException 中断，不计入最终结果。仅使用开发身份及测试订单。升级前确认旧客户端可识别 409 guest_already_migrated，避免把待恢复订单误取消。
 
 ### 小游戏与第二客户端
 
 样本测试提交 13d2c27。三端共同输入与解析依赖一致。开发者工具运行目录在操作前后均与导出逐文件比对，另核对测试 AppID 和配置差异。两个导出日志均报调试端口 54998 已占用，未验证远程调试。下列主目录大小不含分包，不代表真机包体或内存通过。
 
-- [微信运行目录](ValidationEvidence/c7fd8ed4/WeChat-runtime.json) 65 个文件，[主目录](ValidationEvidence/c7fd8ed4/WeChat-summary.txt) 1,247,774 字节。Stable 2.01.2510280，iPhone 12/13 Pro 75%。沿用开发工具现有域名和证书调试设置。
-- [抖音运行目录](ValidationEvidence/c7fd8ed4/Douyin-runtime.json) 12 个文件，[主目录](ValidationEvidence/c7fd8ed4/Douyin-summary.txt) 854,516 字节。iPhone 15 Pro 67%，日志中的 data 9886b922c797321a、wasm 0cd86ec969bd3510 与[产物](ValidationEvidence/c7fd8ed4/Douyin.json)一致。域名校验开启。此前 21100 所需受信 HTTPS 和白名单条件未变，本轮未复测 T + G，不沿用临时豁免结果。
+- 微信运行目录 (`ValidationEvidence/c7fd8ed4/WeChat-runtime.json`, pruned) 65 个文件，主目录 (`ValidationEvidence/c7fd8ed4/WeChat-summary.txt`, pruned) 1,247,774 字节。Stable 2.01.2510280，iPhone 12/13 Pro 75%。沿用开发工具现有域名和证书调试设置。
+- 抖音运行目录 (`ValidationEvidence/c7fd8ed4/Douyin-runtime.json`, pruned) 12 个文件，主目录 (`ValidationEvidence/c7fd8ed4/Douyin-summary.txt`, pruned) 854,516 字节。iPhone 15 Pro 67%，日志中的 data 9886b922c797321a、wasm 0cd86ec969bd3510 与产物 (`ValidationEvidence/c7fd8ed4/Douyin.json`, pruned)一致。域名校验开启。此前 21100 所需受信 HTTPS 和白名单条件未变，本轮未复测 T + G，不沿用临时豁免结果。
 
-**W + G 交易隔离通过**。Live Ops → Debug Lab → [Order Lab](Assets/Game/Bootstrap/OrderLab.cs)。使用独立 SQLite、本机回环 HTTPS、开发身份和测试商店。[迁移与钱包记录](ValidationEvidence/c7fd8ed4/WeChat-migration.txt)中 target=1 表示目标账号。只模拟渠道回调，未触发真实购买。
+**W + G 交易隔离通过**。Live Ops → Debug Lab → [Order Lab](Assets/Game/Bootstrap/OrderLab.cs)。使用独立 SQLite、本机回环 HTTPS、开发身份和测试商店。迁移与钱包记录 (`ValidationEvidence/c7fd8ed4/WeChat-migration.txt`, pruned)中 target=1 表示目标账号。只模拟渠道回调，未触发真实购买。
 
 | 步骤 | 通过条件 | 实测 |
 | --- | --- | --- |
@@ -1130,7 +1130,7 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 
 ## 基线 520d52e2
 
-2026-12-26，修复提交 `caf5299`。对照 [Editor 输入](ValidationEvidence/520d52e2/Editor-inputs.json)，与 0e4b1e3f 的差异仅为 MiniJsonReader、HTTP 奖励端口和重建的分析器。以下只计本轮复测。旧证据保留在对应基线。
+2026-12-26，修复提交 `caf5299`。对照 Editor 输入 (`ValidationEvidence/520d52e2/Editor-inputs.json`, pruned)，与 0e4b1e3f 的差异仅为 MiniJsonReader、HTTP 奖励端口和重建的分析器。以下只计本轮复测。旧证据保留在对应基线。
 
 ### 权威奖励回执与本地提交
 
@@ -1138,17 +1138,17 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 
 | 环境与入口 | 操作和通过条件 | 实测 |
 | --- | --- | --- |
-| .NET 模拟传输 Mixed_HttpReceiptMustMatchBeforeLocalCommit | 用同一操作号提交本地金币和两项权威奖励。空白、错账户、错号、错来源、错类型、乱序或缺失等 16 种 HTTP 200 及 202 均不得提交本地账本或调用奖励回调。随后提供有效重放回执 | [修复前](ValidationEvidence/520d52e2/Receipt-before.txt)首个空白回执即失败。[修复后](ValidationEvidence/520d52e2/Gates-summary.txt)均为待恢复，两个有效重放只入账 4，回调 1 次 |
+| .NET 模拟传输 Mixed_HttpReceiptMustMatchBeforeLocalCommit | 用同一操作号提交本地金币和两项权威奖励。空白、错账户、错号、错来源、错类型、乱序或缺失等 16 种 HTTP 200 及 202 均不得提交本地账本或调用奖励回调。随后提供有效重放回执 | 修复前 (`ValidationEvidence/520d52e2/Receipt-before.txt`, pruned)首个空白回执即失败。修复后 (`ValidationEvidence/520d52e2/Gates-summary.txt`, pruned)均为待恢复，两个有效重放只入账 4，回调 1 次 |
 | .NET + G，RealGoBff_SubprocessHttpLoopback | 实际启动 Go，在客户端测试传输层丢弃一次成功响应正文。先查服务端钱包和本地领取账本，再以相同操作号重试两次 | 第一次远端 7、本地 0、未领取。重试后远端 7、本地 4、已领取。开发身份，不含平台验奖 |
-| E + G，Live Ops → Debug Lab → Order Lab | Mixed → Reload → Mixed → Mixed，在已确认后中断本地提交，应先显示 7/0，再稳定为 7/4。另用 Resume Grant 跨进程恢复 | [46 项 PlayMode](ValidationEvidence/520d52e2/PlayMode-cases.txt)含实际按钮操作。独立进程 [Start、Resume、Done](ValidationEvidence/520d52e2/Editor-summary.txt)均只有一笔远端奖励、7 宝石。此处未模拟错误响应正文 |
+| E + G，Live Ops → Debug Lab → Order Lab | Mixed → Reload → Mixed → Mixed，在已确认后中断本地提交，应先显示 7/0，再稳定为 7/4。另用 Resume Grant 跨进程恢复 | 46 项 PlayMode (`ValidationEvidence/520d52e2/PlayMode-cases.txt`, pruned)含实际按钮操作。独立进程 Start、Resume、Done (`ValidationEvidence/520d52e2/Editor-summary.txt`, pruned)均只有一笔远端奖励、7 宝石。此处未模拟错误响应正文 |
 
-[离线门禁](ValidationEvidence/520d52e2/Gates-summary.txt) 210 项 .NET、18 项 Go 含 race，Unity 主工程 12 项 EditMode、2 项 PlayMode 通过。先前增量构建临时目录缺少 runtimeconfig.json，换同源码干净副本完成验证。自定义 BFF 需先补全回执中的账本、权威标记和重放字段，缺项会持续待恢复。不能用新操作号代替重试。
+离线门禁 (`ValidationEvidence/520d52e2/Gates-summary.txt`, pruned) 210 项 .NET、18 项 Go 含 race，Unity 主工程 12 项 EditMode、2 项 PlayMode 通过。先前增量构建临时目录缺少 runtimeconfig.json，换同源码干净副本完成验证。自定义 BFF 需先补全回执中的账本、权威标记和重放字段，缺项会持续待恢复。不能用新操作号代替重试。
 
 ### 小游戏运行与异常回执
 
-**微信 + Go**。Stable 2.01.2510280，iPhone 12/13 Pro 75%。[微信运行目录](ValidationEvidence/520d52e2/WeChat-runtime.json)核对 65 个文件和测试 AppID，[分包](ValidationEvidence/520d52e2/WeChat-summary.txt)匹配 Player。完整重载期间先激活编辑区。Loaded 后第一次点 Live Ops 和随后按钮内短拖均停留 Home 3，**首触失败**。模拟 Home → 1001 才进入。恢复后读回 Quest 68、XP 4250、Event 85。完成下述实验后 Line Duel 点 1、2、3、3 返回运营页，计数变为 69、4300、86，金币仍 1255。未改微信网络调试选项。
+**微信 + Go**。Stable 2.01.2510280，iPhone 12/13 Pro 75%。微信运行目录 (`ValidationEvidence/520d52e2/WeChat-runtime.json`, pruned)核对 65 个文件和测试 AppID，分包 (`ValidationEvidence/520d52e2/WeChat-summary.txt`, pruned)匹配 Player。完整重载期间先激活编辑区。Loaded 后第一次点 Live Ops 和随后按钮内短拖均停留 Home 3，**首触失败**。模拟 Home → 1001 才进入。恢复后读回 Quest 68、XP 4250、Event 85。完成下述实验后 Line Duel 点 1、2、3、3 返回运营页，计数变为 69、4300、86，金币仍 1255。未改微信网络调试选项。
 
-复验使用全新 SQLite 和开发登录，临时 HTTPS 代理仅监听 127.0.0.1，转发至本机 Go 服务。只改写成功的 /v1/monetization/rewards/fulfill 响应中 source 为 rewarded_ad:bonus 的前三次回执，保持 HTTP 200。不要修改请求或数据库。[逐次转发记录与数据库查询](ValidationEvidence/520d52e2/WeChat-receipts.txt)。
+复验使用全新 SQLite 和开发登录，临时 HTTPS 代理仅监听 127.0.0.1，转发至本机 Go 服务。只改写成功的 /v1/monetization/rewards/fulfill 响应中 source 为 rewarded_ad:bonus 的前三次回执，保持 HTTP 200。不要修改请求或数据库。逐次转发记录与数据库查询 (`ValidationEvidence/520d52e2/WeChat-receipts.txt`, pruned)。
 
 | Live Ops → Debug Lab → Order Lab | 服务端与客户端实测 |
 | --- | --- |
@@ -1156,24 +1156,24 @@ iPhone 15 Pro 67%，基础库 4.27.0.1。Compile 启动页短暂显示「名称�
 | 第四次点 Mixed，放行原回执 | 触发样本预设的本地写入中断，Interrupted Remote 7 Stars 0 |
 | Reload → Mixed → Mixed，不重置账户 | 后两次均 Applied Remote 7 Stars 4。六次请求在库中仅一条权威奖励，vip_gems 合计 7。测试服务、代理已停止，临时私钥已移除。未连接真实广告渠道 |
 
-**抖音**。iPhone 15 Pro 67%，[运行目录](ValidationEvidence/520d52e2/Douyin-runtime.json)核对 12 个文件和测试 AppID。两轮 Compile 均加载 a1b59d7407a092f2 数据包，平台就绪后首击进入 Live Ops。Line Duel 同样点 1、2、3、3，Quest、XP、Event 从 67/3550/71 到 68/3600/72，金币保持 805，控制台收到三次 vibrateShort:ok。重编后进度一致。域名校验开启，缺已登记受信 HTTPS 服务，未测本轮 T+G 成功路径。
+**抖音**。iPhone 15 Pro 67%，运行目录 (`ValidationEvidence/520d52e2/Douyin-runtime.json`, pruned)核对 12 个文件和测试 AppID。两轮 Compile 均加载 a1b59d7407a092f2 数据包，平台就绪后首击进入 Live Ops。Line Duel 同样点 1、2、3、3，Quest、XP、Event 从 67/3550/71 到 68/3600/72，金币保持 805，控制台收到三次 vibrateShort:ok。重编后进度一致。域名校验开启，缺已登记受信 HTTPS 服务，未测本轮 T+G 成功路径。
 
-Editor、W、T 输入和解析依赖一致。[抖音分包](ValidationEvidence/520d52e2/Douyin-summary.txt)匹配 Player。两端导出均有 websockify 54998 端口占用，未验调试器附加。仅验证上述开发包路径，**生产发布仍受阻**，见[外部条件](#渠道与真机复验)及[能力追踪](#源码能力追踪)。
+Editor、W、T 输入和解析依赖一致。抖音分包 (`ValidationEvidence/520d52e2/Douyin-summary.txt`, pruned)匹配 Player。两端导出均有 websockify 54998 端口占用，未验调试器附加。仅验证上述开发包路径，**生产发布仍受阻**，见[外部条件](#渠道与真机复验)及[能力追踪](#源码能力追踪)。
 
 清理前核对隔离日志、真实路径、Unity 锁、进程和打开文件，清理后复核运行文件。仅删除 orbit-wechat.HWPVljbY 和 orbit-douyin.YrYQ77X9 样本 Library，保留构建、测试数据与日志。可用空间依次从 12,786,556 到 15,222,888 KiB、15,221,416 到 17,899,628 KiB，共净增约 4.88 GiB。
 
 ## 基线 0e4b1e3f
 
-2026-12-26，修复提交 `a2e327a`。[914 个输入](ValidationEvidence/0e4b1e3f/Editor-inputs.json)与 aa53ee33 相比只变更 WebGL 构建预检、EditMode 测试和门禁重建的分析器。重新解析 185 个实现与契约文件，107 个公开接口的成员名、派生匹配和样本引用与 fd11fbb1 一致。分平台证据按实际构建分开记录。
+2026-12-26，修复提交 `a2e327a`。914 个输入 (`ValidationEvidence/0e4b1e3f/Editor-inputs.json`, pruned)与 aa53ee33 相比只变更 WebGL 构建预检、EditMode 测试和门禁重建的分析器。重新解析 185 个实现与契约文件，107 个公开接口的成员名、派生匹配和样本引用与 fd11fbb1 一致。分平台证据按实际构建分开记录。
 
 ### Studio 和资源预算
 
 | 验收入口 | 操作与标准 | 实测与限制 |
 | --- | --- | --- |
-| [WebGL 构建预检](../../Packages/com.hcgf.framework/Tools/Editor/HcgfBuildPreprocessor.cs) → [WebGL_ResourcesBudget](../../Packages/com.hcgf.framework/Tests/Editor/UnityEngineEditModeTests.cs) | 根 Resources 与 Game/Resources 合计 4 MiB 应允许，TextMesh Pro/Resources 再加 1 字节应报错，移除后恢复。Editor、.meta 和 ResourcesBackup 不计，超大 OTF 只警告一次 | [修复前](ValidationEvidence/0e4b1e3f/Resources-before.txt)超限未报错。[修复后](ValidationEvidence/0e4b1e3f/Editor-summary.txt) 12 项 EditMode 通过，Android 对照无该预算错误。样本两处 Resources 共 12 个非 meta 文件、2,704,994 源字节，仍要测最终首包 |
-| 独立样本 [Studio 探针](../../Tools/Verification/Studio/OrbitStudioProbe.cs) | Unity 菜单创建 Studio、建项、模块三个窗口实例并检查标题。WebGL 开发预检应警告，Release 预检应拒绝模拟广告和支付 | [批处理记录](ValidationEvidence/0e4b1e3f/Studio.txt) 13 模块、30 提供者，开发错误 0、Release 错误 2。直接调用 ValidateBuild，未生成正式发布包。无图形设备，窗口实例不证明渲染 |
+| [WebGL 构建预检](../../Packages/com.hcgf.framework/Tools/Editor/HcgfBuildPreprocessor.cs) → [WebGL_ResourcesBudget](../../Packages/com.hcgf.framework/Tests/Editor/UnityEngineEditModeTests.cs) | 根 Resources 与 Game/Resources 合计 4 MiB 应允许，TextMesh Pro/Resources 再加 1 字节应报错，移除后恢复。Editor、.meta 和 ResourcesBackup 不计，超大 OTF 只警告一次 | 修复前 (`ValidationEvidence/0e4b1e3f/Resources-before.txt`, pruned)超限未报错。修复后 (`ValidationEvidence/0e4b1e3f/Editor-summary.txt`, pruned) 12 项 EditMode 通过，Android 对照无该预算错误。样本两处 Resources 共 12 个非 meta 文件、2,704,994 源字节，仍要测最终首包 |
+| 独立样本 [Studio 探针](../../Tools/Verification/Studio/OrbitStudioProbe.cs) | Unity 菜单创建 Studio、建项、模块三个窗口实例并检查标题。WebGL 开发预检应警告，Release 预检应拒绝模拟广告和支付 | 批处理记录 (`ValidationEvidence/0e4b1e3f/Studio.txt`, pruned) 13 模块、30 提供者，开发错误 0、Release 错误 2。直接调用 ValidateBuild，未生成正式发布包。无图形设备，窗口实例不证明渲染 |
 | 主工程 Unity 2022.3.62f3 图形界面，Boot → HCGF → Studio | 打开仪表盘和 Manage Modules，Create Game Wizard 查看五页并刷新预览。Doctor 勾选 Strict Release Mode 后运行检查 | Starter 仪表盘 Minimal、1/13、30。模块窗口发现 13 个。向导默认 Casual、Json、四平台，预览含 runtime.core、config、ui、audio、haptics。Doctor 0 错误 0 警告。默认宽度下部分标签截短。只预览，未执行应用、升级、自动修复或改主工程装配 |
-| 默认 E+G | 运行全量离线和隔离 Unity 门禁 | [209 项 .NET、18 项 Go](ValidationEvidence/0e4b1e3f/Gates-summary.txt)，主工程 12+2、[独立样本 46 项](ValidationEvidence/0e4b1e3f/PlayMode-cases.txt)，跨进程三阶段 1 笔、7 宝石。并发启动曾在 Unity 原生回收及 fork 等待，串行重跑通过，未判定系统根因 |
+| 默认 E+G | 运行全量离线和隔离 Unity 门禁 | 209 项 .NET、18 项 Go (`ValidationEvidence/0e4b1e3f/Gates-summary.txt`, pruned)，主工程 12+2、独立样本 46 项 (`ValidationEvidence/0e4b1e3f/PlayMode-cases.txt`, pruned)，跨进程三阶段 1 笔、7 宝石。并发启动曾在 Unity 原生回收及 fork 等待，串行重跑通过，未判定系统根因 |
 
 复验探针时，仅在独立干净副本中将 [cs 和 asmdef](../../Tools/Verification/Studio/) 一起复制到 `Samples/OrbitMergeFlagship/Assets/Editor/`。从副本根目录执行下方命令，确保该副本未打开且无 UnityLockfile。只复制 cs 会因 Tooling.Core 不自动引用而报 CS0234。探针不随正常构建装配。
 
@@ -1188,7 +1188,7 @@ test ! -e "$sample/Temp/UnityLockfile" &&
 
 ### 双端与 Go 故障恢复
 
-**开发集成可继续，生产发布受阻。** 同基线输入和依赖比对通过。[微信运行目录](ValidationEvidence/0e4b1e3f/WeChat-runtime.json) 65 个文件、[抖音运行目录](ValidationEvidence/0e4b1e3f/Douyin-runtime.json) 12 个文件与对应导出一致，项目配置另核，测试 AppID 均匹配。开发包不含分包的目录分别为[微信 1,247,774 字节](ValidationEvidence/0e4b1e3f/WeChat-summary.txt)、[抖音 854,516 字节](ValidationEvidence/0e4b1e3f/Douyin-summary.txt)。两份导出日志均有 websockify 54998 端口占用，未验证调试器附加。未测平台审核包和真机峰值。
+**开发集成可继续，生产发布受阻。** 同基线输入和依赖比对通过。微信运行目录 (`ValidationEvidence/0e4b1e3f/WeChat-runtime.json`, pruned) 65 个文件、抖音运行目录 (`ValidationEvidence/0e4b1e3f/Douyin-runtime.json`, pruned) 12 个文件与对应导出一致，项目配置另核，测试 AppID 均匹配。开发包不含分包的目录分别为微信 1,247,774 字节 (`ValidationEvidence/0e4b1e3f/WeChat-summary.txt`, pruned)、抖音 854,516 字节 (`ValidationEvidence/0e4b1e3f/Douyin-summary.txt`, pruned)。两份导出日志均有 websockify 54998 端口占用，未验证调试器附加。未测平台审核包和真机峰值。
 
 | 操作与通过标准 | W · Stable 2.01.2510280，iPhone 12/13 Pro 75% | T · iPhone 15 Pro 67% |
 | --- | --- | --- |
@@ -1200,25 +1200,25 @@ W+G 在完整重载后进入 Live Ops → Debug Lab → Order Lab。使用空 SQ
 
 1. Catalog 显示 3 个 SKU，含 starter.ios。Bundle → Reload → Replay → Alias，别名冲突返回 409，Check Wallet 为 2000/50、Match、Ack 1。
 2. DropAck → Reload，Fulfilled、Bundle True、2000/550、Pending 1、Ack 2。Recover 两次后 Check Wallet 为 Match、Pending 0、Ack 3，余额不变。
-3. Mixed 在 Remote 7、Stars 0 中断。停本次 Go 服务，Reload → Mixed 得 PendingRecovery、network_unavailable。用原库重启 Go 再点 Mixed，Applied、Remote 7、Stars 4。Reload 后再点两次保持 7/4。[数据库前后快照](ValidationEvidence/0e4b1e3f/WeChat-recovery.txt)一致，两个商品各一笔 PAID，远端奖励一笔。此处客户端只重载数据，未杀进程，也未验证渠道扣款。
+3. Mixed 在 Remote 7、Stars 0 中断。停本次 Go 服务，Reload → Mixed 得 PendingRecovery、network_unavailable。用原库重启 Go 再点 Mixed，Applied、Remote 7、Stars 4。Reload 后再点两次保持 7/4。数据库前后快照 (`ValidationEvidence/0e4b1e3f/WeChat-recovery.txt`, pruned)一致，两个商品各一笔 PAID，远端奖励一笔。此处客户端只重载数据，未杀进程，也未验证渠道扣款。
 
 仅移除本次导出副本 orbit-wechat.FBfYirWB、orbit-douyin.FIu0Xtqc 的样本 Library。已查构建日志、真实路径、锁、进程及打开文件，清理前后复核导出和运行目录。可用空间分别从 13,732,176 到 16,175,744 KiB、16,172,940 到 18,895,532 KiB，整体净增约 4.92 GiB。
 
 ## 原生收据确认回归
 
-2026-12-26，修复提交 `a04e36d`。默认 Editor 输入为 `aa53ee33`，相对 [fd11fbb1 的 914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)仅变更 NativePlatformAdapters.cs 和门禁重建的分析器 DLL。可选实验 `0c409301` 在默认输入上仅改组合根和程序集引用。[差异哈希](ValidationEvidence/aa53ee33/inputs.json)按顺序覆盖原 files 同名键后重新计算 SHA-256，两次均与记录相符。小游戏默认装配另见[运营与奖励对照](#aa53ee33-运营与奖励对照)。本次未接入真实商店、签名或原生平台登录。
+2026-12-26，修复提交 `a04e36d`。默认 Editor 输入为 `aa53ee33`，相对 fd11fbb1 的 914 个输入 (`ValidationEvidence/fd11fbb1/Editor-inputs.json`, pruned)仅变更 NativePlatformAdapters.cs 和门禁重建的分析器 DLL。可选实验 `0c409301` 在默认输入上仅改组合根和程序集引用。差异哈希 (`ValidationEvidence/aa53ee33/inputs.json`, pruned)按顺序覆盖原 files 同名键后重新计算 SHA-256，两次均与记录相符。小游戏默认装配另见[运营与奖励对照](#aa53ee33-运营与奖励对照)。本次未接入真实商店、签名或原生平台登录。
 
 | 环境 | 验收步骤与标准 | 实测 |
 | --- | --- | --- |
-| .NET [适配器用例](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs) | 只提供购买委托，新购应禁用，直接调用也不得扣款。补齐委托后使确认失败，再只保留确认委托恢复原交易 | [修复前](ValidationEvidence/aa53ee33/before.txt)缺少确认委托仍返回成功。[修复后](ValidationEvidence/aa53ee33/gates.txt)一次结账、两次确认，缺委托时零次结账。209 项 .NET、18 项 Go 含竞态检查通过。首次全量门禁因隔离目录缺少 runtimeconfig 中断，移开中间产物后重跑通过 |
-| E+G [原生通道实验](README.md#原生商店确认实验) | 在独立副本应用补丁，Live Ops → Debug Lab → Order Lab。Catalog、Bundle、Replay、Alias、错单、取消、DropAck、Reload、Recover 两次。丢确认只能重试确认 | [实验结果](ValidationEvidence/aa53ee33/variant.txt) 46 项通过。ReceiptBinding_AndLostAck 从 2000/50、Pending 0、Ack 1 到 2000/550、Pending 1、Ack 2，重读为 Fulfilled。恢复两次后又建两笔推送待单，此时 2000/550、Pending 2、Ack 3。真实本机 HTTP，模拟商店。移除确认委托的负向对照仅在 .NET 执行 |
-| E+G [默认装配](ValidationEvidence/aa53ee33/normal.txt) | 回归默认 TestStore、服务端验单、丢确认、跨进程补发 | 主工程 11+2、独立样本 46 项通过。两种装配跨进程均只记 1 笔、7 颗宝石。[默认](ValidationEvidence/aa53ee33/Editor.json)和[可选](ValidationEvidence/aa53ee33/NativeLab.json)分别保留 Unity 导入差异及依赖锁 |
+| .NET [适配器用例](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs) | 只提供购买委托，新购应禁用，直接调用也不得扣款。补齐委托后使确认失败，再只保留确认委托恢复原交易 | 修复前 (`ValidationEvidence/aa53ee33/before.txt`, pruned)缺少确认委托仍返回成功。修复后 (`ValidationEvidence/aa53ee33/gates.txt`, pruned)一次结账、两次确认，缺委托时零次结账。209 项 .NET、18 项 Go 含竞态检查通过。首次全量门禁因隔离目录缺少 runtimeconfig 中断，移开中间产物后重跑通过 |
+| E+G [原生通道实验](README.md#原生商店确认实验) | 在独立副本应用补丁，Live Ops → Debug Lab → Order Lab。Catalog、Bundle、Replay、Alias、错单、取消、DropAck、Reload、Recover 两次。丢确认只能重试确认 | 实验结果 (`ValidationEvidence/aa53ee33/variant.txt`, pruned) 46 项通过。ReceiptBinding_AndLostAck 从 2000/50、Pending 0、Ack 1 到 2000/550、Pending 1、Ack 2，重读为 Fulfilled。恢复两次后又建两笔推送待单，此时 2000/550、Pending 2、Ack 3。真实本机 HTTP，模拟商店。移除确认委托的负向对照仅在 .NET 执行 |
+| E+G 默认装配 (`ValidationEvidence/aa53ee33/normal.txt`, pruned) | 回归默认 TestStore、服务端验单、丢确认、跨进程补发 | 主工程 11+2、独立样本 46 项通过。两种装配跨进程均只记 1 笔、7 颗宝石。默认 (`ValidationEvidence/aa53ee33/Editor.json`, pruned)和可选 (`ValidationEvidence/aa53ee33/NativeLab.json`, pruned)分别保留 Unity 导入差异及依赖锁 |
 
 核对物理路径、锁和进程后，仅清理实验副本克隆的 PackageCache。清理前后可用空间 21,668,820 → 21,671,904 KiB，增加 3,084 KiB。默认副本仍保留。
 
 ### aa53ee33 运营与奖励对照
 
-补测日期为 2026-12-26。[微信](ValidationEvidence/aa53ee33/WeChat.json)和[抖音](ValidationEvidence/aa53ee33/Douyin.json)均从默认装配导出，三端输入及 UPM 锁一致。开发者工具前后分别核对[微信 65 个文件](ValidationEvidence/aa53ee33/WeChat-runtime.json)和[抖音 12 个文件](ValidationEvidence/aa53ee33/Douyin-runtime.json)，测试 AppID 匹配。T 保持域名校验开启。下表使用本机存档、[本地奖励](Assets/Game/Bootstrap/LiveOpsBindings.cs)和模拟活动时间，不调用渠道或 G。
+补测日期为 2026-12-26。微信 (`ValidationEvidence/aa53ee33/WeChat.json`, pruned)和抖音 (`ValidationEvidence/aa53ee33/Douyin.json`, pruned)均从默认装配导出，三端输入及 UPM 锁一致。开发者工具前后分别核对微信 65 个文件 (`ValidationEvidence/aa53ee33/WeChat-runtime.json`, pruned)和抖音 12 个文件 (`ValidationEvidence/aa53ee33/Douyin-runtime.json`, pruned)，测试 AppID 匹配。T 保持域名校验开启。下表使用本机存档、[本地奖励](Assets/Game/Bootstrap/LiveOpsBindings.cs)和模拟活动时间，不调用渠道或 G。
 
 | 入口及操作 | 预期与实测 |
 | --- | --- |
@@ -1230,17 +1230,17 @@ W+G 在完整重载后进入 Live Ops → Debug Lab → Order Lab。使用空 SQ
 
 ## 基线 fd11fbb1
 
-2026-12-26，修复提交 `10e32b5`。与 [dc50e133](#基线-dc50e133) 相比，[914 个输入](ValidationEvidence/fd11fbb1/Editor-inputs.json)中仅两个池实现、PlayMode 测试和门禁重建的分析器 DLL 变化。除 DLL 外均与 Git 提交相同。重点复验 Snake 数据池和 Trail 预制体池。以下区分同版实测、前版沿用和未验证项。
+2026-12-26，修复提交 `10e32b5`。与 [dc50e133](#基线-dc50e133) 相比，914 个输入 (`ValidationEvidence/fd11fbb1/Editor-inputs.json`, pruned)中仅两个池实现、PlayMode 测试和门禁重建的分析器 DLL 变化。除 DLL 外均与 Git 提交相同。重点复验 Snake 数据池和 Trail 预制体池。以下区分同版实测、前版沿用和未验证项。
 
 | 路径 | 正常与异常标准 | 结果 |
 | --- | --- | --- |
-| [数据池](../../Packages/com.hcgf.framework/Runtime/Pooling/BoundedObjectPool.cs) → [回调测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首次租借、预热复用和归还时抛错。活动与空闲数均应归零，旧句柄失效。归还中嵌套租借不得取走仍在清理的对象 | [修复前](ValidationEvidence/fd11fbb1/Pool-before.txt)首次租借异常导致活动计数泄漏。[修复后](ValidationEvidence/fd11fbb1/Offline-cases.txt)通过。208 项 .NET、18 项 Go 含竞态检查通过，[模拟支付和广告警告](ValidationEvidence/fd11fbb1/Gates-summary.txt)仍在 |
+| [数据池](../../Packages/com.hcgf.framework/Runtime/Pooling/BoundedObjectPool.cs) → [回调测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首次租借、预热复用和归还时抛错。活动与空闲数均应归零，旧句柄失效。归还中嵌套租借不得取走仍在清理的对象 | 修复前 (`ValidationEvidence/fd11fbb1/Pool-before.txt`, pruned)首次租借异常导致活动计数泄漏。修复后 (`ValidationEvidence/fd11fbb1/Offline-cases.txt`, pruned)通过。208 项 .NET、18 项 Go 含竞态检查通过，模拟支付和广告警告 (`ValidationEvidence/fd11fbb1/Gates-summary.txt`, pruned)仍在 |
 | [预制体池](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs) → [PoolCallback](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) | 在真实 GameObject 上注入 OnRent、OnReturn 异常。回调时位置已设置，坏实例下一帧销毁。再租还应有一个可用实例 | E Pool_CallbackFailure 通过，含旧句柄拒绝、复用恢复。只在测试组件中注入异常，玩家不需要手动制造异常 |
-| [Unity 与本地 Go](ValidationEvidence/fd11fbb1/Editor-summary.txt) | 关卡重启、存档、跨账号隔离、退款、重复确认、故障重试 | E 主工程 11 + 2、[Samples 46 项](ValidationEvidence/fd11fbb1/PlayMode-cases.txt)通过。跨进程三阶段账本仍为 1 次、7 颗宝石。开发身份和模拟商店不覆盖生产回调 |
+| Unity 与本地 Go (`ValidationEvidence/fd11fbb1/Editor-summary.txt`, pruned) | 关卡重启、存档、跨账号隔离、退款、重复确认、故障重试 | E 主工程 11 + 2、Samples 46 项 (`ValidationEvidence/fd11fbb1/PlayMode-cases.txt`, pruned)通过。跨进程三阶段账本仍为 1 次、7 颗宝石。开发身份和模拟商店不覆盖生产回调 |
 
 ### 双端对象回收与重启
 
-**可继续开发集成，不能放行生产。** [微信运行文件](ValidationEvidence/fd11fbb1/WeChat-runtime.json) 65 个、[抖音运行文件](ValidationEvidence/fd11fbb1/Douyin-runtime.json) 12 个与导出一致，项目配置另核，测试 AppID 均匹配。扣除分包后[微信](ValidationEvidence/fd11fbb1/WeChat-summary.txt) 1,247,774 字节、[抖音](ValidationEvidence/fd11fbb1/Douyin-summary.txt) 854,516 字节，仅为目录统计。两端导出日志均报调试代理端口 54998 占用，游戏实际进入，未验证调试代理。以下为开发者工具现场读数，格子从左上角 0 开始按行编号。
+**可继续开发集成，不能放行生产。** 微信运行文件 (`ValidationEvidence/fd11fbb1/WeChat-runtime.json`, pruned) 65 个、抖音运行文件 (`ValidationEvidence/fd11fbb1/Douyin-runtime.json`, pruned) 12 个与导出一致，项目配置另核，测试 AppID 均匹配。扣除分包后微信 (`ValidationEvidence/fd11fbb1/WeChat-summary.txt`, pruned) 1,247,774 字节、抖音 (`ValidationEvidence/fd11fbb1/Douyin-summary.txt`, pruned) 854,516 字节，仅为目录统计。两端导出日志均报调试代理端口 54998 占用，游戏实际进入，未验证调试代理。以下为开发者工具现场读数，格子从左上角 0 开始按行编号。
 
 | 操作与标准 | W / T 实测 |
 | --- | --- |
@@ -1251,8 +1251,8 @@ W+G 在完整重载后进入 Live Ops → Debug Lab → Order Lab。使用空 SQ
 | Debug Lab → Buffer 连点三次，过期命令不得执行。Vault 点 0、10、7、13、1、3 核账 | W 240 ms、T 400 ms，均从 Pending 1 Last A 到 0 Last D。模拟 Vault 均 600s、Free 3、Paid 0、Seq 4、Recovered 0 |
 
 - W Stable 2.01.2510280，iPhone 12/13 Pro 75%，加载数据包 b99e6cc1ca94305b。首次完整重载，Loaded 后直点 Live Ops 成功。普通编译后点同一位置停留 Home 3。再次完整重载时窗口激活前后位置变化，首次坐标落在按钮下方，不计入首触样本。校正位置后不用切后台即可进入。还观察到 GL_INVALID_ENUM，真机待查。**微信普通编译首次触摸未通过**，根因仍未确定。勿自动重放点击，避免重复交易。
-- W+G 复用工具原有网络调试豁免，隔离 SQLite 初始会话、云档、订单均为零。Cloud Sync CAS → Save Lab → Restore Board，显示 Board matches v1。Race 第二次返回 409 并阻断旧写，第五次 Verified v2、3 badges。[数据库](ValidationEvidence/fd11fbb1/WeChat-cloud.txt)确认两个开发身份，热档 v1、归档 v2、订单 0。只验证同档读回和冲突合并。服务已停止，临时私钥已清除。
-- E 可选 YooAsset 2.3.18 与默认本地资源分开验证。[离线](ValidationEvidence/fd11fbb1/YooAsset-offline.txt)和[本机 HTTP](ValidationEvidence/fd11fbb1/YooAsset-remote.txt)各 46 项通过，含缺包拒绝、恢复、Slide 往返。HTTP 主地址 503 后切备用，重启无包请求，主备同时失败后只补缺失标记。未测公网 CDN 或小游戏 YooAsset。
+- W+G 复用工具原有网络调试豁免，隔离 SQLite 初始会话、云档、订单均为零。Cloud Sync CAS → Save Lab → Restore Board，显示 Board matches v1。Race 第二次返回 409 并阻断旧写，第五次 Verified v2、3 badges。数据库 (`ValidationEvidence/fd11fbb1/WeChat-cloud.txt`, pruned)确认两个开发身份，热档 v1、归档 v2、订单 0。只验证同档读回和冲突合并。服务已停止，临时私钥已清除。
+- E 可选 YooAsset 2.3.18 与默认本地资源分开验证。离线 (`ValidationEvidence/fd11fbb1/YooAsset-offline.txt`, pruned)和本机 HTTP (`ValidationEvidence/fd11fbb1/YooAsset-remote.txt`, pruned)各 46 项通过，含缺包拒绝、恢复、Slide 往返。HTTP 主地址 503 后切备用，重启无包请求，主备同时失败后只补缺失标记。未测公网 CDN 或小游戏 YooAsset。
 - T iPhone 15 Pro 67%，数据 a91475e5ddf8c7fe、Wasm 61eb3abe93b46c35。两次编译后直点 Live Ops 均进入，控制台多次 vibrateShort:ok。域名校验开启，无私有覆盖。前版 21100 域名名单限制未解除，本轮未重试 T+G，历史调试豁免不能证明正式联网。
 - 对照[源码能力追踪](#源码能力追踪)和[渠道与真机复验](#渠道与真机复验)。本轮未逐一重玩所有玩法，真实登录、广告、支付及验签、统计 SDK、合规域名、真机资源指标和人工接入验收仍待完成。
 
@@ -1272,37 +1272,37 @@ W+G 在完整重载后进入 Live Ops → Debug Lab → Order Lab。使用空 SQ
 
 ## 基线 dc50e133
 
-2026-12-26，源码 `3bb570a`。逐项核对[914 个输入](ValidationEvidence/dc50e133/Editor-inputs.json)，913 个与提交一致，仅分析器 DLL 由门禁重建。**开发集成可继续，生产发布仍受阻**。详见[源码能力追踪](#源码能力追踪)和[外部条件与复验](#渠道与真机复验)。接口命中、提供者注册和测试数均不折算功能通过率。
+2026-12-26，源码 `3bb570a`。逐项核对914 个输入 (`ValidationEvidence/dc50e133/Editor-inputs.json`, pruned)，913 个与提交一致，仅分析器 DLL 由门禁重建。**开发集成可继续，生产发布仍受阻**。详见[源码能力追踪](#源码能力追踪)和[外部条件与复验](#渠道与真机复验)。接口命中、提供者注册和测试数均不折算功能通过率。
 
 | 路径 | 结果 | 限制 |
 | --- | --- | --- |
-| Live Ops → [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Profile、Buffer | B 后入队却比 A 先过期。旧版 Commands_MixedExpiry 报 expired middle entry not reclaimed。[修复](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs)后先回收过期项再入队，保留 A。[离线](ValidationEvidence/dc50e133/Offline-cases.txt) 207 项 .NET、18 项 Go 测试通过，含竞态检查 | 手动推进实验时钟，不改变游戏帧率。开发覆盖只在实验设置中展示 |
-| [Unity](ValidationEvidence/dc50e133/Editor-summary.txt) 与本地服务 | 主工程 11 + 2，[独立样本 45 项](ValidationEvidence/dc50e133/PlayMode-cases.txt)通过。跨进程补发三阶段均通过，SQLite 操作数 1、宝石 7，重启不增发 | 本地开发身份与模拟商店。[门禁](ValidationEvidence/dc50e133/Gates-summary.txt)仍提示广告和支付模拟 |
-| G 关闭开发鉴权，使用测试证书访问 HTTPS | [健康检查、校时 200，开发接口 404，登录 501，零会话](ValidationEvidence/dc50e133/Bff-closed.txt) | 只验证未配置身份验证器时拒绝，不能用开发身份上线 |
+| Live Ops → [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Profile、Buffer | B 后入队却比 A 先过期。旧版 Commands_MixedExpiry 报 expired middle entry not reclaimed。[修复](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs)后先回收过期项再入队，保留 A。离线 (`ValidationEvidence/dc50e133/Offline-cases.txt`, pruned) 207 项 .NET、18 项 Go 测试通过，含竞态检查 | 手动推进实验时钟，不改变游戏帧率。开发覆盖只在实验设置中展示 |
+| Unity (`ValidationEvidence/dc50e133/Editor-summary.txt`, pruned) 与本地服务 | 主工程 11 + 2，独立样本 45 项 (`ValidationEvidence/dc50e133/PlayMode-cases.txt`, pruned)通过。跨进程补发三阶段均通过，SQLite 操作数 1、宝石 7，重启不增发 | 本地开发身份与模拟商店。门禁 (`ValidationEvidence/dc50e133/Gates-summary.txt`, pruned)仍提示广告和支付模拟 |
+| G 关闭开发鉴权，使用测试证书访问 HTTPS | 健康检查、校时 200，开发接口 404，登录 501，零会话 (`ValidationEvidence/dc50e133/Bff-closed.txt`, pruned) | 只验证未配置身份验证器时拒绝，不能用开发身份上线 |
 
 ### 可选资源装配与微信实测
 
-- 在同一份源码的隔离副本中启用 YooAsset 2.3.18，配置区别于默认三端包。[离线实体包](ValidationEvidence/dc50e133/YooAsset-offline.txt)和[本地 HTTP 包](ValidationEvidence/dc50e133/YooAsset-remote.txt)各通过 45 项和三次补发启动。缺包时未进入场景，恢复后场景和标记正常加载。主地址 503 后备用地址提供两个包，重启零包请求。删除缓存中的标记包并制造主备 503，恢复后只下载标记。未验证公网 CDN 或小游戏资源压力。
-- W Stable 2.01.2510280，iPhone 12/13 Pro 75%。[Player 与分包一致](ValidationEvidence/dc50e133/WeChat-summary.txt)。Project → Reload This Project，Loaded 后直点 Live Ops 一次进入。普通编译后首次直点失败，另按 180 ms 仍停在 Home 3，模拟 Home → 1001 才能进入。**首触不稳定，未解决**。未改输入桥，不把偶发成功归因于命令队列修复。
+- 在同一份源码的隔离副本中启用 YooAsset 2.3.18，配置区别于默认三端包。离线实体包 (`ValidationEvidence/dc50e133/YooAsset-offline.txt`, pruned)和本地 HTTP 包 (`ValidationEvidence/dc50e133/YooAsset-remote.txt`, pruned)各通过 45 项和三次补发启动。缺包时未进入场景，恢复后场景和标记正常加载。主地址 503 后备用地址提供两个包，重启零包请求。删除缓存中的标记包并制造主备 503，恢复后只下载标记。未验证公网 CDN 或小游戏资源压力。
+- W Stable 2.01.2510280，iPhone 12/13 Pro 75%。Player 与分包一致 (`ValidationEvidence/dc50e133/WeChat-summary.txt`, pruned)。Project → Reload This Project，Loaded 后直点 Live Ops 一次进入。普通编译后首次直点失败，另按 180 ms 仍停在 Home 3，模拟 Home → 1001 才能进入。**首触不稳定，未解决**。未改输入桥，不把偶发成功归因于命令队列修复。
 - W Live Ops → Debug Lab → Buffer 三次，实装 240 ms，Pending/Last 依次 2/-、1/A、0/D。再入队，点 Profile 四次为 Douyin Dev 400 ms、0/-。Vault → Reset → Free only → +300s → Recall → Reload → Sync 为 600 秒、3/0、Seq 4、Recovered 0。Line Duel 点 1、2、3、3 后任务/经验/活动 从 63/4000/80 变为 64/4050/81，金币 1220，重启保留。
-- W+G 使用工具既有网络调试豁免和全新 SQLite，Cloud Sync CAS 返回 v1，Save Lab → Restore Board 返回 Board matches v1。Race 第二步 409、Retry blocked，第五步 Verified v2、3 badges。[服务端读回](ValidationEvidence/dc50e133/WeChat-cloud.txt)两个开发身份、热档 v1、归档 v2、订单 0。仅验证同档读取与冲突合并，未换真实账号。
+- W+G 使用工具既有网络调试豁免和全新 SQLite，Cloud Sync CAS 返回 v1，Save Lab → Restore Board 返回 Board matches v1。Race 第二步 409、Retry blocked，第五步 Verified v2、3 badges。服务端读回 (`ValidationEvidence/dc50e133/WeChat-cloud.txt`, pruned)两个开发身份、热档 v1、归档 v2、订单 0。仅验证同档读取与冲突合并，未换真实账号。
 
 ### 抖音与三端比对
 
-[微信 65 文件](ValidationEvidence/dc50e133/WeChat-runtime.json)、[抖音 12 文件](ValidationEvidence/dc50e133/Douyin-runtime.json)及测试 AppID 均匹配。Editor 和双端输入、依赖锁一致，双端开发配置同为 HTTPS 49690 和模拟广告。[抖音主目录](ValidationEvidence/dc50e133/Douyin-summary.txt)不含分包，854516 字节。第一次 Configure 卡在进程创建，单独重试漏传服务配置的离线包被比对拒绝，已排除。正确配置重建后调试代理端口 54998 占用，未验远程调试。工具实际加载数据 be61ee3b6582153b 和 Wasm 5ba8fa1610749adf。
+微信 65 文件 (`ValidationEvidence/dc50e133/WeChat-runtime.json`, pruned)、抖音 12 文件 (`ValidationEvidence/dc50e133/Douyin-runtime.json`, pruned)及测试 AppID 均匹配。Editor 和双端输入、依赖锁一致，双端开发配置同为 HTTPS 49690 和模拟广告。抖音主目录 (`ValidationEvidence/dc50e133/Douyin-summary.txt`, pruned)不含分包，854516 字节。第一次 Configure 卡在进程创建，单独重试漏传服务配置的离线包被比对拒绝，已排除。正确配置重建后调试代理端口 54998 占用，未验远程调试。工具实际加载数据 be61ee3b6582153b 和 Wasm 5ba8fa1610749adf。
 
 - T iPhone 15 Pro 67%，两次 Compile 后 Loaded → Live Ops 首次点击均进入。Debug Lab → Buffer 三次，400 ms 下依次 2/-、1/A、0/D。再入队，Profile 三次切到 Douyin 300 ms、0/-。Vault 同微信路径，600 秒、3/0、Seq 4、恢复 0。
 - T Line Duel 1、2、3、3 后任务/经验/活动由 62/3300/66 变为 63/3350/67，金币 700，重启保留。三次 vibrateShort:ok 只证明工具回调。域名检查开启，21100 的条件无变化，未重复放宽校验，T+G 成功路径仍未验。
 
 ## 基线 a2f66de6
 
-2026-12-26，修复提交 `2e48612`。[914 个输入](ValidationEvidence/a2f66de6/Editor-inputs.json)逐项核对，仅门禁重建的分析器 DLL 与提交不同。**开发集成可继续，生产发布仍受阻**。本轮范围见[模块与提供者索引](#模块与提供者源码索引)。[生产验收待办](#生产验收待办)继续有效。
+2026-12-26，修复提交 `2e48612`。914 个输入 (`ValidationEvidence/a2f66de6/Editor-inputs.json`, pruned)逐项核对，仅门禁重建的分析器 DLL 与提交不同。**开发集成可继续，生产发布仍受阻**。本轮范围见[模块与提供者索引](#模块与提供者源码索引)。[生产验收待办](#生产验收待办)继续有效。
 
 | 场景 | 本轮结果 | 边界 |
 | --- | --- | --- |
 | [Vault](README.md#vault-双账本与离线恢复) | E 复测[双端发现的扣回差异](#forge-expedition-与-vault-双端对照64e36d5f)。Reset → Free only → +300s → Recall → Reload → Sync，与 Recall 前先 Sync 均为免费 3、付费 0、恢复 0 | 本地模拟燃料。[模型](../../Packages/com.hcgf.framework/Modules/Economy/DualLedgerInventoryModel.cs)先按原容量恢复。90 秒场景保留 30 秒进度，300 秒场景重新计时 |
-| [Unity](ValidationEvidence/a2f66de6/Editor-summary.txt) | 主工程 11 + 2、[独立样本 45 项](ValidationEvidence/a2f66de6/PlayMode-cases.txt)、跨进程补发 3 项均通过。E+G 会话隔离、云档冲突、丢确认、退款重放与配置重试通过。重启两次后仍为 1 次发奖、7 颗宝石 | 本地 Go 服务和开发身份。商业渠道为模拟，未验证商店扣款或平台账号 |
-| [门禁](ValidationEvidence/a2f66de6/Gates-summary.txt) | 206 项 .NET、Go 竞态检查通过。Regen_ClawbackAfterIdle 修复前失败，修复后通过 | 样本 Doctor 仍提示广告与支付依赖开发模拟 |
+| Unity (`ValidationEvidence/a2f66de6/Editor-summary.txt`, pruned) | 主工程 11 + 2、独立样本 45 项 (`ValidationEvidence/a2f66de6/PlayMode-cases.txt`, pruned)、跨进程补发 3 项均通过。E+G 会话隔离、云档冲突、丢确认、退款重放与配置重试通过。重启两次后仍为 1 次发奖、7 颗宝石 | 本地 Go 服务和开发身份。商业渠道为模拟，未验证商店扣款或平台账号 |
+| 门禁 (`ValidationEvidence/a2f66de6/Gates-summary.txt`, pruned) | 206 项 .NET、Go 竞态检查通过。Regen_ClawbackAfterIdle 修复前失败，修复后通过 | 样本 Doctor 仍提示广告与支付依赖开发模拟 |
 
 ### a2f66de6 微信、抖音与本地服务
 
@@ -1310,13 +1310,13 @@ E/W/T 基线、依赖锁和开发配置已比对。W、T 均在开发者工具�
 
 | 操作与标准 | 微信 Stable 2.01.2510280 | 抖音 iPhone 15 Pro 67% |
 | --- | --- | --- |
-| 完整导出后核对测试 AppID、运行文件和 Player | [主目录 1247774 B](ValidationEvidence/a2f66de6/WeChat-summary.txt)，[65 文件](ValidationEvidence/a2f66de6/WeChat-runtime.json) | [主目录 854516 B](ValidationEvidence/a2f66de6/Douyin-summary.txt)，[12 文件](ValidationEvidence/a2f66de6/Douyin-runtime.json)。加载数据 dfbafdcf6a15ecad 和 Wasm 9e60fe083c68cbe9 |
+| 完整导出后核对测试 AppID、运行文件和 Player | 主目录 1247774 B (`ValidationEvidence/a2f66de6/WeChat-summary.txt`, pruned)，65 文件 (`ValidationEvidence/a2f66de6/WeChat-runtime.json`, pruned) | 主目录 854516 B (`ValidationEvidence/a2f66de6/Douyin-summary.txt`, pruned)，12 文件 (`ValidationEvidence/a2f66de6/Douyin-runtime.json`, pruned)。加载数据 dfbafdcf6a15ecad 和 Wasm 9e60fe083c68cbe9 |
 | Loaded 后直接点 Live Ops 应进入 | **失败**。iPhone 12/13 Pro，重载 75%、普通编译 100%、再编译 75% 均未进入。第三次编译期间切换工具。模拟 Home → 1001 后进入，后续测试在恢复后执行 | 两轮编译后均首次点入，第二轮编译期间切换工具 |
 | Vault 按上表两条路径，再用 +60s、+30s 代替 +300s，扣回后 Reload → Sync → +30s → Sync → Reload → Audit | 600 秒均免费 3、付费 0、恢复 0，Seq 4 和 5。部分周期在 420 秒显示 offline_regen 免费 +1，余额 3/0 | 两条路径及部分周期与微信一致 |
 | Line Duel 从 0 编号点 1、2、3、3，Live Ops 查任务、经验、活动，重编译再查 | 62/3950/79 → 63/4000/80，金币 1220，重启保留 | 61/3250/65 → 62/3300/66，金币 700，重启保留。三次 vibrateShort:ok，未验振感 |
 
 - 微信替换运行文件后首次普通编译报 Fatal Error，仍请求旧 Wasm 2488e7ae7f2ede07。磁盘 game.js 与新文件均指向 1a848c7f04214b94。Project → Reload This Project 后启动成功。更换导出时需核对加载版本，不能只看磁盘。首触仍未解决，本次未添加原生监听器，根因未定。
-- 微信复用工具既有网络调试豁免。Cloud Sync CAS → Live Ops → Save Lab → Restore Board，写入并比对同档 v1。Race 五次，第二次 409、Retry blocked，最后 Verified v2、3 badges、Hot v0、Offline 2/0。[新库查询](ValidationEvidence/a2f66de6/WeChat-cloud.txt)确认两个身份、热桶 v1 和独立归档 v2。抖音保持域名校验开启，未重复临时豁免，本轮无成功链路。
+- 微信复用工具既有网络调试豁免。Cloud Sync CAS → Live Ops → Save Lab → Restore Board，写入并比对同档 v1。Race 五次，第二次 409、Retry blocked，最后 Verified v2、3 badges、Hot v0、Offline 2/0。新库查询 (`ValidationEvidence/a2f66de6/WeChat-cloud.txt`, pruned)确认两个身份、热桶 v1 和独立归档 v2。抖音保持域名校验开启，未重复临时豁免，本轮无成功链路。
 - 抖音 Live Ops → Device → Record，依次点 1 至 8 得 Win，Stop → Status → Discard。控制台收到 start、complete 和临时 WebM 路径，界面 Ready → Discarded，未分享或验播放。Sidebar 返回 checkScene:ok、isExist=true，仍提示 Sidebar entry unconfirmed，不能计作进入成功。
 
 ## 基线 64e36d5f
@@ -1325,9 +1325,9 @@ E/W/T 基线、依赖锁和开发配置已比对。W、T 均在开发者工具�
 
 | 范围 | 已验证 | 使用边界 |
 | --- | --- | --- |
-| 核心、存档、UI、玩法 | [Editor 输入](ValidationEvidence/64e36d5f/Editor-inputs.json)与[45 项独立样本测试](ValidationEvidence/64e36d5f/PlayMode-cases.txt)。含大厅路由、远征进度、账号隔离、附加和单场景往返 | 可作为本地玩法和工程接入参考。移动端性能、资源上限及真实系统回调仍需[真机复验](#渠道与真机复验) |
-| 广告、支付、隐私 | [离线门禁](ValidationEvidence/64e36d5f/Gates-summary.txt)共 205 项 .NET 通过，Go 竞态测试通过。Doctor 保留两个商业化警告 | 样本选用广告与购买模拟提供者。禁止把模拟发奖、开发验单或本地观察器当作广告填充、支付、归因上线证据 |
-| 客户端与服务端 | [Unity 结果](ValidationEvidence/64e36d5f/Editor-summary.txt)宿主 11+2、样本 45、分进程补发 3。E+G 会话、归档冲突、配置重试、订单与退款。补发三次启动后操作 1、钻石 7、会话 2 | Go 使用回环地址、测试身份及临时库。正式账号、支付验签和公网证书未验 |
+| 核心、存档、UI、玩法 | Editor 输入 (`ValidationEvidence/64e36d5f/Editor-inputs.json`, pruned)与45 项独立样本测试 (`ValidationEvidence/64e36d5f/PlayMode-cases.txt`, pruned)。含大厅路由、远征进度、账号隔离、附加和单场景往返 | 可作为本地玩法和工程接入参考。移动端性能、资源上限及真实系统回调仍需[真机复验](#渠道与真机复验) |
+| 广告、支付、隐私 | 离线门禁 (`ValidationEvidence/64e36d5f/Gates-summary.txt`, pruned)共 205 项 .NET 通过，Go 竞态测试通过。Doctor 保留两个商业化警告 | 样本选用广告与购买模拟提供者。禁止把模拟发奖、开发验单或本地观察器当作广告填充、支付、归因上线证据 |
+| 客户端与服务端 | Unity 结果 (`ValidationEvidence/64e36d5f/Editor-summary.txt`, pruned)宿主 11+2、样本 45、分进程补发 3。E+G 会话、归档冲突、配置重试、订单与退款。补发三次启动后操作 1、钻石 7、会话 2 | Go 使用回环地址、测试身份及临时库。正式账号、支付验签和公网证书未验 |
 
 ### 展示前撤权与切号
 
@@ -1341,7 +1341,7 @@ E/W/T 基线、依赖锁和开发配置已比对。W、T 均在开发者工具�
 
 | 步骤与预期 | 微信 iPhone 12/13 Pro 100% | 抖音 iPhone 15 Pro 67% |
 | --- | --- | --- |
-| 核对导出、加载与运行文件 | [主目录 1247774 B](ValidationEvidence/64e36d5f/WeChat-summary.txt)，加载 7997394 B，[65 文件相符](ValidationEvidence/64e36d5f/WeChat-runtime.json) | [主目录 854516 B](ValidationEvidence/64e36d5f/Douyin-summary.txt)，数据 c693158b7c365712，[12 文件相符](ValidationEvidence/64e36d5f/Douyin-runtime.json) |
+| 核对导出、加载与运行文件 | 主目录 1247774 B (`ValidationEvidence/64e36d5f/WeChat-summary.txt`, pruned)，加载 7997394 B，65 文件相符 (`ValidationEvidence/64e36d5f/WeChat-runtime.json`, pruned) | 主目录 854516 B (`ValidationEvidence/64e36d5f/Douyin-summary.txt`, pruned)，数据 c693158b7c365712，12 文件相符 (`ValidationEvidence/64e36d5f/Douyin-runtime.json`, pruned) |
 | 平台就绪后，首次直接点 Live Ops 应进入 | Stable 2.01.2510280，Reload This Project 时先点编辑区，普通编译后直接点，两轮均进入。切到抖音再切回，Back to Merge 有效。未用 Home 或短拖，结束恢复 75% | 两轮 Compile 后首点均进入 |
 | Line Duel，从 0 编号点 1、2、3、3，终局只结算一次。重载再查 Live Ops | 任务 56→57，XP 3650→3700，活动 73→74，金币 1100。普通编译后保留 | 任务 55→56，XP 2950→3000，活动 59→60，金币 580。Compile 后保留，vibrateShort:ok |
 | Live Ops → Debug Lab → Ad Lab，依次执行下列操作 | 符合下列结果，返回主界面仍为 1100 金币、200 付费币 | 符合下列结果，返回主界面仍为 580 金币、100 付费币 |
@@ -1350,7 +1350,7 @@ E/W/T 基线、依赖锁和开发配置已比对。W、T 均在开发者工具�
 2. Deny、Retry 后横幅关闭，拒绝发奖。Allow、Retry、Quote 后 Frozen 20 Fulfilled，余额 20、事件 1。Replay 增量 0。
 3. Dup Rev、Replay 后余额 40、事件 3，重放增量 0。Banner、NoAds、Banner 后显示 Banner blocked。Reset 返回主界面，点 Watch Rewarded Ad 仍为 consent_required。
 
-微信沿用工具已有域名及证书豁免，回环 HTTPS 连接新库。Cloud Sync CAS 写入 v1，Live Ops → Save Lab → Restore Board 在普通编译前后均为 Board matches v1。仅比对同档。Race 五次，第二次 409、Retry blocked，最后 Verified v2、3 badges、Hot v0、Offline 2/0。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)为 [Race](Assets/Game/Bootstrap/CloudRace.cs) 创建独立身份，[数据库](ValidationEvidence/64e36d5f/WeChat-cloud.txt)确认两个范围，主棋盘热桶 v1 与竞态归档 v2 分离。抖音保持域名校验，本版未取得 T+G 成功证据。
+微信沿用工具已有域名及证书豁免，回环 HTTPS 连接新库。Cloud Sync CAS 写入 v1，Live Ops → Save Lab → Restore Board 在普通编译前后均为 Board matches v1。仅比对同档。Race 五次，第二次 409、Retry blocked，最后 Verified v2、3 badges、Hot v0、Offline 2/0。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)为 [Race](Assets/Game/Bootstrap/CloudRace.cs) 创建独立身份，数据库 (`ValidationEvidence/64e36d5f/WeChat-cloud.txt`, pruned)确认两个范围，主棋盘热桶 v1 与竞态归档 v2 分离。抖音保持域名校验，本版未取得 T+G 成功证据。
 
 微信控制台出现 GL_INVALID_ENUM、worker reportRealtimeAction 不支持等提示。可完成上述交互，未证明控制台无错或历史首触问题已消除。
 
@@ -1397,18 +1397,18 @@ E/W/T 基线、依赖锁和开发配置已比对。W、T 均在开发者工具�
 
 ## 基线 d827c633
 
-2026-12-26，`52bb683`。默认装配，[三端输入](ValidationEvidence/d827c633/Editor-inputs.json)及解析依赖一致。914 项中只有门禁重建的分析器与提交不同。[离线门禁](ValidationEvidence/d827c633/Gates-summary.txt) 204 项 .NET 与 Go 竞态测试通过。第一次启动前遗漏证据目录，补建后 [Unity](ValidationEvidence/d827c633/Editor-summary.txt) 宿主 11+2、样本 [44](ValidationEvidence/d827c633/PlayMode-cases.txt)、补发跨进程 3 通过。停用调试模块另见[独立副本](#停用调试模块的独立对照)。
+2026-12-26，`52bb683`。默认装配，三端输入 (`ValidationEvidence/d827c633/Editor-inputs.json`, pruned)及解析依赖一致。914 项中只有门禁重建的分析器与提交不同。离线门禁 (`ValidationEvidence/d827c633/Gates-summary.txt`, pruned) 204 项 .NET 与 Go 竞态测试通过。第一次启动前遗漏证据目录，补建后 Unity (`ValidationEvidence/d827c633/Editor-summary.txt`, pruned) 宿主 11+2、样本 44 (`ValidationEvidence/d827c633/PlayMode-cases.txt`, pruned)、补发跨进程 3 通过。停用调试模块另见[独立副本](#停用调试模块的独立对照)。
 
 | 操作与预期 | 微信开发者工具 | 抖音开发者工具 |
 | --- | --- | --- |
-| 核对临时运行工程及首触 Live Ops | [65 个文件匹配](ValidationEvidence/d827c633/WeChat-runtime.json)，加载 7997750 字节，iPhone 12/13 Pro 100%。首次直点无响应，短拖再点进入 | [12 个文件匹配](ValidationEvidence/d827c633/Douyin-runtime.json)，加载 `55368d6bf010fc48`，iPhone 15 Pro 67%。两次 Compile 后首点都进入 |
+| 核对临时运行工程及首触 Live Ops | 65 个文件匹配 (`ValidationEvidence/d827c633/WeChat-runtime.json`, pruned)，加载 7997750 字节，iPhone 12/13 Pro 100%。首次直点无响应，短拖再点进入 | 12 个文件匹配 (`ValidationEvidence/d827c633/Douyin-runtime.json`, pruned)，加载 `55368d6bf010fc48`，iPhone 15 Pro 67%。两次 Compile 后首点都进入 |
 | Live Ops → [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Modules，Bind、Run、Swap、Run、Drop、Run，Boot。Reset 后点两次 Modules | 13 注册、0 停用、Ad gate Ready，6 分，13 个提供者。重置后 0 分，首项 hcgf.runtime.core Enabled | 同样 13/0、Ready、6 分、13 个提供者。释放后 Tick not bound。重置后首项 hcgf.runtime.core Enabled |
 | 三连棋 1、2、3 → 关灯 0、10 → 推箱 5、6 → Undo、Redo → Next Level → 9、13、14、10、6。格子从 0 开始，四胜只结算四次 | You win、All lights off、两次 Delivered。任务 51→55，XP 3400→3600，活动 68→72，金币 1100 不变 | 同样四胜。任务 50→54，XP 2700→2900，活动 54→58，金币 580 不变。vibrateShort:ok 仅为模拟器回调 |
 | 重载后再读 Live Ops，主棋盘与运营进度保留 | Reload This Project 后仍为 105 分，任务 55、XP 3600、活动 72 | Compile 后仍为 30 分，任务 54、XP 2900、活动 58 |
 
 微信 Stable 2.01.2510280，两轮均未用 Home。首轮 Loaded 后直接点 Live Ops 无效，短拖再点可用。第二轮先在按钮内短拖，画面未切换，随后直接点进入。已恢复 75%。旧版 12b58bb1 在同机 100% 下，普通编译后等到检测报告出现再点也失败。隐藏另一工具、短拖均未稳定恢复。仍须独立鼠标和真机复验，不在业务中补发点击。
 
-微信沿用工具原有的域名和证书调试豁免，连接本地开发身份的 Go HTTPS。Debug Lab → +Day → BFF，游戏 ServerAnchored，实验时钟 86400s、LocalUnverified。Save Lab → Race 五次，第二次 409 且禁止重试，最终归档 v2、三徽章、Hot v0、Offline 2/0。[数据库摘要](ValidationEvidence/d827c633/WeChat-cloud.txt)显示此时无热桶。Cloud Move 两次仅一次迁移，主棋盘上传后和重载后 Restore Board 都显示 Board matches v1。抖音保持域名校验，本轮没有联网成功证据。两端广告与购买继续使用模拟渠道。
+微信沿用工具原有的域名和证书调试豁免，连接本地开发身份的 Go HTTPS。Debug Lab → +Day → BFF，游戏 ServerAnchored，实验时钟 86400s、LocalUnverified。Save Lab → Race 五次，第二次 409 且禁止重试，最终归档 v2、三徽章、Hot v0、Offline 2/0。数据库摘要 (`ValidationEvidence/d827c633/WeChat-cloud.txt`, pruned)显示此时无热桶。Cloud Move 两次仅一次迁移，主棋盘上传后和重载后 Restore Board 都显示 Board matches v1。抖音保持域名校验，本轮没有联网成功证据。两端广告与购买继续使用模拟渠道。
 
 ### d827c633 资源与场景复验
 
@@ -1451,21 +1451,21 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 2026-12-26，`1d02dd5`。[云同步](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs) 离线推送原先总返回主进度版本。修复前用主进度 v1、未写归档复现，预期归档 0，实际 1。修复后从当前账号和指定桶取版本，登出返回 0。离线成功表示跳过网络，不能标记已上传。
 
-- [三端输入](ValidationEvidence/12b58bb1/Editor-inputs.json) 与解析依赖相同，914 项只有门禁重建的分析器与提交不同。[门禁](ValidationEvidence/12b58bb1/Gates-summary.txt) 首次遇到单独测试残留的运行配置问题，移出临时副本中相应项目的 bin、obj 后重跑通过。[Unity](ValidationEvidence/12b58bb1/Editor-summary.txt) 宿主 11+2、样本 [44 项](ValidationEvidence/12b58bb1/PlayMode-cases.txt)、补发跨进程 3 项通过。
-- [微信](ValidationEvidence/12b58bb1/WeChat-runtime.json) Stable 2.01.2510280，iPhone 12/13 Pro 75%。完整重载，下载和默认大小均为 7997630，读回 105 分、1100 金币、200 宝石。Loaded 后先点缩放换算位置，再按 Live Ops 中心 180 ms，均未切页。仅 Home → 1001 后换算位置可用。仍有 GL_INVALID_ENUM 和 ReportGameStart 提示。
-- [归档对照](Assets/Game/Bootstrap/CloudRace.cs) 在微信恢复后走本机 Go HTTPS，使用开发身份和开发工具已有域名证书豁免。Live Ops → Save Lab → Race 五次。第二步出现 409、Retry blocked，合并后连续两次显示 Verified v2、3 badges、Hot v0、Offline 2/0。[数据库](ValidationEvidence/12b58bb1/WeChat-cloud.txt) 只有归档一行 v2，未产生热桶写入。
+- 三端输入 (`ValidationEvidence/12b58bb1/Editor-inputs.json`, pruned) 与解析依赖相同，914 项只有门禁重建的分析器与提交不同。门禁 (`ValidationEvidence/12b58bb1/Gates-summary.txt`, pruned) 首次遇到单独测试残留的运行配置问题，移出临时副本中相应项目的 bin、obj 后重跑通过。Unity (`ValidationEvidence/12b58bb1/Editor-summary.txt`, pruned) 宿主 11+2、样本 44 项 (`ValidationEvidence/12b58bb1/PlayMode-cases.txt`, pruned)、补发跨进程 3 项通过。
+- 微信 (`ValidationEvidence/12b58bb1/WeChat-runtime.json`, pruned) Stable 2.01.2510280，iPhone 12/13 Pro 75%。完整重载，下载和默认大小均为 7997630，读回 105 分、1100 金币、200 宝石。Loaded 后先点缩放换算位置，再按 Live Ops 中心 180 ms，均未切页。仅 Home → 1001 后换算位置可用。仍有 GL_INVALID_ENUM 和 ReportGameStart 提示。
+- [归档对照](Assets/Game/Bootstrap/CloudRace.cs) 在微信恢复后走本机 Go HTTPS，使用开发身份和开发工具已有域名证书豁免。Live Ops → Save Lab → Race 五次。第二步出现 409、Retry blocked，合并后连续两次显示 Verified v2、3 badges、Hot v0、Offline 2/0。数据库 (`ValidationEvidence/12b58bb1/WeChat-cloud.txt`, pruned) 只有归档一行 v2，未产生热桶写入。
 - Cloud Move 两次提示 replay OK、stale blocked，数据库只有一条迁移记录。主棋盘 Cloud Sync CAS → Restore Board → 再上传，依次为 v1、Board matches v1、v2。重启服务后点 Restore Board，显示 Board matches v2，会话和版本数量不变。本轮只确认相同棋盘，异机恢复见 Editor。
 - [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Modules 实测 13、Off 0、Ad gate Ready。BFF 校时成功后停服再点，显示 BFF unavailable、Game: ServerAnchored。实验时钟 Anchor → Claim 两次，Claims 1、Already claimed or older day。服务重启后校时再成功，实验计数仍为 1。实验奖励只在内存中，未验证服务端奖励防重。
-- [抖音](ValidationEvidence/12b58bb1/Douyin-runtime.json) iPhone 15 Pro 67%，Compile 后看到 `fd8b46f4d8f4cde4` 加载与 Platform ready。读回 30 分、580/100，首触 Line Duel 生效。按 1、2、5 格，AI 在 3、6、9 斜线取胜，控制台 vibrateShort:ok。New Round → Merge → Live Ops → Device，误点 5 后提示 Wrong order，再点 1 到 8 得到 Win。Debug Lab → Modules 为 13、Off 0、Ad gate Ready。未放宽域名校验，未验本版抖音联网成功。两端仍选模拟商业渠道，未验真机。
+- 抖音 (`ValidationEvidence/12b58bb1/Douyin-runtime.json`, pruned) iPhone 15 Pro 67%，Compile 后看到 `fd8b46f4d8f4cde4` 加载与 Platform ready。读回 30 分、580/100，首触 Line Duel 生效。按 1、2、5 格，AI 在 3、6、9 斜线取胜，控制台 vibrateShort:ok。New Round → Merge → Live Ops → Device，误点 5 后提示 Wrong order，再点 1 到 8 得到 Win。Debug Lab → Modules 为 13、Off 0、Ad gate Ready。未放宽域名校验，未验本版抖音联网成功。两端仍选模拟商业渠道，未验真机。
 
 ## 基线 f63cd76e
 
-2026-12-26，`d83c86f`。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 接入平台安全区，[HUD](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 预留顶部空间。[输入](ValidationEvidence/f63cd76e/Editor-inputs.json) 914 项中仅门禁重建的分析器与提交不同。三端输入与解析依赖一致。
+2026-12-26，`d83c86f`。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 接入平台安全区，[HUD](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 预留顶部空间。输入 (`ValidationEvidence/f63cd76e/Editor-inputs.json`, pruned) 914 项中仅门禁重建的分析器与提交不同。三端输入与解析依赖一致。
 
-- [门禁](ValidationEvidence/f63cd76e/Gates-summary.txt) 和 [Unity](ValidationEvidence/f63cd76e/Editor-summary.txt) 通过。宿主 11+2，样本 44，补发跨进程 3。[逐例结果](ValidationEvidence/f63cd76e/PlayMode-cases.txt)。
-- [微信](ValidationEvidence/f63cd76e/WeChat-runtime.json) Stable 2.01.2510280，75%。重新加载后 iPhone 12/13 Pro 胶囊下沿约 y=147，首排 y=198–222。Loaded 后点 Live Ops 中心与缩放换算点均未打开。Home → 1001 后换算点可用。Nexus 5 胶囊下沿 y=122，首排从 y=164 开始，首触无响应，切回再点也未证实恢复。已还原 iPhone。布局通过，首触失败。
-- 微信长屏恢复后，Live Ops → Save Lab → Race 连点五步，A 写 v1 红金，B 过期冲突且阻止重试，合并至 v2 红金蓝，回读 3 枚徽章、热桶 v0。Cloud Move 两次均提示重放成功、旧写入被拒，主棋盘 Cloud Sync CAS 返回 v1。[隔离 Go HTTPS 数据库汇总](ValidationEvidence/f63cd76e/WeChat-cloud.txt) 显示归档一行 v2、热桶两行 v1、迁移一次、订单零。开发工具原有域名和证书豁免，未验正式域名。
-- [抖音](ValidationEvidence/f63cd76e/Douyin-runtime.json) 重新编译加载 `ddaca5599500a1e4` 数据包。SE 2 72% 与 15 Pro 67% 胶囊下沿约 y=253、229，首排上沿约 y=281、265。两机首次点 Live Ops 成功，Device → Area 长屏读到 (0,102) 1179 × 2277。保持域名校验，本版未验网络成功。
+- 门禁 (`ValidationEvidence/f63cd76e/Gates-summary.txt`, pruned) 和 Unity (`ValidationEvidence/f63cd76e/Editor-summary.txt`, pruned) 通过。宿主 11+2，样本 44，补发跨进程 3。逐例结果 (`ValidationEvidence/f63cd76e/PlayMode-cases.txt`, pruned)。
+- 微信 (`ValidationEvidence/f63cd76e/WeChat-runtime.json`, pruned) Stable 2.01.2510280，75%。重新加载后 iPhone 12/13 Pro 胶囊下沿约 y=147，首排 y=198–222。Loaded 后点 Live Ops 中心与缩放换算点均未打开。Home → 1001 后换算点可用。Nexus 5 胶囊下沿 y=122，首排从 y=164 开始，首触无响应，切回再点也未证实恢复。已还原 iPhone。布局通过，首触失败。
+- 微信长屏恢复后，Live Ops → Save Lab → Race 连点五步，A 写 v1 红金，B 过期冲突且阻止重试，合并至 v2 红金蓝，回读 3 枚徽章、热桶 v0。Cloud Move 两次均提示重放成功、旧写入被拒，主棋盘 Cloud Sync CAS 返回 v1。隔离 Go HTTPS 数据库汇总 (`ValidationEvidence/f63cd76e/WeChat-cloud.txt`, pruned) 显示归档一行 v2、热桶两行 v1、迁移一次、订单零。开发工具原有域名和证书豁免，未验正式域名。
+- 抖音 (`ValidationEvidence/f63cd76e/Douyin-runtime.json`, pruned) 重新编译加载 `ddaca5599500a1e4` 数据包。SE 2 72% 与 15 Pro 67% 胶囊下沿约 y=253、229，首排上沿约 y=281、265。两机首次点 Live Ops 成功，Device → Area 长屏读到 (0,102) 1179 × 2277。保持域名校验，本版未验网络成功。
 - 微信长屏与抖音 SE 2 进入 Number Rush，依次点 1 到 8（从零编号 9、14、11、8、13、10、15、12），均显示 Win。微信 Area 为 (0,102) 1170 × 2289。坐标为窗口观察值，安全区为游戏读数。商业渠道仍为模拟，未验真机。
 
 ## 基线 9b78fb0b
@@ -1474,9 +1474,9 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 微信 Stable 2.01.2510280，Nexus 5（360 × 640，DPR 3，75%）。旧包 f0dde0c4 切换机型后读回 105 分、1100 金币、200 宝石。画布顶边在工具窗口约 y=91，按钮行占 y=104–126，微信胶囊占 y=99–122，Live Ops 与 Flush 被遮挡。无遮挡的 Samples 首次点击也没有打开。两项分开验收。
 
-- [输入清单](ValidationEvidence/9b78fb0b/Editor-inputs.json) 914 项中 913 项与提交一致，分析器由门禁重建。相对 f0dde0c4 仅分析器、HUD 和 PlayMode 测试变化。
-- [门禁](ValidationEvidence/9b78fb0b/Gates-summary.txt) 首次在 Roslyn 内部出现 MissingMethodException，设 DOTNET_PROCESSOR_COUNT=2、DOTNET_TieredCompilation=0 后全量重跑，203 项 .NET、BaselineGate、CLI、Go -race 通过。广告和支付渠道仍为开发模拟。
-- [Unity 隔离报告](ValidationEvidence/9b78fb0b/Editor-summary.txt) 主工程 11+2、样本 [44 项](ValidationEvidence/9b78fb0b/PlayMode-cases.txt) 和发奖三阶段通过。新增 Hud_ReservesMenuClearance_WhenSafeAreaChanges 在真实场景设置安全区宽 1080、高 1920、1800、2220，核对六个按钮的四角和长屏复位，恢复原尺寸后射线点击 Live Ops 成功。此测试未模拟宿主原生事件。
+- 输入清单 (`ValidationEvidence/9b78fb0b/Editor-inputs.json`, pruned) 914 项中 913 项与提交一致，分析器由门禁重建。相对 f0dde0c4 仅分析器、HUD 和 PlayMode 测试变化。
+- 门禁 (`ValidationEvidence/9b78fb0b/Gates-summary.txt`, pruned) 首次在 Roslyn 内部出现 MissingMethodException，设 DOTNET_PROCESSOR_COUNT=2、DOTNET_TieredCompilation=0 后全量重跑，203 项 .NET、BaselineGate、CLI、Go -race 通过。广告和支付渠道仍为开发模拟。
+- Unity 隔离报告 (`ValidationEvidence/9b78fb0b/Editor-summary.txt`, pruned) 主工程 11+2、样本 44 项 (`ValidationEvidence/9b78fb0b/PlayMode-cases.txt`, pruned) 和发奖三阶段通过。新增 Hud_ReservesMenuClearance_WhenSafeAreaChanges 在真实场景设置安全区宽 1080、高 1920、1800、2220，核对六个按钮的四角和长屏复位，恢复原尺寸后射线点击 Live Ops 成功。此测试未模拟宿主原生事件。
 
 ### 小屏与首触分别复验
 
@@ -1490,7 +1490,7 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 抖音开发者工具加载数据分包 2b34c2f56aa8e232。iPhone 15 Pro 67% 读回 30 分、580/100，首次点 Live Ops 成功，但胶囊底边 y≈229，按钮上沿 y≈226。切 iPhone SE 2 72% 后胶囊至 y≈253，按钮从 y≈249 开始。Line Duel 按 1、2、3 获胜，出现 vibrateShort:ok，返回后可再进入 Live Ops。两种机型仍有约 3 至 4 像素重叠，需要进一步修复。未复验 T 网络成功路径。
 
-三端输入和依赖一致。主目录不含分包，[微信](ValidationEvidence/9b78fb0b/WeChat-summary.txt) 1247774 字节，[抖音](ValidationEvidence/9b78fb0b/Douyin-summary.txt) 854516 字节。运行目录已核对测试 AppID 及项目配置以外的 [W 65 个文件](ValidationEvidence/9b78fb0b/WeChat-runtime.json)、[T 12 个文件](ValidationEvidence/9b78fb0b/Douyin-runtime.json)。
+三端输入和依赖一致。主目录不含分包，微信 (`ValidationEvidence/9b78fb0b/WeChat-summary.txt`, pruned) 1247774 字节，抖音 (`ValidationEvidence/9b78fb0b/Douyin-summary.txt`, pruned) 854516 字节。运行目录已核对测试 AppID 及项目配置以外的 W 65 个文件 (`ValidationEvidence/9b78fb0b/WeChat-runtime.json`, pruned)、T 12 个文件 (`ValidationEvidence/9b78fb0b/Douyin-runtime.json`, pruned)。
 
 ## 基线 f0dde0c4
 
@@ -1498,8 +1498,8 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 把 PurchaseService 使用的同一订单处理器传给 [OrderLab](Assets/Game/Bootstrap/OrderLab.cs)。预下单成功后先确认账号仍有效，再按服务端订单号写入 StorePending。重试时核对账号、渠道、商品、协议族，保留原状态。Poll 与 Recover 共用 [RecoverPendingAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs)。Poll 展示最后选中的推送订单状态，实际会检查全部待处理订单。见[接入与操作](README.md#order-lab-验单与补单)。
 
-- [输入清单](ValidationEvidence/f0dde0c4/Editor-inputs.json) 共 914 项，913 项与提交一致，另一个是门禁从源码重建的分析器。相对 e8264bad 仅变更分析器、组合根、订单样本、PlayMode 测试和隔离脚本。之前各专题的结果保留原版本。
-- [门禁](ValidationEvidence/f0dde0c4/Gates-summary.txt) 203 项 .NET、BaselineGate、CLI 和 Go -race 通过。广告与支付渠道仍为开发模拟。[Unity 隔离报告](ValidationEvidence/f0dde0c4/Editor-summary.txt) 主工程 EditMode 11/11、PlayMode 2/2、样本 [43/43](ValidationEvidence/f0dde0c4/PlayMode-cases.txt)，另有发奖跨进程三阶段各 1/1。
+- 输入清单 (`ValidationEvidence/f0dde0c4/Editor-inputs.json`, pruned) 共 914 项，913 项与提交一致，另一个是门禁从源码重建的分析器。相对 e8264bad 仅变更分析器、组合根、订单样本、PlayMode 测试和隔离脚本。之前各专题的结果保留原版本。
+- 门禁 (`ValidationEvidence/f0dde0c4/Gates-summary.txt`, pruned) 203 项 .NET、BaselineGate、CLI 和 Go -race 通过。广告与支付渠道仍为开发模拟。Unity 隔离报告 (`ValidationEvidence/f0dde0c4/Editor-summary.txt`, pruned) 主工程 EditMode 11/11、PlayMode 2/2、样本 43/43 (`ValidationEvidence/f0dde0c4/PlayMode-cases.txt`, pruned)，另有发奖跨进程三阶段各 1/1。
 - E+G 的 LocalGoBff_OrderLab_ReceiptBinding_AndLostAck 先完成合成收据与丢确认恢复，再重复预订 WX、TT 和 Reserve Pack。待处理数为 3。[测试脚本](../../Tools/Scripts/run_unity_tests.sh) 向临时 G 对每单发送两次推送。Reload → Poll 后钱包从 2000/550 到 2000/1650，Pending 0，Ack 3。再 Reload → Poll → Recover → Check Wallet 仍一致。存储故障、退款重放、重新购买用例也通过。
 
 ### 双端订单回归
@@ -1508,10 +1508,10 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 | 平台 | 主目录 | 数据包 | 运行副本 |
 | --- | --- | --- | --- |
-| [微信](ValidationEvidence/f0dde0c4/WeChat-summary.txt) | 1247774 | 7997186 | [65 个文件](ValidationEvidence/f0dde0c4/WeChat-runtime.json) |
-| [抖音](ValidationEvidence/f0dde0c4/Douyin-summary.txt) | 854516 | 7919794 | [12 个文件](ValidationEvidence/f0dde0c4/Douyin-runtime.json) |
+| 微信 (`ValidationEvidence/f0dde0c4/WeChat-summary.txt`, pruned) | 1247774 | 7997186 | 65 个文件 (`ValidationEvidence/f0dde0c4/WeChat-runtime.json`, pruned) |
+| 抖音 (`ValidationEvidence/f0dde0c4/Douyin-summary.txt`, pruned) | 854516 | 7919794 | 12 个文件 (`ValidationEvidence/f0dde0c4/Douyin-runtime.json`, pruned) |
 
-**W 首触失败。** 重新加载项目出现 Platform ready 和 Loaded，点击 Live Ops 中心和映射位置均无响应。Home → 1001 后才完成下表。工具提示未校验域名和证书。以下 WX、TT 均为 W 内模拟的支付渠道。G 使用隔离数据库，见[推送返回码、退款和钱包快照](ValidationEvidence/f0dde0c4/WeChat-orders.txt)。预期每笔只到账或撤销一次，金币保持 2000，未收到推送时不发货。
+**W 首触失败。** 重新加载项目出现 Platform ready 和 Loaded，点击 Live Ops 中心和映射位置均无响应。Home → 1001 后才完成下表。工具提示未校验域名和证书。以下 WX、TT 均为 W 内模拟的支付渠道。G 使用隔离数据库，见推送返回码、退款和钱包快照 (`ValidationEvidence/f0dde0c4/WeChat-orders.txt`, pruned)。预期每笔只到账或撤销一次，金币保持 2000，未收到推送时不发货。
 
 | 操作 | W 实测 | G 实测 |
 | --- | --- | --- |
@@ -1531,13 +1531,13 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 修复前在 4b67f257 复现。T 点 V1 → V2 → V2 → Undo，提示 Remote version restored，但仍为 Drop 4、v2，第二次 Undo 已无历史。W 先在 G 关闭时拉取，显示 BFF unavailable，保留 Drop 3、v1。启动临时 HTTPS G 并设置 HCGF_DEV_METEOR_INTERVAL=5。Freeze → Fetch 显示 Drop 3、go-5、Frozen，Thaw 后再次 Fetch，Undo 仍是 Drop 5、go-5。旧实现每次接收载荷都覆盖唯一的回滚记录。
 
-现在先校验和整理完整载荷，再比较版本、远程键值和紧急开关。完全相同的重放保留回滚记录，也会使旧的在途响应失效。仅版本变化或同版本修改参数、开关仍可回滚。见[配置契约](../../Docs/modules/resource-and-config.md)和[修复前后测试](ValidationEvidence/e8264bad/Replay-regression.txt)。
+现在先校验和整理完整载荷，再比较版本、远程键值和紧急开关。完全相同的重放保留回滚记录，也会使旧的在途响应失效。仅版本变化或同版本修改参数、开关仍可回滚。见[配置契约](../../Docs/modules/resource-and-config.md)和修复前后测试 (`ValidationEvidence/e8264bad/Replay-regression.txt`, pruned)。
 
-本轮代码为 `2724891`，新增 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 的 LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play 断言。[914 项输入](ValidationEvidence/e8264bad/Editor-inputs.json) 中 913 项与提交一致，另一个是门禁从源码重建的 HCGF.Codegen.dll。与 4b67f257 仅有该 DLL、配置服务和 PlayMode 测试不同。
+本轮代码为 `2724891`，新增 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 的 LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play 断言。914 项输入 (`ValidationEvidence/e8264bad/Editor-inputs.json`, pruned) 中 913 项与提交一致，另一个是门禁从源码重建的 HCGF.Codegen.dll。与 4b67f257 仅有该 DLL、配置服务和 PlayMode 测试不同。
 
-- [离线门禁](ValidationEvidence/e8264bad/Gates-summary.txt) 通过 203 项 .NET、BaselineGate、CLI 和 Go -race。模拟广告与支付警告仍在。
-- [Unity 2022.3.62f3](ValidationEvidence/e8264bad/Editor-summary.txt) 主工程 EditMode 11/11、PlayMode 2/2，独立工程 [43/43](ValidationEvidence/e8264bad/PlayMode-cases.txt)，发奖三段跨进程测试通过。E+G 重复拉取后模拟 503 仍能撤销回 V1，再次撤销无历史。
-- [Editor](ValidationEvidence/e8264bad/Editor.json)、[微信](ValidationEvidence/e8264bad/WeChat.json)、[抖音](ValidationEvidence/e8264bad/Douyin.json) 的输入与依赖锁通过 compare。两端为 HTTPS 回环端口 49690 开发包，沿用各自测试项目配置，核对测试 AppID。[微信导出](ValidationEvidence/e8264bad/WeChat-summary.txt) 18/18，主包 1,247,930 字节。[抖音导出](ValidationEvidence/e8264bad/Douyin-summary.txt) 主包 854,672 字节。项目配置外 [W 运行文件](ValidationEvidence/e8264bad/WeChat-runtime.json) 65 个、[T 运行文件](ValidationEvidence/e8264bad/Douyin-runtime.json) 12 个与导出一致。
+- 离线门禁 (`ValidationEvidence/e8264bad/Gates-summary.txt`, pruned) 通过 203 项 .NET、BaselineGate、CLI 和 Go -race。模拟广告与支付警告仍在。
+- Unity 2022.3.62f3 (`ValidationEvidence/e8264bad/Editor-summary.txt`, pruned) 主工程 EditMode 11/11、PlayMode 2/2，独立工程 43/43 (`ValidationEvidence/e8264bad/PlayMode-cases.txt`, pruned)，发奖三段跨进程测试通过。E+G 重复拉取后模拟 503 仍能撤销回 V1，再次撤销无历史。
+- Editor (`ValidationEvidence/e8264bad/Editor.json`, pruned)、微信 (`ValidationEvidence/e8264bad/WeChat.json`, pruned)、抖音 (`ValidationEvidence/e8264bad/Douyin.json`, pruned) 的输入与依赖锁通过 compare。两端为 HTTPS 回环端口 49690 开发包，沿用各自测试项目配置，核对测试 AppID。微信导出 (`ValidationEvidence/e8264bad/WeChat-summary.txt`, pruned) 18/18，主包 1,247,930 字节。抖音导出 (`ValidationEvidence/e8264bad/Douyin-summary.txt`, pruned) 主包 854,672 字节。项目配置外 W 运行文件 (`ValidationEvidence/e8264bad/WeChat-runtime.json`, pruned) 65 个、T 运行文件 (`ValidationEvidence/e8264bad/Douyin-runtime.json`, pruned) 12 个与导出一致。
 
 **W 首触仍受阻。** Reload 后已 Loaded，点击 Live Ops 中心和映射位置均无响应，以下 W 操作在 Home → 1001 后完成。控制台另有启动上报提示和 GL_INVALID_ENUM，未确认与输入问题相关。微信工具提示未校验合法域名和证书，G 使用本机临时证书和开发身份，不能证明生产鉴权或证书链有效。
 
@@ -1556,7 +1556,7 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 ### 本地资源回收与跨场景结算
 
-2026-12-26，操作前后重新比对 [W](ValidationEvidence/e8264bad/WeChat-runtime.json) 与 [T](ValidationEvidence/e8264bad/Douyin-runtime.json) 的运行文件和项目设置，均与本基线一致。W 在进入 Trail 前再次需要 Home → 1001 恢复输入。入口为 Live Ops → Trail，接入见 [TrailStage](Assets/Game/Bootstrap/TrailStage.cs)、[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs)、[LeaveTrail](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 和 [SlideView](Assets/Game/Features/OrbitMerge/SlideView.cs)。
+2026-12-26，操作前后重新比对 W (`ValidationEvidence/e8264bad/WeChat-runtime.json`, pruned) 与 T (`ValidationEvidence/e8264bad/Douyin-runtime.json`, pruned) 的运行文件和项目设置，均与本基线一致。W 在进入 Trail 前再次需要 Home → 1001 恢复输入。入口为 Live Ops → Trail，接入见 [TrailStage](Assets/Game/Bootstrap/TrailStage.cs)、[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs)、[LeaveTrail](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 和 [SlideView](Assets/Game/Features/OrbitMerge/SlideView.cs)。
 
 | 操作 | 预期 | W、T 实测 |
 | --- | --- | --- |
@@ -1575,7 +1575,7 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 | W | 48 / 3250 / 65 → 49 / 3300 / 66 | 1、1、3、2 | 105 / 1100 / 200 |
 | T | 48 / 2600 / 52 → 49 / 2650 / 53 | 1、2、1、2 | 30 / 580 / 100 |
 
-本次 W/T 仅验证场景重建与本地资源，Low Mem 为应用内模拟。并发加载同一预制体、取消首个请求后第二个仍可用的断言来自 [E 用例](ValidationEvidence/e8264bad/PlayMode-cases.txt) Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict。真机内存压力、进程重启及 YooAsset 另验。
+本次 W/T 仅验证场景重建与本地资源，Low Mem 为应用内模拟。并发加载同一预制体、取消首个请求后第二个仍可用的断言来自 E 用例 (`ValidationEvidence/e8264bad/PlayMode-cases.txt`, pruned) Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict。真机内存压力、进程重启及 YooAsset 另验。
 
 ### Pop 播放和重复持有
 
@@ -1592,7 +1592,7 @@ T 控制台在两次播放期间仍出现两条 `Trying to get length of sound w
 
 ### 账号切回、存档恢复和游客迁移
 
-2026-12-26，沿用 e8264bad 两个运行包，前后核对运行文件及项目设置一致。W 沿用已恢复的输入。进入 Live Ops → [Save Lab](Assets/Game/Bootstrap/SaveLab.cs)。Host Slots 读写开发者工具的独立探针桶。Damage、Unsure 只向实验内存存储注入故障。[Sessions](Assets/Game/Bootstrap/SessionLab.cs) 使用独立生命周期和本地模拟账号。对应 [E 用例](ValidationEvidence/e8264bad/PlayMode-cases.txt) 为 SaveLab_Migration_Crc_Rollback_Retry_Reset_AndOwnerIsolation 和 SessionLab_DelayedResults_Scopes_AndOwnerFences。
+2026-12-26，沿用 e8264bad 两个运行包，前后核对运行文件及项目设置一致。W 沿用已恢复的输入。进入 Live Ops → [Save Lab](Assets/Game/Bootstrap/SaveLab.cs)。Host Slots 读写开发者工具的独立探针桶。Damage、Unsure 只向实验内存存储注入故障。[Sessions](Assets/Game/Bootstrap/SessionLab.cs) 使用独立生命周期和本地模拟账号。对应 E 用例 (`ValidationEvidence/e8264bad/PlayMode-cases.txt`, pruned) 为 SaveLab_Migration_Crc_Rollback_Retry_Reset_AndOwnerIsolation 和 SessionLab_DelayedResults_Scopes_AndOwnerFences。
 
 | 操作 | 预期 | W、T 观察 |
 | --- | --- | --- |
@@ -1604,7 +1604,7 @@ T 控制台在两次播放期间仍出现两条 `Trying to get length of sound w
 | B 再 Wait → A → B → Deliver | 账号名相同，先前会话的回调也应失效 | B Epoch 4，Stale callback blocked，仍为 2、11 |
 | Watch → Reenter → Check → Exit | 阻止取消回调内嵌套登录，按层释放 | Nested sign-in blocked，A Epoch 5、0 分。先停止 Player Game Run，Exit 后另停 Scene UI Tx App。返回 Merge 保留原分数和余额 |
 
-**W 与 G 的真实 HTTPS 请求，使用开发身份。** 从本基线首轮 v1 数据库备份启动隔离 G。以下前两步在 W 点 Host Slots 后、注入本地故障前执行。见[客户端迁移](Assets/Game/Bootstrap/SaveLab.cs)、[会话客户端](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)、[服务端过期检查](../../Server/hcgf-bff/internal/store/sqlite_store.go)及[脱敏 SQLite 查询结果](ValidationEvidence/e8264bad/WeChat-cloud.txt)。
+**W 与 G 的真实 HTTPS 请求，使用开发身份。** 从本基线首轮 v1 数据库备份启动隔离 G。以下前两步在 W 点 Host Slots 后、注入本地故障前执行。见[客户端迁移](Assets/Game/Bootstrap/SaveLab.cs)、[会话客户端](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)、[服务端过期检查](../../Server/hcgf-bff/internal/store/sqlite_store.go)及脱敏 SQLite 查询结果 (`ValidationEvidence/e8264bad/WeChat-cloud.txt`, pruned)。
 
 1. Restore Board 显示 Board matches v1。仅验证同档比对，空设备覆盖恢复尚未在该基线复测。
 2. 两次点 Cloud Move，每次等待结束。两次均显示 BFF guest v0, member v1, replay OK, stale blocked，旧游客写入返回 409。相同迁移编号共执行四次，数据库只有一条迁移和一条对应的游客失效记录。游客无云档，会员仅一份 v1，内容与样本固定载荷一致。
@@ -1614,7 +1614,7 @@ G 已停止，临时私钥已移除。T 保持域名校验开启，未在此批�
 
 ### 测试商店退款与推送后余额差异
 
-2026-12-26，W 保持已恢复的输入。Live Ops → Debug Lab → [Order Lab](Assets/Game/Bootstrap/OrderLab.cs)，使用全新本地 HTTPS G、空 SQLite、开发身份、合成 Apple 收据和模拟商店确认。仅由隔离服务测试端发出模拟通知，未调用任何真实商店。见[路由](../../Server/hcgf-bff/internal/httpapi/router.go)、[按订单去重](../../Server/hcgf-bff/internal/store/sqlite_store.go)及[脱敏响应和数据库快照](ValidationEvidence/e8264bad/WeChat-orders.txt)。快照 refunds 计不同通知编号，客户端 Rows 按订单去重。
+2026-12-26，W 保持已恢复的输入。Live Ops → Debug Lab → [Order Lab](Assets/Game/Bootstrap/OrderLab.cs)，使用全新本地 HTTPS G、空 SQLite、开发身份、合成 Apple 收据和模拟商店确认。仅由隔离服务测试端发出模拟通知，未调用任何真实商店。见[路由](../../Server/hcgf-bff/internal/httpapi/router.go)、[按订单去重](../../Server/hcgf-bff/internal/store/sqlite_store.go)及脱敏响应和数据库快照 (`ValidationEvidence/e8264bad/WeChat-orders.txt`, pruned)。快照 refunds 计不同通知编号，客户端 Rows 按订单去重。
 
 | 操作与预期 | W+G 实测 |
 | --- | --- |
@@ -1629,11 +1629,11 @@ G 已停止，临时私钥已移除。T 保持域名校验开启，未在此批�
 
 ## 基线 4b67f257
 
-2026-12-26，代码提交 `3f90cb7`。本轮拆分 Memory 和 Lights Out。对照 [914 项输入](ValidationEvidence/4b67f257/Editor-inputs.json)，913 项与该提交的 Git 对象逐字节一致，另一个是门禁重建的 HCGF.Codegen.dll。相对 3edecd5e，除分析器外仅 11 个样本文件有变更。下方旧矩阵仍按各列基线解读，不能将旧包的结果计入本轮。
+2026-12-26，代码提交 `3f90cb7`。本轮拆分 Memory 和 Lights Out。对照 914 项输入 (`ValidationEvidence/4b67f257/Editor-inputs.json`, pruned)，913 项与该提交的 Git 对象逐字节一致，另一个是门禁重建的 HCGF.Codegen.dll。相对 3edecd5e，除分析器外仅 11 个样本文件有变更。下方旧矩阵仍按各列基线解读，不能将旧包的结果计入本轮。
 
-- [离线门禁](ValidationEvidence/4b67f257/Gates-summary.txt) 通过 202 项 .NET、BaselineGate、CLI 与 Go -race。广告、支付仍有两个模拟渠道警告。
-- [Unity 2022.3.62f3](ValidationEvidence/4b67f257/Editor-summary.txt) 主工程 EditMode 11/11、PlayMode 2/2，独立工程 43/43，跨进程发奖三段均通过。[XML 用例摘要](ValidationEvidence/4b67f257/PlayMode-cases.txt) 中 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence 增加胜利后直接退出不跳关、重新发牌、关卡保留、步数清零和钱包不变断言。独立工程真实连接临时 G 的会话、配置、订单和云档冲突用例通过。
-- [Editor](ValidationEvidence/4b67f257/Editor.json)、[微信](ValidationEvidence/4b67f257/WeChat.json)、[抖音](ValidationEvidence/4b67f257/Douyin.json) 在隔离源码目录执行 compare 通过。两端均为开发包、模拟商业渠道、HTTPS 回环 49690。保留开发者工具原有的项目配置，分别核对测试 AppID 与 [W 运行文件](ValidationEvidence/4b67f257/WeChat-runtime.json)、[T 运行文件](ValidationEvidence/4b67f257/Douyin-runtime.json)。[微信导出检查](ValidationEvidence/4b67f257/WeChat-summary.txt) 18/18，主包 1,247,930 字节。[抖音导出检查](ValidationEvidence/4b67f257/Douyin-summary.txt) 主包 854,672 字节。除项目配置外，W 65 个文件、T 12 个文件与各自原包一致。
+- 离线门禁 (`ValidationEvidence/4b67f257/Gates-summary.txt`, pruned) 通过 202 项 .NET、BaselineGate、CLI 与 Go -race。广告、支付仍有两个模拟渠道警告。
+- Unity 2022.3.62f3 (`ValidationEvidence/4b67f257/Editor-summary.txt`, pruned) 主工程 EditMode 11/11、PlayMode 2/2，独立工程 43/43，跨进程发奖三段均通过。XML 用例摘要 (`ValidationEvidence/4b67f257/PlayMode-cases.txt`, pruned) 中 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence 增加胜利后直接退出不跳关、重新发牌、关卡保留、步数清零和钱包不变断言。独立工程真实连接临时 G 的会话、配置、订单和云档冲突用例通过。
+- Editor (`ValidationEvidence/4b67f257/Editor.json`, pruned)、微信 (`ValidationEvidence/4b67f257/WeChat.json`, pruned)、抖音 (`ValidationEvidence/4b67f257/Douyin.json`, pruned) 在隔离源码目录执行 compare 通过。两端均为开发包、模拟商业渠道、HTTPS 回环 49690。保留开发者工具原有的项目配置，分别核对测试 AppID 与 W 运行文件 (`ValidationEvidence/4b67f257/WeChat-runtime.json`, pruned)、T 运行文件 (`ValidationEvidence/4b67f257/Douyin-runtime.json`, pruned)。微信导出检查 (`ValidationEvidence/4b67f257/WeChat-summary.txt`, pruned) 18/18，主包 1,247,930 字节。抖音导出检查 (`ValidationEvidence/4b67f257/Douyin-summary.txt`, pruned) 主包 854,672 字节。除项目配置外，W 65 个文件、T 12 个文件与各自原包一致。
 
 ### 双端切换与发牌
 
@@ -1650,7 +1650,7 @@ G 已停止，临时私钥已移除。T 保持域名校验开启，未在此批�
 
 ### 微信 HTTPS 会话恢复
 
-用此次构建对应源码启动独立 G，临时 SQLite 初始 0 会话、无云档。W 原有调试配置不校验域名和证书。完成两个玩法后点 Cloud Sync CAS，界面显示 Cloud synced v1。数据库出现 1 个会话和 HotProgress v1。将这条临时会话创建时间调早 25 小时，单击同步，控制台可见 save 返回 401，界面随后显示 Cloud synced v2。数据库只有 1 条新鲜会话，HotProgress v2，前后载荷一致。[SQLite 抽取结果](ValidationEvidence/4b67f257/WeChat-cloud.json) 的 76 字节解码为 OM 版本 1、105 分、3 次合成、棋盘 1/1/3/2 后跟 12 个零。未改变系统信任。此项只验证开发鉴权与真实回环请求。
+用此次构建对应源码启动独立 G，临时 SQLite 初始 0 会话、无云档。W 原有调试配置不校验域名和证书。完成两个玩法后点 Cloud Sync CAS，界面显示 Cloud synced v1。数据库出现 1 个会话和 HotProgress v1。将这条临时会话创建时间调早 25 小时，单击同步，控制台可见 save 返回 401，界面随后显示 Cloud synced v2。数据库只有 1 条新鲜会话，HotProgress v2，前后载荷一致。SQLite 抽取结果 (`ValidationEvidence/4b67f257/WeChat-cloud.json`, pruned) 的 76 字节解码为 OM 版本 1、105 分、3 次合成、棋盘 1/1/3/2 后跟 12 个零。未改变系统信任。此项只验证开发鉴权与真实回环请求。
 
 ### 抖音 HTTPS 域名拦截
 
@@ -1673,13 +1673,13 @@ T 重新编译，首触 Lights Out 有效。两副牌结束后回合成，点 Cl
 
 ## 基线 3edecd5e
 
-2026-12-26，微信零字节帧修复 0360bf8。[输入清单](ValidationEvidence/3edecd5e/Editor-inputs.json) 910 项中 909 项与该提交相同，分析器由源码重建。相对 fa0df684 只变更微信桥、桥接回归测试和重建的分析器。[覆盖矩阵](#模块与提供者源码索引)的 3edecd5e 列保留本批结果。
+2026-12-26，微信零字节帧修复 0360bf8。输入清单 (`ValidationEvidence/3edecd5e/Editor-inputs.json`, pruned) 910 项中 909 项与该提交相同，分析器由源码重建。相对 fa0df684 只变更微信桥、桥接回归测试和重建的分析器。[覆盖矩阵](#模块与提供者源码索引)的 3edecd5e 列保留本批结果。
 
-- [全量门禁](ValidationEvidence/3edecd5e/Gates-summary.txt) 通过 202 项 .NET、CLI、BaselineGate 和 Go -race。两个商业化模拟警告仍在。
-- [Unity 2022.3.62f3](ValidationEvidence/3edecd5e/Editor-summary.txt) 隔离主工程 11/11、2/2，独立样本 43/43。[XML 用例名与结果](ValidationEvidence/3edecd5e/PlayMode-cases.txt) 包含事件、远征、账号切换、云端冲突、回执绑定及场景释放。G 跨进程三轮各 1/1，单笔发放 7 宝石，操作数保持 1。使用开发凭据和本地 SQLite。
-- [微信导出](ValidationEvidence/3edecd5e/WeChat-summary.txt) 18/18。新增用例在旧脚本上 17/18，首次空帧读回失败。修复只在[微信存储桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre)区分空帧与缺键，保留原有逐字节读回要求，静默丢写仍失败。见[存储约定](../../Docs/modules/save-and-data.md#小游戏同步存储)。
+- 全量门禁 (`ValidationEvidence/3edecd5e/Gates-summary.txt`, pruned) 通过 202 项 .NET、CLI、BaselineGate 和 Go -race。两个商业化模拟警告仍在。
+- Unity 2022.3.62f3 (`ValidationEvidence/3edecd5e/Editor-summary.txt`, pruned) 隔离主工程 11/11、2/2，独立样本 43/43。XML 用例名与结果 (`ValidationEvidence/3edecd5e/PlayMode-cases.txt`, pruned) 包含事件、远征、账号切换、云端冲突、回执绑定及场景释放。G 跨进程三轮各 1/1，单笔发放 7 宝石，操作数保持 1。使用开发凭据和本地 SQLite。
+- 微信导出 (`ValidationEvidence/3edecd5e/WeChat-summary.txt`, pruned) 18/18。新增用例在旧脚本上 17/18，首次空帧读回失败。修复只在[微信存储桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/HcgfWeChatStorage.jspre)区分空帧与缺键，保留原有逐字节读回要求，静默丢写仍失败。见[存储约定](../../Docs/modules/save-and-data.md#小游戏同步存储)。
 
-已在隔离源码根执行 orbit-baseline.cjs compare。[Editor](ValidationEvidence/3edecd5e/Editor.json)、[W](ValidationEvidence/3edecd5e/WeChat.json)、[T](ValidationEvidence/3edecd5e/Douyin.json) 的源码指纹和 UPM 锁一致，两端均用开发 HTTPS 回环配置、模拟商业化，分别核对测试 AppID。沿用同版本的隔离 Unity 编辑器，只挂载 WebGL 模块。主目录扣除分包后 W 1247930 字节、T 854672 字节。均已核对分包与各自播放器输出。未测真机包体和进程峰值。本轮 G 已覆盖 Editor 和微信，T 域名限制未解除。
+已在隔离源码根执行 orbit-baseline.cjs compare。Editor (`ValidationEvidence/3edecd5e/Editor.json`, pruned)、W (`ValidationEvidence/3edecd5e/WeChat.json`, pruned)、T (`ValidationEvidence/3edecd5e/Douyin.json`, pruned) 的源码指纹和 UPM 锁一致，两端均用开发 HTTPS 回环配置、模拟商业化，分别核对测试 AppID。沿用同版本的隔离 Unity 编辑器，只挂载 WebGL 模块。主目录扣除分包后 W 1247930 字节、T 854672 字节。均已核对分包与各自播放器输出。未测真机包体和进程峰值。本轮 G 已覆盖 Editor 和微信，T 域名限制未解除。
 
 ### 运行副本复核
 
@@ -1687,8 +1687,8 @@ T 重新编译，首触 Lights Out 有效。两副牌结束后回合成，点 Cl
 
 | 环境 | 除项目配置外的导出文件 | 配置与验收限制 |
 | --- | --- | --- |
-| [W](ValidationEvidence/3edecd5e/WeChat-runtime.json) | 65/65 一致 | 原始、打开后、私有配置的 urlCheck 均为 false。packOptions 保留三条 ignore，新增空 include。工具还补入编译设置等字段。仍需正式域名和证书校验 |
-| [T](ValidationEvidence/3edecd5e/Douyin-runtime.json) | 12/12 一致 | 导出未指定 urlCheck，IDE 显式为 true，无私有覆盖。未放宽域名校验，未证明当前版本 HTTPS 成功路径 |
+| W (`ValidationEvidence/3edecd5e/WeChat-runtime.json`, pruned) | 65/65 一致 | 原始、打开后、私有配置的 urlCheck 均为 false。packOptions 保留三条 ignore，新增空 include。工具还补入编译设置等字段。仍需正式域名和证书校验 |
+| T (`ValidationEvidence/3edecd5e/Douyin-runtime.json`, pruned) | 12/12 一致 | 导出未指定 urlCheck，IDE 显式为 true，无私有覆盖。未放宽域名校验，未证明当前版本 HTTPS 成功路径 |
 
 独立复跑使用 0d058be 的 git archive。verify_all.sh 通过 202 项 .NET、BaselineGate、CLI 和 Go -race。run_unity_tests.sh all 退出码 0，主工程 11/11、2/2，样本 XML 中 43 个用例名称与结果逐个匹配上方 PlayMode 清单。GrantStart、GrantResume、GrantDone 各 1/1，操作数、宝石、会话为 1/7/1 → 1/7/2 → 1/7/2。复跑没有重新导出小游戏。单独提交的只读工具 1c079ea 与基线脚本合计 9/9 Node 测试通过，覆盖额外脚本、分包替换、私有配置覆盖和软链接。
 
@@ -1760,7 +1760,7 @@ Drop
 
 ### 两端模拟广告与双账本
 
-2026-12-26，W 和 T 在上述开发者工具运行同一基线，W 首次点击 Samples 无响应，沿用 Home → 1001 后校准的坐标。两端均从 Samples → Store 进入。E 同版[用例记录](ValidationEvidence/3edecd5e/PlayMode-cases.txt)中 AdLab_Consent_Banner_FrozenRetry_AndReplay 和 Vault_Rollback_Recall_DualSpend_AndExpiry 已通过。下表记录本次 W、T 的界面观察，包含额外的撤权重试和余额耗尽对照。两端使用独立内存钱包和模拟渠道，无真实扣费、归因上报或广告素材。
+2026-12-26，W 和 T 在上述开发者工具运行同一基线，W 首次点击 Samples 无响应，沿用 Home → 1001 后校准的坐标。两端均从 Samples → Store 进入。E 同版用例记录 (`ValidationEvidence/3edecd5e/PlayMode-cases.txt`, pruned)中 AdLab_Consent_Banner_FrozenRetry_AndReplay 和 Vault_Rollback_Recall_DualSpend_AndExpiry 已通过。下表记录本次 W、T 的界面观察，包含额外的撤权重试和余额耗尽对照。两端使用独立内存钱包和模拟渠道，无真实扣费、归因上报或广告素材。
 
 | 入口与操作 | 预期 | W、T 结果一致 |
 | --- | --- | --- |
@@ -1776,10 +1776,10 @@ Drop
 
 ## 基线 fa0df684
 
-2026-12-26，源码节点 d74e9ba。隔离目录从 82a7b64 加入本次关卡拆分、测试及脚本。910 项输入中 909 项与提交逐字节相同，分析器由源码重建。三端清单 compare 通过，见 [Editor](ValidationEvidence/fa0df684/Editor.json)、[微信](ValidationEvidence/fa0df684/WeChat.json)、[抖音](ValidationEvidence/fa0df684/Douyin.json)。保留各平台的导出差异。以下为开发者工具操作记录，真机另验。
+2026-12-26，源码节点 d74e9ba。隔离目录从 82a7b64 加入本次关卡拆分、测试及脚本。910 项输入中 909 项与提交逐字节相同，分析器由源码重建。三端清单 compare 通过，见 Editor (`ValidationEvidence/fa0df684/Editor.json`, pruned)、微信 (`ValidationEvidence/fa0df684/WeChat.json`, pruned)、抖音 (`ValidationEvidence/fa0df684/Douyin.json`, pruned)。保留各平台的导出差异。以下为开发者工具操作记录，真机另验。
 
-- [离线门禁](ValidationEvidence/fa0df684/Gates-summary.txt) 通过 202 项 .NET、CLI、BaselineGate 和 Go -race。广告聚合和支付渠道仍为模拟，Doctor 两条商业化警告未消除。
-- [Unity 2022.3.62f3](ValidationEvidence/fa0df684/Editor-summary.txt) 主工程 11/11、2/2，样本 43/43，三次跨进程各 1/1。G 的操作数、宝石、会话为 1/7/1 → 1/7/2 → 1/7/2。早期试跑期间脚本被修改，出现语法错误，即使退出码为零也已排除。此处使用固定脚本重跑到最终通过标记，含具名用例核对。
+- 离线门禁 (`ValidationEvidence/fa0df684/Gates-summary.txt`, pruned) 通过 202 项 .NET、CLI、BaselineGate 和 Go -race。广告聚合和支付渠道仍为模拟，Doctor 两条商业化警告未消除。
+- Unity 2022.3.62f3 (`ValidationEvidence/fa0df684/Editor-summary.txt`, pruned) 主工程 11/11、2/2，样本 43/43，三次跨进程各 1/1。G 的操作数、宝石、会话为 1/7/1 → 1/7/2 → 1/7/2。早期试跑期间脚本被修改，出现语法错误，即使退出码为零也已排除。此处使用固定脚本重跑到最终通过标记，含具名用例核对。
 - iOS 模块在 FindXcodeApplications 查询卡住。T 保留已完成的配置与选择，仅重启卡住的导出步骤。W 和 T 导出使用同版隔离 Editor，Unity 可执行文件相同，仅挂载 WebGL 支持。两端 websockify 端口 54998 已占用，未验调试转发。核对测试 AppID、加载产物与各自 WASM 和数据文件。W 导出检查 17/17，主包估算 1247699 字节，T 854441 字节。真机分包、内存和性能未验。
 
 ### 关卡与对战实操
@@ -1845,7 +1845,7 @@ T 预热期间出现两条 Trying to get length of sound which is not loaded.，
 
 ## 基线 63eca473
 
-2026-12-26，Unity 2022.3.62f3。此处编号为输入摘要前缀。运行 orbit-baseline.cjs compare，三端输入与解析依赖一致。导出后的平台差异和实际运行按下表单列。[输入清单](ValidationEvidence/63eca473/Editor-inputs.json) · [Editor](ValidationEvidence/63eca473/Editor.json) · [测试摘要](ValidationEvidence/63eca473/Editor-summary.txt) · [微信](ValidationEvidence/63eca473/WeChat.json) · [抖音](ValidationEvidence/63eca473/Douyin.json)
+2026-12-26，Unity 2022.3.62f3。此处编号为输入摘要前缀。运行 orbit-baseline.cjs compare，三端输入与解析依赖一致。导出后的平台差异和实际运行按下表单列。输入清单 (`ValidationEvidence/63eca473/Editor-inputs.json`, pruned) · Editor (`ValidationEvidence/63eca473/Editor.json`, pruned) · 测试摘要 (`ValidationEvidence/63eca473/Editor-summary.txt`, pruned) · 微信 (`ValidationEvidence/63eca473/WeChat.json`, pruned) · 抖音 (`ValidationEvidence/63eca473/Douyin.json`, pruned)
 
 ### 宿主存档与换设备恢复
 
@@ -1869,7 +1869,7 @@ T 预热期间出现两条 Trying to get length of sound which is not loaded.，
 
 2026-12-26，Unity 2022.3.62f3。对比 8f797c45 的 909 项输入，变化仅在 [AdLab.Run](Assets/Game/Bootstrap/AdLab.cs) 和 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 的 AdLab_Consent_Banner_FrozenRetry_AndReplay。旧版的[双端实测](#双端广告实验回归)单独保留。
 
-[共同输入](ValidationEvidence/91bf6397/Editor-inputs.json) · [Unity 结果摘要](ValidationEvidence/91bf6397/Editor-summary.txt) · [Editor](ValidationEvidence/91bf6397/Editor.json)。verify_all.sh 全量门禁通过，含 .NET 201 项及 Go -race（缓存）。隔离执行 run_unity_tests.sh all，Host EditMode 11/11、PlayMode 2/2、SampleFlagship 42/42、GrantStart/Resume/Done 各 1/1。跨进程发放次数保持 1、宝石 7，会话数 1 → 2 → 2。
+共同输入 (`ValidationEvidence/91bf6397/Editor-inputs.json`, pruned) · Unity 结果摘要 (`ValidationEvidence/91bf6397/Editor-summary.txt`, pruned) · Editor (`ValidationEvidence/91bf6397/Editor.json`, pruned)。verify_all.sh 全量门禁通过，含 .NET 201 项及 Go -race（缓存）。隔离执行 run_unity_tests.sh all，Host EditMode 11/11、PlayMode 2/2、SampleFlagship 42/42、GrantStart/Resume/Done 各 1/1。跨进程发放次数保持 1、宝石 7，会话数 1 → 2 → 2。
 
 ### 广告等待期间重置和退出
 
@@ -1879,7 +1879,7 @@ T 预热期间出现两条 Trying to get length of sound which is not loaded.，
 
 ### 同一输入的开发者工具复验
 
-[微信导出](ValidationEvidence/91bf6397/WeChat.json) · [抖音导出](ValidationEvidence/91bf6397/Douyin.json)。三端 compare 通过，两个 IDE 的 AppID 与对应测试导出一致。保留 IDE 项目配置和缓存，逐文件对比其余内容一致。HTTPS 本地端口 49690，广告为开发模拟，下面的结果不覆盖真实广告、支付、联网或真机。
+微信导出 (`ValidationEvidence/91bf6397/WeChat.json`, pruned) · 抖音导出 (`ValidationEvidence/91bf6397/Douyin.json`, pruned)。三端 compare 通过，两个 IDE 的 AppID 与对应测试导出一致。保留 IDE 项目配置和缓存，逐文件对比其余内容一致。HTTPS 本地端口 49690，广告为开发模拟，下面的结果不覆盖真实广告、支付、联网或真机。
 
 | 工具 | 主目录扣除分包 / WASM / 数据（字节） | 启动与实点结果 |
 | --- | --- | --- |
@@ -1916,7 +1916,7 @@ T 预热期间出现两条 Trying to get length of sound which is not loaded.，
 | W、T 三连棋 | [Duel](Assets/Game/Features/Duel/DuelUseCase.cs) 依次点第 1、2、5 格，AI 应以第 3、6、9 格斜线取胜。New Round 后回 Merge | 两端均 AI wins，W 回到 T1/T1/T3/T2、105 分，T 回到 T1/T2/T1/T2、30 分。T 在网络错误后仍可玩，控制台 vibrateShort:ok，仅代表开发工具回调。W 用下述恢复步骤后才完成 |
 | W 切窗未通过 | 微信 Order Lab 操作成功后切到抖音，回微信试 Line Duel 与 Samples。再次从三连棋终局切到抖音窗口再回微信，点 New Round | 两次无响应。首次排查误停模拟器，普通编译后 Loaded 再点 Line Duel 仍未响应。两轮均经 Actions → Home → 1001 恢复。两次 Reload This Project 首触成功不能说明普通编译和切窗都正常，应在原生对照页、带触摸日志副本及真机复验，尚未确定根因 |
 
-[共同输入](ValidationEvidence/8f797c45/Editor-inputs.json) · [Unity 结果摘要](ValidationEvidence/8f797c45/Editor-summary.txt) · [Editor](ValidationEvidence/8f797c45/Editor.json) · [微信](ValidationEvidence/8f797c45/WeChat.json) · [抖音](ValidationEvidence/8f797c45/Douyin.json)。三端 compare 通过，依赖锁 SHA-256 为 `4d429b2fe1af4540de638992a4c987afab5462fe488f8e61c9029ec4008463d3`。两端均用本地 HTTPS 49690，平台存储、触感和宿主适配器，模拟广告、模拟购买渠道及默认模拟验单。Order Lab 单独连接本地 Go 服务。各自 AppID 已核对。IDE 工程保留自身项目配置与缓存，加载前比对其余游戏文件与导出目录一致。
+共同输入 (`ValidationEvidence/8f797c45/Editor-inputs.json`, pruned) · Unity 结果摘要 (`ValidationEvidence/8f797c45/Editor-summary.txt`, pruned) · Editor (`ValidationEvidence/8f797c45/Editor.json`, pruned) · 微信 (`ValidationEvidence/8f797c45/WeChat.json`, pruned) · 抖音 (`ValidationEvidence/8f797c45/Douyin.json`, pruned)。三端 compare 通过，依赖锁 SHA-256 为 `4d429b2fe1af4540de638992a4c987afab5462fe488f8e61c9029ec4008463d3`。两端均用本地 HTTPS 49690，平台存储、触感和宿主适配器，模拟广告、模拟购买渠道及默认模拟验单。Order Lab 单独连接本地 Go 服务。各自 AppID 已核对。IDE 工程保留自身项目配置与缓存，加载前比对其余游戏文件与导出目录一致。
 
 | 开发包 | 主目录扣除分包，字节 | WASM 对照原始 Player，字节 | 数据对照原始 Player，字节 | 导入与生成差异 |
 | --- | ---: | ---: | ---: | --- |
@@ -2945,13 +2945,13 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 停用调试模块的独立对照
 
-2026-12-26，独立副本，实验后采集的输入指纹为 `051d90c4`。与默认 `d827c633` 的[输入差异](ValidationEvidence/051d90c4/Input-delta.txt)为分析器构建、装配选择、生成测试、档案和依赖锁。未更改默认样本装配。[预览与操作步骤](README.md#复验停用调试模块) · [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs)
+2026-12-26，独立副本，实验后采集的输入指纹为 `051d90c4`。与默认 `d827c633` 的输入差异 (`ValidationEvidence/051d90c4/Input-delta.txt`, pruned)为分析器构建、装配选择、生成测试、档案和依赖锁。未更改默认样本装配。[预览与操作步骤](README.md#复验停用调试模块) · [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs)
 
 | 检查 | 预期 | 实测 |
 | --- | --- | --- |
 | CLI 预览停用 runtime.core 和 monetization.core | 拒绝停用核心和破坏广告依赖的变更 | 两者均 BLOCK，后者点名 ads 所需的 MonetizationFulfillmentService。仅预览 |
-| CLI 应用停用 hcgf.debug，Unity 进入 Debug Lab → Modules | 停用项只在末尾显示，Boot 仍能翻页 | [PlayMode 日志](ValidationEvidence/051d90c4/Editor-summary.txt) 为 12 registered、1 disabled。逐项核查 Enabled 和 Deactivated，Boot 显示编译选择 |
-| Bind、Run、BFF、返回 Merge | 调试服务关闭，校时锚点不变，棋盘不变 | [44 项样本测试](ValidationEvidence/051d90c4/PlayMode-cases.txt)和三阶段补发通过。停用分支断言 Debug off、时钟锚点 0、故障读取委托为空。此分支不计作联网校时成功 |
+| CLI 应用停用 hcgf.debug，Unity 进入 Debug Lab → Modules | 停用项只在末尾显示，Boot 仍能翻页 | PlayMode 日志 (`ValidationEvidence/051d90c4/Editor-summary.txt`, pruned) 为 12 registered、1 disabled。逐项核查 Enabled 和 Deactivated，Boot 显示编译选择 |
+| Bind、Run、BFF、返回 Merge | 调试服务关闭，校时锚点不变，棋盘不变 | 44 项样本测试 (`ValidationEvidence/051d90c4/PlayMode-cases.txt`, pruned)和三阶段补发通过。停用分支断言 Debug off、时钟锚点 0、故障读取委托为空。此分支不计作联网校时成功 |
 
 该变体只在 Editor 运行。小游戏与正式渠道未验停用装配。
 
@@ -2965,8 +2965,8 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 [接口、派生类型和实现文件](SourceIndex.md)按源码反查，[注册项](#模块与提供者源码索引)按装配反查，[操作手册](README.md)按玩家路径反查。以下按机制分组。分组内只认已描述的断言，不把单条路径扩展成同组所有方法通过。可在证据中搜索列出的用例前缀。
 
-- 历史 [ea6b97f2 Unity 汇总](ValidationEvidence/ea6b97f2/Editor.txt)列出脚本实际核对的用例，完整离线结果按名称查阅 [218 项 .NET 与 33 项 Go 测试](ValidationEvidence/ea6b97f2/Offline-cases.txt)。源码索引核对只证明引用可定位。
-- 以下表内未单列版本的行沿用 fd11fbb1。E 指该版 [Editor 样本用例](ValidationEvidence/fd11fbb1/PlayMode-cases.txt)，跨进程及服务端观测见 [Unity 日志](ValidationEvidence/fd11fbb1/Editor-summary.txt)。W、T 指[该版开发者工具](#基线-fd11fbb1)，G 指本机 Go。N 指[离线用例](ValidationEvidence/fd11fbb1/Offline-cases.txt)，只证明指定测试通过。开发登录、模拟支付和实验时钟不等于生产环境。
+- 历史 ea6b97f2 Unity 汇总 (`ValidationEvidence/ea6b97f2/Editor.txt`, pruned)列出脚本实际核对的用例，完整离线结果按名称查阅 218 项 .NET 与 33 项 Go 测试 (`ValidationEvidence/ea6b97f2/Offline-cases.txt`, pruned)。源码索引核对只证明引用可定位。
+- 以下表内未单列版本的行沿用 fd11fbb1。E 指该版 Editor 样本用例 (`ValidationEvidence/fd11fbb1/PlayMode-cases.txt`, pruned)，跨进程及服务端观测见 Unity 日志 (`ValidationEvidence/fd11fbb1/Editor-summary.txt`, pruned)。W、T 指[该版开发者工具](#基线-fd11fbb1)，G 指本机 Go。N 指离线用例 (`ValidationEvidence/fd11fbb1/Offline-cases.txt`, pruned)，只证明指定测试通过。开发登录、模拟支付和实验时钟不等于生产环境。
 - 运行期未列出的 E、W、T 均未在本轮对该项作断言。G 只适用于网络、服务端和远端数据交互，本地机制无服务调用。平台专属行只验对应宿主，原生平台须另构建。编辑器、CLI、构建门禁和服务端单测无小游戏内入口。旧记录用于复现，版本未对齐时不算本轮实测。
 
 ### 启动、底层机制与可选实现
@@ -2979,14 +2979,14 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [会话、生命周期、事件](SourceIndex.md#lifecycle) | [Sessions](Assets/Game/Bootstrap/SessionLab.cs)、[Rail Yard](Assets/Game/Bootstrap/RailLab.cs) | Hold、Wait、切 B、完成旧回调，不能改 B。运输途中切号，旧订阅与排队任务应释放 | E SessionLab、RailYard。W 完整重载首触成功，普通编译失败，重载后可操作。N MultiProviderFanout、ShutdownCoordinator，退出故障隔离仅离线 |
 | [定时器与状态机](Assets/Game/Bootstrap/BeaconSession.cs) | Live Ops → Beacon，连续点 0、1、2、3、7、11、15、14 | 暂停冻结，超时重开可胜，退出不得残留计时。回调中移除并新建定时器不得提前执行 | E Beacon。N TimerService。真机系统挂起未验 |
 | [可信时钟与调试命令](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab，Bind、Run、Swap、Run、Drop | 累计 6，释放后命令不可执行。BFF 校时不能改变独立实验时钟 | E DebugLab，E+G DebugLab_LocalGoTime。N TrustedClock、Debug_CommandRegistry。未验生产鉴权 |
-| [命令历史](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs) | Cargo → 5、Undo、Redo、Undo、0 | 还原移动，新分支使旧重做失效。事务取消须回滚 | [a2966ca3 E 旗舰用例](ValidationEvidence/a2966ca3/PlayMode-cases.txt) 断言越行无效、改走后 Redo no、重复交付不增进度、两关 Delivered。[W/T 同一玩法基线两关](#微信重载与三端玩法对照)，[W/T 7c62098f](#基线-7c62098f) 首关两步交付，改走后旧分支失效。N Commands_Composite |
+| [命令历史](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs) | Cargo → 5、Undo、Redo、Undo、0 | 还原移动，新分支使旧重做失效。事务取消须回滚 | a2966ca3 E 旗舰用例 (`ValidationEvidence/a2966ca3/PlayMode-cases.txt`, pruned) 断言越行无效、改走后 Redo no、重复交付不增进度、两关 Delivered。[W/T 同一玩法基线两关](#微信重载与三端玩法对照)，[W/T 7c62098f](#基线-7c62098f) 首关两步交付，改走后旧分支失效。N Commands_Composite |
 | [异步组合与队列](Assets/Game/Bootstrap/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | [E/W/T 逐招回滚与重试](#forge-逐招回滚)。N Commands_LastStep、Commands_ThrowingGuard。Queue_BrokenObserver 仅覆盖 SerialAsyncQueue，CommandQueue 故障另见 [7c62098f](#命令结果与恢复) |
 | [命令结果与监听器](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs) | 正常入口为 Forge Duel、Cargo、Debug Lab → Buffer。异常注入见 [Commands_FailingListenersCannotChangeOutcome](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首个监听器抛错，次个仍收到实际结果。失败命令原异常不变，续跑仅执行剩余命令。历史可撤销和重做，过期通知中退订后不再收到执行通知 | 7c62098f 离线回归。E/W/T 玩家入口未注入监听器故障，无 Go 依赖 |
 | [输入缓冲](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs) | [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Buffer 三次 | 满队列 A/B，短期 B 到期，加入 C 仍应执行 A。C 到期后只执行 D，待处理数依次 2、1、0。换 Profile 或 Reset 清空 | E DebugLab，N Commands_MixedExpiry 修复前错误淘汰 A，修复后通过。使用可控时钟 |
 | [回退、确定性、饱和计数](SourceIndex.md#kernel) | [棋盘](Assets/Game/Core/OrbitMergeBoard.cs)、[关卡](Assets/Game/Core/PuzzleRounds.cs)、LimitedEvent | 合成后撤销，重复种子重开，活动计数接近上限不可翻负 | E StandaloneFlagshipScene 主流程。N D003、D007–D009、D099–D103 补测非法范围、零快照和饱和边界 |
 | [Utility AI](Assets/Game/Core/LineDuel.cs) | Line Duel。点 1、2、3，重复末格 | 玩家胜利只结算一次。另构造需防守的局面检查 AI，评分异常应允许重试 | E Duel 两项，W/T 三局累计值和持久化通过。N GameplayKit_UtilityAI 检查异常重试与分配 |
 | [资源、场景和池](SourceIndex.md#asset) | [Trail](Assets/Game/Bootstrap/TrailStage.cs)、[标记池](Assets/Game/Bootstrap/TrailMarkers.cs)、Slide、Snake | 并发取同一预制体，取消一方，另一方可用。卸载再进，预热中释放后不得回填 | E Assets_Concurrent、Pool、Trail。N ObjectPool。E IPoolable 回调异常与再租恢复通过。W/T Trail 与 Snake，[T 工具派发内存告警](#抖音宿主内存告警)。真机压力未验 |
-| [YooAsset](Assets/Game/Optional/YooTrail/YooTrail.cs) | [可选装配](README.md#trail-离线实体包)与[本机服务](README.md#trail-本机下载与缓存) | 预载标签、暂停、恢复。使主备返回 503，再恢复服务，只补缺失包并重启复用 | [本轮安装器实测](#基线-6d64a876)。E 另装 2.3.18，历史[离线](ValidationEvidence/fd11fbb1/YooAsset-offline.txt)、[本机 HTTP](ValidationEvidence/fd11fbb1/YooAsset-remote.txt)实测。N YooAsset_InitProfileSelector。未验公网 CDN |
+| [YooAsset](Assets/Game/Optional/YooTrail/YooTrail.cs) | [可选装配](README.md#trail-离线实体包)与[本机服务](README.md#trail-本机下载与缓存) | 预载标签、暂停、恢复。使主备返回 503，再恢复服务，只补缺失包并重启复用 | [本轮安装器实测](#基线-6d64a876)。E 另装 2.3.18，历史离线 (`ValidationEvidence/fd11fbb1/YooAsset-offline.txt`, pruned)、本机 HTTP (`ValidationEvidence/fd11fbb1/YooAsset-remote.txt`, pruned)实测。N YooAsset_InitProfileSelector。未验公网 CDN |
 | [存档、迁移、幂等](SourceIndex.md#save) | [Save Lab](Assets/Game/Bootstrap/SaveLab.cs) → Seed、Upgrade、+10、Reload、Damage、Retry，另走 Move A to B | 坏槽回退，写入不确定时只允许原事务重试，迁移不能覆盖已有目标 | E SaveLab 两项为实验存储，N Save_Indeterminate、Save_UnknownModuleKey。W/T 重启保留三局进度，非容量耗尽测试 |
 | [IConfigReferenceValidator](../../Packages/com.hcgf.framework/Contracts/ConfigContracts.cs#L8) | Live Ops → Config Lab → [Test Refs](Assets/Game/Bootstrap/ReferenceTrial.cs) 连点三次 | 坏引用、校验中取消均保留两张旧表。修复后重试一起切换。Table 仍读游戏配置 | [dfe2d9c7](#基线-dfe2d9c7) 隔离内存载荷。G 不参与 |
 | [配置与本地化](SourceIndex.md#config) | [Config Lab](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) → V1、BFF 503、Fetch 两次、Undo，主界面切语言 | 失败保留旧值，同版重放不挤掉回滚点。切语言后刷新文案 | E ConfigLab、E+G LocalGoBff_ConfigLab，N Config_AtomicLoad。跨表失败恢复见 Test Refs，未复测全部文案 |
@@ -3093,7 +3093,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 
 ## 模块与提供者源码索引
 
-注册 ID 链接到 C# 声明。第三列按[本轮三端与 G](#同版双端本地服务)和[前轮玩法](#基线-6d64a876)合并。前轮[E 用例](ValidationEvidence/6d64a876/PlayMode-cases.txt)与[本轮 E/G](ValidationEvidence/7ef1a6d6/Editor-summary.txt) 分列。标注 a2966ca3 的子项沿用[平台专项](#基线-a2966ca3)，触感见所链接的历史版本。状态定义见[退出条件](#验收状态与退出条件)。史项按所列基线查阅 [7c62098f](#基线-7c62098f) 与 [fd11fbb1](#基线-fd11fbb1)。第四列查看[7f0c7b45 实测范围](#基线-7f0c7b45)及[隔离 PlayMode 用例](ValidationEvidence/7f0c7b45/PlayMode-cases.txt)，再按样本代码和操作入口复验。已选仅表示导出配置选择了该提供者，未列出结果的平台均待验。开发模拟与真实渠道分行。G 使用开发身份。微信首触需单独记录首次直点。
+注册 ID 链接到 C# 声明。第三列按[本轮三端与 G](#同版双端本地服务)和[前轮玩法](#基线-6d64a876)合并。前轮E 用例 (`ValidationEvidence/6d64a876/PlayMode-cases.txt`, pruned)与本轮 E/G (`ValidationEvidence/7ef1a6d6/Editor-summary.txt`, pruned) 分列。标注 a2966ca3 的子项沿用[平台专项](#基线-a2966ca3)，触感见所链接的历史版本。状态定义见[退出条件](#验收状态与退出条件)。史项按所列基线查阅 [7c62098f](#基线-7c62098f) 与 [fd11fbb1](#基线-fd11fbb1)。第四列查看[7f0c7b45 实测范围](#基线-7f0c7b45)及隔离 PlayMode 用例 (`ValidationEvidence/7f0c7b45/PlayMode-cases.txt`, pruned)，再按样本代码和操作入口复验。已选仅表示导出配置选择了该提供者，未列出结果的平台均待验。开发模拟与真实渠道分行。G 使用开发身份。微信首触需单独记录首次直点。
 
 操作入口列中的既往观察及历史证据保留原测试日期和版本，不能替代当轮复验。缺少产物哈希的记录无法追溯具体版本。参见[历史对照表](#模块与提供者历史记录)。
 

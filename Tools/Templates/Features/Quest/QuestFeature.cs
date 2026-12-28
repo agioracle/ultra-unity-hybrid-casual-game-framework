@@ -62,16 +62,21 @@ namespace Game.Features.Quest
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
+            if (v != SchemaVersion) return;
             var off = 0;
-            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var c)) return;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var c) || c < 0) return;
+            var parsed = new Dictionary<string, QuestProgressEntry>(c, StringComparer.Ordinal);
             for (var i = 0; i < c; i++)
             {
-                if (!SaveBinaryIO.TryReadString(p, ref off, out var q)) break;
-                if (!SaveBinaryIO.TryReadInt32(p, ref off, out var pr)) break;
-                if (!SaveBinaryIO.TryReadBool(p, ref off, out var cl)) break;
-                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var pb)) break;
-                _entries[q] = new QuestProgressEntry { QuestId = q, Progress = pr, Claimed = cl, PeriodBucket = pb };
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var q) ||
+                    !SaveBinaryIO.TryReadInt32(p, ref off, out var pr) ||
+                    !SaveBinaryIO.TryReadBool(p, ref off, out var cl) ||
+                    !SaveBinaryIO.TryReadInt64(p, ref off, out var pb))
+                    return;
+                parsed[q] = new QuestProgressEntry { QuestId = q, Progress = pr, Claimed = cl, PeriodBucket = pb };
             }
+            if (off != p.Length) return;
+            foreach (var kv in parsed) _entries[kv.Key] = kv.Value;
         }
     }
 

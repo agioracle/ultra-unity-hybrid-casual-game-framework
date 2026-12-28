@@ -213,8 +213,9 @@ namespace HCGF.Tooling.Core.Platforms
             return report;
         }
 
-        // Resolve UPM file: values from the original Packages folder. Paths
-        // internal to the project move with it. Preserve other JSON verbatim.
+        // Resolve UPM file: values from the original Packages folder. Only paths
+        // inside SyncedTopDirs actually move into target; all other local paths
+        // (including project-internal folders outside SyncedTopDirs) must be rebased.
         private static string RebaseLocalPackages(string json, string source, string target)
         {
             var root = Path.GetFullPath(source).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -223,10 +224,24 @@ namespace HCGF.Tooling.Core.Platforms
                 var path = ((string)ToolingJson.Parse(match.Value)).Substring(5);
                 if (string.IsNullOrEmpty(path) || Path.IsPathRooted(path)) return match.Value;
                 var absolute = Path.GetFullPath(Path.Combine(root, "Packages", path));
-                if (absolute.StartsWith(root, StringComparison.Ordinal)) return match.Value;
+                if (IsInsideSyncedTopDir(root, absolute)) return match.Value;
                 var relative = FileOwnershipClassifier.GetRelativePathCompat(Path.Combine(target, "Packages"), absolute);
                 return "\"file:" + ToolingJson.Escape(relative) + "\"";
             });
+        }
+
+        private static bool IsInsideSyncedTopDir(string normalizedRootWithSep, string absolutePath)
+        {
+            var absNorm = absolutePath.TrimEnd(Path.DirectorySeparatorChar);
+            foreach (var top in SyncedTopDirs)
+            {
+                var syncedDir = Path.GetFullPath(Path.Combine(normalizedRootWithSep, top.Replace('/', Path.DirectorySeparatorChar)))
+                    .TrimEnd(Path.DirectorySeparatorChar);
+                if (string.Equals(absNorm, syncedDir, StringComparison.Ordinal) ||
+                    absNorm.StartsWith(syncedDir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
         }
 
         private static void CheckExternalPackages(string manifest, string target, PlatformSyncReport report)

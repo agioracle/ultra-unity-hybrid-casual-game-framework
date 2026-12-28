@@ -4,6 +4,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Save;
+using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 
 namespace HCGF.Monetization.Core.Entitlements
@@ -17,6 +18,7 @@ namespace HCGF.Monetization.Core.Entitlements
         private readonly ISaveService _save;
         private readonly EntitlementLedgerModel _ledger;
         private readonly IReadOnlyList<IEntitlementRevocationHandler> _revocationHandlers;
+        private readonly HashSet<string> _pendingSideEffectRevocations = new HashSet<string>(StringComparer.Ordinal);
 
         public IEntitlementQuery Query => _ledger;
 
@@ -69,6 +71,8 @@ namespace HCGF.Monetization.Core.Entitlements
         public async UniTask DispatchRevocationSideEffectsAsync(EntitlementRevocationContext context, CancellationToken ct = default,
             Func<bool> ownerStillCurrent = null)
         {
+            if (context.RevocationId.IsValid)
+                _pendingSideEffectRevocations.Remove(context.RevocationId.Value);
             if (!string.IsNullOrWhiteSpace(context.EntitlementId))
                 _ledger.NotifyChanged(context.EntitlementId, false);
             for (var i = 0; i < _revocationHandlers.Count; i++)
@@ -77,6 +81,15 @@ namespace HCGF.Monetization.Core.Entitlements
                 await _revocationHandlers[i].HandleRevocationAsync(context, ct);
             }
         }
+
+        public void MarkPendingSideEffects(OperationId revocationId)
+        {
+            if (revocationId.IsValid)
+                _pendingSideEffectRevocations.Add(revocationId.Value);
+        }
+
+        public bool HasPendingSideEffects(OperationId revocationId)
+            => revocationId.IsValid && _pendingSideEffectRevocations.Contains(revocationId.Value);
 
         public async UniTask<OperationResult<bool>> RevokeAsync(EntitlementRevocationContext context, CancellationToken ct = default)
         {
@@ -91,11 +104,18 @@ namespace HCGF.Monetization.Core.Entitlements
                 {
                     var commit = _save.Commit(batch);
                     if (!commit.Succeeded)
+                    {
+                        if (commit.Status == SaveCommitStatus.Indeterminate)
+                        {
+                            MarkPendingSideEffects(context.RevocationId);
+                            return OperationResult<bool>.PendingRecovery(ErrorCode.SaveRecoveryRequired, false, context.RevocationId.Value);
+                        }
                         return OperationResult<bool>.Rejected(commit.Reason, context.RevocationId.Value);
+                    }
                 }
             }
 
-            if (newlyRevoked)
+            if (newlyRevoked || HasPendingSideEffects(context.RevocationId))
                 await DispatchRevocationSideEffectsAsync(context, ct);
 
             return OperationResult<bool>.Completed(newlyRevoked, context.RevocationId.Value);

@@ -383,15 +383,25 @@ namespace HCGF.Runtime.Save
                 using var batch = BeginBatch(bucket);
                 for (var i = 0; i < state.Models.Count; i++)
                 {
-                    state.Models[i].ResetToDefault();
-                    batch.MarkDirty(state.Models[i]);
+                    var model = state.Models[i];
+                    if (preserveCommercialLedger && model is ICommercialPreservingSaveModel preserving)
+                        preserving.ResetNonCommercialState();
+                    else
+                        model.ResetToDefault();
+                    batch.MarkDirty(model);
                 }
                 state.UnknownRecords.Clear();
                 var res = Commit(batch);
                 if (!res.Succeeded)
                 {
-                    state.UnknownRecords.Clear();
-                    foreach (var kv in savedUnknown) state.UnknownRecords[kv.Key] = kv.Value;
+                    // Only restore UnknownRecords on a clean rollback (NotCommitted).
+                    // On Indeterminate, PendingFrame already dropped UnknownRecords so keeping them cleared
+                    // prevents resurrecting deleted unknown records on the next commit after recovery.
+                    if (res.Status != SaveCommitStatus.Indeterminate)
+                    {
+                        state.UnknownRecords.Clear();
+                        foreach (var kv in savedUnknown) state.UnknownRecords[kv.Key] = kv.Value;
+                    }
                     return res;
                 }
                 lastSeq = res.Sequence;

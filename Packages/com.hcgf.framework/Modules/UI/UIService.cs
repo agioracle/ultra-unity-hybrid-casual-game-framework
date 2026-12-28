@@ -267,17 +267,33 @@ namespace HCGF.UI
                         _assets.ContainsAddress(desc.Address))
                     {
                         var lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, effCt);
-                        if (_pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                        if (_disposed || _pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
                         {
                             lease.Dispose();
                             throw new OperationCanceledException(effCt);
                         }
-                        if (lease.Asset != null)
+                        if (lease.Asset != null && _unityRoot != null)
                         {
-                            var parent = _unityRoot.GetLayerRoot(desc.Layer);
-                            var spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
-                            _spawnedWindowObjects[presenter] = spawned;
-                            _windowAssetLeases[presenter] = lease;
+                            UnityEngine.GameObject spawned = null;
+                            try
+                            {
+                                var parent = _unityRoot.GetLayerRoot(desc.Layer);
+                                spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
+                                _spawnedWindowObjects[presenter] = spawned;
+                                _windowAssetLeases[presenter] = lease;
+                            }
+                            catch
+                            {
+                                if (spawned != null)
+                                {
+                                    if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(spawned);
+                                    else UnityEngine.Object.DestroyImmediate(spawned);
+                                }
+                                _spawnedWindowObjects.Remove(presenter);
+                                _windowAssetLeases.Remove(presenter);
+                                lease.Dispose();
+                                throw;
+                            }
 
                             if (presenter is IViewAttachablePresenter attachable)
                             {
@@ -374,17 +390,29 @@ namespace HCGF.UI
 
         public bool HandleBackPressed()
         {
+            if (_openStack.Count == 0) return false;
+            // Match RefreshFullscreenCulling(): close the visually topmost CloseOnBack window
+            // ordered by UILayer descending, then stack order descending.
+            var bestIndex = -1;
+            var bestLayer = int.MinValue;
             for (var i = _openStack.Count - 1; i >= 0; i--)
             {
                 var p = _openStack[i];
                 if (!p.CloseOnBack) continue;
-                if (CancelOpening(p.GetType())) return true;
-                _openStack.RemoveAt(i);
-                ClosePresenterInstance(p);
-                RefreshFullscreenCulling();
-                return true;
+                var layer = (int)p.Layer;
+                if (bestIndex < 0 || layer > bestLayer)
+                {
+                    bestIndex = i;
+                    bestLayer = layer;
+                }
             }
-            return false;
+            if (bestIndex < 0) return false;
+            var target = _openStack[bestIndex];
+            if (CancelOpening(target.GetType())) return true;
+            _openStack.RemoveAt(bestIndex);
+            ClosePresenterInstance(target);
+            RefreshFullscreenCulling();
+            return true;
         }
 
         private void ClosePresenterInstance(IWindowPresenter p, bool discard = false)

@@ -171,6 +171,7 @@ type Repository interface {
 	PrecreateOrderFamilyB(scopeID, storeID, productID, idempotencyKey string) (*OrderRecord, error)
 	ConfirmOrderPushFamilyB(orderID string) (*OrderRecord, error)
 	GetOrder(scopeID, orderID string) (*OrderRecord, error)
+	GetOrderByIdempotencyKey(scopeID, idempotencyKey string) (*OrderRecord, error)
 	ProcessRefund(scopeID, orderID, revocationID string) (bool, error)
 	HasEntitlement(scopeID, entitlementID string) bool
 	MonetizationState(scopeID string) ([]string, []RevocationRecord, error)

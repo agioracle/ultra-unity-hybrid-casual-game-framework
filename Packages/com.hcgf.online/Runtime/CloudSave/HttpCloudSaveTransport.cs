@@ -31,6 +31,9 @@ namespace HCGF.Online.CloudSave
                 ? "/v1/save"
                 : "/v1/save?bucket=" + Uri.EscapeDataString(bucket.ToString());
             var resp = await _bff.GetAuthenticatedAsync(storageScopeId, path, allowRetry: true, ct: ct);
+            if (resp.StatusCode == 409 &&
+                string.Equals(MiniJsonReader.ParseObject(resp.Body).GetString("error"), "guest_already_migrated", StringComparison.Ordinal))
+                return OperationResult<CloudSaveDocument>.Rejected(ErrorCode.OwnerChanged);
             if (!resp.IsSuccess)
                 return OperationResult<CloudSaveDocument>.Unavailable(ErrorCode.NetworkUnavailable);
 

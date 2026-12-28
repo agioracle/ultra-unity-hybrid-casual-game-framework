@@ -8,20 +8,23 @@ using UnityEngine.UI;
 namespace Game.Features.OrbitMerge
 {
     // A standalone board owned entirely by OrbitTrail. No references to the previous HUD.
+    // Passive view: SlideRound state is owned and supplied by the caller/controller.
     public sealed class SlideView
     {
-        private readonly SlideRound _round = new SlideRound();
+        private readonly SlideRound _round;
         private readonly Button[] _tiles = new Button[9];
         private readonly TMP_Text[] _numbers = new TMP_Text[9];
         private readonly TMP_Text _title, _status, _advance;
         private readonly Button _undo;
         private readonly RectTransform _board;
 
-        public SlideView(RectTransform canvas, Action returnHome)
+        public SlideView(RectTransform canvas, SlideRound round, Action returnHome)
         {
+            _round = round ?? throw new ArgumentNullException(nameof(round));
             _board = SampleWidgets.Box(canvas, "SlideBoard", 0, 0, 0, 0, new Color(.035f, .09f, .16f));
             _board.anchorMin = Vector2.zero;
             _board.anchorMax = Vector2.one;
+            _board.gameObject.AddComponent<HCGF.UI.SafeAreaFitter>();
             _title = Label(_board, "SlideTitle", 605, 960, 61);
             Label(_board, "Goal", 488, 960, 38).text = "Arrange 1 to 8. Leave bottom right empty.";
             for (int i = 0; i < 9; i++)

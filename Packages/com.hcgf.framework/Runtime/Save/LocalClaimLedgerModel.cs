@@ -13,7 +13,7 @@ namespace HCGF.Runtime.Save
     /// NEVER wrap out of the general gameplay FIFO and double-grant.
     /// </summary>
     [HCGF.Contracts.Modules.Preserve]
-    public sealed class LocalClaimLedgerModel : ISaveableModel, ILocalClaimLedger
+    public sealed class LocalClaimLedgerModel : ISaveableModel, ILocalClaimLedger, ICommercialPreservingSaveModel
     {
         public const string Key = "hcgf.runtime.local_claim_ledger";
         private int _maxEntries = 4096;
@@ -56,6 +56,12 @@ namespace HCGF.Runtime.Save
             }
 
             return true;
+        }
+
+        public void ResetNonCommercialState()
+        {
+            _fifo.Clear();
+            _set.Clear();
         }
 
         public void ResetToDefault()

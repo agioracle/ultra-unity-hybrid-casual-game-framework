@@ -96,8 +96,9 @@ namespace HCGF.Adapter.YooAsset
 
         public async UniTask UnloadUnusedAsync(CancellationToken ct = default)
         {
+            if (!global::YooAsset.YooAssets.Initialized) return;
             var pkg = global::YooAsset.YooAssets.TryGetPackage(_packageName);
-            if (pkg == null) return;
+            if (pkg == null || !pkg.PackageValid) return;
             ct.ThrowIfCancellationRequested();
             var op = pkg.UnloadUnusedAssetsAsync();
             while (!op.IsDone) await UniTask.Yield();
@@ -167,7 +168,24 @@ namespace HCGF.Adapter.YooAsset
                     await UniTask.Yield();
                 }
                 if (handle.Status != global::YooAsset.EOperationStatus.Succeed)
-                    throw new InvalidOperationException($"YooAsset scene load failed for '{location}': {handle.LastError}");
+                {
+                    var err = handle.LastError;
+                    try
+                    {
+                        var cleanup = handle.UnloadAsync();
+                        if (cleanup != null)
+                            while (!cleanup.IsDone) await UniTask.Yield();
+                    }
+                    catch (Exception) { }
+                    throw new InvalidOperationException($"YooAsset scene load failed for '{location}': {err}");
+                }
+
+                if (_shuttingDown)
+                {
+                    if (mode == SceneLoadMode.Additive)
+                        await UnloadTrackedAsync(key, handle);
+                    throw new OperationCanceledException(ct);
+                }
 
                 _loadedHandles[key] = handle;
                 if (progressError == null && !ct.IsCancellationRequested)

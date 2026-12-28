@@ -120,8 +120,15 @@ namespace HCGF.Runtime.Privacy
                     if (_save.IsLoaded && TryPersist(state, version, wasRestricted) && version == _decisionVersion)
                         _restriction = null;
                 }
-                catch (InvalidOperationException) { /* Save busy or owner changed. Retry on explicit decision. */ }
-                catch (System.IO.IOException) { /* Storage unavailable. Keep the restriction. */ }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is System.IO.IOException || ex is UnauthorizedAccessException)
+                {
+                    /* Storage unavailable, access denied, or save busy. Keep restriction fail-closed. */
+                }
+                catch (Exception ex)
+                {
+                    try { HcgfLog.Error("privacy", "Unexpected error persisting privacy decision; keeping fail-closed restriction.", ex); }
+                    catch (Exception) { }
+                }
             }
             if (version != _decisionVersion) return;
             var initial = _beforeCommit.Value;

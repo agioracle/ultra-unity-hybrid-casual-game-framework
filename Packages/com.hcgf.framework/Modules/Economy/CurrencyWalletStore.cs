@@ -86,6 +86,20 @@ namespace HCGF.Economy
 
         public void Clear() => _balances.Clear();
 
+        public void ClearFreePreservingPaid()
+        {
+            if (_balances.Count == 0) return;
+            var keep = new List<KeyValuePair<string, DualBalance>>();
+            foreach (var kv in _balances)
+            {
+                if (kv.Value.Paid > 0)
+                    keep.Add(new KeyValuePair<string, DualBalance>(kv.Key, new DualBalance(0, kv.Value.Paid)));
+            }
+            _balances.Clear();
+            for (var i = 0; i < keep.Count; i++)
+                _balances[keep[i].Key] = keep[i].Value;
+        }
+
         public void Serialize(IBufferWriter<byte> w)
         {
             SaveBinaryIO.WriteInt32(w, _balances.Count);

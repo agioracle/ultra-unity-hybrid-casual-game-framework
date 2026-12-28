@@ -130,7 +130,7 @@ Video 复用主界面的激励入口和同意状态，拒绝时不增加金币�
 
 自动验证无需改动工作工程的 manifest。在仓库根目录将 HCGF_YOOASSET_SOURCE 指向已解包的 YooAsset SDK 根目录，运行 `./Tools/Scripts/run_unity_tests.sh sample`。脚本仅将 SDK 复制到隔离副本。默认验证 Editor 模拟包。若要从实体资源包加载，请使用下方离线模式。
 
-要验证可选提供者的注册，在一次性源码副本根目录执行 `git apply Samples/OrbitMergeFlagship/YooAssetProviders.patch`。设置并导出 `HCGF_YOOASSET_SOURCE` 后，分别在干净环境运行以下命令。
+要验证可选提供者的注册，在一次性源码副本根目录执行 `git apply Tools/Verification/Patches/YooAssetProviders.patch`。设置并导出 `HCGF_YOOASSET_SOURCE` 后，分别在干净环境运行以下命令。
 
 ```sh
 HCGF_YOOASSET_REMOTE=1 ./Tools/Scripts/run_unity_tests.sh sample
@@ -801,13 +801,13 @@ Mixed 使用独立的星星和免费来源的权威钻石。第一次点击在 G
 
 #### 原生商店确认实验
 
-在独立的干净副本根目录运行下列命令。可选的[接入补丁](NativeReceiptLab.patch)只修改 Game.Bootstrap 的引用与 CreateOrderRun，不改变默认小游戏装配。需要从编译开始观察时，在第二步之后打开 Samples 工程，按上节配置本机 BFF 并进入 Order Lab。
+在独立的干净副本根目录运行下列命令。可选的[接入补丁](../../Tools/Verification/Patches/NativeReceiptLab.patch)只修改 Game.Bootstrap 的引用与 CreateOrderRun，不改变默认小游戏装配。需要从编译开始观察时，在第二步之后打开 Samples 工程，按上节配置本机 BFF 并进入 Order Lab。
 
 ```sh
-git apply --check Samples/OrbitMergeFlagship/NativeReceiptLab.patch
-git apply Samples/OrbitMergeFlagship/NativeReceiptLab.patch
+git apply --check Tools/Verification/Patches/NativeReceiptLab.patch
+git apply Tools/Verification/Patches/NativeReceiptLab.patch
 ./Tools/Scripts/run_unity_tests.sh sample
-git apply -R Samples/OrbitMergeFlagship/NativeReceiptLab.patch
+git apply -R Tools/Verification/Patches/NativeReceiptLab.patch
 ```
 
 实验使用 [NativeReceiptPullPurchaseChannel](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs)。购买委托按 Apple SKU 反查实验商品，将订单号转交 TestStore。确认委托接收原交易令牌。TestStore 生成模拟收据，本地 Go 服务通过 HTTP 验单。运行 ReceiptBinding_AndLostAck 用例，或依次点 Catalog、Bundle，再按上表操作 DropAck、Reload 和两次 Recover。第二次恢复不得再次确认或发奖。

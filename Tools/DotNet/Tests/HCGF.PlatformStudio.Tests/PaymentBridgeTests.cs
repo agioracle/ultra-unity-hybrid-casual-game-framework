@@ -107,5 +107,62 @@ namespace HCGF.PlatformStudio.Tests
             }
             finally { TT.Payment = null; }
         }
+
+        private static void Wave3_DynamicIosDetection_And_PaymentCallbackTimeout()
+        {
+            // 1. Dynamic iOS platform detection (not frozen before InitSDK)
+            try
+            {
+                WX.PlatformOverride = "";
+                TT.PlatformOverride = "";
+                var wxCfg = new WeChatAdapterConfig
+                {
+                    MidasOfferId = "o",
+                    MidasEnv = 1,
+                    PaymentCallbackTimeoutMs = 40,
+                    SkuBuyQuantities = { ["pack"] = 10 }
+                };
+                var ttCfg = new DouyinAdapterConfig
+                {
+                    PayEnv = 1,
+                    PaymentCallbackTimeoutMs = 40,
+                    SkuBuyQuantities = { ["pack"] = 10 }
+                };
+                var wxBridge = new WeChatSdkBridge(wxCfg);
+                var ttBridge = new DouyinSdkBridge(ttCfg);
+                var wxCh = wxBridge.CreatePurchaseChannel();
+                var ttCh = ttBridge.CreatePurchaseChannel();
+                Assert(wxCh.PaymentCapability == StorePaymentCapability.DirectIap &&
+                       ttCh.PaymentCapability == StorePaymentCapability.DirectIap,
+                    "Pre-init unknown platform starts as DirectIap");
+
+                // Platform resolves to ios after InitSDK -> channel must dynamically reflect iOS rules
+                WX.PlatformOverride = "ios";
+                TT.PlatformOverride = "ios";
+                Assert(wxCh.PaymentCapability == StorePaymentCapability.CustomerServiceRedirect,
+                    "WeChat channel must dynamically detect iOS CustomerServiceRedirect");
+                Assert(ttCh.PaymentCapability == StorePaymentCapability.Disabled && !ttCh.CheckReadiness().IsReady,
+                    "Douyin channel must dynamically disable iOS IAP");
+
+                // 2. Payment callback timeout (SDK never invokes success/fail -> PendingRecovery)
+                WX.PlatformOverride = "android";
+                TT.PlatformOverride = "android";
+                WX.Payment = _ => { /* hang forever */ };
+                TT.Payment = (_, __, ___) => { /* hang forever */ };
+                var wxRes = wxBridge.ExecuteMidasPaymentAsync("pack", "ord_wx_to").GetAwaiter().GetResult();
+                var ttRes = ttBridge.ExecuteGamePaymentAsync("pack", "ord_tt_to").GetAwaiter().GetResult();
+                Assert(wxRes.IsPendingRecovery && wxRes.Reason.ToString() == "payment_callback_timeout",
+                    "WX hung payment must time out to PendingRecovery(payment_callback_timeout)");
+                Assert(ttRes.IsPendingRecovery && ttRes.Reason.ToString() == "payment_callback_timeout",
+                    "TT hung payment must time out to PendingRecovery(payment_callback_timeout)");
+            }
+            finally
+            {
+                WX.PlatformOverride = null;
+                TT.PlatformOverride = null;
+                WX.Payment = null;
+                TT.Payment = null;
+            }
+        }
     }
 }

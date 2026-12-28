@@ -82,6 +82,15 @@ namespace HCGF.Monetization.Core.Fulfillment
             return Reconcile(null, afterStep2BeforeStep3Hook, onHotProgressBatch, onMarkAppliedBatch);
         }
 
+        public bool HasPending(string operationId)
+        {
+            if (string.IsNullOrWhiteSpace(operationId)) return false;
+            for (var i = 0; i < _pending.Entries.Count; i++)
+                if (!_pending.Entries[i].Applied && string.Equals(_pending.Entries[i].OperationId, operationId, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
         private OperationResult Reconcile(string onlyOperation, Action afterStep2BeforeStep3Hook,
             Action<ISaveBatch> onHotProgressBatch, Action<ISaveBatch> onMarkAppliedBatch)
         {

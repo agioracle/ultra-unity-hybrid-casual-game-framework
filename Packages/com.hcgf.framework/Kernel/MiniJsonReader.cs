@@ -79,7 +79,7 @@ namespace HCGF.Kernel.Serialization
         public bool TryGetBool(string key, out bool value)
         {
             value = default;
-            if (!_fields.TryGetValue(key, out var raw) || !(raw is bool flag)) return false;
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var raw) || !(raw is bool flag)) return false;
             value = flag;
             return true;
         }
@@ -87,7 +87,7 @@ namespace HCGF.Kernel.Serialization
         public bool TryGetInt64(string key, out long value)
         {
             value = default;
-            if (!_fields.TryGetValue(key, out var raw) || !(raw is long number)) return false;
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var raw) || !(raw is long number)) return false;
             value = number;
             return true;
         }
@@ -95,7 +95,7 @@ namespace HCGF.Kernel.Serialization
         public bool TryGetObjectArray(string key, out IReadOnlyList<MiniJsonObject> objects)
         {
             objects = Array.Empty<MiniJsonObject>();
-            if (!_fields.TryGetValue(key, out var value) || !(value is List<object> raw)) return false;
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var value) || !(value is List<object> raw)) return false;
             var parsed = GetObjects(key);
             if (parsed.Count != raw.Count) return false;
             objects = parsed;
@@ -118,7 +118,7 @@ namespace HCGF.Kernel.Serialization
         public bool TryGetStringArray(string key, out IReadOnlyList<string> strings)
         {
             strings = Array.Empty<string>();
-            if (!_fields.TryGetValue(key, out var value) || !(value is List<object> raw)) return false;
+            if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var value) || !(value is List<object> raw)) return false;
             var parsed = GetStrings(key);
             if (parsed.Count != raw.Count) return false;
             strings = parsed;

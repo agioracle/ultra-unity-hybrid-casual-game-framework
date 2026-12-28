@@ -277,7 +277,7 @@ if [ -f "$CLI_CSPROJ" ]; then
   if [ -f "$REPO_ROOT/ProjectSettings/HCGF/hcgf-lock.json" ]; then
     dotnet "$CLI_DLL" lock --verify --project "$REPO_ROOT"
   fi
-  dotnet "$CLI_DLL" doctor --project "$REPO_ROOT"
+  dotnet "$CLI_DLL" doctor --release --project "$REPO_ROOT"
   dotnet "$CLI_DLL" platform validate --project "$REPO_ROOT"
   SAMPLE="$REPO_ROOT/Samples/OrbitMergeFlagship"
   echo "=== Check standalone sample package links, lock, tables and platform profiles ==="
@@ -286,6 +286,19 @@ if [ -f "$CLI_CSPROJ" ]; then
   dotnet "$CLI_DLL" config check --project "$SAMPLE"
   dotnet "$CLI_DLL" doctor --project "$SAMPLE"
   dotnet "$CLI_DLL" platform validate --project "$SAMPLE"
+fi
+
+if command -v node >/dev/null 2>&1; then
+  echo "=== [5a/5] Run Node Verification Suites ==="
+  for suite in $(find "$REPO_ROOT/Tools/Verification" -maxdepth 3 -name '*.test.cjs' | sort); do
+    echo "--- $(basename "$suite") ---"
+    node --test "$suite"
+  done
+fi
+
+if command -v sqlite3 >/dev/null 2>&1 && [ -f "$REPO_ROOT/Tools/Verification/orbit-order-collisions.test.sql" ]; then
+  echo "=== [5b/5] Run SQLite Order Collision Verification ==="
+  sqlite3 :memory: < "$REPO_ROOT/Tools/Verification/orbit-order-collisions.test.sql"
 fi
 
 if [ -f "$REPO_ROOT/Server/hcgf-bff/go.mod" ]; then

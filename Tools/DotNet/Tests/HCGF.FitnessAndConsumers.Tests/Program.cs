@@ -305,8 +305,16 @@ namespace HCGF.FitnessAndConsumers.Tests
                    inv.GetTotal("coins") == 10, "check-in replay");
             Assert(!checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 30), OperationId.Compose("ci", "mu_future")).Succeeded, "CheckIn MakeUp MUST reject future day 3 on day 1!");
             clock.AdvanceMilliseconds(86_400_000L * 3); // jump to day 4 of cycle -> day 2 & 3 are past missed days
-            Assert(checkIn.ClaimMakeUpDay(2, RewardSpec.Local("coins", 20), OperationId.Compose("ci", "mu2")).Succeeded && checkIn.IsDayClaimed(2), "CheckIn MakeUp for past missed day 2 failed");
-            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 30), OperationId.Compose("ci", "3")).Succeeded && checkIn.IsDayClaimed(3), "Next ClaimToday after MakeUp must claim day 3 cleanly!");
+            Assert(checkIn.ClaimMakeUpDay(3, RewardSpec.Local("coins", 20), OperationId.Compose("ci", "mu3")).Succeeded && checkIn.IsDayClaimed(3) && checkIn.ClaimedDays == 2,
+                "CheckIn MakeUp for past missed day 3 should set ClaimedDays=2 (true claimed count)");
+            Assert(checkIn.ClaimToday(RewardSpec.Local("coins", 30), OperationId.Compose("ci", "2")).Succeeded && checkIn.IsDayClaimed(2) && checkIn.ClaimedDays == 3,
+                "Next ClaimToday after out-of-order MakeUp must claim day 2 and advance ClaimedDays to 3 without regressing!");
+            // Verify schema version / truncated read safety on LiveOps SaveModels
+            var corruptCheckIn = new CheckInSaveModel();
+            corruptCheckIn.Deserialize(new byte[] { 1, 2, 3 }, 1);
+            Assert(corruptCheckIn.ClaimedDays == 0 && corruptCheckIn.LastClaimDayIndex == -1, "Truncated CheckIn payload must reset to default");
+            corruptCheckIn.Deserialize(new byte[28], 99);
+            Assert(corruptCheckIn.ClaimedDays == 0, "Unknown schemaVersion CheckIn payload must reset to default");
 
             // 2. Quest daily reset
             var quest = new QuestService(qM, save, claims, fulfill, clock);

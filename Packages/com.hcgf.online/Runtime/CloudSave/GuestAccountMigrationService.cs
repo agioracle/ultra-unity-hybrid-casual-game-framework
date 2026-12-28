@@ -69,26 +69,37 @@ namespace HCGF.Online.CloudSave
             bool localPhase = false;
             try
             {
-                // Never retire the guest while it still owns a reservation, receipt or ack.
-                // The online package uses only the shared contract, not the optional purchase module.
+                // Preflight ALL local buckets for both guest and destination BEFORE committing any irreversible
+                // remote guest retirement. Never leave the guest tombstoned on BFF when local merge cannot proceed.
                 if (_localStore != null)
                 {
                     localPhase = true;
-                    SelectBestSlotBytes(_localStore, guestScope.StorageId, SaveBucket.CommercialLedger,
-                        out var ledger, out var damagedLedger);
-                    if (damagedLedger) return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
-                    if (ledger.Records != null)
+                    for (int i = 0; i < PlayerBuckets.Length; i++)
                     {
-                        foreach (var record in ledger.Records)
+                        var bucket = PlayerBuckets[i];
+                        var guestBytes = SelectBestSlotBytes(_localStore, guestScope.StorageId, bucket, out var guestFrame, out var damaged);
+                        if (damaged) return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+
+                        if (bucket == SaveBucket.CommercialLedger && guestFrame.Records != null)
                         {
-                            if (record.SaveKey != PendingPurchaseOrder.LedgerKey) continue;
-                            var orders = new List<PendingPurchaseOrder>();
-                            if (!PendingPurchaseOrder.TryReadLedger(record.Payload, record.SchemaVersion, orders))
-                                return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
-                            foreach (var order in orders)
-                                if (!order.IsTerminal)
-                                    return OperationResult.PendingRecovery(new ErrorCode("order_pending"), order.OrderId);
+                            foreach (var record in guestFrame.Records)
+                            {
+                                if (record.SaveKey != PendingPurchaseOrder.LedgerKey) continue;
+                                var orders = new List<PendingPurchaseOrder>();
+                                if (!PendingPurchaseOrder.TryReadLedger(record.Payload, record.SchemaVersion, orders))
+                                    return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                                foreach (var order in orders)
+                                    if (!order.IsTerminal)
+                                        return OperationResult.PendingRecovery(new ErrorCode("order_pending"), order.OrderId);
+                            }
                         }
+
+                        if (guestBytes == null) continue;
+                        var existingBytes = SelectBestSlotBytes(_localStore, authScope.StorageId, bucket, out _, out damaged);
+                        if (damaged) return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                        if (existingBytes != null && bucket == SaveBucket.CommercialLedger &&
+                            guestFrame.Records.Count > 0 && !guestBytes.AsSpan().SequenceEqual(existingBytes))
+                            return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
                     }
                     localPhase = false;
                 }

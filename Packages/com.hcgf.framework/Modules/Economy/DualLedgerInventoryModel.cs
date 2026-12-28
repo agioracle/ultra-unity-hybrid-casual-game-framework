@@ -14,7 +14,7 @@ namespace HCGF.Economy
     /// Delegates specialized sub-domains cleanly to CurrencyWalletStore, UniqueItemRegistry,
     /// OfflineRegenTracker, and a bounded EconomyLedgerEntry audit trail.
     /// </summary>
-    public sealed class DualLedgerInventoryModel : ISaveableModel, IEconomyQueryPort
+    public sealed class DualLedgerInventoryModel : ISaveableModel, IEconomyQueryPort, ICommercialPreservingSaveModel
     {
         public const string Key = "hcgf.economy.inventory";
         private readonly CurrencyWalletStore _wallet = new CurrencyWalletStore();
@@ -179,6 +179,14 @@ namespace HCGF.Economy
                 PushAudit(itemId, gained, 0, "offline_regen", "regen", "v1", nowUtcMs);
             }
             return gained;
+        }
+
+        public void ResetNonCommercialState()
+        {
+            _wallet.ClearFreePreservingPaid();
+            _regen.Clear();
+            _uniqueItems.Clear();
+            _ledger.Clear();
         }
 
         public void ResetToDefault()

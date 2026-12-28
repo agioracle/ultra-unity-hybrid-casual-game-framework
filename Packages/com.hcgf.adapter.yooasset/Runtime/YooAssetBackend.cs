@@ -66,12 +66,15 @@ namespace HCGF.Adapter.YooAsset
     /// Idle background asset tag preloader driving any IAssetService implementation (Local or YooAsset).
     /// Fault-isolated per tag so one failed tag never stalls the remaining queue.
     /// </summary>
-    public sealed class TagPreloadService : IPreloadService
+    public sealed class TagPreloadService : IPreloadService, IDisposable
     {
         private readonly IAssetService _assets;
         private readonly Queue<string> _pendingTags = new Queue<string>();
+        private readonly CancellationTokenSource _disposeCts = new CancellationTokenSource();
+        private UniTask _activeDrain = UniTask.CompletedTask;
         private bool _paused;
         private bool _running;
+        private bool _disposed;
 
         public int PendingCount => _pendingTags.Count;
         public int CompletedCount { get; private set; }
@@ -85,41 +88,64 @@ namespace HCGF.Adapter.YooAsset
 
         public void EnqueueTags(IReadOnlyList<string> tags)
         {
-            if (tags == null) return;
+            if (_disposed || tags == null) return;
             for (var i = 0; i < tags.Count; i++)
                 if (!string.IsNullOrWhiteSpace(tags[i]))
                     _pendingTags.Enqueue(tags[i].Trim());
-            PumpAsync(CancellationToken.None).Forget();
+            PumpAsync().Forget();
         }
 
         public void Pause() => _paused = true;
 
         public void Resume()
         {
+            if (_disposed) return;
             _paused = false;
-            PumpAsync(CancellationToken.None).Forget();
+            PumpAsync().Forget();
         }
 
         public async UniTask DrainAsync(CancellationToken ct = default)
         {
-            if (_running || _paused) return;
+            if (_disposed || _paused) return;
+            if (_running)
+            {
+                await _activeDrain;
+                ct.ThrowIfCancellationRequested();
+                if (_disposed || _paused || _pendingTags.Count == 0 || _running) return;
+            }
+            var task = DrainCoreAsync(ct);
+            _activeDrain = task;
+            await task;
+        }
+
+        private async UniTask DrainCoreAsync(CancellationToken ct)
+        {
+            if (_running || _paused || _disposed) return;
             _running = true;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
+            var effCt = linked.Token;
             try
             {
-                while (!_paused && _pendingTags.Count > 0 && !ct.IsCancellationRequested)
+                while (!_paused && !_disposed && _pendingTags.Count > 0 && !effCt.IsCancellationRequested)
                 {
-                    var tag = _pendingTags.Dequeue();
+                    var tag = _pendingTags.Peek();
                     try
                     {
-                        await _assets.PreloadGroupAsync(tag, ct);
+                        await _assets.PreloadGroupAsync(tag, effCt);
+                        if (_pendingTags.Count > 0 && string.Equals(_pendingTags.Peek(), tag, StringComparison.Ordinal))
+                            _pendingTags.Dequeue();
                         CompletedCount++;
                     }
                     catch (OperationCanceledException)
                     {
-                        throw;
+                        // Leave cancelled tag at head of queue so a subsequent Resume/Drain retries it.
+                        if (ct.IsCancellationRequested) throw;
+                        return;
                     }
                     catch
                     {
+                        if (_pendingTags.Count > 0 && string.Equals(_pendingTags.Peek(), tag, StringComparison.Ordinal))
+                            _pendingTags.Dequeue();
                         FailedCount++;
                     }
                 }
@@ -130,6 +156,14 @@ namespace HCGF.Adapter.YooAsset
             }
         }
 
-        private UniTask PumpAsync(CancellationToken ct) => DrainAsync(ct);
+        private UniTask PumpAsync() => _running ? _activeDrain : DrainAsync(CancellationToken.None);
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _disposeCts.Cancel();
+            _disposeCts.Dispose();
+        }
     }
 }

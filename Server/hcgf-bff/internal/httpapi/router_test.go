@@ -232,8 +232,9 @@ func TestGuestMigrationDuringVerificationPreventsLateWrites(t *testing.T) {
 			})
 			_, err = st.VerifyReceiptFamilyA(guest, "apple", "new", "gems_500", "receipt")
 		}
-		if err != store.ErrGuestMigrated || balanceOf(t, st, guest, "gems") != 0 || balanceOf(t, st, member, "gems") != 0 {
-			t.Errorf("reward=%v: late verification got %v", reward, err)
+		_, guestBalErr := st.GetWalletBalance(guest, "gems")
+		if err != store.ErrGuestMigrated || guestBalErr != store.ErrGuestMigrated || balanceOf(t, st, member, "gems") != 0 {
+			t.Errorf("reward=%v: late verification got %v guestBalErr=%v", reward, err, guestBalErr)
 		}
 		other.Close()
 		st.Close()
@@ -284,8 +285,14 @@ func TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush(t *testing.T)
 			t.Errorf("%s: retired guest got %d, expected guest_already_migrated", tc.path, got.Code)
 		}
 	}
-	if checks != 0 || balanceOf(t, st, guest, "gems") != 0 {
-		t.Errorf("retired guest reached %d verifiers or received funds", checks)
+	for _, readPath := range []string{"/v1/save", "/v1/wallet/gems", "/v1/account/entitlements", "/v1/monetization/state"} {
+		got := doJSON(t, r, "GET", readPath, old, nil)
+		if got.Code != 409 || !bytes.Contains(got.Body.Bytes(), []byte("guest_already_migrated")) {
+			t.Errorf("GET %s: retired guest got %d %s, expected 409 guest_already_migrated", readPath, got.Code, got.Body.String())
+		}
+	}
+	if _, guestErr := st.GetWalletBalance(guest, "gems"); checks != 0 || guestErr != store.ErrGuestMigrated {
+		t.Errorf("retired guest reached %d verifiers or unexpected err=%v", checks, guestErr)
 	}
 	for i := 0; i < 2; i++ {
 		paid, err := st.ConfirmOrderPushFamilyB(order.OrderID)
@@ -294,7 +301,7 @@ func TestGuestMigrationRetiresCommercialWritesAndPreservesLatePush(t *testing.T)
 		}
 		migrate()
 	}
-	if balanceOf(t, st, member, "gems") != 500 || balanceOf(t, st, guest, "gems") != 0 {
+	if _, guestErr := st.GetWalletBalance(guest, "gems"); balanceOf(t, st, member, "gems") != 500 || guestErr != store.ErrGuestMigrated {
 		t.Error("late push did not settle exactly once to member")
 	}
 }
@@ -338,8 +345,8 @@ func TestCrossPlatformMigrationRejected_ClientDoubleUnderscoreFormat(t *testing.
 	if !st.HasEntitlement(wxAuthScope, "no_ads") || st.HasEntitlement(guestScope, "no_ads") {
 		t.Fatalf("entitlement did not transfer cleanly")
 	}
-	if balanceOf(t, st, wxAuthScope, "gems") != 100 || balanceOf(t, st, guestScope, "gems") != 0 {
-		t.Fatalf("wallet balance did not transfer cleanly")
+	if _, guestErr := st.GetWalletBalance(guestScope, "gems"); balanceOf(t, st, wxAuthScope, "gems") != 100 || guestErr != store.ErrGuestMigrated {
+		t.Fatalf("wallet balance did not transfer cleanly (guestErr=%v)", guestErr)
 	}
 	getOrd := doJSON(t, r, "GET", "/v1/iap/orders/"+ord.OrderID, wxTok, nil)
 	if getOrd.Code != http.StatusOK {

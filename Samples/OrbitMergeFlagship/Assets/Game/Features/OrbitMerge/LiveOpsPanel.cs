@@ -46,17 +46,20 @@ namespace Game.Features.OrbitMerge
         private readonly IEconomyQueryPort _wallet;
         private readonly ILocalClaimLedger _ledger;
         private readonly IMonetizationOpportunityService _offers;
+        private readonly bool _allowDevMutators;
         private TimeRange _window;
         private bool _busy;
 
         public LiveOpsPanel(ILiveOps ops, IClock clock, IEconomyQueryPort wallet,
-            ILocalClaimLedger ledger, IMonetizationOpportunityService offers)
+            ILocalClaimLedger ledger, IMonetizationOpportunityService offers,
+            bool allowDevMutators = true)
         {
             _ops = ops;
             _clock = clock;
             _wallet = wallet;
             _ledger = ledger;
             _offers = offers;
+            _allowDevMutators = allowDevMutators;
             SetWindow(9);
         }
 
@@ -84,10 +87,11 @@ namespace Game.Features.OrbitMerge
             if (cell < 0 || cell >= Labels.Length) return "Unknown action";
             if (cell >= 8 && cell <= 11)
             {
+                if (!_allowDevMutators) return "Development build only";
                 SetWindow(cell);
                 return "Event window: " + _ops.Phase(_window, Grace);
             }
-            if (cell == 4) return RecordRun();
+            if (cell == 4) return _allowDevMutators ? RecordRun() : "Development build only";
             if (cell == 7) return $"Check-ins {_ops.Days}   Gifts today {_ops.Gifts}   Season {_ops.Season}";
             if (cell == 14) return $"Coins {_wallet.GetTotal("coins")}   Energy {_wallet.GetTotal("energy")}";
             if (cell == 15) return "Select Snake from Live Ops.";

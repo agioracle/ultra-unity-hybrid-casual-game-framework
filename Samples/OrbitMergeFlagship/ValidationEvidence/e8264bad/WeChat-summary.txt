@@ -1,6 +1,0 @@
-# tests 18
-# pass 18
-# fail 0
-wasmcode 7683240 bytes, player matches
-data-package 7996946 bytes, player matches
-Main folder excluding subpackages: 1247930 bytes

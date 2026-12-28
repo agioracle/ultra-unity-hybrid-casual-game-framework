@@ -1,4 +1,5 @@
 using Cysharp.Threading.Tasks;
+using Game.Core;
 using Game.Features.OrbitMerge;
 using HCGF.Contracts.Assets;
 using UnityEngine;
@@ -27,7 +28,7 @@ namespace Game.Bootstrap
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080, 1920);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-            new SlideView((RectTransform)screen.transform, () => ReturnAsync(home).Forget());
+            new SlideView((RectTransform)screen.transform, new SlideRound(), () => ReturnAsync(home).Forget());
         }
 
         private async UniTask ReturnAsync(ISceneService home)

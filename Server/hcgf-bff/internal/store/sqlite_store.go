@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -43,13 +44,25 @@ func OpenBFFSQLite(dsn string, development bool, adoptLegacy string) (*SQLiteSto
 		mode, expected = "development", 0x48434744 // HCGD
 	}
 	s, err := openSQLiteStore(dsn, func(db *sql.DB) error {
-		tx, err := db.Begin()
+		ctx := context.Background()
+		conn, err := db.Conn(ctx)
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback()
+		defer conn.Close()
+		// Use BEGIN IMMEDIATE instead of DEFERRED so SQLite acquires the write lock up front
+		// and honors PRAGMA busy_timeout rather than immediately returning SQLITE_BUSY on upgrade.
+		if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+			return err
+		}
+		committed := false
+		defer func() {
+			if !committed {
+				_, _ = conn.ExecContext(ctx, "ROLLBACK")
+			}
+		}()
 		var current int
-		if err := tx.QueryRow("PRAGMA application_id").Scan(&current); err != nil {
+		if err := conn.QueryRowContext(ctx, "PRAGMA application_id").Scan(&current); err != nil {
 			return err
 		}
 		if current == expected {
@@ -59,7 +72,7 @@ func OpenBFFSQLite(dsn string, development bool, adoptLegacy string) (*SQLiteSto
 			return errors.New("SQLite environment mismatch: use a separate database for " + mode)
 		}
 		var populated bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema)").Scan(&populated); err != nil {
+		if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema)").Scan(&populated); err != nil {
 			return err
 		}
 		if populated {
@@ -67,15 +80,19 @@ func OpenBFFSQLite(dsn string, development bool, adoptLegacy string) (*SQLiteSto
 				return errors.New("unmarked SQLite database: verify provenance and backup before setting HCGF_ADOPT_LEGACY_SQLITE=" + mode)
 			}
 			var recognized bool
-			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0001_init.sql')").Scan(&recognized); err != nil || !recognized {
+			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0001_init.sql')").Scan(&recognized); err != nil || !recognized {
 				return errors.New("cannot confirm legacy HCGF database schema")
 			}
 		}
 		// A concurrent first open must commit this same transaction or fail closed.
-		if _, err := tx.Exec("PRAGMA application_id = " + strconv.Itoa(expected)); err != nil {
+		if _, err := conn.ExecContext(ctx, "PRAGMA application_id = "+strconv.Itoa(expected)); err != nil {
 			return err
 		}
-		return tx.Commit()
+		if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+			return err
+		}
+		committed = true
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -93,6 +110,12 @@ func openSQLiteStore(dsn string, beforeMigration func(*sql.DB) error) (*SQLiteSt
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	// Configure busy_timeout BEFORE beforeMigration so concurrent startup/rolling restarts
+	// wait out short SQLite write locks instead of failing immediately with SQLITE_BUSY.
+	if _, err := db.Exec(`PRAGMA busy_timeout = 5000;`); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if beforeMigration != nil {
 		if err := beforeMigration(db); err != nil {
 			_ = db.Close()
@@ -319,6 +342,9 @@ func (s *SQLiteStore) GetSave(scopeID string) (CloudSaveRecord, bool, error) {
 func (s *SQLiteStore) GetSaveBucket(scopeID, bucket string) (CloudSaveRecord, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := requireActiveScope(s.db, scopeID); err != nil {
+		return CloudSaveRecord{}, false, err
+	}
 	b := normalizeBucket(bucket)
 	var rec CloudSaveRecord
 	err := s.db.QueryRow(
@@ -657,16 +683,22 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		return nil, ErrInvalidArgument
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := requireActiveScope(s.db, scopeID); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 
-	lookup := func(q interface{ QueryRow(string, ...any) *sql.Row }) (*OrderRecord, error) {
+	lookup := func(q interface{ QueryRow(string, ...any) *sql.Row }, providerTxID string) (*OrderRecord, error) {
 		existing, err := scanOrderRow(q.QueryRow(
 			`SELECT `+orderSelectColumns+` FROM iap_orders WHERE store_id = ? AND receipt_token = ?`,
 			storeID, receiptToken,
 		))
+		if err == sql.ErrNoRows && providerTxID != "" {
+			existing, err = scanOrderRow(q.QueryRow(
+				`SELECT `+orderSelectColumns+` FROM iap_orders WHERE store_id = ? AND provider_transaction_id = ?`,
+				storeID, providerTxID,
+			))
+		}
 		if err == nil {
 			if existing.ScopeID != scopeID {
 				return nil, ErrDuplicateReceipt
@@ -683,11 +715,15 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		}
 		return nil, err
 	}
-	if existing, err := lookup(s.db); err != sql.ErrNoRows {
+	if existing, err := lookup(s.db, ""); err != sql.ErrNoRows {
+		s.mu.Unlock()
 		return existing, err
 	}
 
 	item, ok := s.catalog[productID]
+	verifier := s.receiptVerifier
+	allowDev := s.allowInsecureDevReceipts
+	s.mu.Unlock()
 	if !ok {
 		return nil, ErrNotFound
 	}
@@ -697,9 +733,10 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 	if currency == "" {
 		currency = "USD"
 	}
+	providerTxID := ""
 
-	if s.receiptVerifier != nil {
-		vRes, err := s.receiptVerifier(storeID, productID, receiptToken)
+	if verifier != nil {
+		vRes, err := verifier(storeID, productID, receiptToken)
 		if err != nil {
 			return nil, ErrVerificationFailed
 		}
@@ -716,7 +753,8 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		if strings.TrimSpace(vRes.Currency) != "" {
 			currency = strings.TrimSpace(vRes.Currency)
 		}
-	} else if !s.allowInsecureDevReceipts {
+		providerTxID = strings.TrimSpace(vRes.ProviderTransactionID)
+	} else if !allowDev {
 		// Fail CLOSED in production when no Apple/Google ReceiptVerifier is wired!
 		return nil, ErrVerifierNotConfigured
 	}
@@ -747,6 +785,8 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		UpdatedAtMs:    time.Now().UnixMilli(),
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	tx, err := s.beginOrderWrite()
 	if err != nil {
 		return nil, err
@@ -756,9 +796,9 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 		return nil, err
 	}
 
-	// Verification runs outside the write transaction. A peer may have
-	// accepted this receipt while we were waiting for the store.
-	if existing, err := lookup(tx); err != sql.ErrNoRows {
+	// Verification runs outside the lock and write transaction. A peer may have
+	// accepted this receipt (or provider_transaction_id) while we were waiting for the store.
+	if existing, err := lookup(tx, providerTxID); err != sql.ErrNoRows {
 		return existing, err
 	}
 
@@ -775,9 +815,9 @@ func (s *SQLiteStore) VerifyReceiptFamilyA(scopeID, storeID, clientOrderID, prod
 	}
 
 	_, err = tx.Exec(
-		`INSERT INTO iap_orders(order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, status, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count, idempotency_key, price_usd, currency, updated_at_ms)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
-		rec.OrderID, rec.ClientOrderID, rec.ScopeID, rec.ProductID, rec.StoreID, rec.ProtocolFamily, rec.ReceiptToken,
+		`INSERT INTO iap_orders(order_id, client_order_id, scope_id, product_id, store_id, protocol_family, receipt_token, provider_transaction_id, status, entitlement_id, grant_item_id, grant_amount, grants_json, grant_count, idempotency_key, price_usd, currency, updated_at_ms)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
+		rec.OrderID, rec.ClientOrderID, rec.ScopeID, rec.ProductID, rec.StoreID, rec.ProtocolFamily, rec.ReceiptToken, providerTxID,
 		rec.Status, rec.EntitlementID, rec.GrantItemID, rec.GrantAmount, marshalGrants(grants), len(grants), rec.PriceUsd, rec.Currency, rec.UpdatedAtMs,
 	)
 	if err != nil {
@@ -944,6 +984,29 @@ func (s *SQLiteStore) ConfirmOrderPushFamilyB(orderID string) (*OrderRecord, err
 		return nil, err
 	}
 	return rec, nil
+}
+
+func (s *SQLiteStore) GetOrderByIdempotencyKey(scopeID, idempotencyKey string) (*OrderRecord, error) {
+	scopeID = strings.TrimSpace(scopeID)
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if scopeID == "" || idempotencyKey == "" {
+		return nil, ErrInvalidArgument
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := requireActiveScope(tx, scopeID); err != nil {
+		return nil, err
+	}
+	rec, err := scanOrderRow(tx.QueryRow("SELECT "+orderSelectColumns+" FROM iap_orders WHERE scope_id = ? AND idempotency_key = ?", scopeID, idempotencyKey))
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	return rec, err
 }
 
 func (s *SQLiteStore) GetOrder(scopeID, orderID string) (*OrderRecord, error) {
@@ -1141,9 +1204,15 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 		if itemID == "" || g.Amount <= 0 {
 			return nil, false, ErrInvalidArgument
 		}
-		origin := g.Origin
+		origin := strings.TrimSpace(g.Origin)
 		if origin == "" {
 			origin = "Free"
+		} else if origin != "Free" && origin != "Paid" {
+			return nil, false, ErrInvalidArgument
+		}
+		authority := strings.TrimSpace(g.Authority)
+		if authority != "" && authority != "Authoritative" {
+			return nil, false, ErrInvalidArgument
 		}
 		normalized = append(normalized, RewardGrant{
 			ItemID:    itemID,
@@ -1154,20 +1223,24 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := requireActiveScope(s.db, scopeID); err != nil {
+		s.mu.Unlock()
 		return nil, false, err
 	}
 
 	if existing, err := readReward(s.db, scopeID, operationID, source, normalized); err != sql.ErrNoRows {
+		s.mu.Unlock()
 		return existing, false, err
 	}
+	verifier := s.rewardVerifier
+	allowDev := s.allowInsecureDevReceipts
+	s.mu.Unlock()
 
-	if s.rewardVerifier != nil {
-		if err := s.rewardVerifier(scopeID, operationID, source, verificationProof, normalized); err != nil {
+	if verifier != nil {
+		if err := verifier(scopeID, operationID, source, verificationProof, normalized); err != nil {
 			return nil, false, ErrVerificationFailed
 		}
-	} else if !s.allowInsecureDevReceipts {
+	} else if !allowDev {
 		return nil, false, ErrVerifierNotConfigured
 	}
 
@@ -1180,6 +1253,8 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 		CreatedAtMs: now,
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, false, err
@@ -1236,6 +1311,9 @@ func (s *SQLiteStore) MonetizationState(scopeID string) ([]string, []RevocationR
 		return nil, nil, err
 	}
 	defer tx.Rollback()
+	if err := requireActiveScope(tx, scopeID); err != nil {
+		return nil, nil, err
+	}
 	// An event-driven query alone cannot see a missing reversal.
 	var inconsistent bool
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM iap_orders WHERE scope_id=? AND NOT (`+orderStateConsistent+`))`, scopeID).Scan(&inconsistent); err != nil {
@@ -1322,6 +1400,9 @@ func listRevocations(tx *sql.Tx, scopeID string) ([]RevocationRecord, error) {
 func (s *SQLiteStore) GetWalletBalance(scopeID, itemID string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := requireActiveScope(s.db, scopeID); err != nil {
+		return 0, err
+	}
 	var bal int64
 	if err := s.db.QueryRow(`SELECT balance FROM wallets WHERE scope_id = ? AND item_id = ?`, scopeID, itemID).Scan(&bal); err != nil {
 		if err == sql.ErrNoRows {

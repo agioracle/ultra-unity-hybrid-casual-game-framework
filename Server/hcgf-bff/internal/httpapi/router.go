@@ -109,6 +109,7 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			c.JSON(http.StatusNotImplemented, gin.H{"error": "identity_verifier_required"})
 			return
 		}
+		resolvedScope = strings.TrimSpace(resolvedScope)
 		tok, err := st.IssueSession(resolvedScope)
 		if errors.Is(err, store.ErrInvalidArgument) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": store.ErrInvalidArgument.Error()})
@@ -161,23 +162,43 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		})
 	}
 
-	saveBucket := func(c *gin.Context, body string) string {
-		if name := strings.TrimSpace(body); name != "" {
-			return name
+	saveBucket := func(c *gin.Context, body string) (string, bool) {
+		name := strings.TrimSpace(body)
+		if name == "" {
+			name = strings.TrimSpace(c.Query("bucket"))
 		}
-		if name := strings.TrimSpace(c.Query("bucket")); name != "" {
-			return name
+		if name == "" {
+			return "HotProgress", true
 		}
-		return "HotProgress"
+		switch {
+		case strings.EqualFold(name, "HotProgress"):
+			return "HotProgress", true
+		case strings.EqualFold(name, "ColdArchive"):
+			return "ColdArchive", true
+		case strings.EqualFold(name, "Prefs"):
+			return "Prefs", true
+		case strings.EqualFold(name, "CommercialLedger"):
+			return "CommercialLedger", true
+		default:
+			return "", false
+		}
 	}
 	r.GET("/v1/save", func(c *gin.Context) {
 		scope, ok := auth(c)
 		if !ok {
 			return
 		}
-		bucket := saveBucket(c, "")
+		bucket, valid := saveBucket(c, "")
+		if !valid {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_bucket"})
+			return
+		}
 		rec, exists, err := st.GetSaveBucket(scope, bucket)
 		if err != nil {
+			if errors.Is(err, store.ErrGuestMigrated) {
+				writeStoreError(c, err)
+				return
+			}
 			storageFailure(c)
 			return
 		}
@@ -209,7 +230,11 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 			return
 		}
 		version, payload := *req.ExpectedVersion, *req.PayloadBase64
-		bucket := saveBucket(c, req.Bucket)
+		bucket, valid := saveBucket(c, req.Bucket)
+		if !valid {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_bucket"})
+			return
+		}
 		if strings.EqualFold(bucket, "CommercialLedger") {
 			c.JSON(http.StatusForbidden, gin.H{"error": "commercial_ledger_server_authoritative"})
 			return
@@ -247,6 +272,10 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		}
 		rights, events, err := st.MonetizationState(scope)
 		if err != nil {
+			if errors.Is(err, store.ErrGuestMigrated) {
+				writeStoreError(c, err)
+				return
+			}
 			storageFailure(c)
 			return
 		}
@@ -294,6 +323,10 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		itemID := c.Param("itemId")
 		balance, err := st.GetWalletBalance(scope, itemID)
 		if err != nil {
+			if errors.Is(err, store.ErrGuestMigrated) {
+				writeStoreError(c, err)
+				return
+			}
 			storageFailure(c)
 			return
 		}
@@ -402,6 +435,26 @@ func NewRouterWithConfig(st store.Repository, cfg RouterConfig) *gin.Engine {
 		ord, err := st.ConfirmOrderPushFamilyB(req.OrderID)
 		if err != nil {
 			writeStoreError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, ord)
+	})
+
+	r.GET("/v1/iap/reservations/:idempotencyKey", func(c *gin.Context) {
+		scope, ok := auth(c)
+		if !ok {
+			return
+		}
+		ord, err := st.GetOrderByIdempotencyKey(scope, c.Param("idempotencyKey"))
+		if err != nil {
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				c.JSON(http.StatusNotFound, gin.H{"error": "reservation_not_found"})
+			case errors.Is(err, store.ErrGuestMigrated), errors.Is(err, store.ErrInvalidArgument):
+				writeStoreError(c, err)
+			default:
+				storageFailure(c)
+			}
 			return
 		}
 		c.JSON(http.StatusOK, ord)

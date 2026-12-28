@@ -1,2 +1,0 @@
-  [FAIL] RemoteConfig_ReplayKeepsLastDistinctSnapshot: Replaying the first version created a phantom rollback
-  [PASS] RemoteConfig_ReplayKeepsLastDistinctSnapshot

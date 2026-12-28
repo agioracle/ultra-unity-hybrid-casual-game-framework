@@ -28,6 +28,8 @@ namespace HCGF.Adapter.Douyin
         /// <summary>0 = production, 1 = sandbox (Douyin game payment).</summary>
         public int PayEnv { get; set; } = 0;
         public string CurrencyType { get; set; } = "CNY";
+        /// <summary>Maximum time to wait for a Douyin game payment callback before returning PendingRecovery.</summary>
+        public int PaymentCallbackTimeoutMs { get; set; } = 120000;
 
         public Dictionary<string, string> PlacementAdUnitOverrides { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
         public Dictionary<string, int> SkuBuyQuantities { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -260,17 +262,27 @@ namespace HCGF.Adapter.Douyin
             _confirmedIndex = null;
             if (_host.Remove(key) != SyncStorageStatus.Ok || _host.GetString(key).Status != SyncStorageStatus.NotFound)
                 return SyncStorageStatus.HostError;
-            return sizes.Remove(key) ? SaveIndex(sizes) : SyncStorageStatus.Ok;
+            if (!sizes.Remove(key))
+            {
+                _confirmedIndex = EncodeIndex(sizes, out _);
+                return SyncStorageStatus.Ok;
+            }
+            var saved = SaveIndex(sizes);
+            if (saved == SyncStorageStatus.Ok)
+                _confirmedIndex = EncodeIndex(sizes, out _);
+            return saved;
         }
     }
 
     /// <summary>Douyin MiniGame ad provider covering Rewarded Video, Interstitial, and Banner formats.</summary>
-    public sealed class DouyinAdMediationProvider : IAdMediationProvider, IBannerAdProvider
+    public sealed class DouyinAdMediationProvider : IAdMediationProvider, IBannerAdProvider, IDisposable
     {
         private readonly Func<string, OperationId, CancellationToken, UniTask<OperationResult>> _rewardedBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _interstitialBridge;
         private readonly Func<string, bool> _showBannerBridge;
         private readonly Action _hideBannerBridge;
+        private readonly Action _disposeBridge;
+        private int _disposed;
 
         public event Action<AdRevenueInfo> RevenueObserved;
 
@@ -278,12 +290,20 @@ namespace HCGF.Adapter.Douyin
             Func<string, OperationId, CancellationToken, UniTask<OperationResult>> rewardedBridge = null,
             Func<string, CancellationToken, UniTask<OperationResult>> interstitialBridge = null,
             Func<string, bool> showBannerBridge = null,
-            Action hideBannerBridge = null)
+            Action hideBannerBridge = null,
+            Action disposeBridge = null)
         {
             _rewardedBridge = rewardedBridge;
             _interstitialBridge = interstitialBridge;
             _showBannerBridge = showBannerBridge;
             _hideBannerBridge = hideBannerBridge;
+            _disposeBridge = disposeBridge;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _disposeBridge?.Invoke();
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
@@ -512,8 +532,16 @@ namespace HCGF.Adapter.Douyin
 
         public DouyinPurchaseChannel(DouyinAdapterConfig config, bool isIosMiniGame,
             Func<string, string, CancellationToken, UniTask<OperationResult<string>>> checkout)
-            : this(checkout, null, isIosMiniGame)
+            : this(config, () => isIosMiniGame, checkout)
+        {
+        }
+
+        public DouyinPurchaseChannel(DouyinAdapterConfig config, Func<bool> isIosMiniGameProvider,
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> checkout)
+            : this(checkout, null, isIosMiniGameProvider)
             => _config = config ?? throw new ArgumentNullException(nameof(config));
+
+        private bool IsIosMiniGame => _isIosProvider != null && _isIosProvider();
 
         public CapabilityReadiness CheckCheckout(string storeSku)
         {
@@ -523,28 +551,36 @@ namespace HCGF.Adapter.Douyin
                 ? readiness : CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady);
         }
 
-        private readonly bool _isIosMiniGame;
+        private readonly Func<bool> _isIosProvider;
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult<string>>> _ttBridge;
         private readonly Func<string, CancellationToken, UniTask<OperationResult>> _ackBridge;
 
         public string StoreId => "douyin_pay";
         public PurchaseProtocolFamily ProtocolFamily => PurchaseProtocolFamily.OrderPrecreatePushPoll;
         public StorePaymentCapability PaymentCapability =>
-            _isIosMiniGame ? StorePaymentCapability.Disabled : StorePaymentCapability.DirectIap;
+            IsIosMiniGame ? StorePaymentCapability.Disabled : StorePaymentCapability.DirectIap;
 
         public DouyinPurchaseChannel(
             Func<string, string, CancellationToken, UniTask<OperationResult<string>>> ttBridge = null,
             Func<string, CancellationToken, UniTask<OperationResult>> ackBridge = null,
             bool isIosMiniGame = false)
+            : this(ttBridge, ackBridge, () => isIosMiniGame)
         {
-            _isIosMiniGame = isIosMiniGame;
+        }
+
+        public DouyinPurchaseChannel(
+            Func<string, string, CancellationToken, UniTask<OperationResult<string>>> ttBridge,
+            Func<string, CancellationToken, UniTask<OperationResult>> ackBridge,
+            Func<bool> isIosMiniGameProvider)
+        {
+            _isIosProvider = isIosMiniGameProvider;
             _ttBridge = ttBridge;
             _ackBridge = ackBridge;
         }
 
         public CapabilityReadiness CheckReadiness(string operation = null)
         {
-            if (_isIosMiniGame)
+            if (IsIosMiniGame)
                 return CapabilityReadiness.Of(CapabilityReadinessStatus.Disabled, ErrorCode.PlatformUnsupported);
             return _ttBridge != null
                 ? CapabilityReadiness.Ready()
@@ -553,7 +589,7 @@ namespace HCGF.Adapter.Douyin
 
         public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string serverOrderIdOrNonce, CancellationToken ct = default)
         {
-            if (_isIosMiniGame)
+            if (IsIosMiniGame)
                 return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.PlatformUnsupported));
             return _ttBridge == null
                 ? UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NotReady))

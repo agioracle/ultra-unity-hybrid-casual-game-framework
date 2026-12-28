@@ -1,2 +1,0 @@
-  [FAIL] NativeReceiptConfirmation: Missing native acknowledgement was reported as successful
-HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 17 passed, 1 failed.

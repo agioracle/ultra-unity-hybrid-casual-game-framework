@@ -35,7 +35,10 @@ namespace Game.Features.Expedition
         {
             _window = windowCt;
             View.Press += Press;
-            Render(_game.Read().Active ? "Battle resumed" : "Clear all three stages to finish a tour");
+            var initialNotice = _busy
+                ? "Finishing rewarded video..."
+                : (_game.Read().Active ? "Battle resumed" : "Clear all three stages to finish a tour");
+            Render(initialNotice);
             RefreshClockAsync(windowCt).Forget();
             return UniTask.CompletedTask;
         }
@@ -70,15 +73,27 @@ namespace Game.Features.Expedition
             _busy = true;
             Render("Requesting rewarded video...");
             string message = "Video unavailable";
+            bool rewarded = false;
             try
             {
                 var result = await _video(ct);
-                message = result.Succeeded ? "Video reward +200 coins" : "Video: " + result.Status;
+                rewarded = result.Succeeded;
+                message = rewarded ? "Video reward +200 coins" : "Video: " + result.Status;
+                if (rewarded) _walletChanged?.Invoke();
+            }
+            catch (OperationCanceledException)
+            {
+                message = "Video closed";
+            }
+            catch (Exception ex)
+            {
+                message = "Video error: " + ex.Message;
             }
             finally
             {
                 _busy = false;
-                if (!_window.IsCancellationRequested) Render(ct.IsCancellationRequested ? "Video closed" : message);
+                if (!_window.IsCancellationRequested)
+                    Render(rewarded ? message : (ct.IsCancellationRequested ? "Video closed" : message));
             }
         }
 

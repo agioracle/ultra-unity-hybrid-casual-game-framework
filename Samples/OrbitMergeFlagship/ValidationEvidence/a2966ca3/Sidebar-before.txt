@@ -1,2 +1,0 @@
-  [FAIL] DouyinSidebar_LatestShowOnly: Homepage alone is not sidebar entry
-HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 18 passed, 1 failed.

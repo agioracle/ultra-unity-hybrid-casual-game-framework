@@ -31,7 +31,7 @@ namespace HCGF.Monetization.Purchases.Gateways
     /// Separates terminal rejections (400/403/404/409/422) from transient errors (401/408/429/5xx)
     /// so network or auth glitches NEVER cancel a paid IAP order.
     /// </summary>
-    public sealed class HttpPurchaseVerificationGateway : IPurchaseVerificationGateway, IBoundOrderPoll
+    public sealed class HttpPurchaseVerificationGateway : IPurchaseVerificationGateway, IBoundOrderPoll, IOrderReservationQuery
     {
         private readonly IBffHttpClient _bff;
         private readonly string _defaultStoreId;
@@ -116,6 +116,30 @@ namespace HCGF.Monetization.Purchases.Gateways
 
         public UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string ownerStorageId, string orderId, CancellationToken ct)
             => PollOrderStatusAsync(ownerStorageId, orderId, null, null, ct);
+
+        public async UniTask<OperationResult<string>> LookupReservationAsync(
+            string ownerStorageId, string idempotencyKey, string productId, string storeId, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(ownerStorageId) || string.IsNullOrWhiteSpace(idempotencyKey))
+                return OperationResult<string>.Rejected(ErrorCode.InvalidArgument);
+            var effStore = string.IsNullOrWhiteSpace(storeId) ? _defaultStoreId : storeId;
+            var resp = await _bff.GetAuthenticatedAsync(ownerStorageId, "/v1/iap/reservations/" + Uri.EscapeDataString(idempotencyKey.Trim()), allowRetry: true, ct: ct);
+            if (resp.StatusCode == 404)
+                return OperationResult<string>.Rejected(ErrorCode.NotFound);
+            if (resp.StatusCode == 409 && MiniJsonReader.ParseObject(resp.Body).GetString("error") == "guest_already_migrated")
+                return OperationResult<string>.PendingRecovery(ErrorCode.OwnerChanged);
+            if (IsTerminalClientRejection(resp.StatusCode))
+                return OperationResult<string>.Rejected(ErrorCode.VerificationFailed);
+            if (!resp.IsSuccess)
+                return OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable);
+
+            var obj = MiniJsonReader.ParseObject(resp.Body);
+            if (!BoundTo(obj, ownerStorageId, productId, effStore, "OrderPrecreatePushPoll") ||
+                !obj.TryGetString("orderId", out var oid) || string.IsNullOrWhiteSpace(oid) ||
+                !obj.TryGetString("status", out var status) || string.IsNullOrWhiteSpace(status))
+                return OperationResult<string>.PendingRecovery(ErrorCode.VerificationFailed);
+            return OperationResult<string>.Completed(oid, status);
+        }
 
         public async UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(
             string ownerStorageId, string orderId, string productId, string storeId, CancellationToken ct)

@@ -128,9 +128,11 @@ namespace Game.Bootstrap
     }
 
     /// <summary>
-    /// Single VContainer Composition Root for the standalone OrbitMergeFlagship project.
-    /// 100% wired via Roslyn-generated HcgfGeneratedBootstrap.InstallAll + StagedBootPipeline + platform save store
-    /// with ZERO manual service construction bypasses or concrete Monetization/Online/Economy downcasts.
+    /// Single VContainer Composition Root for the standalone OrbitMergeFlagship verification sample.
+    /// Production game services are wired via Roslyn-generated HcgfGeneratedBootstrap.InstallAll + StagedBootPipeline.
+    /// Isolated in-memory QA sandboxes (VaultLab, SaveLab, OrderLab, AdLab, SummitPanel) are constructed separately
+    /// solely for interactive framework testing; new games should follow the clean slice pattern in
+    /// Features/Expedition/ and Features/Duel/ rather than copying QA sandbox factories.
     /// </summary>
     public sealed class OrbitMergeLifetimeScope : LifetimeScope
     {
@@ -384,11 +386,11 @@ namespace Game.Bootstrap
                 r.Resolve<IPlayerSession>(), r.Resolve<HCGF.Kernel.Time.IClock>(), r.Resolve<ExperimentSaveModel>(), r.Resolve<MeteorSource>()));
             registrar.RegisterFactory<ConfigPanel>(r => new ConfigPanel(r.Resolve<IConfigService>(),
                 r.Resolve<IRemoteConfigService>(), r.Resolve<IExperimentService>(), r.Resolve<IMeteorPolicy>(),
-                new ReferenceTrial().AdvanceAsync));
+                new ReferenceTrial().AdvanceAsync, ctx.IsDevelopmentBuild));
             LiveOpsBindings.Register(registrar);
             registrar.RegisterFactory<LiveOpsPanel>(r => new LiveOpsPanel(r.Resolve<ILiveOps>(),
                 r.Resolve<HCGF.Kernel.Time.IClock>(), r.Resolve<IEconomyQueryPort>(),
-                r.Resolve<ILocalClaimLedger>(), r.Resolve<IMonetizationOpportunityService>()));
+                r.Resolve<ILocalClaimLedger>(), r.Resolve<IMonetizationOpportunityService>(), ctx.IsDevelopmentBuild));
             registrar.RegisterSingletonAsSelfAnd<OrbitPreferences, ISaveableModel>();
             registrar.RegisterSingletonAsSelfAnd<ExpeditionProgress, ISaveableModel>();
             registrar.RegisterFactory<ExpeditionUseCase>(r => new ExpeditionUseCase(
@@ -617,80 +619,90 @@ namespace Game.Bootstrap
 
         private async UniTaskVoid BootAsync(CancellationToken ct)
         {
-            _timings.Begin();
-            _readiness.SeedFromBootstrap(HcgfGeneratedBootstrap.RegisteredModuleIds,
-                HcgfGeneratedBootstrap.DeactivatedModuleIds);
-            Func<bool> adsAllowed = () => _consent.AllowsThirdPartySdks;
-            foreach (var binding in HcgfGeneratedBootstrap.ProvidedCapabilities)
-                _readiness.BindCapability(binding.Capability, binding.ModuleId,
-                    binding.ModuleId == "hcgf.monetization.ads" ? adsAllowed : null);
-
-            await _platform.InitializeAsync(ct);
-            _timings.Platform();
-            Debug.Log($"[OrbitMerge] Platform ready: {_platform.Kind}");
-            await _config.LoadAllAsync(ct);
-            _timings.Config();
-
-            if (_session is PlayerSessionService ps)
-                ps.SignIn(new PlatformScope("com.studio.orbitmerge", "app", PlayerId.Parse("flagship_p1")), isAuthenticated: true);
-            _save.LoadForCurrentSession();
-
-            await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, ct);
-            EnableStage(commercial: false);
-
-            if (_uiRoot != null) _ui.BindUnityHost(_uiRoot);
-            if (_hudView != null)
+            try
             {
-                var safeArea = _hudView.GetComponentInParent<SafeAreaFitter>();
-                if (safeArea != null) safeArea.Bind(_platform);
-                _hudPresenter.AttachView(_hudView);
+                _timings.Begin();
+                _readiness.SeedFromBootstrap(HcgfGeneratedBootstrap.RegisteredModuleIds,
+                    HcgfGeneratedBootstrap.DeactivatedModuleIds);
+                Func<bool> adsAllowed = () => _consent.AllowsThirdPartySdks;
+                foreach (var binding in HcgfGeneratedBootstrap.ProvidedCapabilities)
+                    _readiness.BindCapability(binding.Capability, binding.ModuleId,
+                        binding.ModuleId == "hcgf.monetization.ads" ? adsAllowed : null);
+
+                await _platform.InitializeAsync(ct);
+                _timings.Platform();
+                Debug.Log($"[OrbitMerge] Platform ready: {_platform.Kind}");
+                await _config.LoadAllAsync(ct);
+                _timings.Config();
+
+                if (_session is PlayerSessionService ps)
+                    ps.SignIn(new PlatformScope("com.studio.orbitmerge", "app", PlayerId.Parse("flagship_p1")), isAuthenticated: true);
+                _save.LoadForCurrentSession();
+
+                await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, ct);
+                EnableStage(commercial: false);
+
+                if (_uiRoot != null) _ui.BindUnityHost(_uiRoot);
+                if (_hudView != null)
+                {
+                    var safeArea = _hudView.GetComponentInParent<SafeAreaFitter>();
+                    if (safeArea != null) safeArea.Bind(_platform);
+                    _hudPresenter.AttachView(_hudView);
+                }
+                _ui.RegisterFactory(() => _hudPresenter);
+                _ui.RegisterFactory(() =>
+                {
+                    var expedition = new ExpeditionPresenter(_expedition, _useCase.WatchRewardedDoubleCoinsAsync,
+                        _useCase.RefreshWallet, () =>
+                    {
+                        if (_ui.Close<ExpeditionPresenter>()) _ui.OpenAsync<SampleMenuPresenter>(ct).Forget();
+                    });
+                    if (_uiRoot != null) expedition.AttachView(new ExpeditionView(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                    return expedition;
+                });
+                _ui.RegisterFactory(() =>
+                {
+                    var menu = new SampleMenuPresenter(_ui, _useCase.NavigateToSample, () =>
+                    {
+                        if (_ui.Close<SampleMenuPresenter>()) _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
+                    });
+                    if (_uiRoot != null) menu.AttachView(new SampleMenuView(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                    return menu;
+                });
+                _ui.RegisterFactory(() =>
+                {
+                    var guide = new GuidePresenter(_ui);
+                    if (_hudView != null && _uiRoot != null)
+                        guide.AttachView(_hudView.CreateGuide(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                    return guide;
+                });
+
+                _ui.RegisterFactory(() =>
+                {
+                    var privacy = new PrivacyChoicePresenter(_ui, _useCase);
+                    if (_hudView != null && _uiRoot != null)
+                        privacy.AttachView(_hudView.CreatePrivacyChoice(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                    return privacy;
+                });
+
+                _useCase.HydrateFromSave();
+                await _ui.OpenAsync<OrbitMergeHudPresenter>(ct);
+                FirstInteractiveReached = true;
+                _timings.Hud();
+
+                await _pipeline.RunBackgroundAndCommercialStagesAsync(ct);
+                if (!ct.IsCancellationRequested && _pipeline.CommercialReadyReached)
+                {
+                    EnableStage(commercial: true);
+                    _timings.Commercial();
+                    await _orders.RecoverOnBootAsync(ct);
+                    if (!ct.IsCancellationRequested) GrantCheckFinished = true;
+                }
             }
-            _ui.RegisterFactory(() => _hudPresenter);
-            _ui.RegisterFactory(() =>
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
             {
-                var expedition = new ExpeditionPresenter(_expedition, _useCase.WatchRewardedDoubleCoinsAsync,
-                    _useCase.RefreshWallet, () =>
-                {
-                    if (_ui.Close<ExpeditionPresenter>()) _ui.OpenAsync<SampleMenuPresenter>(ct).Forget();
-                });
-                expedition.AttachView(new ExpeditionView(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                return expedition;
-            });
-            _ui.RegisterFactory(() =>
-            {
-                var menu = new SampleMenuPresenter(_ui, _useCase.NavigateToSample, () =>
-                {
-                    if (_ui.Close<SampleMenuPresenter>()) _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
-                });
-                menu.AttachView(new SampleMenuView(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                return menu;
-            });
-            _ui.RegisterFactory(() =>
-            {
-                var guide = new GuidePresenter(_ui);
-                guide.AttachView(_hudView.CreateGuide(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                return guide;
-            });
-
-            _ui.RegisterFactory(() =>
-            {
-                var privacy = new PrivacyChoicePresenter(_ui, _useCase);
-                privacy.AttachView(_hudView.CreatePrivacyChoice(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                return privacy;
-            });
-
-            _useCase.HydrateFromSave();
-            await _ui.OpenAsync<OrbitMergeHudPresenter>(ct);
-            FirstInteractiveReached = true;
-            _timings.Hud();
-
-            await _pipeline.RunBackgroundAndCommercialStagesAsync(ct);
-            if (!ct.IsCancellationRequested && _pipeline.CommercialReadyReached)
-            {
-                EnableStage(commercial: true);
-                _timings.Commercial();
-                await _orders.RecoverOnBootAsync(ct);
-                if (!ct.IsCancellationRequested) GrantCheckFinished = true;
+                Debug.LogException(ex);
             }
         }
 

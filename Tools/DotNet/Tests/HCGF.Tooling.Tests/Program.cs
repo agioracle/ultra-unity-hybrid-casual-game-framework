@@ -30,6 +30,7 @@ namespace HCGF.Tooling.Tests
             Run(nameof(SampleIndex_TracksModuleAndProviderSources), SampleIndex_TracksModuleAndProviderSources);
             Run(nameof(MiniGameSelection_SwitchesIsolatedBridge), MiniGameSelection_SwitchesIsolatedBridge);
             Run(nameof(SwitchProvider_ScopesMiniGameBridgesToPlayer), SwitchProvider_ScopesMiniGameBridgesToPlayer);
+            Run(nameof(Wave4_ToolingFixes_UpgradeSyncDoctorAndCustomPreset), Wave4_ToolingFixes_UpgradeSyncDoctorAndCustomPreset);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -438,6 +439,55 @@ namespace HCGF.Tooling.Tests
             Assert(ToolingJson.GetString(ok, "name") == "Hi {0}中", "Valid unicode/brace JSON parse failed");
             Assert(ToolingJson.GetInt(ok, "n") == 42, "Valid int parse failed");
             Assert(ToolingJson.GetStringArray(ok, "arr").Count == 2, "Valid string array parse failed");
+        }
+
+        private static void Wave4_ToolingFixes_UpgradeSyncDoctorAndCustomPreset()
+        {
+            // 1. TargetPlatformSyncEngine rebases project-internal local file: packages outside SyncedTopDirs
+            var root = Directory.CreateTempSubdirectory("hcgf-wave4-sync-").FullName;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, "Packages"));
+                Directory.CreateDirectory(Path.Combine(root, "LocalExternal", "com.acme.plugin"));
+                File.WriteAllText(Path.Combine(root, "LocalExternal", "com.acme.plugin", "package.json"), "{\"name\":\"com.acme.plugin\",\"version\":\"1.0.0\"}");
+                File.WriteAllText(Path.Combine(root, "Packages", "manifest.json"),
+                    "{\"dependencies\":{\"com.acme.plugin\":\"file:../LocalExternal/com.acme.plugin\"}}");
+                Directory.CreateDirectory(Path.Combine(root, "Assets", "Settings", "Platforms"));
+                CopyFile(RepoRoot, root, "Assets/Settings/Platforms/Android.profile.json");
+                CopyFile(RepoRoot, root, "Assets/Settings/Platforms/iOS.profile.json");
+                CopyFile(RepoRoot, root, "Assets/Settings/Platforms/WeChatMiniGame.profile.json");
+                CopyFile(RepoRoot, root, "Assets/Settings/Platforms/DouyinMiniGame.profile.json");
+
+                var sync = HCGF.Tooling.Core.Platforms.TargetPlatformSyncEngine.SyncToTargetPlatform(root, "demo", "Android");
+                Assert(sync.Succeeded, "Sync failed: " + string.Join("; ", sync.Errors));
+                var targetManifest = File.ReadAllText(Path.Combine(sync.TargetDirectory, "Packages", "manifest.json"));
+                Assert(targetManifest.Contains("../../../LocalExternal/com.acme.plugin", StringComparison.Ordinal),
+                    "Expected project-internal unsynced package to be rebased relative to TargetPlatforms/<slug>/Packages, got: " + targetManifest);
+            }
+            finally { Directory.Delete(root, true); }
+
+            // 2. GamePresetKind.Custom pulls transitive dependencies via ModulePlanEngine.PlanInstall
+            var customRoot = Directory.CreateTempSubdirectory("hcgf-wave4-custom-").FullName;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(customRoot, "Packages"));
+                File.WriteAllText(Path.Combine(customRoot, "Packages", "manifest.json"),
+                    "{\"dependencies\":{" +
+                    "\"com.hcgf.framework\":\"file:" + ToolingJson.Escape(Path.Combine(RepoRoot, "Packages", "com.hcgf.framework")) + "\"," +
+                    "\"com.hcgf.monetization\":\"file:" + ToolingJson.Escape(Path.Combine(RepoRoot, "Packages", "com.hcgf.monetization")) + "\"}}");
+                var req = new HCGF.Tooling.Core.Scaffolding.CreateGameRequest
+                {
+                    GameId = "com.test.custom",
+                    DisplayName = "Custom",
+                    Preset = HCGF.Tooling.Core.Scaffolding.GamePresetKind.Custom,
+                    ConfigSource = HCGF.Tooling.Core.ConfigPipeline.ConfigSourceKind.None,
+                    CustomModules = new List<string> { "hcgf.monetization.ads" }
+                };
+                var preview = HCGF.Tooling.Core.Scaffolding.GameScaffoldingEngine.PreviewCreateGame(customRoot, req);
+                Assert(preview.SelectedModules.Contains("hcgf.monetization.core"),
+                    "Custom preset must preserve auto-pulled dependency hcgf.monetization.core: [" + string.Join(",", preview.SelectedModules) + "]");
+            }
+            finally { Directory.Delete(customRoot, true); }
         }
 
         private static void CopyFile(string srcRoot, string dstRoot, string rel)

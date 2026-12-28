@@ -1,6 +1,7 @@
 #if UNITY_5_3_OR_NEWER
 using System;
 using System.Collections.Generic;
+using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using VContainer;
 
@@ -22,7 +23,13 @@ namespace HCGF.Runtime.DI
             _builder = builder ?? throw new ArgumentNullException(nameof(builder));
             // Register via Lifetime.Singleton factory so VContainer automatically invokes Dispose() on LifetimeScope teardown
             _builder.Register(_ => _disposables, Lifetime.Singleton);
-            _builder.RegisterBuildCallback(r => r.Resolve<FactoryDisposableTracker>());
+            _builder.RegisterBuildCallback(r =>
+            {
+                r.Resolve<FactoryDisposableTracker>();
+                // Eagerly activate IMemoryPressureService (when registered) so Application.lowMemory is hooked
+                // automatically for every game project without requiring manual RegisterBuildCallback boilerplate.
+                r.TryResolve<IMemoryPressureService>(out _);
+            });
         }
 
         public void RegisterSingleton<TImpl>() where TImpl : class

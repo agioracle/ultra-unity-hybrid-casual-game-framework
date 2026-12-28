@@ -45,6 +45,7 @@ namespace HCGF.Runtime.Assets
         private readonly Dictionary<string, CacheEntry> _cache = new Dictionary<string, CacheEntry>(StringComparer.Ordinal);
         // Task<object> guarantees safe multi-await coalescing across concurrent callers without Cysharp UniTask single-await exceptions
         private readonly Dictionary<string, Task<object>> _inFlight = new Dictionary<string, Task<object>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _inFlightWaiters = new Dictionary<string, int>(StringComparer.Ordinal);
         // Main-thread FIFO concurrency gate (zero ConfigureAwait(false) thread-pool drift; 100% WebGL-safe)
         private readonly Queue<TaskCompletionSource<bool>> _waiters = new Queue<TaskCompletionSource<bool>>();
         private readonly int _maxConcurrentLoads;
@@ -106,7 +107,8 @@ namespace HCGF.Runtime.Assets
                 throw new KeyNotFoundException($"Logical asset address not found: '{address}'.");
             }
 
-            if (!_cache.TryGetValue(address, out var cached))
+            CacheEntry cached;
+            while (!_cache.TryGetValue(address, out cached))
             {
                 if (!_inFlight.TryGetValue(address, out var loadTask))
                 {
@@ -117,26 +119,33 @@ namespace HCGF.Runtime.Assets
                     if (!loadTask.IsCompleted) _inFlight[address] = loadTask;
                 }
 
-                // Wait for shared load while still allowing THIS caller to cancel its own wait
-                object loaded;
-                if (ct.CanBeCanceled)
+                _inFlightWaiters[address] = (_inFlightWaiters.TryGetValue(address, out var wc) ? wc : 0) + 1;
+                try
                 {
-                    var cancelTcs = new TaskCompletionSource<bool>();
-                    using (ct.Register(() => cancelTcs.TrySetResult(true)))
+                    // Wait for shared load while still allowing THIS caller to cancel its own wait
+                    if (ct.CanBeCanceled)
                     {
-                        var finished = await Task.WhenAny(loadTask, cancelTcs.Task);
-                        if (finished == cancelTcs.Task)
-                            ct.ThrowIfCancellationRequested();
+                        var cancelTcs = new TaskCompletionSource<bool>();
+                        using (ct.Register(() => cancelTcs.TrySetResult(true)))
+                        {
+                            var finished = await Task.WhenAny(loadTask, cancelTcs.Task);
+                            if (finished == cancelTcs.Task)
+                                ct.ThrowIfCancellationRequested();
+                        }
+                    }
+                    await loadTask;
+                    ct.ThrowIfCancellationRequested();
+                }
+                finally
+                {
+                    if (_inFlightWaiters.TryGetValue(address, out var rem))
+                    {
+                        if (rem <= 1) _inFlightWaiters.Remove(address);
+                        else _inFlightWaiters[address] = rem - 1;
                     }
                 }
-                loaded = await loadTask;
-                ct.ThrowIfCancellationRequested();
-
-                if (!_cache.TryGetValue(address, out cached))
-                {
-                    cached = new CacheEntry { Asset = loaded, RefCount = 0, Unloader = spec.Unloader };
-                    _cache[address] = cached;
-                }
+                // Never re-insert `loaded` directly: if UnloadUnusedAsync already evicted and unloaded it,
+                // loop back to load a fresh instance instead of resurrecting a destroyed object (double-free).
             }
 
             if (!(cached.Asset is T typed))
@@ -206,7 +215,8 @@ namespace HCGF.Runtime.Assets
             ct.ThrowIfCancellationRequested();
             var toRemove = new List<KeyValuePair<string, CacheEntry>>();
             foreach (var kv in _cache)
-                if (kv.Value.RefCount == 0) toRemove.Add(kv);
+                if (kv.Value.RefCount == 0 && (!_inFlightWaiters.TryGetValue(kv.Key, out var w) || w <= 0))
+                    toRemove.Add(kv);
 
             for (var i = 0; i < toRemove.Count; i++)
             {
@@ -214,7 +224,7 @@ namespace HCGF.Runtime.Assets
                 var key = toRemove[i].Key;
                 // Earlier unloaders can acquire a lease, replace an entry or trim recursively.
                 if (!_cache.TryGetValue(key, out var entry) || !ReferenceEquals(entry, toRemove[i].Value) ||
-                    entry.RefCount != 0) continue;
+                    entry.RefCount != 0 || (_inFlightWaiters.TryGetValue(key, out var w) && w > 0)) continue;
                 _cache.Remove(key);
                 entry.Unloader?.Invoke(entry.Asset);
             }

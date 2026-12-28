@@ -254,9 +254,10 @@ namespace WeChatWASM
     }
     public class WXBannerAd
     {
-        public void Show() { }
-        public void Hide() { }
-        public void Destroy() { }
+        public int Shows, Hides, Destroys;
+        public void Show() => Shows++;
+        public void Hide() => Hides++;
+        public void Destroy() => Destroys++;
     }
     public class OpenCustomerServiceConversationOption
     {
@@ -281,7 +282,8 @@ namespace WeChatWASM
         public static ShareAppMessageOption LastShare;
         public static void ShareAppMessage(ShareAppMessageOption opt) => LastShare = opt;
         public static WindowInfo GetWindowInfo() => new WindowInfo();
-        public static DeviceInfo GetDeviceInfo() => new DeviceInfo();
+        public static string PlatformOverride;
+        public static DeviceInfo GetDeviceInfo() => new DeviceInfo { platform = PlatformOverride ?? "android" };
         public static void TriggerGC() { }
         public static void SetPreferredFramesPerSecond(int fps) { }
         public static void VibrateShort(VibrateShortOption opt) { }
@@ -303,7 +305,8 @@ namespace WeChatWASM
             return Rewarded = new WXRewardedVideoAd();
         }
         public static WXInterstitialAd CreateInterstitialAd(WXCreateInterstitialAdParam p) => Interstitial = new WXInterstitialAd();
-        public static WXBannerAd CreateBannerAd(WXCreateBannerAdParam p) => new WXBannerAd();
+        public static WXBannerAd Banner;
+        public static WXBannerAd CreateBannerAd(WXCreateBannerAdParam p) => Banner = new WXBannerAd();
         public static void OpenCustomerServiceConversation(OpenCustomerServiceConversationOption opt) { }
         public static Action<RequestMidasPaymentOption> Payment;
         public static void RequestMidasPayment(RequestMidasPaymentOption opt) => Payment(opt);
@@ -363,7 +366,13 @@ namespace TTSDK
         public void Fail() => OnError?.Invoke(1, "test");
         public void Destroy() => Destroyed = true;
     }
-    public class TTBannerAd { public void Show() { } public void Hide() { } public void Destroy() { } }
+    public class TTBannerAd
+    {
+        public int Shows, Hides, Destroys;
+        public void Show() => Shows++;
+        public void Hide() => Hides++;
+        public void Destroy() => Destroys++;
+    }
     public class TTGameRecorder
     {
         public bool Start(bool audio, int seconds, Action started, Action<int, string> error, Action<string> complete) => false;
@@ -396,7 +405,8 @@ namespace TTSDK
             ShareSuccess = ok;
             ShareCancel = cancel;
         }
-        public static TTSystemInfo GetSystemInfo() => new TTSystemInfo();
+        public static string PlatformOverride;
+        public static TTSystemInfo GetSystemInfo() => new TTSystemInfo { platform = PlatformOverride ?? "android" };
         public static LaunchOption GetLaunchOptionsSync() => new LaunchOption();
         public static TTAppLifeCycle GetAppLifeCycle() => new TTAppLifeCycle();
         public static void Vibrate(long[] pattern) { }
@@ -404,7 +414,8 @@ namespace TTSDK
         public static TTInterstitialAd Interstitial;
         public static TTRewardedVideoAd CreateRewardedVideoAd(CreateRewardedVideoAdParam p) => Rewarded = new TTRewardedVideoAd();
         public static TTInterstitialAd CreateInterstitialAd(CreateInterstitialAdParam p) => Interstitial = new TTInterstitialAd();
-        public static TTBannerAd CreateBannerAd(CreateBannerAdParam p) => new TTBannerAd();
+        public static TTBannerAd Banner;
+        public static TTBannerAd CreateBannerAd(CreateBannerAdParam p) => Banner = new TTBannerAd();
         public static Action<Dictionary<string, object>, Action, Action<int, string>> Payment;
         public static void RequestGamePayment(Dictionary<string, object> orderInfo, Action ok, Action<int, string> fail)
             => Payment(orderInfo, ok, fail);

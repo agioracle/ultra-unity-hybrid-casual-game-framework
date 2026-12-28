@@ -30,12 +30,11 @@
 ## 3. 权威黄金样板（Canonical Reference）
 
 新增业务功能、UI 窗口、存档模型或商业接入前，**先读取活代码样板**，严禁凭空编造框架 API：
-- 独立旗舰工程（按[开发集成验收报告](Samples/OrbitMergeFlagship/Acceptance.md)区分验证版本、环境和限制）：`Samples/OrbitMergeFlagship/Assets/Game/`
-  - 组合根：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`
+- 独立旗舰验证工程（按[开发集成验收报告](Samples/OrbitMergeFlagship/Acceptance.md)区分验证版本、环境和限制）：`Samples/OrbitMergeFlagship/Assets/Game/`
+  - **推荐新业务直接参考的干净垂直切片**：[Expedition](Samples/OrbitMergeFlagship/Assets/Game/Features/Expedition)（玩法 + 存档 + 经济 + 激励广告 + Passive MVP 弹窗）、[Duel](Samples/OrbitMergeFlagship/Assets/Game/Features/Duel)（Utility AI + Presenter）与 [SampleCatalog](Samples/OrbitMergeFlagship/Assets/Game/Features/SampleMenu/SampleCatalog.cs)
+  - 旗舰组合根（含 `HcgfGeneratedBootstrap.InstallAll` + `StagedBootPipeline` 主链路，以及仅用于交互测试的独立内存 QA Lab 沙箱，新项目请勿直接复制 Lab 工厂）：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`
   - 纯核玩法：`Samples/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs`
-  - 契约级 UseCase + 存档：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`
-  - Passive MVP + R3：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs` & `OrbitMergeHudViewBehaviour.cs`
-  - 大厅与独立切片：[SampleCatalog](Samples/OrbitMergeFlagship/Assets/Game/Features/SampleMenu/SampleCatalog.cs) 与 [Expedition](Samples/OrbitMergeFlagship/Assets/Game/Features/Expedition)
+  - 旗舰聚合控制台 UseCase + Passive MVP + R3：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`、`OrbitMergeHudPresenter.cs` & `OrbitMergeHudViewBehaviour.cs`
   - 配置与语言：[场景内置资源](Samples/OrbitMergeFlagship/Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245)与[按地址加载](Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L35)
   - [按任务查验证](Samples/OrbitMergeFlagship/DevelopmentCoverage.md#按任务查找) · [按源码查能力](Samples/OrbitMergeFlagship/CapabilitySources.md) · [生产与真机条件](Samples/OrbitMergeFlagship/ReleaseGates.md)
 - 可复用垂直切片模板：`Tools/Templates/Features/{BattlePass,CheckIn,LimitedEvent,Offer,Quest}/`

@@ -152,8 +152,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CloudSaveRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/StorageUnavailable"
     put:
@@ -276,6 +284,12 @@ paths:
                 $ref: "#/components/schemas/MonetizationStateResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/StorageUnavailable"
 
@@ -294,6 +308,12 @@ paths:
                 $ref: "#/components/schemas/MonetizationStateResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/StorageUnavailable"
 
@@ -425,6 +445,12 @@ paths:
                     format: int64
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/StorageUnavailable"
 
@@ -605,6 +631,44 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: Retired guest (guest_already_migrated), NonConsumable entitlement already owned (already_owned) or reserved by another pending order (order_pending), across stores for the same account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
+
+  /v1/iap/reservations/{idempotencyKey}:
+    get:
+      tags: [IAP]
+      summary: Read-only lookup of a Protocol Family B reservation by Idempotency-Key (never creates an order)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: idempotencyKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Existing order associated with this account and Idempotency-Key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No reservation exists for this account and Idempotency-Key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Retired guest with no active scope (guest_already_migrated)
           content:
             application/json:
               schema:

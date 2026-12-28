@@ -156,7 +156,7 @@ namespace HCGF.Tooling.Core.Upgrade
                     // temporary manifest may contain the resolved absolute locations.
                     var local = SourceMetadataScanner.LocalHcgfPackages(projectRoot)
                         .ToDictionary(p => p.Name, p => p.Dir, StringComparer.Ordinal);
-                    var staged = Regex.Replace(mUpdated, @"(""(com\.hcgf\.[^""]+)""\s*:\s*"")file:[^""]*("")",
+                    var staged = Regex.Replace(mUpdated, @"(""([^""]+)""\s*:\s*"")file:[^""]*("")",
                         m => local.TryGetValue(m.Groups[2].Value, out var dir)
                             ? m.Groups[1].Value + "file:" + ToolingJson.Escape(dir) + m.Groups[3].Value
                             : m.Value);

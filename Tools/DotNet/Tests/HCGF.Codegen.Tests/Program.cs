@@ -50,6 +50,7 @@ namespace HCGF.Codegen.Tests
             Run(nameof(GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught), GenericActivatorCreateInstance_And_GameFeaturesVContainer_Caught);
             Run(nameof(HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures), HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures);
             Run(nameof(ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses), ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses);
+            Run(nameof(Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014), Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -858,6 +859,27 @@ namespace Test.IapChan
             AssertNoErrors(okDiags);
             Assert(okSrc.Contains("InstallProvider_hcgf_online_bff_http("), "Expected hcgf.online.bff.http");
             Assert(okSrc.Contains("InstallProvider_hcgf_monetization_iap_http("), "Expected hcgf.monetization.iap.http");
+        }
+
+        private static void Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014()
+        {
+            var d1 = RunAnalyzer("HCGF.Algorithms", @"
+namespace UnityEngine { public class MonoBehaviour { } }
+namespace HCGF.Algorithms { public class Bad : UnityEngine.MonoBehaviour { } }
+");
+            AssertHasDiag(d1, "HCGF001");
+
+            var d2 = RunAnalyzer("HCGF.Algorithms", @"
+namespace VContainer { public interface IContainerBuilder { } }
+namespace HCGF.Algorithms { public class Bad { public VContainer.IContainerBuilder B; } }
+");
+            AssertHasDiag(d2, "HCGF002");
+
+            var d3 = RunAnalyzer("HCGF.Algorithms", @"
+namespace R3 { public class ReactiveProperty<T> { } }
+namespace HCGF.Algorithms { public class Bad { public R3.ReactiveProperty<int> P; } }
+");
+            AssertHasDiag(d3, "HCGF014");
         }
 
         private static void AssertNoErrors(ImmutableArray<Diagnostic> diags)

@@ -331,7 +331,7 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   for (let i = 0; i < 2; i++) await request('POST', migrate, clean.token, 200, move);
   assert.equal((await get('save', clean.token)).payloadBase64, snapshots[0].save.payloadBase64);
   assert.equal((await get('wallet/gems', clean.token)).balance, 100);
-  assert.equal((await get('wallet/gems', owners[0].token)).balance, 0);
+  assert.equal((await request('GET', 'wallet/gems', owners[0].token, 409)).error, 'guest_already_migrated');
   const oldOrder = snapshots[0].order.orderId;
   assert.equal((await get('iap/orders/' + oldOrder, clean.token)).scopeId, clean.scopeId);
   await request('POST', 'iap/refund', null, 200, { orderId: oldOrder, revocationId: 'moved-order' }, webhook);
@@ -360,13 +360,13 @@ test('sample BFF saves, entitlements and reward replays across processes', async
   for (const { guest, member, body, seed } of transfers) {
     await request('POST', migrate, member.token, 200, body);
     assert.equal((await request('POST', reward, member.token, 200, seed)).newlyGranted, false);
-    assert.equal((await get('save', guest.token)).version, 0);
+    assert.equal((await request('GET', 'save', guest.token, 409)).error, 'guest_already_migrated');
     const migrated = await get('save', member.token);
     assert.equal(migrated.version, 1);
     assert.equal(migrated.payloadBase64, first.payloadBase64);
     for (const { itemId, amount } of grants) {
       assert.equal((await get('wallet/' + itemId, member.token)).balance, amount);
-      assert.equal((await get('wallet/' + itemId, guest.token)).balance, 0);
+      assert.equal((await request('GET', 'wallet/' + itemId, guest.token, 409)).error, 'guest_already_migrated');
     }
   }
   t.diagnostic('16 concurrent migration pairs across two processes. Both replies OK, wrong destinations and stale writes 409, rejected IDs reusable. Restart replay: one save and one grant each');

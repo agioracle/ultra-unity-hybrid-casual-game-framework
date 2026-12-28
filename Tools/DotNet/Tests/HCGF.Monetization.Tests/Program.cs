@@ -142,6 +142,11 @@ namespace HCGF.Monetization.Tests
             Run(nameof(PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency), PurchaseMutex_QuoteRetry_And_EconomyClawbackIdempotency);
             Run(nameof(ReviewFixes_P0_P1_P2_Regressions), ReviewFixes_P0_P1_P2_Regressions);
             Run(nameof(ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep), ProductCatalog_PluggableSources_StoreMetadataHydration_MiniGameFallback_And_BootStep);
+            Run(nameof(Wave2_FamilyA_InterruptedCheckout_RecoveryAndAbandonment), Wave2_FamilyA_InterruptedCheckout_RecoveryAndAbandonment);
+            Run(nameof(Wave2_FamilyB_UncreatedReservation_AutoCancelOn404), Wave2_FamilyB_UncreatedReservation_AutoCancelOn404);
+            Run(nameof(Wave2_GuestMigration_PreflightRejectsLocalConflictBeforeRemoteCall), Wave2_GuestMigration_PreflightRejectsLocalConflictBeforeRemoteCall);
+            Run(nameof(Wave2_BffSession_LeaderCancellationDoesNotPoisonWaiter), Wave2_BffSession_LeaderCancellationDoesNotPoisonWaiter);
+            Run(nameof(Wave2_IndeterminateRevocation_WalletOverflow_And_MalformedLedger), Wave2_IndeterminateRevocation_WalletOverflow_And_MalformedLedger);
             Run(nameof(RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration), RealGoBff_SubprocessHttpLoopback_Time_BucketCloud_Iap_Migration);
 
             Console.WriteLine($"HCGF Monetization, Online, Economy, Privacy & Analytics Verification: {_passed} passed, {_failed} failed.");

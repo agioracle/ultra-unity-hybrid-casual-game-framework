@@ -47,11 +47,11 @@ namespace HCGF.Runtime.Providers
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
-            registrar.RegisterFactory<LocalAssetService>(_ =>
+            registrar.RegisterFactory<LocalAssetService>(resolver =>
             {
                 var svc = new LocalAssetService();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                HcgfLiveDiagnosticsBridge.QueryAssetLeases = () =>
+                Func<IReadOnlyList<string>> query = () =>
                 {
                     var active = svc.GetActiveLeaseDiagnostics();
                     var lines = new List<string>(active.Count);
@@ -62,6 +62,13 @@ namespace HCGF.Runtime.Providers
                     }
                     return lines;
                 };
+                HcgfLiveDiagnosticsBridge.QueryAssetLeases = query;
+                if (resolver.TryResolve<LifecycleScopeRegistry>(out var scopes))
+                    scopes.ApplicationScope.Track(new DiagnosticsHookDetach(() =>
+                    {
+                        if (ReferenceEquals(HcgfLiveDiagnosticsBridge.QueryAssetLeases, query))
+                            HcgfLiveDiagnosticsBridge.QueryAssetLeases = null;
+                    }));
 #endif
                 return svc;
             });
@@ -174,7 +181,7 @@ namespace HCGF.Runtime.Providers
                 resolver.TryResolve<IClock>(out var clock);
                 var tracer = new OperationTracer(clock);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                HcgfLiveDiagnosticsBridge.QueryOperationTraces = filter =>
+                Func<string, IReadOnlyList<string>> query = filter =>
                 {
                     var entries = !string.IsNullOrWhiteSpace(filter) && HCGF.Kernel.Identity.OperationId.TryParse(filter, out var opId)
                         ? tracer.GetEntries(opId)
@@ -187,6 +194,13 @@ namespace HCGF.Runtime.Providers
                     }
                     return lines;
                 };
+                HcgfLiveDiagnosticsBridge.QueryOperationTraces = query;
+                if (resolver.TryResolve<LifecycleScopeRegistry>(out var scopes))
+                    scopes.ApplicationScope.Track(new DiagnosticsHookDetach(() =>
+                    {
+                        if (ReferenceEquals(HcgfLiveDiagnosticsBridge.QueryOperationTraces, query))
+                            HcgfLiveDiagnosticsBridge.QueryOperationTraces = null;
+                    }));
 #endif
                 return tracer;
             });
@@ -218,4 +232,18 @@ namespace HCGF.Runtime.Providers
             });
         }
     }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    internal sealed class DiagnosticsHookDetach : IDisposable
+    {
+        private Action _detach;
+        public DiagnosticsHookDetach(Action detach) => _detach = detach;
+        public void Dispose()
+        {
+            var act = _detach;
+            _detach = null;
+            act?.Invoke();
+        }
+    }
+#endif
 }

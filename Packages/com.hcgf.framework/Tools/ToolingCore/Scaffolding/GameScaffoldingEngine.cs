@@ -154,6 +154,8 @@ namespace HCGF.Tooling.Core.Scaffolding
             if (!string.IsNullOrWhiteSpace(projectRoot) && Directory.Exists(Path.Combine(projectRoot, "Packages")))
             {
                 var plan = Modules.ModulePlanEngine.PlanInstall(projectRoot, preview.SelectedModules);
+                foreach (var dep in plan.AutoPulledDependencies)
+                    if (!preview.SelectedModules.Contains(dep)) preview.SelectedModules.Add(dep);
                 foreach (var w in plan.Warnings)
                     if (!preview.Warnings.Contains(w)) preview.Warnings.Add(w);
                 foreach (var b in plan.Blockers)
@@ -227,8 +229,13 @@ namespace HCGF.Tooling.Core.Scaffolding
                     if (entry != null && !string.IsNullOrEmpty(entry.AssemblyName) && !asmRefs.Contains(entry.AssemblyName))
                         asmRefs.Add(entry.AssemblyName);
                 }
-                // Include transitive provider assemblies (e.g. HCGF.Network for IHttpService when Hybrid selects Online/IAP)
-                if (req.Preset == GamePresetKind.Hybrid && !asmRefs.Contains("HCGF.Network"))
+                // Include transitive provider assemblies discovered by ModulePlanEngine (not only Hybrid)
+                var installPlan = Modules.ModulePlanEngine.PlanInstall(projectRoot, preview.SelectedModules);
+                foreach (var addRef in installPlan.AddedAssemblyRefs)
+                    if (!string.IsNullOrEmpty(addRef) && !asmRefs.Contains(addRef))
+                        asmRefs.Add(addRef);
+                if ((req.Preset == GamePresetKind.Hybrid || selectedSet.Contains("hcgf.online.cloud") || selectedSet.Contains("hcgf.monetization.iap"))
+                    && !asmRefs.Contains("HCGF.Network"))
                     asmRefs.Add("HCGF.Network");
                 if (asmRefs.Count > 0)
                 {

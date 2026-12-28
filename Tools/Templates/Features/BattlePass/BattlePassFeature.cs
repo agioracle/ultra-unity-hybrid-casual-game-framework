@@ -41,12 +41,20 @@ namespace Game.Features.BattlePass
         public void Deserialize(ReadOnlySpan<byte> p, int v)
         {
             ResetToDefault();
+            if (v != SchemaVersion) return;
             var off = 0;
-            if (SaveBinaryIO.TryReadInt32(p, ref off, out var s)) SeasonId = s;
-            if (SaveBinaryIO.TryReadInt32(p, ref off, out var pt)) Points = pt;
-            if (SaveBinaryIO.TryReadInt64(p, ref off, out var fm)) FreeClaimMask = fm;
-            if (SaveBinaryIO.TryReadInt64(p, ref off, out var pm)) PremiumClaimMask = pm;
-            if (SaveBinaryIO.TryReadBool(p, ref off, out var pr)) PremiumUnlocked = pr;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var s) ||
+                !SaveBinaryIO.TryReadInt32(p, ref off, out var pt) ||
+                !SaveBinaryIO.TryReadInt64(p, ref off, out var fm) ||
+                !SaveBinaryIO.TryReadInt64(p, ref off, out var pm) ||
+                !SaveBinaryIO.TryReadBool(p, ref off, out var pr) ||
+                off != p.Length)
+                return;
+            SeasonId = s;
+            Points = pt;
+            FreeClaimMask = fm;
+            PremiumClaimMask = pm;
+            PremiumUnlocked = pr;
         }
     }
 

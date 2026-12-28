@@ -45,6 +45,8 @@ namespace HCGF.PlatformStudio.Tests
             Run(nameof(WeChatInterstitial), WeChatInterstitial);
             Run(nameof(DouyinRewarded), DouyinRewarded);
             Run(nameof(DouyinInterstitial), DouyinInterstitial);
+            Run(nameof(Wave3_WeChatOnErrorDuringInitialRetry_And_BannerDestroy), Wave3_WeChatOnErrorDuringInitialRetry_And_BannerDestroy);
+            Run(nameof(Wave3_DynamicIosDetection_And_PaymentCallbackTimeout), Wave3_DynamicIosDetection_And_PaymentCallbackTimeout);
             Run(nameof(AdCallbacks_FirstSignalAndTimeout), AdCallbacks_FirstSignalAndTimeout);
             Run(nameof(Recorder_SessionCallbacks), Recorder_SessionCallbacks);
             Run(nameof(Recorder_DuplicateStartAndMissingBridge), Recorder_DuplicateStartAndMissingBridge);

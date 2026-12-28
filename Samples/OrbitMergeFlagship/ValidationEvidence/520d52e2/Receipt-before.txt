@@ -1,2 +1,0 @@
-  [FAIL] Mixed_HttpReceiptMustMatchBeforeLocalCommit: Unconfirmed HTTP 200 must not grant local coins:
-HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 57 passed, 1 failed.

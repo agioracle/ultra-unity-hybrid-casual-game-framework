@@ -16,8 +16,8 @@ REQ-18.1 的身份模式由开发宿主在登录边界显式读取。参考 [Hos
 | 统计维度 | 数量 | 说明 |
 |---|---:|---|
 | 总需求条目 | 62 | 完整覆盖 27 章理想设计 + 参考项目全部迁移能力（由 `HCGF.BaselineGate` 自动校核） |
-| `Verified` | 60 | 按下表各行的测试层级和门禁记录。运营能力由经济模块与五个业务模板提供，Utility AI 位于 `HCGF.Algorithms`，回退缓冲区位于 `HCGF.Kernel` |
-| `In Progress` | 2 | `REQ-20.1`（真机/小游戏多端冷启/包体/内存实测矩阵）与 `REQ-22.3`（7 项新手任务真人计时记录）—— 自动化门禁均已通过，待真机与真人实测采数补录，严禁虚标 `Verified` |
+| `Verified` | 59 | 按下表各行的测试层级和门禁记录（与 `HCGF.BaselineGate` 实测统计一致）。运营能力由经济模块与五个业务模板提供，Utility AI 位于 `HCGF.Algorithms`，回退缓冲区位于 `HCGF.Kernel` |
+| `In Progress` | 3 | `REQ-18.1`（身份模式仅作为宿主登录扩展点、未提供持久化 Studio 剧本回放）、`REQ-20.1`（真机/小游戏多端冷启/包体/内存实测矩阵）与 `REQ-22.3`（7 项新手任务真人计时记录）—— 自动化门禁均已通过，待后续补齐或真机/真人实测采数，严禁虚标 `Verified` |
 | `Not Started` | 0 | 渠道与真机条件见[生产发布待办](../Samples/OrbitMergeFlagship/ReleaseGates.md)，真人计时见 REQ-22.3 |
 
 ---
@@ -59,7 +59,7 @@ REQ-18.1 的身份模式由开发宿主在登录边界显式读取。参考 [Hos
 | `REQ-11.1` | 11 IAA→Hybrid 四阶段演进 | 原型→IAA→免广告 IAP→付费货币与 LiveOps 四阶段无痛增装；保持 App/微信/抖音平台内账号隔离与游客迁移 | M4 | `Verified` | `com.hcgf.monetization` + `com.hcgf.online` + 场景 B 端到端测试 | L4/L5/L6 | `GATE-SCENARIO-B` |
 | `REQ-12.1` | 12.1 完整双账本经济与背包恢复 | 多货币、普通/可堆叠/唯一实例/限时道具、原子组合扣费、动态容量上限与溢出、离线资源/体力恢复、双子账本（`free/paid`） | M4 | `Verified` | `Packages/com.hcgf.framework/Modules/Economy` | L1/L2 | `GATE-M4-ECONOMY` |
 | `REQ-12.2` | 12.2 经济与运营模块解耦 | CheckIn/Quest/Offer/BattlePass 仅通过可选 `IRewardFulfillmentPort` 交互，0 Kit 编译互依，无金币游戏可独立使用 | M1/M2 | `Verified` | `Contracts/` + `Tools/Templates/Features` | L1/L4 | `GATE-M1-KIT-ISOLATION` |
-| `REQ-12.3` | 12.3 经济流水与数值模拟诊断 | 每笔资产变动携带 `(Source, OperationId, PolicyVersion, Timestamp)`，提供编辑器经济流水查看与经济模型模拟 | M4/M5 | `Verified` | `kits.liveops/Economy` + `Studio/Diagnostics` | L5 | `GATE-M5-ECON-DIAG` |
+| `REQ-12.3` | 12.3 经济流水与数值模拟诊断 | 每笔资产变动携带 `(Source, OperationId, PolicyVersion, Timestamp)`，提供编辑器经济流水查看与经济模型模拟 | M4/M5 | `Verified` | `Packages/com.hcgf.framework/Modules/Economy` + `Studio/Diagnostics` | L5 | `GATE-M5-ECON-DIAG` |
 | `REQ-13.1` | 13.1 单一配置源与 Luban/JSON 导出管线 | 支持 `None / JSON / Excel(Luban)` 单一源（含多语言与 `c`/`s`/`c,s` 投影），纯 C# 编排调用 `Luban.dll`（零 Python/`openpyxl`）+ 跨表 `ref` 校验 + 纯 POCO（`noEngineReferences: true`）+ `--check` 漂移校验 + `IConfigService` 原子加载与 `ILocalizationService` 回退 | M3 | `Verified` | `Modules/Config` + `ToolingCore/ConfigPipeline` + `Tools/Templates/ConfigSource` | L2/L5 | `GATE-M3-CONFIG` |
 | `REQ-13.2` | 13.2 五层远端配置、实验与快照 | Static / Remote / Experiment / SessionSnapshot / EmergencySwitch，拒收 `NaN`/`Infinity`/空白键，类型范围校验与回退 | M3 | `Verified` | `Modules/Config` | L2 | `GATE-M3-REMOTE-CFG` |
 | `REQ-14.1` | 14.1 资源、场景、对象池、预下载与低内存 | 轻量本地 + 真实 `com.hcgf.adapter.yooasset` 双后端；`AssetLease<T>`、`ISceneService`（串行/取消卸载/排空）、`IGameObjectPool`（2.5ms 分帧预热 + `GameObjectRental` 代次保护）、`IPreloadService`、`IMemoryPressureService` 与持有者泄漏追踪 | M1/M3 | `Verified` | `Runtime/Assets` + `Runtime/Pooling` + `com.hcgf.adapter.yooasset` | L3/L5 | `GATE-M3-ASSETS` |

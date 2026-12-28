@@ -50,8 +50,14 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Queue_DisposeSuppressesLateFailure), Queue_DisposeSuppressesLateFailure);
             Run(nameof(Queue_BrokenObserverDoesNotHideFailure), Queue_BrokenObserverDoesNotHideFailure);
             Run(nameof(Session_DisposalStopsNotification), Session_DisposalStopsNotification);
+            Run(nameof(Session_ObserverExceptionDoesNotBlockSiblingObservers), Session_ObserverExceptionDoesNotBlockSiblingObservers);
             Run(nameof(Boot_ResumeCancellationRetainsDependencies), Boot_ResumeCancellationRetainsDependencies);
             Run(nameof(Boot_StepTimeoutBlocksDependent), Boot_StepTimeoutBlocksDependent);
+            Run(nameof(Boot_ConcurrentResumeDrainsNewlySkippedDependents), Boot_ConcurrentResumeDrainsNewlySkippedDependents);
+            Run(nameof(Assets_CoalescedWaiterNeverResurrectsEvictedObject), Assets_CoalescedWaiterNeverResurrectsEvictedObject);
+            Run(nameof(Save_FileBucketStoreIsolatesDelimiterAndCaseCollisions), Save_FileBucketStoreIsolatesDelimiterAndCaseCollisions);
+            Run(nameof(Save_ResetProgressPreservesPinnedCommercialClaims), Save_ResetProgressPreservesPinnedCommercialClaims);
+            Run(nameof(Kernel_MiniJsonReaderNullAndEmptyKeysSafe), Kernel_MiniJsonReaderNullAndEmptyKeysSafe);
             Run(nameof(SessionChanged_SnapshotsSwitchSignOutAndDispose), SessionChanged_SnapshotsSwitchSignOutAndDispose);
             Run(nameof(Session_DisposeFencesPendingSave), Session_DisposeFencesPendingSave);
             Run(nameof(Session_RejectReentrantSignIn), Session_RejectReentrantSignIn);

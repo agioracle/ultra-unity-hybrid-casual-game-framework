@@ -203,10 +203,13 @@ namespace Game.Bootstrap
                 var stale = await _transport.PutCasAsync(from.StorageId, 0, payload, ct);
                 var member = await _transport.GetLatestAsync(to.StorageId, ct);
                 var guest = await _transport.GetLatestAsync(from.StorageId, ct);
+                var guestRetired = _source == "BFF"
+                    ? (!guest.Succeeded && guest.Reason == ErrorCode.OwnerChanged)
+                    : ((guest.Succeeded && guest.Value.Version == 0 && string.IsNullOrEmpty(guest.Value.PayloadBase64)) ||
+                       (!guest.Succeeded && guest.Reason == ErrorCode.OwnerChanged));
                 return replay.Succeeded && !stale.Succeeded && stale.Reason == ErrorCode.OwnerChanged &&
                     member.Succeeded && member.Value.Version == 1 &&
-                    member.Value.PayloadBase64 == payload && guest.Succeeded && guest.Value.Version == 0 &&
-                    string.IsNullOrEmpty(guest.Value.PayloadBase64)
+                    member.Value.PayloadBase64 == payload && guestRetired
                     ? _source + " guest v0, member v1, replay OK, stale blocked"
                     : _source + " move not verified";
             }

@@ -3127,10 +3127,11 @@ namespace Game.Tests.PlayMode
                 Assert.IsFalse((await cloud.MigrateGuestAsync(guest, member + "_other", moveId, default)).Succeeded);
                 var memberData = await cloud.GetLatestAsync(member, default);
                 var guestData = await cloud.GetLatestAsync(guest, default);
-                Assert.IsTrue(memberData.Succeeded && guestData.Succeeded);
+                Assert.IsTrue(memberData.Succeeded);
                 Assert.AreEqual(1L, memberData.Value.Version);
                 Assert.AreEqual(payload, memberData.Value.PayloadBase64);
-                Assert.AreEqual(0L, guestData.Value.Version);
+                Assert.AreEqual(HCGF.Kernel.Results.OperationStatus.Rejected, guestData.Status);
+                Assert.AreEqual(HCGF.Kernel.Results.ErrorCode.OwnerChanged, guestData.Reason);
 
                 // Development BFF only. No store SDK, money or webhook is involved.
                 var gateway = new HCGF.Monetization.Purchases.Gateways.HttpPurchaseVerificationGateway(session);

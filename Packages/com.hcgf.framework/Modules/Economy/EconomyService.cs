@@ -65,6 +65,9 @@ namespace HCGF.Economy
         {
             if (costs == null || costs.Count == 0 || !opId.IsValid)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            for (var i = 0; i < costs.Count; i++)
+                if (costs[i].Authority != AssetAuthority.Local || costs[i].Amount <= 0)
+                    return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (_claims != null && _claims.HasClaimed(opId))
                 return OperationResult.Completed(opId.Value);
 
@@ -135,8 +138,10 @@ namespace HCGF.Economy
                     return OperationResult<long>.Completed(0, revocationId.Value);
                 var deducted = _inventory.ClawbackPaid(batch, itemId, amount, source, revocationId, _clock?.UtcNowMilliseconds ?? 0L);
                 var commit = _save.Commit(batch);
-                return commit.Succeeded
-                    ? OperationResult<long>.Completed(deducted, revocationId.Value)
+                if (commit.Succeeded)
+                    return OperationResult<long>.Completed(deducted, revocationId.Value);
+                return commit.Status == SaveCommitStatus.Indeterminate
+                    ? OperationResult<long>.PendingRecovery(ErrorCode.SaveRecoveryRequired, deducted, revocationId.Value)
                     : OperationResult<long>.Rejected(commit.Reason, revocationId.Value);
             }
         }
