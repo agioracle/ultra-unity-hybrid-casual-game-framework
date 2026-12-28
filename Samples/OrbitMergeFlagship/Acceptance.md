@@ -8,7 +8,9 @@
 
 按[公开类型、方法和实现](CapabilitySources.md)反查的 137 项本地可执行行为，正确用法 **137/137**，有验证记录 **137/137**，两者兼有 **137/137**。清单内尚缺证据 0 项。本轮开发集成专项覆盖 **137/137**，仅有历史证据的项目 **0**。各行沿用本轮不同阶段的实测版本。D123 已核对 5fdfec5a 双端开发包的完整导出及分包。模拟仅证明可接入和可恢复。分母不含外部条件，也不按成员数量、所有分支或平台矩阵格数统计。
 
-在 f707c6c 补测 [D038 YooAsset 下载与缓存](ValidationEvidence/DevelopmentIntegration/YooAsset-f707c6c.txt)、[D105 Studio 面板](ValidationEvidence/DevelopmentIntegration/Studio-f707c6c.txt)。YooAsset 首次远程恢复断言通过后 Unity 退出异常（134），同输入串行复测与离线验证均正常退出。保留原生退出风险，根因未定。Studio 主工程严格检查通过，独立样本按预期拒绝两项模拟渠道。
+在 f707c6c 补测 [D038 YooAsset 下载与缓存](ValidationEvidence/DevelopmentIntegration/YooAsset-f707c6c.txt)、[D105 Studio 面板](ValidationEvidence/DevelopmentIntegration/Studio-f707c6c.txt)。YooAsset 首次远程恢复断言通过后 Unity 退出异常（134），随后在无并发 Studio 探针时复现。[Trail 退出排查与复验](ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt)确认终结线程销毁场景操作时物理管理器已关闭。Studio 主工程严格检查通过，独立样本按预期拒绝两项模拟渠道。
+
+`3dcaad1` 修正 Samples 场景包清理顺序。单独修正顺序后仍能复现退出异常。远程 PlayMode 批处理现先断言场景、租约、池和内存资源包已释放，再等待终结操作完成。连续 6 次单独恢复通过，进程退出均为 0。最终默认和远程配置各 57/57，三进程发奖恢复、远程缓存重启和缺包修复均正常退出。离线组在加入远程专用收尾前通过 57/57。没有更改框架或 SDK，未将强制 GC 引入游戏运行时。未确定触发崩溃的具体原生操作实例。
 
 | 本地提交 | 验证与影响 |
 |---|---|
@@ -50,7 +52,7 @@
 
 ## 图形告警的影响
 
-抖音 [Trail 与 Slide 实测](ValidationEvidence/031adcb4/Runtime.txt)中，加载后能看到标记，低内存操作后继续至 14/14。卸载后标记消失，场景、池和引用计数归零。Slide 解完能返回棋盘。操作前后均有 6 次 getInternalformatParameter 的 INVALID_ENUM，未观察到新增 INVALID_OPERATION、缺块或切换失败。Editor 另有[卸载重进](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1682)、[往返](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1838)和[取消重试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1908)断言。告警仍在，计数归零不能证明 GPU 内存释放，微信本版及真机格式支持未确认。
+抖音 [Trail 与 Slide 实测](ValidationEvidence/031adcb4/Runtime.txt)中，加载后能看到标记，低内存操作后继续至 14/14。卸载后标记消失，场景、池和引用计数归零。Slide 解完能返回棋盘。操作前后均有 6 次 getInternalformatParameter 的 INVALID_ENUM，未观察到新增 INVALID_OPERATION、缺块或切换失败。Editor 另有[卸载重进](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1683)、[往返](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1876)和[取消重试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L1944)断言。告警仍在，计数归零不能证明 GPU 内存释放，微信本版及真机格式支持未确认。
 
 ## 退出与交接
 

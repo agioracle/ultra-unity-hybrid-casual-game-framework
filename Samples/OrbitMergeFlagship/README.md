@@ -578,7 +578,7 @@ dbdir=$(mktemp -d)
 | 走完 14 格，点 Restart | 终点用 YOU 表示，所以通关时为 13/0。重开后空闲上限 6，显示 0/6 |
 | 走一步后点 Unload | 清理活动和空闲对象，释放租约，Scenes 0、Pool 0/0、Refs 0。再次 Load 重新预热 |
 
-[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) 负责地址注册、持有 AssetLease、预热、按格子租用和回收。[TrailStage](Assets/Game/Bootstrap/TrailStage.cs) 负责加载失败及卸载时的清理。[OrbitTrailMarker.prefab](Assets/Game/Resources/OrbitTrailMarker.prefab) 由 Unity Editor 生成，两个 Image 均关闭射线命中。并发请求与取消示例见 [Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。
+[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) 负责地址注册、持有 AssetLease、预热、按格子租用和回收。[TrailStage](Assets/Game/Bootstrap/TrailStage.cs) 在附加场景打开后初始化失败和正常退出时共用 ReleaseStageAsync。先归还标记、销毁池并释放租约，再等待 UnloadSceneAsync 完成，最后调用 UnloadUnusedAsync。提前清理时场景仍在使用资源包。退出后应等 Busy 归零，再核对场景、池、租约及内存中的两个包。磁盘缓存保留供下次加载。[OrbitTrailMarker.prefab](Assets/Game/Resources/OrbitTrailMarker.prefab) 由 Unity Editor 生成，两个 Image 均关闭射线命中。并发请求与取消示例见 [Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。
 
 ### Vault 双账本与离线恢复
 
