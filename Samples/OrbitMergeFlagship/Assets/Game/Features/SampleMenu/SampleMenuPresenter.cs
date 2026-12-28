@@ -28,7 +28,7 @@ namespace Game.Features.SampleMenu
         {
             View.Tab += ShowPage;
             View.Choose += Choose;
-            View.Expedition += _expedition;
+            View.Expedition += OpenExpedition;
             View.Close += Dismiss;
             ShowPage(_page);
             return UniTask.CompletedTask;
@@ -38,22 +38,28 @@ namespace Game.Features.SampleMenu
         {
             View.Tab -= ShowPage;
             View.Choose -= Choose;
-            View.Expedition -= _expedition;
+            View.Expedition -= OpenExpedition;
             View.Close -= Dismiss;
         }
 
         private void ShowPage(int page)
         {
             _page = page;
-            View.Render(page, SampleCatalog.Pages[page]);
+            View.Render(page);
         }
 
         private void Dismiss() => _ui.Close<SampleMenuPresenter>();
 
+        private void OpenExpedition()
+        {
+            if (_ui.Close<SampleMenuPresenter>()) _expedition();
+        }
+
         private void Choose(int row)
         {
-            var target = SampleCatalog.Pages[_page][row].Target;
-            if (_ui.Close<SampleMenuPresenter>()) _navigate(target);
+            var entries = SampleCatalog.Categories[_page].Entries;
+            if ((uint)row >= (uint)entries.Length) return;
+            if (_ui.Close<SampleMenuPresenter>()) _navigate(entries[row].Target);
         }
     }
 }

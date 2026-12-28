@@ -504,27 +504,39 @@ namespace Game.Tests.PlayMode
             yield return null; // The popup layer needs a rendered frame to establish raycast depth.
             var popup = GameObject.Find("SamplesMask");
             Assert.IsNotNull(popup);
+            string Heading() => GameObject.Find("SamplesTitle0").GetComponent<TMPro.TMP_Text>().text;
+            var previous = Heading();
             Assert.IsTrue(ui.HandleBackPressed());
             Assert.IsNull(GameObject.Find("SamplesMask"));
             Assert.IsFalse(ui.HandleBackPressed());
 
+            var tabs = new[] { "Puzzles", "Arcade", "Systems", "Store", "Online" };
+            var rowCounts = new[] { 7, 7, 7, 6, 6 };
             IEnumerator Open(int page)
             {
                 Tap("OpenSamples");
                 yield return null;
                 Assert.AreSame(popup, GameObject.Find("SamplesMask"));
-                Tap("SamplesTab" + page);
+                Assert.AreEqual(previous, Heading(), "Cached menu should reopen on the last category");
+                var tab = GameObject.Find("SamplesTab" + page);
+                Assert.AreEqual(tabs[page], tab.GetComponentInChildren<TMPro.TMP_Text>().text);
+                Tap(tab.name);
                 yield return null; // A tab switch may reactivate the seventh row.
+                previous = Heading();
+                var hint = GameObject.Find("SamplesHint").GetComponent<TMPro.TMP_Text>();
+                StringAssert.Contains("Assets/Game", hint.text);
+                Assert.IsFalse(hint.isTextOverflowing, hint.text);
+                Assert.IsNull(GameObject.Find("SamplesItem" + rowCounts[page]), tabs[page]);
             }
             var visited = new System.Collections.Generic.HashSet<Game.Core.BoardMode>();
             var routes = 0;
-            for (var page = 0; page < 5; page++)
+            for (var page = 0; page < tabs.Length; page++)
             {
-                for (var row = 0; row < 7; row++)
+                for (var row = 0; row < rowCounts[page]; row++)
                 {
                     yield return Open(page);
                     var item = GameObject.Find("SamplesItem" + row);
-                    if (item == null) { Tap("SamplesClose"); break; }
+                    Assert.IsNotNull(item, tabs[page] + " row " + row);
                     var source = GameObject.Find("SamplesSource" + row).GetComponent<TMPro.TMP_Text>();
                     StringAssert.EndsWith(".cs", source.text);
                     if (Application.isEditor)

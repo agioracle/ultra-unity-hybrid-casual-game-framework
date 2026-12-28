@@ -10,9 +10,12 @@ namespace Game.Features.SampleMenu
     public sealed class SampleMenuView : IWindowView
     {
         private readonly RectTransform _mask;
-        private readonly Image[] _tabs = new Image[SampleCatalog.Tabs.Length];
-        private readonly RectTransform[] _rows = new RectTransform[7];
-        private readonly TMP_Text[] _titles = new TMP_Text[7], _sources = new TMP_Text[7];
+        // Seven rows fit between the tabs and footer on the reference canvas.
+        private const int RowCapacity = 7;
+        private readonly TMP_Text _hint;
+        private readonly Image[] _tabs = new Image[SampleCatalog.Categories.Length];
+        private readonly RectTransform[] _rows = new RectTransform[RowCapacity];
+        private readonly TMP_Text[] _titles = new TMP_Text[RowCapacity], _sources = new TMP_Text[RowCapacity];
         private static readonly Color Selected = new Color(.025f, .44f, .39f);
         private static readonly Color Idle = new Color(.13f, .23f, .35f);
 
@@ -37,13 +40,13 @@ namespace Game.Features.SampleMenu
             }
 
             Text(card, "SamplesHeading", 723, 950, 88, 55, "Sample Library");
-            Text(card, "SamplesHint", 649, 950, 64, 33, "Source paths start at Assets/Game");
+            _hint = Text(card, "SamplesHint", 649, 950, 64, 33, "");
             for (var i = 0; i < _tabs.Length; i++)
             {
                 var page = i;
                 var tab = Box(card, "SamplesTab" + i, (i - 2) * 194, 550, 183, 104, Idle);
                 _tabs[i] = tab.GetComponent<Image>();
-                Text(tab, "TabLabel", 0, 181, 96, 35, SampleCatalog.Tabs[i]);
+                Text(tab, "TabLabel", 0, 181, 96, 35, SampleCatalog.Categories[i].Name);
                 tab.gameObject.AddComponent<Button>().onClick.AddListener(() => Tab?.Invoke(page));
             }
             for (var i = 0; i < _rows.Length; i++)
@@ -65,8 +68,11 @@ namespace Game.Features.SampleMenu
             SetVisible(false);
         }
 
-        internal void Render(int page, SampleEntry[] entries)
+        internal void Render(int page)
         {
+            var category = SampleCatalog.Categories[page];
+            _hint.text = category.Hint;
+            var entries = category.Entries;
             for (var i = 0; i < _tabs.Length; i++) _tabs[i].color = i == page ? Selected : Idle;
             for (var i = 0; i < _rows.Length; i++)
             {

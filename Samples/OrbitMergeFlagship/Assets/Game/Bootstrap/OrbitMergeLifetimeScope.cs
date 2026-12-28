@@ -670,7 +670,7 @@ namespace Game.Bootstrap
                 {
                     var menu = new SampleMenuPresenter(_ui, _useCase.NavigateToSample, () =>
                     {
-                        if (_ui.Close<SampleMenuPresenter>()) _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
+                        _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
                     });
                     if (_uiRoot != null) menu.AttachView(new SampleMenuView(_uiRoot.GetLayerRoot(UILayer.Popup)));
                     return menu;
