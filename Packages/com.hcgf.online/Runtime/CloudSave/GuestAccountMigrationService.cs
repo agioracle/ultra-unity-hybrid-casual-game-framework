@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using HCGF.Contracts.Monetization;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.CloudSave;
@@ -67,6 +69,29 @@ namespace HCGF.Online.CloudSave
             bool localPhase = false;
             try
             {
+                // Never retire the guest while it still owns a reservation, receipt or ack.
+                // The online package uses only the shared contract, not the optional purchase module.
+                if (_localStore != null)
+                {
+                    localPhase = true;
+                    SelectBestSlotBytes(_localStore, guestScope.StorageId, SaveBucket.CommercialLedger,
+                        out var ledger, out var damagedLedger);
+                    if (damagedLedger) return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                    if (ledger.Records != null)
+                    {
+                        foreach (var record in ledger.Records)
+                        {
+                            if (record.SaveKey != PendingPurchaseOrder.LedgerKey) continue;
+                            var orders = new List<PendingPurchaseOrder>();
+                            if (!PendingPurchaseOrder.TryReadLedger(record.Payload, record.SchemaVersion, orders))
+                                return OperationResult.PendingRecovery(ErrorCode.SaveRecoveryRequired, migrationId.Value);
+                            foreach (var order in orders)
+                                if (!order.IsTerminal)
+                                    return OperationResult.PendingRecovery(new ErrorCode("order_pending"), order.OrderId);
+                        }
+                    }
+                    localPhase = false;
+                }
                 // Never expose guest bytes to a destination before remote ownership is confirmed.
                 // A partial local write can be retried with the same remote operation id.
                 if (Mode != DataAuthorityMode.ModeA_PureOffline)

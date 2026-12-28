@@ -114,16 +114,15 @@ namespace HCGF.Monetization.Simulation
     {
         private readonly ISimulationFaultSource _faults;
         private readonly Dictionary<string, string> _orderProducts = new Dictionary<string, string>(StringComparer.Ordinal);
-        private int _orderSeq;
         public int VerifyCallCount { get; private set; }
 
         public DevSimPurchaseVerificationGateway(ISimulationFaultSource faults = null) => _faults = faults;
 
-        public UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, CancellationToken ct)
+        public UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, string idempotencyKey, CancellationToken ct)
         {
             if (_faults != null && _faults.IsActive && (_faults.Current.SimulateOffline || _faults.Current.ForceBff503))
                 return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable));
-            var orderId = $"sim_ordB_{++_orderSeq}_{productId}";
+            var orderId = "sim_ordB_" + idempotencyKey;
             _orderProducts[orderId] = productId;
             return UniTask.FromResult(OperationResult<string>.Completed(orderId));
         }

@@ -127,41 +127,75 @@ namespace HCGF.Monetization.Purchases.Services
                     if (!checkoutReady.IsReady) return OperationResult.Unavailable(checkoutReady.Reason);
                 }
 
-                string orderId;
-                if (_channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
+                if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+                var push = _channel.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll;
+                PendingPurchaseOrder intent = null;
+                if (push)
                 {
-                    var pre = await _gateway.PrecreateOrderAsync(ownerId, productId, _channel.StoreId, txCt);
-                    if (!pre.Succeeded) return pre.WithoutValue();
-                    if (!_session.IsCurrent(ownerSnapshot))
-                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, pre.Value);
-                    orderId = pre.Value;
-                }
-                else
-                {
-                    orderId = "ord_" + Guid.NewGuid().ToString("N");
+                    foreach (var saved in _orders.Orders)
+                    {
+                        if (saved.State != PurchaseOrderState.Created || saved.ProtocolFamily != _channel.ProtocolFamily ||
+                            saved.OwnerStorageId != ownerId || saved.StoreId != _channel.StoreId || saved.ProductId != productId) continue;
+                        intent = saved;
+                        break;
+                    }
                 }
 
+                if (intent == null)
+                {
+                    intent = new PendingPurchaseOrder
+                    {
+                        OrderId = (push ? "req_" : "ord_") + Guid.NewGuid().ToString("N"),
+                        ProductId = productId,
+                        StoreId = _channel.StoreId,
+                        OwnerStorageId = ownerId,
+                        ProtocolFamily = _channel.ProtocolFamily,
+                        State = push ? PurchaseOrderState.Created : PurchaseOrderState.IntentPersisted
+                    };
+                    var intentCommit = _processor.PersistOrder(intent);
+                    if (!intentCommit.Succeeded) return intentCommit.ToOperationResult(intent.OrderId);
+                }
+
+                // Only another explicit purchase may resume an undispatched reservation.
+                // A background recovery pass must never open a payment UI.
+                var pending = intent.Copy();
+                if (push)
+                {
+                    if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged);
+                    var pre = await _gateway.PrecreateOrderAsync(ownerId, productId, intent.StoreId, intent.OrderId, txCt);
+                    if (!_session.IsCurrent(ownerSnapshot))
+                        return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, intent.OrderId);
+                    if (!pre.Succeeded)
+                    {
+                        if (pre.Status != OperationStatus.Rejected)
+                            return OperationResult.PendingRecovery(pre.Reason, intent.OrderId);
+                        pending.State = PurchaseOrderState.Cancelled;
+                        pending.Acknowledged = true;
+                        var cancelled = _processor.PersistOrder(pending);
+                        return cancelled.Succeeded ? pre.WithoutValue() : cancelled.ToOperationResult(intent.OrderId);
+                    }
+                    if (!OperationId.TryParse("refund:" + pre.Value, out _) || string.IsNullOrWhiteSpace(pre.Value) ||
+                        _orders.Find(pre.Value) != null)
+                        return OperationResult.PendingRecovery(ErrorCode.VerificationFailed, intent.OrderId);
+                    pending.OrderId = pre.Value;
+                }
+
+                var orderId = pending.OrderId;
                 _activeCheckoutOrderId = orderId;
                 var opId = OperationId.Compose("iap", orderId);
                 _tracer?.Record(opId, "order_created", $"{_channel.ProtocolFamily}:{productId}:{storeSku}");
-
-                var pending = new PendingPurchaseOrder
-                {
-                    OrderId = orderId,
-                    ProductId = productId,
-                    StoreId = _channel.StoreId,
-                    OwnerStorageId = ownerId,
-                    ProtocolFamily = _channel.ProtocolFamily,
-                    State = PurchaseOrderState.IntentPersisted
-                };
-                var intentCommit = _processor.PersistOrder(pending);
-                if (!intentCommit.Succeeded) return intentCommit.ToOperationResult(orderId);
-                _tracer?.Record(opId, "intent_persisted", orderId);
-
+                _tracer?.Record(opId, "intent_persisted", intent.OrderId);
+                if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
                 pending.State = PurchaseOrderState.Dispatched;
-                var dispCommit = _processor.PersistOrder(pending);
-                if (!dispCommit.Succeeded) return dispCommit.ToOperationResult(orderId);
+                using (var batch = _save.BeginBatch(SaveBucket.CommercialLedger))
+                {
+                    if (push) _orders.BindReservation(batch, intent.OrderId, pending.Copy());
+                    else _orders.Upsert(batch, pending.Copy());
+                    var dispatch = _save.Commit(batch);
+                    if (!dispatch.Succeeded) return dispatch.ToOperationResult(orderId);
+                }
                 _tracer?.Record(opId, "dispatched", _channel.StoreId);
+                if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
 
                 var checkout = await _channel.ExecuteStoreCheckoutAsync(productId, storeSku, orderId, txCt);
                 if (checkout.IsPendingRecovery)
@@ -235,6 +269,13 @@ namespace HCGF.Monetization.Purchases.Services
                     var order = _orders.Find(candidateIds[i]);
                     if (order == null || order.Acknowledged) continue;
 
+                    if (order.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll &&
+                        order.State == PurchaseOrderState.Created)
+                    {
+                        pendingFailure ??= OperationResult.PendingRecovery(new ErrorCode("checkout_retry_required"), order.OrderId);
+                        continue;
+                    }
+
                     var stashKey = (ownerSnapshot.Scope.StorageId, order.OrderId);
                     if (string.IsNullOrEmpty(order.StoreToken) && _stashedOwnerTokens.TryGetValue(stashKey, out var stashedToken))
                     {
@@ -294,14 +335,16 @@ namespace HCGF.Monetization.Purchases.Services
                 {
                     var prior = _orders.Find(revocation.OrderId);
                     if (prior == null) return OperationResult.Completed(revocation.RevocationId.Value);
+                    // Already settled cancellations can be historical guest records after migration.
+                    if (prior.State == PurchaseOrderState.Cancelled && prior.Acknowledged && !prior.Verified &&
+                        prior.ProtocolFamily == PurchaseProtocolFamily.OrderPrecreatePushPoll)
+                        return OperationResult.Completed(revocation.RevocationId.Value);
                     // Old clients labelled even unpaid reversals Refunded. Correct them only
                     // for unverified push orders, without touching paid grants or entitlements.
                     if (prior.OwnerStorageId != ownerSnapshot.Scope.StorageId ||
                         prior.ProtocolFamily != PurchaseProtocolFamily.OrderPrecreatePushPoll || prior.Verified ||
                         (prior.State >= PurchaseOrderState.Verified && prior.State <= PurchaseOrderState.Completed))
                         return OperationResult.Rejected(ErrorCode.VerificationFailed);
-                    if (prior.State == PurchaseOrderState.Cancelled && prior.Acknowledged)
-                        return OperationResult.Completed(revocation.RevocationId.Value);
                     var cancelled = prior.Copy();
                     cancelled.State = PurchaseOrderState.Cancelled;
                     cancelled.Acknowledged = true;

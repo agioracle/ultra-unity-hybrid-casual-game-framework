@@ -78,11 +78,14 @@ namespace HCGF.Monetization.Purchases.Gateways
 
             var obj = MiniJsonReader.ParseObject(resp.Body);
             // Never reopen a settled order or accept missing identity fields as a match.
-            return !BoundTo(obj, ownerStorageId, productId, effStore, "OrderPrecreatePushPoll") ||
+            if (!BoundTo(obj, ownerStorageId, productId, effStore, "OrderPrecreatePushPoll") ||
                 !obj.TryGetString("orderId", out var oid) || string.IsNullOrWhiteSpace(oid) ||
-                !obj.TryGetString("status", out var status) || status != "PENDING"
-                ? OperationResult<string>.Rejected(ErrorCode.VerificationFailed)
-                : OperationResult<string>.Completed(oid);
+                !obj.TryGetString("status", out var status))
+                return OperationResult<string>.PendingRecovery(ErrorCode.VerificationFailed);
+            if (status == "PENDING") return OperationResult<string>.Completed(oid);
+            if (status == "CANCELLED" || status == "REFUNDED" || status == "PAID")
+                return OperationResult<string>.Rejected(ErrorCode.VerificationFailed);
+            return OperationResult<string>.PendingRecovery(ErrorCode.VerificationFailed);
         }
 
         public async UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(

@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using HCGF.Contracts.Save;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -463,9 +465,88 @@ namespace HCGF.Contracts.Monetization
     [HcgfCapability(ProviderCardinality.Single)]
     public interface IPurchaseVerificationGateway
     {
-        UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, CancellationToken ct);
+        /// <summary>Replay the same owner/store/product/request key without creating a second order. Only return an undispatched PENDING order.</summary>
+        UniTask<OperationResult<string>> PrecreateOrderAsync(string ownerStorageId, string productId, string storeId, string idempotencyKey, CancellationToken ct);
         UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string ownerStorageId, string orderId, string productId, string storeId, string storeToken, CancellationToken ct);
         UniTask<OperationResult<VerifiedOrderGrant>> PollOrderStatusAsync(string ownerStorageId, string orderId, CancellationToken ct);
+    }
+
+    public sealed class PendingPurchaseOrder
+    {
+        public string OrderId { get; set; }
+        public string ProductId { get; set; }
+        public string StoreId { get; set; }
+        public string OwnerStorageId { get; set; }
+        public PurchaseProtocolFamily ProtocolFamily { get; set; }
+        public string StoreToken { get; set; }
+        public PurchaseOrderState State { get; set; } = PurchaseOrderState.Created;
+        public bool Verified { get; set; }
+        public bool Acknowledged { get; set; }
+        public double PriceUsd { get; set; }
+        public string CurrencyCode { get; set; } = "USD";
+
+        public PendingPurchaseOrder Copy() => (PendingPurchaseOrder)MemberwiseClone();
+
+        public PurchaseOrderSnapshot ToSnapshot()
+            => new PurchaseOrderSnapshot(OrderId, ProductId, StoreId, State, Verified, Acknowledged);
+
+        public const string LedgerKey = "hcgf.monetization.pending_orders";
+        public bool IsTerminal => Acknowledged || State == PurchaseOrderState.Completed ||
+            State == PurchaseOrderState.Cancelled || State == PurchaseOrderState.Refunded;
+
+        public void WriteTo(IBufferWriter<byte> w)
+        {
+            SaveBinaryIO.WriteString(w, OrderId);
+            SaveBinaryIO.WriteString(w, ProductId);
+            SaveBinaryIO.WriteString(w, OwnerStorageId);
+            SaveBinaryIO.WriteByte(w, (byte)ProtocolFamily);
+            SaveBinaryIO.WriteString(w, StoreToken);
+            SaveBinaryIO.WriteBool(w, Verified);
+            SaveBinaryIO.WriteBool(w, Acknowledged);
+            SaveBinaryIO.WriteByte(w, (byte)State);
+            SaveBinaryIO.WriteString(w, StoreId ?? string.Empty);
+            SaveBinaryIO.WriteString(w, CurrencyCode ?? "USD");
+            SaveBinaryIO.WriteInt64(w, BitConverter.DoubleToInt64Bits(PriceUsd));
+        }
+
+        /// <summary>Shared lossless ledger reader for purchase recovery and guest migration preflight.</summary>
+        public static bool TryReadLedger(ReadOnlySpan<byte> p, int schemaVersion, List<PendingPurchaseOrder> orders)
+        {
+            if (schemaVersion != 1) return false;
+            var off = 0;
+            if (!SaveBinaryIO.TryReadInt32(p, ref off, out var count) || count < 0) return false;
+            for (var i = 0; i < count; i++)
+            {
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var oid)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var pid)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var owner)) return false;
+                if (!SaveBinaryIO.TryReadByte(p, ref off, out var fam)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var tok)) return false;
+                if (!SaveBinaryIO.TryReadBool(p, ref off, out var ver)) return false;
+                if (!SaveBinaryIO.TryReadBool(p, ref off, out var ack)) return false;
+                if (!SaveBinaryIO.TryReadByte(p, ref off, out var stByte)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var sid)) return false;
+                if (!SaveBinaryIO.TryReadString(p, ref off, out var cur)) return false;
+                if (!SaveBinaryIO.TryReadInt64(p, ref off, out var bits)) return false;
+
+                if (stByte > (byte)PurchaseOrderState.Refunded) return false;
+                orders.Add(new PendingPurchaseOrder
+                {
+                    OrderId = oid,
+                    ProductId = pid,
+                    StoreId = sid,
+                    OwnerStorageId = owner,
+                    ProtocolFamily = (PurchaseProtocolFamily)fam,
+                    StoreToken = tok,
+                    Verified = ver,
+                    Acknowledged = ack,
+                    State = (PurchaseOrderState)stByte,
+                    PriceUsd = BitConverter.Int64BitsToDouble(bits),
+                    CurrencyCode = string.IsNullOrEmpty(cur) ? "USD" : cur
+                });
+            }
+            return off == p.Length;
+        }
     }
 
     public readonly struct PurchaseOrderSnapshot

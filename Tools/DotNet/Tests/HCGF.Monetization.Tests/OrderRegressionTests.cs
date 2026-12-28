@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using System.Net.Http;
+using System.Text;
+using HCGF.Online.CloudSave;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Network;
@@ -121,6 +124,90 @@ namespace HCGF.Monetization.Tests
                 Assert(resumed.Purchases.RecoverPendingAsync().GetAwaiter().GetResult().Succeeded, "receipt retry");
             Assert(calls == 2 && resumed.Inventory.GetBalance("gems").Paid == 100 &&
                 resumed.Orders.Find(saved.OrderId).Acknowledged, "retry must settle once");
+        }
+
+        private static void Checkout_ReservationAndMigration(string baseUrl, IHttpTransport real, HttpClient http)
+        {
+            const PurchaseProtocolFamily family = PurchaseProtocolFamily.OrderPrecreatePushPoll;
+            var storage = new InMemoryBucketStore();
+            string firstId = null;
+            bool loseReply = true;
+            int launches = 0;
+            var dropped = new AsyncStubHttpTransport(async (request, ct) =>
+            {
+                var response = await real.SendAsync(request, ct);
+                if (request.Url.EndsWith("/v1/iap/precreate", StringComparison.Ordinal) && response.IsSuccess && loseReply)
+                {
+                    firstId ??= MiniJsonReader.ParseObject(response.Body).GetString("orderId");
+                    return new HttpResponse(503, "");
+                }
+                return response;
+            });
+            var bff = new BffSessionClient(new UnityHttpService(baseUrl, dropped, maxGetRetries: 0));
+            var gateway = new HttpPurchaseVerificationGateway(bff);
+            using (var lost = new CheckoutFixture(gateway, storage, family))
+            {
+                lost.Channel.OnCheckoutHook = () => launches++;
+                Assert(lost.Purchases.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().IsPendingRecovery &&
+                    firstId != null && launches == 0, "precreate response must be lost after server commit");
+            }
+            loseReply = false;
+            using (var retry = new CheckoutFixture(gateway, storage, family))
+            {
+                retry.Channel.OnCheckoutHook = () => launches++;
+                Assert(retry.Purchases.RecoverPendingAsync().GetAwaiter().GetResult().Reason.ToString() == "checkout_retry_required" &&
+                    launches == 0, "background recovery must not launch checkout");
+                storage.NextWriteOutcome = BucketWriteOutcome.Failed;
+                Assert(!retry.Purchases.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().Succeeded &&
+                    launches == 0, "no checkout before durable handoff");
+                storage.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+            }
+            using var f = new CheckoutFixture(gateway, storage, family);
+            f.Channel.OnCheckoutHook = () => launches++;
+            Assert(f.Purchases.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().IsPendingRecovery &&
+                f.Orders.Orders.Single().OrderId == firstId && launches == 1, "retry did not bind the original reservation");
+            var source = f.Session.Current.Scope;
+            var target = new PlatformScope(source.GameId, source.PlatformKey, PlayerId.Parse("checkout_member"));
+            var migration = new GuestAccountMigrationService(new HttpCloudSaveTransport(bff), f.Session, storage, f.Save);
+            OperationResult Move()
+            {
+                f.Session.SignIn(target, true);
+                f.Save.LoadForCurrentSession();
+                return migration.MigrateGuestAccountAsync(source, target, OperationId.Parse("checkout_move")).GetAwaiter().GetResult();
+            }
+            void Webhook(string endpoint, string order)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/v1/iap/" + endpoint);
+                req.Headers.TryAddWithoutValidation("X-Webhook-Secret", "loopback_secret");
+                req.Content = new StringContent("{\"scopeId\":\"" + f.Session.Current.Scope.StorageId +
+                    "\",\"orderId\":\"" + order + "\",\"revocationId\":\"rev_" + order + "\"}", Encoding.UTF8, "application/json");
+                using var response = http.SendAsync(req).GetAwaiter().GetResult();
+                Assert(response.IsSuccessStatusCode, endpoint + " callback failed");
+            }
+            var blocked = Move();
+            Assert(blocked.IsPendingRecovery && blocked.Reason.ToString() == "order_pending" &&
+                f.Orders.Orders.Count == 0 && f.Inventory.GetTotal("gems") == 0, "migration copied an unsettled order");
+            f.Session.SignIn(source, true);
+            f.Save.LoadForCurrentSession();
+            Webhook("webhook/push", firstId);
+            Assert(f.Purchases.RecoverPendingAsync().GetAwaiter().GetResult().Succeeded &&
+                f.Inventory.GetBalance("gems").Paid == 100 && launches == 1, "guest recovery after migration refusal");
+            Assert(f.Purchases.PurchaseAsync("gems_500").GetAwaiter().GetResult().IsPendingRecovery, "second pending order");
+            var second = f.Orders.Orders.Single(x => !x.IsTerminal).OrderId;
+            Webhook("refund", second);
+            var sync = new BffRevocationSyncService(bff, f.Session, f.Purchases);
+            Assert(sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded &&
+                f.Orders.Find(second).State == PurchaseOrderState.Cancelled, "cancel unpaid order");
+            Assert(Move().Succeeded && f.Inventory.GetBalance("gems").Paid == 100, "migration after settlement failed");
+            Webhook("refund", firstId);
+            for (int i = 0; i < 2; i++)
+            {
+                Assert(sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded, "guest cancellation blocked later refund");
+                f.Save.LoadForCurrentSession();
+                Assert(f.Orders.Find(firstId).State == PurchaseOrderState.Refunded &&
+                    f.Orders.Find(second).State == PurchaseOrderState.Cancelled &&
+                    f.Inventory.GetTotal("gems") == 0 && !f.Rights.HasEntitlement("no_ads"), "migrated reversal mismatch");
+            }
         }
 
         // Test-only server catalog for the real Go loopback. Exercise both local and server-owned grants.

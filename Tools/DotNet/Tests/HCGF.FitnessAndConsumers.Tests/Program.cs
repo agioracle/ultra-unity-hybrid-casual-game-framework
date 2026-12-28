@@ -967,7 +967,7 @@ namespace HCGF.FitnessAndConsumers.Tests
         private sealed class CountingVerificationGateway : IPurchaseVerificationGateway
         {
             public int VerifyCalls { get; private set; }
-            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, CancellationToken ct)
+            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, string idempotencyKey, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<string>.Completed("ord_1"));
             public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string storeId, string tok, CancellationToken ct)
             {
@@ -1002,7 +1002,7 @@ namespace HCGF.FitnessAndConsumers.Tests
 
         private sealed class SampleVerificationGateway : IPurchaseVerificationGateway
         {
-            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, CancellationToken ct)
+            public UniTask<OperationResult<string>> PrecreateOrderAsync(string o, string p, string s, string idempotencyKey, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<string>.Completed("ord_1"));
             public UniTask<OperationResult<VerifiedOrderGrant>> VerifyReceiptAsync(string o, string oid, string pid, string storeId, string tok, CancellationToken ct)
                 => UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(new VerifiedOrderGrant

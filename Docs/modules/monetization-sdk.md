@@ -42,7 +42,7 @@ stateDiagram-v2
 
 对配置了 EntitlementID 的 NonConsumable，Go BFF 在一个 SQLite 事务内按账户和权益检查已购及待支付订单。已有权益返回 409 already_owned，独立的待支付订单返回 409 order_pending。消耗品不受此限制。跨渠道使用同一个账户作用域才共享检查。旧数据库的历史重复订单仍须分别对账。
 
-[HTTP 网关](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) 默认每次调用生成一个请求键，网络层重试沿用此键。业务跨调用恢复时须在发起请求前保存稳定键，使用显式键重载。相同账户、键、渠道和商品重放返回订单的当前状态，只有 PENDING 可进入结账。已支付或已取消的历史响应不能再次拉起商店。网关将已购与待支付冲突分别返回给调用方。
+[HTTP 网关](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) 默认每次调用生成一个请求键，网络层重试沿用此键。直接调用网关跨进程恢复时须先保存请求键，使用显式键重载。标准 PurchaseAsync 已在预下单前把账号、商品、渠道和请求键写入商业账本 Created。相同账号、商品和渠道再次主动购买时复用该键，收到有效预订后将请求记录原子替换为服务器订单号及 Dispatched 状态，再启动渠道。响应丢失或格式无效时保留请求键，后台 RecoverPendingAsync 返回 checkout_retry_required，等待用户主动续购。自定义 IPurchaseVerificationGateway 必须接收并复用 idempotencyKey。相同账户、键、渠道和商品重放返回订单的当前状态，只有 PENDING 可进入结账。已支付或已取消的历史响应不能再次拉起商店。网关将已购与待支付冲突分别返回给调用方。
 
 收到 order_pending 后先查原单。网络超时、关窗或设备离线不能证明支付失败。待支付记录不会自动过期，需在服务端核实渠道终态后通过可信回调确认或取消。取消未付款订单不扣款，撤销最后一笔已付款权益后才允许新购。没有渠道对账或取消回调时可能长期阻塞新购，发布前须接入。演示见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
@@ -80,6 +80,8 @@ Go BFF 在同一个 SQLite 读事务中加载权益和撤销记录。查询、�
 单笔发奖、验单、推送确认或游客合并使任一货币超过 Int64 上限时，服务端返回 409 `wallet_overflow` 并回滚整笔事务。处理时先检查余额上限和交易明细，不要把 409 当成成功重放。
 
 #### 游客迁移后的交易恢复
+
+接入本地存档时，GuestAccountMigrationService 会先读取游客商业账本。未决预订、交易、未确认发货均会在调用远端前返回 PendingRecovery(order_pending)，回执为待处理编号。切回游客并加载存档后，按状态主动续购、恢复查单或同步取消。核实全部终态后切回目标会话并沿用原迁移编号重试。已取消的历史记录保留原账号信息，同步重放跳过已确认取消，不会阻塞后续独立退款。仅调用底层 HTTP 迁移接口无法检查本机账本。对照[真实 Go 回环测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/OrderRegressionTests.cs)。
 
 [Go 参考实现](../../Server/hcgf-bff/internal/store/sqlite_store.go)在调用验单或验奖回调之前检查游客是否已迁移，并在写事务内复核，避免验证期间迁移后把奖励发回旧账号。仅旧账号返回 409 guest_already_migrated。新预下单返回 Rejected(OwnerChanged)，已有收据、轮询和权威奖励返回 PendingRecovery(OwnerChanged)。RecoverPendingAsync 收到该信号时停止本轮恢复，不取消订单，不继续处理旧账号的本地奖励。存储故障时轮询返回 503，其他活跃账号查询不属于自己的订单仍返回 404。
 

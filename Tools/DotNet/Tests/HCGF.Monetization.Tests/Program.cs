@@ -1690,7 +1690,7 @@ namespace HCGF.Monetization.Tests
             {
                 transport.PrecreateOverride = body;
                 var result = gateway.PrecreateOrderAsync("owner", "gems_500", "wechat_midas", default).GetAwaiter().GetResult();
-                Assert(!result.Succeeded && result.Value == null, "Unbound order reached checkout: " + body);
+                Assert(result.IsPendingRecovery && result.Value == null, "Unbound order reached checkout: " + body);
             }
         }
 
@@ -1800,9 +1800,10 @@ namespace HCGF.Monetization.Tests
             Assert(pre.Succeeded && !string.IsNullOrEmpty(pre.Value), "Family B precreate failed");
             foreach (var status in new[] { "PAID", "CANCELLED", "REFUNDED", "", "UNKNOWN" })
             {
-                transport.PrecreateOverride = "{\"orderId\":\"old\",\"status\":\"" + status + "\"}";
+                transport.PrecreateOverride = PushOrder.Replace("owner", scope).Replace("PENDING", status);
                 var closed = iapGateway.PrecreateOrderAsync(scope, "gems_500", "wechat_midas", "prior", CancellationToken.None).GetAwaiter().GetResult();
-                Assert(closed.Status == OperationStatus.Rejected, "Old precreate response reopened checkout: " + status);
+                Assert(status == "" || status == "UNKNOWN" ? closed.IsPendingRecovery : closed.Status == OperationStatus.Rejected,
+                    "Old precreate response reopened checkout: " + status);
             }
             transport.PrecreateOverride = null;
             var pollPending = iapGateway.PollOrderStatusAsync(scope, pre.Value, CancellationToken.None).GetAwaiter().GetResult();
@@ -2523,6 +2524,8 @@ namespace HCGF.Monetization.Tests
                 Assert(RetryMixed().Succeeded && RetryMixed().Succeeded && RemoteBonus() == 7 &&
                     loopInv.GetBalance("stars").Free == 4 && loopClaims.HasClaimed(mixedId), "Lost receipt recovery duplicated a grant");
 
+                Checkout_ReservationAndMigration(baseUrl, realTransport, httpClient);
+
                 // 4. Authenticated guest migration (with fromGuestToken proof!)
                 var guestScope = "com.studio.ultra|wx|loop_guest";
                 var authScope = "com.studio.ultra|wx|loop_auth";
@@ -2824,7 +2827,7 @@ namespace HCGF.Monetization.Tests
             public bool FamilyBPendingOnce;
             public bool PollCancelled;
             public bool PollOffline;
-            public UniTask<OperationResult<string>> PrecreateOrderAsync(string owner, string productId, string storeId, CancellationToken ct)
+            public UniTask<OperationResult<string>> PrecreateOrderAsync(string owner, string productId, string storeId, string idempotencyKey, CancellationToken ct)
             {
                 PrecreateCalls++;
                 return UniTask.FromResult(OperationResult<string>.Completed("srv_ord_" + productId));
