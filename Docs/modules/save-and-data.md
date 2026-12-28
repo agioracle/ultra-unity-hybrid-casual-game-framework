@@ -50,7 +50,7 @@ sequenceDiagram
 
 [MiniGameSyncBucketStore](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 在写入前按 ASCII 键长加 4 × ceil(原始字节数 / 3) 计算 Base64 槽位用量。超出已知剩余容量或单槽超过 10 MiB 时返回 BucketWriteOutcome.CapacityExceeded，首次提交按 StorageCapacityExceeded 回滚。预检不假定覆盖前可以释放旧槽，剩余空间紧张时可能保守拒绝覆盖。容量未知时仍需验证写入。宿主报成功但读回缺失、出错或与写入不符时，结果为 Indeterminate。重试成功前保留原帧和写保护。
 
-[Host Slots 操作步骤](../../Samples/OrbitMergeFlagship/README.md#host-slots-平台双槽读写) 展示新建模型和跨启动的读回。微信同步键值剩余空间与 SDK 文件缓存分别核对。抖音 PlayerPrefs 桥以持久化索引在多个账号、桶和槽之间共享 10 MiB 预算，计入 ASCII 槽键、Base64 值和索引。新增或扩容先预留并回读索引，缩容和删除先核实数据，进程中断可能保守多占额度。要求单写入者，禁止单独清除索引。预算只统计通过此桥写入的槽，不含 SDK 缓存及平台开销，总占用仍需真机实测。
+[Host Slots 操作步骤](../../Samples/OrbitMergeFlagship/README.md#host-slots-平台双槽读写) 展示新建模型和跨启动的读回。微信同步键值剩余空间与 SDK 文件缓存分别核对。抖音 PlayerPrefs 桥以持久化索引在多个账号、桶和槽之间共享 10 MiB 预算，计入 ASCII 槽键、Base64 值和索引。新增或扩容先预留并回读索引，缩容和删除先核实数据，重启或写入结果不明时按实际槽位核销未兑现的预留。要求单写入者，禁止单独清除索引。预算只统计通过此桥写入的槽，不含 SDK 缓存及平台开销，总占用仍需真机实测。
 
 ## 3. 黄金样板指针与在线权威模式
 
@@ -136,6 +136,8 @@ BffSessionClient 对同一 scope 的缓存检查、失效判断和鉴权任务�
 组合根装配 `hcgf.online.bff.http` 时，将同一容器的 `ITrustedClock` 作为校时接收端。业务调用 `IBffHttpClient.FetchServerTimeUtcMsAsync(ct)`。成功时由客户端向时钟应用服务器锚点，业务不要再应用一次。核心时钟默认没有主动拉取委托，单独调用 `RefreshServerAnchorAsync` 不会发起 BFF 请求。
 
 Go 的 `GET /v1/time` 返回 `Cache-Control: no-store`。在同一个带时钟接收端的 BffSessionClient 内，较新请求已成功应用后，先发后到的旧请求返回 null。失败、非正时间和已取消的请求均不更新锚点，调用方需处理取消。此机制防止本地响应乱序，不能证明服务器本身的时间正确。示例见 [Debug Lab](../../Samples/OrbitMergeFlagship/README.md)。
+
+设备授权使用 v2 格式。开发设备上不含授权期的 v1 记录读作 Unknown，需重新选择。其他偏好和玩家进度保留。
 
 ### 游客迁移的顺序与恢复
 

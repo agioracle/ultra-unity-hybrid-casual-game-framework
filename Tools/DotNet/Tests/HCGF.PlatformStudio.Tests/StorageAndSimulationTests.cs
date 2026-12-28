@@ -15,18 +15,28 @@ namespace HCGF.PlatformStudio.Tests
         private static void DouyinSharedBudget()
         {
             var host = new Dictionary<string, string>();
-            bool drop = false, denyIndex = false;
+            bool drop = false, denyIndex = false, fault = false, unreadable = false;
             MiniGameSyncBucketStore Boot() => new MiniGameSyncBucketStore(new DouyinStorageBridge(
-                host.ContainsKey, key => host[key], (key, value) =>
+                host.ContainsKey, key =>
                 {
-                    if (key.StartsWith("hcgf.storage.", StringComparison.Ordinal) ? !denyIndex : !drop) host[key] = value;
+                    if (unreadable) { unreadable = false; throw new System.IO.IOException("index acknowledgement lost"); }
+                    return host[key];
+                }, (key, value) =>
+                {
+                    var index = key.StartsWith("hcgf.storage.", StringComparison.Ordinal);
+                    if (index ? !denyIndex : !drop) host[key] = value;
+                    if (index && fault) { unreadable = true; fault = false; }
                 }, key => host.Remove(key)));
             var store = Boot();
             const SaveBucket bucket = SaveBucket.HotProgress;
             var frame = new byte[3 * 1024 * 1024];
             frame[0] = 9;
             Assert(store.WriteSlotBytes("a", bucket, 0, frame) == BucketWriteOutcome.Succeeded, "slot A");
-            Assert(store.WriteSlotBytes("a", bucket, 1, frame) == BucketWriteOutcome.Succeeded, "slot B");
+            fault = true;
+            Assert(store.WriteSlotBytes("a", bucket, 1, frame) == BucketWriteOutcome.Indeterminate, "lost reservation ack");
+            Assert(store.ReadSlotBytes("a", bucket, 1) == null, "data written without reservation confirmation");
+            store = Boot();
+            Assert(store.WriteSlotBytes("a", bucket, 1, frame) == BucketWriteOutcome.Succeeded, "retry after restart");
             store = Boot();
             Assert(store.WriteSlotBytes("b", bucket, 0, frame) == BucketWriteOutcome.CapacityExceeded &&
                 store.ReadSlotBytes("b", bucket, 0) == null, "shared budget across restart");

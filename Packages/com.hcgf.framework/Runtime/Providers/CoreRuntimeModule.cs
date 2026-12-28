@@ -122,6 +122,21 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(LifecycleScopeRegistry))]
     internal sealed class CoreRuntimeModule : IHcgfModuleInstaller
     {
+        // A decision without a grant epoch cannot authorize SDKs. Reset only
+        // this record, leaving the rest of the device preference bucket intact.
+        private sealed class ResetUnversionedConsent : ISaveMigrator
+        {
+            public string SaveKey => ConsentPrefsModel.Key;
+            public int FromVersion => 1;
+            public int ToVersion => 2;
+            public byte[] Migrate(ReadOnlySpan<byte> oldPayload)
+            {
+                var buffer = new SaveByteBufferWriter(16);
+                new ConsentPrefsModel().Serialize(buffer);
+                return buffer.ToArray();
+            }
+        }
+
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingleton<RuntimeSystemClock, IClock>();
@@ -145,6 +160,7 @@ namespace HCGF.Runtime.Providers
             registrar.RegisterSingletonAsSelfAnd<CapabilityReadinessService, IModuleReadinessRegistry>();
             registrar.RegisterSingletonAsSelfAnd<LocalClaimLedgerModel, ISaveableModel, ILocalClaimLedger>();
             registrar.RegisterSingletonAsSelfAnd<ConsentPrefsModel, ISaveableModel>();
+            registrar.RegisterFactory<ISaveMigrator>(_ => new ResetUnversionedConsent());
             registrar.RegisterFactory<LocalConsentService>(resolver =>
             {
                 var model = resolver.Resolve<ConsentPrefsModel>();

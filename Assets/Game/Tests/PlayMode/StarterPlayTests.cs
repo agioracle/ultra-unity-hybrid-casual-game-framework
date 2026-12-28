@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Linq;
+using HCGF.Contracts.Privacy;
 using Game.Bootstrap;
 using Game.Features.Starter;
 using HCGF.Contracts.Modules;
@@ -38,6 +40,13 @@ namespace Game.Tests.PlayMode
             var readiness = scope.Container.Resolve<IModuleReadinessRegistry>();
             Assert.AreEqual(ModuleLifecycleState.Enabled, readiness.GetModuleState("hcgf.runtime.core"));
             Assert.IsTrue(readiness.QueryCapability<ISaveService>().IsOperational);
+
+            var reset = scope.Container.Resolve<System.Collections.Generic.IEnumerable<ISaveMigrator>>()
+                .Single(m => m.SaveKey == "hcgf.privacy.consent" && m.FromVersion == 1);
+            Assert.AreEqual(2, reset.ToVersion);
+            var frame = reset.Migrate(new byte[] { (byte)ConsentState.GrantedPersonalized });
+            Assert.AreEqual(9, frame.Length);
+            Assert.AreEqual((byte)ConsentState.Unknown, frame[0]);
 
             var useCase = scope.Container.Resolve<StarterSessionUseCase>();
             var startLevel = useCase.CurrentLevel;
