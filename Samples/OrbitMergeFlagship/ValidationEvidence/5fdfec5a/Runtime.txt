@@ -7,3 +7,5 @@ Unity 2022.3.62f3。git archive 后同一干净目录运行 run_unity_tests.sh s
 清理前检查路径、进程、打开文件和锁。删除两个新导出副本及归档副本的 Library、已比对的重复暂存内容。可用 25666520 → 30782456 KiB。保留原导出、测试目录、历史备份及日志，清理后复核 compare 和两个 runtime 报告。
 
 Git 输入及 IL2CPP 程序集复核见同目录 InputsAndLink.txt。
+
+2026-12-28 10:03 后续复验已通过微信启动、示例大厅与双端开发云存档。窗口超时为早先尝试，详见同目录 CloudSync.txt。

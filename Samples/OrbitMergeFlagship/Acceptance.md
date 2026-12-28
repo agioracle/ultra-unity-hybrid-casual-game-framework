@@ -2,7 +2,7 @@
 
 2026-12-28 · [137 项开发用法与实测](DevelopmentCoverage.md) · [能力与操作矩阵](Validation.md) · [源码索引](SourceIndex.md) · [生产发布待办](ReleaseGates.md)
 
-**开发集成有条件通过。** 可按下列实测范围开展游戏开发和本地联调。微信同版交互未闭环，三端没有取得完全相同的运行结果。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
+**开发集成有条件通过。** 可按下列实测范围开展游戏开发和本地联调。[同版双端大厅和本地云存档](ValidationEvidence/5fdfec5a/CloudSync.txt)已通过，微信首触 P1 仍待人工和真机确认。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
 
 ## 开发集成专项结论
 
@@ -17,17 +17,19 @@
 
 [离线门禁与专项结果](ValidationEvidence/DevelopmentIntegration/Runs.txt)包括 226 项 .NET、39 项 Go 顶层测试及真实本机 Go 子进程交互。复验不重复计数。[CLI](ValidationEvidence/DevelopmentIntegration/CLI.txt) 的预期失败包括覆盖保护、错误令牌、缺备份和未安装升级包。新建工程缺表与平台资料时 Doctor 报错，补资料并导表后通过。
 
-保留以下冻结包。此次没有重导微信和抖音，没有在设备上运行新增的可选转场。微信 P1、正式网络、身份、商业 SDK 和设备验收仍见[发布待办](ReleaseGates.md)。另有 [RTM](../../Docs/RTM_IDEAL_FRAMEWORK.md) 的真机性能和真人新手任务计时待采集。
+保留原冻结包。桥接修复后已用 5f03bf4 重导微信和抖音，[949 项输入与提交一致](ValidationEvidence/5fdfec5a/InputsAndLink.txt)。可选转场尚未在真机运行。微信 P1、正式网络、身份、商业 SDK 和设备验收仍见[发布待办](ReleaseGates.md)。另有 [RTM](../../Docs/RTM_IDEAL_FRAMEWORK.md) 的真机性能和真人新手任务计时待采集。
 
 ### 双端桥接增量复验
 
 `d7fff3a` 修复两个平台收到已取消请求后仍初始化、登录，以及抖音仍发送普通和录屏分享的问题。[修复前后记录](ValidationEvidence/DevelopmentIntegration/Bridge.txt)包括两个新增测试，平台套件 23/23，整套门禁更新为 228 项 .NET 和 39 项 Go 顶层测试通过。两个隔离 Samples 分别加载微信、抖音 SDK，在 Unity Editor 中各通过 1 项预取消 PlayMode 测试。零调用和迟到回调隔离由 SDK 替身验证。已提交给 SDK 的操作不能靠取消令牌撤回。
 
-[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。抖音进入大厅，微信工具窗口超时，微信本版仅核对磁盘副本。未重测小游戏网络、正式登录和分享。
+[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。两端均打开示例大厅。[同版双端与 Go 联调](ValidationEvidence/5fdfec5a/CloudSync.txt)中，微信写入 v1，抖音超时重试后遇到版本冲突，读回匹配后写入 v2。正式登录和分享未验。
 
 抖音首次导入编辑器工具出现 Newtonsoft.Json 13 解析错误。`7fb4b90` 提供[可选 Editor 依赖](README.md#导出开发包)，在 TTSDK 6.9.4 隔离副本复验后更新器通过，Configure 确认插件对 WebGL 禁用，UPM 清单和锁文件未变。缺该依赖时原错误仍可能出现。TT.Vibrate 的弃用提示仍在，未改变振动行为。生产依赖仍按发布待办单列。
 
 ## 可复现版本
+
+当前开发集成回归使用 5f03bf4，输入摘要 5fdfec5a。下列 214fd34 为保留的历史冻结版，结论仅适用于其注明的范围。
 
 分支 `codex/samples-runtime-validation`。订单终态修复 `68f8ffa`，冻结提交 `214fd34`，证据提交 `14a553b`。使用冻结提交的隔离副本复验。[947 项输入与提交一致](ValidationEvidence/031adcb4/Freeze.txt)。工作区另有分析器、URP 元数据和工程设置差异，不能将当前未提交目录视为冻结包。保留原有改动。
 

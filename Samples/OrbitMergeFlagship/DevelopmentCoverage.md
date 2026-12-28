@@ -2,7 +2,7 @@
 
 2026-12-28 · `codex/samples-runtime-validation` · 桥接基线 `d7fff3a` · 导出配置 `7fb4b90` · [总报告](Acceptance.md) · [原矩阵](Validation.md#源码能力追踪) · [按源码找用法](CapabilitySources.md)
 
-[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。抖音进入大厅，微信工具窗口超时，微信本版仅核对磁盘副本。未重测小游戏网络、正式登录和分享。
+[5f03bf4 增量回归](ValidationEvidence/5fdfec5a/Runtime.txt)覆盖 D070、D073 所在桥的构建与加载检查。[三端输入及依赖一致](ValidationEvidence/5fdfec5a/Compare.txt)，[Samples 和 Go](ValidationEvidence/5fdfec5a/Editor.txt)通过 57 项及 3 次发奖重启。[抖音](ValidationEvidence/5fdfec5a/Douyin-summary.txt)与[微信](ValidationEvidence/5fdfec5a/WeChat-summary.txt)均完成 IL2CPP 导出及分包校验。两端均打开示例大厅。[同版双端与 Go 联调](ValidationEvidence/5fdfec5a/CloudSync.txt)中，微信写入 v1，抖音超时重试后遇到版本冲突，读回匹配后写入 v2。正式登录和分享未验。
 
 ## 计数与边界
 
