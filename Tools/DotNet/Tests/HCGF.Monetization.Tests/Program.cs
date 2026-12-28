@@ -64,6 +64,9 @@ namespace HCGF.Monetization.Tests
 
         private static int Main()
         {
+            Run(nameof(Checkout_StaleRefund), Checkout_StaleRefund);
+            Run(nameof(Checkout_AbandonedIntent), Checkout_AbandonedIntent);
+            Run(nameof(Checkout_LatePush), Checkout_LatePush);
             Run(nameof(Checkout_EntitlementSwitch), Checkout_EntitlementSwitch);
             Run(nameof(Checkout_WalletOverflow), Checkout_WalletOverflow);
             Run("RefundSync_FirstAfterRepurchase", () => CheckRefundSync(bundle: true, retained: true));
@@ -2804,6 +2807,7 @@ namespace HCGF.Monetization.Tests
         private sealed class FakePurchaseChannel : IPurchaseChannel, IStoreCheckoutPreflight
         {
             public bool BlockCheckout;
+            public bool FailDispatch;
             public CapabilityReadiness CheckCheckout(string sku) => BlockCheckout
                 ? CapabilityReadiness.Of(CapabilityReadinessStatus.NotInstalled, ErrorCode.NotReady)
                 : CapabilityReadiness.Ready();
@@ -2817,6 +2821,7 @@ namespace HCGF.Monetization.Tests
             public UniTask<OperationResult<string>> ExecuteStoreCheckoutAsync(string productId, string storeSku, string orderId, CancellationToken ct = default)
             {
                 LastStoreSku = storeSku;
+                if (FailDispatch) return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable));
                 OnCheckoutHook?.Invoke();
                 return UniTask.FromResult(OperationResult<string>.Completed("tok_" + orderId));
             }

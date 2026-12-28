@@ -46,6 +46,8 @@ namespace HCGF.Monetization.Purchases.Services
         private readonly Dictionary<(string OwnerId, string OrderId), string> _stashedOwnerTokens =
             new Dictionary<(string, string), string>();
         private bool _transactionBusy;
+        // An earlier refund snapshot must not race a repurchase or restored entitlement.
+        internal long PurchaseGeneration { get; private set; }
         private string _activeCheckoutOrderId;
 
         public StorePaymentCapability PaymentCapability =>
@@ -112,6 +114,7 @@ namespace HCGF.Monetization.Purchases.Services
             if (!ready.IsReady) return OperationResult.Unavailable(ready.Reason);
 
             _transactionBusy = true;
+            PurchaseGeneration++;
             try
             {
                 var txCt = _guard.TransactionToken;
@@ -198,12 +201,13 @@ namespace HCGF.Monetization.Purchases.Services
                 if (!_session.IsCurrent(ownerSnapshot)) return OperationResult.PendingRecovery(ErrorCode.OwnerChanged, orderId);
 
                 var checkout = await _channel.ExecuteStoreCheckoutAsync(productId, storeSku, orderId, txCt);
-                if (checkout.IsPendingRecovery)
+                // A push bridge failure does not prove that payment failed. Await the server terminal state.
+                if (checkout.IsPendingRecovery || (push && !checkout.Succeeded))
                 {
                     pending.State = PurchaseOrderState.StorePending;
                     if (_session.IsCurrent(ownerSnapshot)) _processor.PersistOrder(pending);
                     _tracer?.Record(opId, "store_pending", orderId);
-                    return checkout.WithoutValue();
+                    return OperationResult.PendingRecovery(checkout.Reason, orderId);
                 }
                 if (!checkout.Succeeded)
                 {
@@ -233,6 +237,7 @@ namespace HCGF.Monetization.Purchases.Services
             }
             finally
             {
+                PurchaseGeneration++;
                 _activeCheckoutOrderId = null;
                 _transactionBusy = false;
             }
@@ -244,6 +249,7 @@ namespace HCGF.Monetization.Purchases.Services
             if (!ownerSnapshot.IsReady) return OperationResult.Unavailable(ErrorCode.NotReady);
             if (_transactionBusy) return OperationResult.Unavailable(ErrorCode.Busy);
 
+            PurchaseGeneration++;
             // Intentionally runs even when "kill_iap" blocks new sales
             _transactionBusy = true;
             try
@@ -287,7 +293,21 @@ namespace HCGF.Monetization.Purchases.Services
                     // Protocol Family A orders without a receipt token (crashed before store returned) cannot be verified
                     if (order.ProtocolFamily == PurchaseProtocolFamily.ReceiptPull &&
                         !order.Verified && string.IsNullOrEmpty(order.StoreToken))
+                    {
+                        // Only this state proves the store was never invoked. After dispatch
+                        // a missing receipt must remain available for store reconciliation.
+                        if (order.State == PurchaseOrderState.IntentPersisted)
+                        {
+                            var abandoned = order.Copy();
+                            abandoned.State = PurchaseOrderState.Cancelled;
+                            abandoned.Acknowledged = true;
+                            var commit = _processor.PersistOrder(abandoned);
+                            if (!commit.Succeeded) return commit.ToOperationResult(order.OrderId);
+                        }
+                        else
+                            pendingFailure ??= OperationResult.PendingRecovery(new ErrorCode("receipt_required"), order.OrderId);
                         continue;
+                    }
 
                     var r = await _processor.ProcessAsync(order, ownerSnapshot, txCt, _session);
                     if (r.Succeeded)
@@ -311,6 +331,7 @@ namespace HCGF.Monetization.Purchases.Services
             }
             finally
             {
+                PurchaseGeneration++;
                 _transactionBusy = false;
             }
         }

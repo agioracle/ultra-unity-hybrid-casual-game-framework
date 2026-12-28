@@ -65,6 +65,66 @@ namespace HCGF.Monetization.Tests
                 new UnityHttpService("https://bff.hcgf.local", transport, maxGetRetries: 0)));
         }
 
+        private static void Checkout_StaleRefund()
+        {
+            using var f = new CheckoutFixture(new FakeVerificationGateway(), new InMemoryBucketStore());
+            var owner = f.Session.Current.Scope.StorageId;
+            var stale = true;
+            var transport = new StubHttpTransport(req =>
+            {
+                if (req.Url.EndsWith("/v1/auth/session", StringComparison.Ordinal))
+                    return new HttpResponse(200, "{\"token\":\"test\",\"scopeId\":\"" + owner + "\"}");
+                var body = "{\"scopeId\":\"" + owner + "\",\"entitlements\":" + (stale ? "[]" : "[\"no_ads\"]") +
+                    ",\"revocations\":[{\"orderStatus\":\"REFUNDED\",\"revocationId\":\"prior\",\"orderId\":\"old\",\"entitlementId\":\"no_ads\"}]}";
+                if (stale)
+                {
+                    stale = false;
+                    Assert(f.Purchases.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().Succeeded, "repurchase");
+                }
+                return new HttpResponse(200, body);
+            });
+            var sync = new BffRevocationSyncService(new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport)),
+                f.Session, f.Purchases);
+            Assert(sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().IsPendingRecovery &&
+                f.Rights.HasEntitlement("no_ads"), "stale response revoked repurchase");
+            Assert(sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded &&
+                f.Rights.HasEntitlement("no_ads"), "fresh response did not preserve repurchase");
+        }
+
+        private static void Checkout_AbandonedIntent()
+        {
+            using var f = new CheckoutFixture(new FakeVerificationGateway(), new InMemoryBucketStore());
+            using (var batch = f.Save.BeginBatch(SaveBucket.CommercialLedger))
+            {
+                foreach (var state in new[] { PurchaseOrderState.IntentPersisted, PurchaseOrderState.Dispatched })
+                    f.Orders.Upsert(batch, new PendingPurchaseOrder { OrderId = state.ToString(), State = state,
+                        OwnerStorageId = f.Session.Current.Scope.StorageId, ProtocolFamily = PurchaseProtocolFamily.ReceiptPull });
+                Assert(f.Save.Commit(batch).Succeeded, "seed interrupted orders");
+            }
+            f.Save.LoadForCurrentSession();
+            Assert(f.Purchases.RecoverPendingAsync().GetAwaiter().GetResult().IsPendingRecovery, "missing dispatched receipt");
+            f.Save.LoadForCurrentSession();
+            Assert(f.Orders.Find("IntentPersisted").State == PurchaseOrderState.Cancelled &&
+                f.Orders.Find("Dispatched").State == PurchaseOrderState.Dispatched &&
+                f.Orders.GetPendingOrders().Count == 1 && f.Channel.LastStoreSku == null, "incorrect dispatch barrier");
+        }
+
+        private static void Checkout_LatePush()
+        {
+            var store = new InMemoryBucketStore();
+            var gateway = new FakeVerificationGateway { FamilyBPendingOnce = true };
+            using var f = new CheckoutFixture(gateway, store, PurchaseProtocolFamily.OrderPrecreatePushPoll);
+            f.Channel.FailDispatch = true;
+            var sale = f.Purchases.PurchaseAsync("gems_500").GetAwaiter().GetResult();
+            f.Save.LoadForCurrentSession();
+            Assert(sale.IsPendingRecovery && !f.Orders.Find(sale.Receipt).IsTerminal, "bridge prematurely closed order");
+            Assert(f.Purchases.RecoverPendingAsync().GetAwaiter().GetResult().Succeeded &&
+                f.Inventory.GetTotal("gems") == 0 && f.Orders.GetPendingOrders().Count == 1, "pending push was settled");
+            for (int i = 0; i < 2; i++)
+                Assert(f.Purchases.RecoverPendingAsync().GetAwaiter().GetResult().Succeeded &&
+                    f.Inventory.GetTotal("gems") == 500 && f.Orders.Find(sale.Receipt).IsTerminal, "late payment lost or replayed");
+        }
+
         private static void Checkout_EntitlementSwitch()
         {
             using var f = new CheckoutFixture(new FakeVerificationGateway(), new InMemoryBucketStore());

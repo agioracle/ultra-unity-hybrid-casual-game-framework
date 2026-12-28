@@ -44,6 +44,8 @@ stateDiagram-v2
 
 [HTTP 网关](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) 默认每次调用生成一个请求键，网络层重试沿用此键。直接调用网关跨进程恢复时须先保存请求键，使用显式键重载。标准 PurchaseAsync 已在预下单前把账号、商品、渠道和请求键写入商业账本 Created。相同账号、商品和渠道再次主动购买时复用该键，收到有效预订后将请求记录原子替换为服务器订单号及 Dispatched 状态，再启动渠道。响应丢失或格式无效时保留请求键，后台 RecoverPendingAsync 返回 checkout_retry_required，等待用户主动续购。自定义 IPurchaseVerificationGateway 必须接收并复用 idempotencyKey。相同账户、键、渠道和商品重放返回订单的当前状态，只有 PENDING 可进入结账。已支付或已取消的历史响应不能再次拉起商店。网关将已购与待支付冲突分别返回给调用方。
 
+已向推送渠道派发后，桥接失败只表示结果待确认。继续保留订单并通过 RecoverPendingAsync 查单，直到服务端确认成交或取消。收据渠道恢复时，只有未派发的 IntentPersisted 且没有凭据才可自动关闭。已派发但缺少凭据的订单返回 receipt_required，需要向商店找回收据，迁移仍会被阻止。
+
 收到 order_pending 后先查原单。网络超时、关窗或设备离线不能证明支付失败。待支付记录不会自动过期，需在服务端核实渠道终态后通过可信回调确认或取消。取消未付款订单不扣款，撤销最后一笔已付款权益后才允许新购。没有渠道对账或取消回调时可能长期阻塞新购，发布前须接入。演示见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 #### 订单入账边界
@@ -65,7 +67,7 @@ PurchaseService 把原会话快照和实时会话交给订单处理器。权益�
 - `CANCELLED` 只使用推送订单的服务端编号。客户端通过 `EntitlementRevocationContext.UnpaidCancellation` 处理。已核实未付款的订单结束等待，保留权益与钱包，跳过退款回调。历史客户端误记为 Refunded 的未验单推送记录可在同步时更正。缺失的本地订单不补造。
 - `REFUNDED` 继续按成交快照和撤销编号处理。没有本地扣回明细也可能是已付款退款，不能从金额、权益或空列表推断订单状态。
 - 如果取消事件携带客户订单号、权益或扣回明细，或本地已有验单与履约证据，停止本次同步并核对原单。未知终态也拒绝处理。已成功处理的前序事件可安全重放。
-- 客户端要求返回 orderStatus 和同事务的 entitlements 数组。缺失、类型不符或状态未知时停止同步。退款后已复购同名权益时，保留当前权益，旧订单仍按原编号扣回本地付费项并记防重。示例见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+- 标准 PurchaseService 在同步请求期间发生购买或恢复时，拒绝使用旧快照，返回 PendingRecovery(Busy)，调用方应重新拉取。自定义购买服务需自行串行化同步与购买。客户端要求返回 orderStatus 和同事务的 entitlements 数组。缺失、类型不符或状态未知时停止同步。退款后已复购同名权益时，保留当前权益，旧订单仍按原编号扣回本地付费项并记防重。示例见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 只有 PENDING 可以取消，只有 PAID 可以扣回。遇到未知状态或原单已有撤销却恢复为 PAID 时，退款请求返回 503。撤销同步按订单首条事件核对同账号原单和终态，缺单、错账号、终态冲突或撤销权益不符时，权益与商业状态接口都返回 storage_unavailable。客户端保留本地账本，修复后重试。[迁移 0008](../../Server/hcgf-bff/migrations/0008_order_scope.sql) 增加账号范围索引。同步还会从订单反查撤销事件，避免撤销记录全部丢失时返回空列表。订单查询、同键预下单、回执重试和支付推送都在读取订单时核对状态与撤销记录。若取消后订单异常回退到 PENDING，迟到推送返回 503，不发奖。恢复取消状态及原始事件后重放应仍为 CANCELLED。对照检查仍有必要，订单与事件同时丢失或同时被改成另一组合理值时只能依靠外部流水发现。
 

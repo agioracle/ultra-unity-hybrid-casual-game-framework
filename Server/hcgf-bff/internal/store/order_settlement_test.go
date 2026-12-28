@@ -103,3 +103,39 @@ func TestOrderOwnsAuthoritativeGrant(t *testing.T) {
 		})
 	}
 }
+
+func TestReceiptOverflowRetry(t *testing.T) {
+	s, err := NewSQLiteStore(filepath.Join(t.TempDir(), "overflow.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.BindRouterMode(true)
+	if _, err = s.db.Exec("INSERT INTO wallets(scope_id,item_id,balance) VALUES('guest','gems',9223372036854775807)"); err != nil {
+		t.Fatal(err)
+	}
+	pay := func() (*OrderRecord, error) {
+		return s.VerifyReceiptFamilyA("guest", "mock", "retry", "no_ads_pack", "retry-receipt")
+	}
+	if _, err = pay(); err != ErrWalletOverflow {
+		t.Fatalf("expected wallet overflow: %v", err)
+	}
+	var count int
+	if err = s.db.QueryRow("SELECT COUNT(*) FROM iap_orders").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial order %d: %v", count, err)
+	}
+	if rights, _, err := s.MonetizationState("guest"); err != nil || len(rights) != 0 {
+		t.Fatalf("partial entitlement %v: %v", rights, err)
+	}
+	if _, err = s.db.Exec("UPDATE wallets SET balance=0 WHERE scope_id='guest' AND item_id='gems'"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if o, e := pay(); e != nil || o.Status != "PAID" {
+			t.Fatalf("receipt retry %v: %v", o, e)
+		}
+		if n, e := s.GetWalletBalance("guest", "gems"); e != nil || n != 100 {
+			t.Fatalf("wallet %d: %v", n, e)
+		}
+	}
+}

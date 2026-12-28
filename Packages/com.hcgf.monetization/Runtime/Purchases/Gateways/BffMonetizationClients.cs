@@ -78,12 +78,16 @@ namespace HCGF.Monetization.Purchases.Gateways
             if (!owner.IsReady)
                 return OperationResult<int>.Unavailable(ErrorCode.NotReady);
 
+            var service = _purchases as Services.PurchaseService;
+            var generation = service?.PurchaseGeneration;
             var resp = await _bff.GetAuthenticatedAsync(owner.Scope.StorageId, "/v1/monetization/state", allowRetry: true, ct: ct);
             if (!resp.IsSuccess)
                 return OperationResult<int>.Unavailable(ErrorCode.NetworkUnavailable);
             if (!_session.IsCurrent(owner))
                 return OperationResult<int>.PendingRecovery(ErrorCode.OwnerChanged);
 
+            if (generation != service?.PurchaseGeneration)
+                return OperationResult<int>.PendingRecovery(ErrorCode.Busy);
             var root = MiniJsonReader.ParseObject(resp.Body);
             if (!string.Equals(root.GetString("scopeId"), owner.Scope.StorageId, StringComparison.Ordinal) ||
                 !root.TryGetStringArray("entitlements", out var active) ||
@@ -96,6 +100,8 @@ namespace HCGF.Monetization.Purchases.Gateways
                 if (ct.IsCancellationRequested) return OperationResult<int>.Cancelled();
                 if (!_session.IsCurrent(owner))
                     return OperationResult<int>.PendingRecovery(ErrorCode.OwnerChanged, applied);
+                if (generation != service?.PurchaseGeneration)
+                    return OperationResult<int>.PendingRecovery(ErrorCode.Busy, applied);
                 var r = revObjs[i];
                 var revId = r.GetString("revocationId");
                 // Receipt-pull orders keep their client ID. Push orders use the server ID.
