@@ -14,7 +14,11 @@ namespace HCGF.Tooling.Tests
         private static string Cli(string root, int expected, params string[] args)
         {
             var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, UseShellExecute = false };
-            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "HCGF.Cli.dll"));
+            // Launch the project output with its own runtimeconfig and deps files.
+            // A copied executable in the test output can lack the CLI dependency graph.
+            var framework = new DirectoryInfo(AppContext.BaseDirectory);
+            info.ArgumentList.Add(Path.Combine(RepoRoot, "Tools/DotNet/HCGF.Cli/bin",
+                framework.Parent.Name, framework.Name, "HCGF.Cli.dll"));
             foreach (var arg in args) info.ArgumentList.Add(arg);
             info.ArgumentList.Add("--project");
             info.ArgumentList.Add(root);
