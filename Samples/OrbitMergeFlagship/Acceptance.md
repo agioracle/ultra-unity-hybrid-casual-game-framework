@@ -2,7 +2,22 @@
 
 2026-12-28 · [137 项开发用法与实测](DevelopmentCoverage.md) · [能力与操作矩阵](Validation.md) · [源码索引](SourceIndex.md) · [生产发布待办](ReleaseGates.md)
 
-**开发集成有条件通过。** 可按下列实测范围开展游戏开发和本地联调。[同版双端大厅和本地云存档](ValidationEvidence/5fdfec5a/CloudSync.txt)已通过，微信首触 P1 仍待人工和真机确认。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
+**开发集成阶段已完成。** 可按下列实测范围开展游戏开发和本地联调。[同版双端大厅和本地云存档](ValidationEvidence/5fdfec5a/CloudSync.txt)已通过，微信首触 P1 仍待人工和真机确认。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
+
+## 本次交付
+
+[五项接入补充](DevelopmentCoverage.md#五项接入补充)已完成，详见[复验记录](ValidationEvidence/DevelopmentIntegration/FiveChecks.txt)。仅改测试、测试程序集依赖和文档，未新增玩法或改变游戏运行时。
+
+| 基线或提交 | 可采用的结论 |
+|---|---|
+| `214fd34` / `031adcb4` | 原冻结版，保留当时的验证与失败记录 |
+| `5f03bf4` / `5fdfec5a` | Editor、微信和抖音历史共同版本。双端本地联调沿用该版证据 |
+| `3dcaad1` | Trail 清理与批处理退出增量。保留原生终结时序限制，详见下文 |
+| `bfee7ea`、`9a7b285` | 依赖锁与场景列表整理。后者干净检出通过 .NET 228、Go 39、Host 13+2、Samples 57 和三阶段发奖恢复 |
+| `60083ec` | Runtime 42/42，验证会话通知及启动历史。PlatformStudio 24/24，验证 GC 委托与托管降级 |
+| `93fee3e` | 最新代码，包含上行测试。Samples 新增资源表与语言包 PlayMode 2/2，使用真实导出资源与本地资源服务 |
+
+最后两次提交合计补齐五项。其余行为复用对应版本已有证据。本次未重新执行全部 59 项 Samples 测试、Go 联调、YooAsset 专项或双端发布构建，未做真机测试。平台 GC 委托为 .NET 计数回调，不能据此评价设备内存。微信首触与偏移按 P1 留待人工和真机对照。外部条件已单列在[生产发布待办](ReleaseGates.md)，不阻塞本阶段结项。
 
 ## 开发集成专项结论
 
@@ -33,9 +48,9 @@
 
 ## 可复现版本
 
-当前开发集成回归使用 5f03bf4，输入摘要 5fdfec5a。下列 214fd34 为保留的历史冻结版，结论仅适用于其注明的范围。
+历史三端共同回归使用 5f03bf4，输入摘要 5fdfec5a。下列 214fd34 为保留的历史冻结版，结论仅适用于其注明的范围。
 
-分支 `codex/samples-runtime-validation`。订单终态修复 `68f8ffa`，冻结提交 `214fd34`，证据提交 `14a553b`。使用冻结提交的隔离副本复验。[947 项输入与提交一致](ValidationEvidence/031adcb4/Freeze.txt)。工作区另有分析器、URP 元数据和工程设置差异，不能将当前未提交目录视为冻结包。保留原有改动。
+分支 `codex/samples-runtime-validation`。订单终态修复 `68f8ffa`，冻结提交 `214fd34`，证据提交 `14a553b`。使用冻结提交的隔离副本复验。[947 项输入与提交一致](ValidationEvidence/031adcb4/Freeze.txt)。当时工作区另有分析器、URP 元数据和工程设置差异，未纳入冻结包。
 
 [三端输入与解析依赖一致](ValidationEvidence/031adcb4/Compare.txt)，摘要为 `031adcb4fefce1005a84bfba621848369a974c839290087052aeb82f07b9a21d`。按平台分别核对 [Editor](ValidationEvidence/031adcb4/Editor.json)、[微信](ValidationEvidence/031adcb4/WeChat-summary.txt) 和[抖音](ValidationEvidence/031adcb4/Douyin-summary.txt)。两端代码、数据分包均匹配各自 Player。排除分包的主目录分别为 1,247,790 和 854,532 字节，正式首包仍需平台测量。
 
@@ -56,7 +71,7 @@
 
 ## 退出与交接
 
-复现请使用 5f03bf4 干净检出。三端验收包均匹配该版 949 项输入。[工作区复核](ValidationEvidence/5fdfec5a/InputsAndLink.txt)发现旧分析器漏报带测试符号的正式构建，已在本机同步随包版本并复测通过。工作区仍有 3 项既有 Unity 设置差异，勿将直接从该目录重导的包视为同版。[本机差异版 25df13bf](ValidationEvidence/DevelopmentIntegration/Editor-25df13bf.txt)在隔离 Samples 中通过 57/57 项及三阶段发奖恢复。三次启动后均为 1 笔、7 宝石。此结果只适用于 Editor 和本机 Go。
+复现历史三端包请使用 5f03bf4 干净检出。三端验收包均匹配该版 949 项输入。[工作区复核](ValidationEvidence/5fdfec5a/InputsAndLink.txt)发现旧分析器漏报带测试符号的正式构建，已在本机同步随包版本并复测通过。当时的三项 Samples 设置差异已恢复，主工程包锁单独提交于 bfee7ea。9a7b285 清理失效场景后工作区已核对干净。[本机差异版 25df13bf](ValidationEvidence/DevelopmentIntegration/Editor-25df13bf.txt)在隔离 Samples 中通过 57/57 项及三阶段发奖恢复。三次启动后均为 1 笔、7 宝石。此结果只适用于 Editor 和本机 Go。
 
 - [五组本地检查](Validation.md#本地退出检查)中，3 组通过，覆盖输入一致性与门禁、三端大厅和开发存档交互、本机 Go 存档。图形与设备部分通过，微信输入 P1 待确认。以人工和真机对照结果决定是否需修复，未加入输入补偿。
 - [13 个模块和 30 个提供者](Validation.md#模块与提供者源码索引)按各行证据计实测 29、模拟 8、失败 1、受阻 5。包含历版专项，未在冻结版逐项重跑全部玩法、账号迁移、冲突、权限、停服、配置同步及可选实现。更换 SDK 或服务后须按对应行复验。

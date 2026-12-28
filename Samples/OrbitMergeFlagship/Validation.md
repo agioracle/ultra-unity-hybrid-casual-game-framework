@@ -8,6 +8,8 @@
 
 ## 验收状态与退出条件
 
+开发集成阶段按[交付范围](Acceptance.md#本次交付)结项。60083ec 和 93fee3e 补齐[五项接入补充](DevelopmentCoverage.md#五项接入补充)，见[复验记录](ValidationEvidence/DevelopmentIntegration/FiveChecks.txt)。137 项计数沿用各自证据版本。真机与生产渠道另列。
+
 2026-12-28 在 f707c6c 补测 [D038 YooAsset 下载与缓存](ValidationEvidence/DevelopmentIntegration/YooAsset-f707c6c.txt)、[D105 Studio 面板](ValidationEvidence/DevelopmentIntegration/Studio-f707c6c.txt)。远程首次运行在写出 XML 后退出异常，串行复测通过。Studio 已核对主工程图形界面与 Samples 隔离预检。137 项本地开发行为均有本轮执行记录。
 
 3dcaad1 · [Trail 退出排查与复验](ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt)。旧版在卸载场景前就清理资源，会留下场景包。新版先释放标记，再卸载场景并回收未使用资源。旧版测试还会在 Busy 为真时结束。修正这两项后仍复现 Unity 退出 134。仅远程批处理测试在断言后提前回收托管对象并等待终结线程，专项复测 6 次退出码均为 0。
