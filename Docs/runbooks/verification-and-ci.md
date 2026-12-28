@@ -25,9 +25,11 @@ cmp "$FIRST/$dll" "$SECOND/$dll"
 
 ### 宿主和独立样本的检查范围
 
-[CI 的 Go 作业](../../.github/workflows/hcgf-ci.yml)初始安装 1.24，[后端模块](../../Server/hcgf-bff/go.mod)声明 Go 1.26.0 和 toolchain go1.26.12。允许自动切换工具链的环境可能发生下载。离线执行前在 `Server/hcgf-bff` 目录核实 `go version` 和依赖缓存。远端 CI 结果与本地测试分别记录。
+[CI 两个作业](../../.github/workflows/hcgf-ci.yml)都从 go.mod 选择工具链，[后端模块](../../Server/hcgf-bff/go.mod)声明 Go 1.26.0 和 toolchain go1.26.12。允许自动切换工具链的环境可能发生下载。离线执行前在 `Server/hcgf-bff` 目录核实 `go version` 和依赖缓存。远端 CI 结果与本地测试分别记录。
 
-第 4 阶段对宿主和独立样本运行普通 Doctor、归属和平台检查，检查宿主已有锁、样本锁及样本导表。Release Doctor 单独执行。[CI 工作流](../../.github/workflows/hcgf-ci.yml)检查根工程的发布配置。开发样本保留模拟渠道，预期的拒绝项见[排错说明](troubleshooting.md#独立样本与本机服务)。
+Ubuntu 作业安装 .NET 8 和 9，并从 NuGet 下载 Microsoft.Net.Compilers.Toolset 4.3.1。工作流先校验固定的 SHA-256，再提取两个 Roslyn 程序集，通过 `UnityRoslynDir` 传给 MSBuild。下载失败或摘要不符时停止。此步骤只为 CI 准备编译引用，Unity 隔离测试和包内分析器重建仍由本机脚本执行。
+
+第 4 阶段对宿主和独立样本运行普通 Doctor、归属和平台检查，检查宿主已有锁、样本锁及样本导表。Release Doctor 单独执行。[CI 工作流](../../.github/workflows/hcgf-ci.yml)要求根工程 Release Doctor 成功，并对独立样本依次执行 `ownership`、`lock --verify`、`config check`、`doctor`、`platform validate`。随后样本 `doctor --release` 必须返回 1，且仅报告广告和支付两个模拟提供者的 CommercialReadiness 错误。意外放行、漏报或多出错误都导致作业失败。预期的拒绝项见[排错说明](troubleshooting.md#独立样本与本机服务)。
 
 ## 2. 隔离 Unity EditMode / PlayMode 测试（`./Tools/Scripts/run_unity_tests.sh`）
 
