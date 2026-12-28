@@ -23,6 +23,17 @@ namespace HCGF.Runtime.Tests
 
         private static void Boot_StepTimeoutBlocksDependent()
         {
+            var duplicate = false;
+            try
+            {
+                _ = new StagedBootPipeline(new IBootStep[]
+                {
+                    new TestDepStep("source", "First", BootStage.Stage1_Background, 0, Array.Empty<string>(), false, false, () => { }),
+                    new TestDepStep(" source ", "Second", BootStage.Stage2_CommercialReady, 0, Array.Empty<string>(), false, false, () => { })
+                });
+            }
+            catch (InvalidOperationException error) { duplicate = error.Message.Contains("Duplicate BootStep"); }
+            Assert(duplicate, "duplicate IDs across stages must not share completion markers");
             int attempts = 0, ready = 0;
             var pipe = new StagedBootPipeline(new IBootStep[]
             {

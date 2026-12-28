@@ -64,6 +64,7 @@ namespace HCGF.Monetization.Tests
 
         private static int Main()
         {
+            Run(nameof(Checkout_RejectedSimulationCannotSettle), Checkout_RejectedSimulationCannotSettle);
             Run(nameof(Checkout_StaleRefund), Checkout_StaleRefund);
             Run(nameof(Checkout_AbandonedIntent), Checkout_AbandonedIntent);
             Run(nameof(Checkout_LatePush), Checkout_LatePush);

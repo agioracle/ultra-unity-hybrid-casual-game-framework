@@ -88,7 +88,8 @@ namespace HCGF.Monetization.Simulation
                     await UniTask.Delay(TimeSpan.FromMilliseconds(snap.ArtificialLatencyMs), cancellationToken: ct);
                 if (snap.SimulateOffline)
                     return OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable);
-                if (snap.PurchaseOutcome == SimulatedPurchaseOutcome.Rejected)
+                // Push rejection is decided by the simulated authority at reservation time.
+                if (ProtocolFamily == PurchaseProtocolFamily.ReceiptPull && snap.PurchaseOutcome == SimulatedPurchaseOutcome.Rejected)
                     return OperationResult<string>.Rejected(new ErrorCode("sim_purchase_rejected"));
                 if (snap.PurchaseOutcome == SimulatedPurchaseOutcome.Pending)
                     return OperationResult<string>.PendingRecovery(ErrorCode.NotReady, serverOrderIdOrNonce);
@@ -123,6 +124,9 @@ namespace HCGF.Monetization.Simulation
             if (_faults != null && _faults.IsActive && (_faults.Current.SimulateOffline || _faults.Current.ForceBff503))
                 return UniTask.FromResult(OperationResult<string>.Unavailable(ErrorCode.NetworkUnavailable));
             var orderId = "sim_ordB_" + idempotencyKey;
+            if (!_orderProducts.ContainsKey(orderId) && _faults != null && _faults.IsActive &&
+                _faults.Current.PurchaseOutcome == SimulatedPurchaseOutcome.Rejected)
+                return UniTask.FromResult(OperationResult<string>.Rejected(new ErrorCode("sim_purchase_rejected")));
             _orderProducts[orderId] = productId;
             return UniTask.FromResult(OperationResult<string>.Completed(orderId));
         }
@@ -139,7 +143,8 @@ namespace HCGF.Monetization.Simulation
         {
             if (_faults != null && _faults.IsActive && (_faults.Current.SimulateOffline || _faults.Current.ForceBff503))
                 return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NetworkUnavailable));
-            var productId = _orderProducts.TryGetValue(orderId, out var mapped) ? mapped : "gems_500";
+            if (!_orderProducts.TryGetValue(orderId, out var productId))
+                return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.NotReady));
             return UniTask.FromResult(OperationResult<VerifiedOrderGrant>.Completed(BuildCatalogGrant(orderId, productId)));
         }
 

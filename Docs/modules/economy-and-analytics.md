@@ -81,7 +81,7 @@ LocalConsentService 以最近一次决策为准。存档成功事件内再次撤
 
 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) 在从未授权状态进入授权状态时，和授权决定一起提交新的 GrantEpoch。离线队列首行保存对应编号。加载时仅恢复当前授权期内的记录。先撤权再授权，即使期间没有创建 AnalyticsPipelineService，也不会恢复旧队列。这里保证的是拒绝回放，实际擦除仍依赖存储成功。授权保存失败时按 HasUnsavedDecision 处理，不能依赖重启后的内存限制。
 
-接入持久队列前先加载设备偏好。自定义授权服务应同时实现 IConsentPersistenceStatus 和 IConsentChangeSource。前者提供持久的授权期编号，后者负责实时清理。仅实现 IConsentService 无法识别首次创建管线之前的授权变化。设备偏好重置时须一并清理关联的队列，避免重用编号。开发期 hcgf.privacy.consent 桶记录升级到 schema 2，未提供旧版迁移。测试使用全新设备数据目录。
+接入持久队列前先加载设备偏好。自定义授权服务应同时实现 IConsentPersistenceStatus 和 IConsentChangeSource。前者提供持久的授权期编号，后者负责实时清理。仅实现 IConsentService 无法识别首次创建管线之前的授权变化。设备偏好重置时须一并清理关联的队列，避免重用编号。开发期 hcgf.privacy.consent 桶记录升级到 schema 2，默认组合根将不含授权期的 v1 决定重置为 Unknown，重新征求授权。
 
 Track 和 FlushBuffered 从过滤、恢复到分发期间都拒绝嵌套调用，分别返回 false 和 0。过滤器抛出取消异常时，保留磁盘源记录，重试时从头加载。回归见 [Analytics_LateResolveAfterWithdrawal 与 Analytics_NoRecursiveRestore](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/ConsentLifecycleTests.cs)。
 

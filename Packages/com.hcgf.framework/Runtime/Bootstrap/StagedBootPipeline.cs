@@ -263,7 +263,7 @@ namespace HCGF.Runtime.Bootstrap
                 if (steps[i] is IDependentBootStep ds && !string.IsNullOrWhiteSpace(ds.StepId))
                 {
                     var id = ds.StepId.Trim();
-                    if (idToIndex.ContainsKey(id))
+                    if (priorStageStepIds.Contains(id) || idToIndex.ContainsKey(id))
                         throw new InvalidOperationException($"Duplicate BootStep StepId '{id}' in {stage}.");
                     idToIndex[id] = i;
                 }

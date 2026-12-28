@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using HCGF.Contracts.Debug;
+using HCGF.Debug;
+using HCGF.Monetization.Simulation;
 using System.Net.Http;
 using System.Text;
 using HCGF.Online.CloudSave;
@@ -63,6 +66,31 @@ namespace HCGF.Monetization.Tests
                 : respond(req));
             return new HttpPurchaseVerificationGateway(new BffSessionClient(
                 new UnityHttpService("https://bff.hcgf.local", transport, maxGetRetries: 0)));
+        }
+
+        private static void Checkout_RejectedSimulationCannotSettle()
+        {
+            using var faults = new RuntimeSimulationFaultSource();
+            var gateway = new DevSimPurchaseVerificationGateway(faults);
+            using var f = new CheckoutFixture(gateway, new InMemoryBucketStore());
+            var channel = new DevSimPurchaseChannel(faults) { ProtocolFamily = PurchaseProtocolFamily.OrderPrecreatePushPoll };
+            var rights = new EntitlementService(f.Save, f.Rights);
+            var fulfillment = new MonetizationFulfillmentService(f.Save, f.Pending, f.Claims,
+                new EconomyFulfillmentPort(f.Inventory), session: f.Session);
+            var processor = new PurchaseOrderProcessor(channel, gateway, f.Save, f.Orders, rights, fulfillment);
+            var purchases = new PurchaseService(channel, gateway, f.Session, f.Save, f.Orders, processor, rights, fulfillment);
+            faults.SetSnapshot(new SimulationFaultSnapshot(false, 0, false, false, false, 0,
+                SimulatedIdentityMode.Normal, false, SimulatedAdOutcome.Success, SimulatedAdCallbackMode.Normal,
+                SimulatedPurchaseOutcome.Rejected, SimulatedConfirmOutcome.Success, SimulatedStorageCapacity.Normal,
+                SimulatedStorageCommitMode.Normal, SimulatedRemoteConfigMode.Default));
+            Assert(purchases.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().Status == OperationStatus.Rejected, "push rejection");
+            faults.ClearAll();
+            f.Save.LoadForCurrentSession();
+            Assert(purchases.RecoverPendingAsync().GetAwaiter().GetResult().Succeeded && channel.DispatchCount == 0 &&
+                f.Orders.Orders.Single().IsTerminal && !f.Rights.HasEntitlement("no_ads") && f.Inventory.GetTotal("gems") == 0,
+                "rejected simulated order granted on recovery");
+            Assert(purchases.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult().Succeeded &&
+                f.Inventory.GetTotal("gems") == 100, "new purchase must still settle");
         }
 
         private static void Checkout_StaleRefund()
