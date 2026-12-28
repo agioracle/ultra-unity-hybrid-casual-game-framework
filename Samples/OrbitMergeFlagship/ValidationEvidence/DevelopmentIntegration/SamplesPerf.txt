@@ -103,3 +103,22 @@ Douyin DevTools 4.5.6 console (transcribed)
 [PERF] Inbox 100/100   Host 105/105
 HUD 41ms   Unity 2.55s
 P95 4.00ms   P99 5.00ms
+
+2026-12-29 CST | WeChat follow-up on eab9381 | Samples fde5e5d, probe 6a38b49
+OrbitSampleWX | development import copy, urlCheck=true
+game.js and compressed Wasm SHA-256 matched the OrbitSampleWX entries above.
+65/65 exporter files identical excluding project.config.json. Injected OrbitPerformance.cs matched source.
+WeChat/check-export.cjs recheck
+wasmcode 7740780 bytes, player matches
+data-package 8030798 bytes, player matches
+Main folder excluding subpackages: 1248123 bytes
+Operator confirmed OrbitSampleWX opened in WeChat DevTools. Excluded the earlier OrbitWeChat window.
+After import, 65/65 payload files still matched. Both project and private settings had urlCheck=true.
+Official CLI open reported "IDE service port disabled" before and after import.
+WeChat DevTools | OrbitSampleWX | operator-transcribed in-game overlay, not CLI output
+Inbox 100/100   Host 105/105
+HUD 53ms   Unity 2.44s
+P95 4ms   P99 4ms
+PASS: Inbox status changes, same board snapshot, no extra board render, lab activation or HotProgress sequence advance.
+PASS: isolated host ledger reloaded with 105 entries. Host commit latency uses 5 warmups then 100 timed samples.
+CLI service port remained disabled. No first-touch, device or BFF claim from this probe.

@@ -2,7 +2,7 @@
 
 2026-12-28 · [性能复测与限制](Performance.md) · [137 项开发用法与实测](DevelopmentCoverage.md) · [能力与操作矩阵](Validation.md) · [源码索引](SourceIndex.md) · [生产发布待办](ReleaseGates.md)
 
-2026-12-29 增量见 [Samples 性能与回归记录](Performance.md)。独立工程重新验证了按需解析、HUD、资源释放和本地联调。以下各版本的历史范围保持不变。
+2026-12-29 增量见 [Samples 性能与回归记录](Performance.md)。独立工程重新验证了按需解析、HUD、资源释放和本地联调。微信与抖音开发者工具均完成 100 次消息命令和 105 次宿主存档提交及重载，见[双端探针证据](ValidationEvidence/DevelopmentIntegration/SamplesPerf.txt)。微信读数由操作者现场抄录，不覆盖首次触摸或真机表现。以下各版本的历史范围保持不变。
 
 **开发集成阶段已完成。** 可按下列实测范围开展游戏开发和本地联调。[同版双端大厅和本地云存档](ValidationEvidence/5fdfec5a/CloudSync.txt)已通过，微信首触 P1 仍待人工和真机确认。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
 
