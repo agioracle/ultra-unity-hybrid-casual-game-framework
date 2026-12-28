@@ -432,6 +432,8 @@ namespace HCGF.Contracts.Monetization
         UniTask<OperationResult> RefreshStoreMetadataAsync(CancellationToken ct = default);
     }
 
+    /// <summary>Paid orders carry the full frozen receipt. The verifier must have already
+    /// settled Authoritative items. Purchase processing delivers only Local items.</summary>
     public sealed class VerifiedOrderGrant
     {
         public string OrderId { get; set; }

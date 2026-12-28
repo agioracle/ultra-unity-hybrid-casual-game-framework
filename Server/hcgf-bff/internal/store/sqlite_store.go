@@ -1131,7 +1131,8 @@ func (s *SQLiteStore) FulfillAuthoritativeReward(scopeID, operationID, source, v
 	scopeID = strings.TrimSpace(scopeID)
 	operationID = strings.TrimSpace(operationID)
 	source = strings.TrimSpace(source)
-	if scopeID == "" || operationID == "" || len(grants) == 0 {
+	// IAP authoritative items are settled only by the paid order transaction.
+	if scopeID == "" || operationID == "" || len(grants) == 0 || strings.HasPrefix(operationID, "iap:") || strings.HasPrefix(source, "iap:") {
 		return nil, false, ErrInvalidArgument
 	}
 	normalized := make([]RewardGrant, 0, len(grants))

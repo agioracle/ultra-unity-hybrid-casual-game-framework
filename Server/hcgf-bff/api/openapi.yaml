@@ -868,8 +868,12 @@ components:
 
     RevocationRecord:
       type: object
-      required: [revocationId, orderId, createdAtMs]
+      required: [revocationId, orderId, orderStatus, createdAtMs]
       properties:
+        orderStatus:
+          type: string
+          enum: [CANCELLED, REFUNDED]
+          description: CANCELLED ends an unpaid push order without clientOrderId, entitlementId or localPaid. REFUNDED reverses a previously paid order. Retain entitlements still active in the same snapshot.
         revocationId:
           type: string
         clientOrderId:

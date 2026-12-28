@@ -115,6 +115,16 @@ namespace HCGF.Kernel.Serialization
             return list;
         }
 
+        public bool TryGetStringArray(string key, out IReadOnlyList<string> strings)
+        {
+            strings = Array.Empty<string>();
+            if (!_fields.TryGetValue(key, out var value) || !(value is List<object> raw)) return false;
+            var parsed = GetStrings(key);
+            if (parsed.Count != raw.Count) return false;
+            strings = parsed;
+            return true;
+        }
+
         public IReadOnlyList<string> GetStrings(string key)
         {
             if (string.IsNullOrEmpty(key) || !_fields.TryGetValue(key, out var val) || !(val is List<object> raw))

@@ -86,8 +86,10 @@ namespace HCGF.Monetization.Purchases.Gateways
 
             var root = MiniJsonReader.ParseObject(resp.Body);
             if (!string.Equals(root.GetString("scopeId"), owner.Scope.StorageId, StringComparison.Ordinal) ||
+                !root.TryGetStringArray("entitlements", out var active) ||
                 !root.TryGetObjectArray("revocations", out var revObjs))
                 return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
+            var retained = new HashSet<string>(active, StringComparer.Ordinal);
             var applied = 0;
             for (var i = 0; i < revObjs.Count; i++)
             {
@@ -106,10 +108,10 @@ namespace HCGF.Monetization.Purchases.Gateways
                 if (!OperationId.TryParse(revId, out var opId))
                     return OperationResult<int>.Rejected(ErrorCode.InvalidArgument);
 
-                // Legacy servers omitted the status. Never infer cancellation from an empty grant list.
+                // Never infer cancellation from an empty grant list.
                 var status = r.GetString("orderStatus");
                 var cancelled = status == "CANCELLED";
-                if (r.ContainsKey("orderStatus") && !cancelled && status != "REFUNDED")
+                if (!cancelled && status != "REFUNDED")
                     return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
                 if (cancelled && (r.ContainsKey("clientOrderId") || r.ContainsKey("entitlementId") || r.ContainsKey("localPaid")))
                     return OperationResult<int>.Rejected(ErrorCode.VerificationFailed);
@@ -133,6 +135,9 @@ namespace HCGF.Monetization.Purchases.Gateways
                     localPaid = new RewardSpec(items);
                 }
 
+                // Historical refunds still reverse that order's paid items. They must not
+                // revoke the same entitlement held by a later paid order in this snapshot.
+                if (retained.Contains(entId)) entId = null;
                 var context = cancelled
                     ? EntitlementRevocationContext.UnpaidCancellation(opId, orderId)
                     : new EntitlementRevocationContext(entId, opId, orderId, localPaid);

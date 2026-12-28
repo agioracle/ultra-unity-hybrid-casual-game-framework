@@ -195,7 +195,7 @@ namespace HCGF.Monetization.Purchases.Services
                 var tokCommit = _processor.PersistOrder(pending);
                 if (!tokCommit.Succeeded) return tokCommit.ToOperationResult(orderId);
 
-                return await _processor.ProcessAsync(pending, ownerSnapshot, txCt);
+                return await _processor.ProcessAsync(pending, ownerSnapshot, txCt, _session);
             }
             finally
             {
@@ -248,7 +248,7 @@ namespace HCGF.Monetization.Purchases.Services
                         !order.Verified && string.IsNullOrEmpty(order.StoreToken))
                         continue;
 
-                    var r = await _processor.ProcessAsync(order, ownerSnapshot, txCt);
+                    var r = await _processor.ProcessAsync(order, ownerSnapshot, txCt, _session);
                     if (r.Succeeded)
                         _stashedOwnerTokens.Remove(stashKey);
                     else if (r.IsPendingRecovery && r.Reason == ErrorCode.OwnerChanged)

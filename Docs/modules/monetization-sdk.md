@@ -46,6 +46,12 @@ stateDiagram-v2
 
 收到 order_pending 后先查原单。网络超时、关窗或设备离线不能证明支付失败。待支付记录不会自动过期，需在服务端核实渠道终态后通过可信回调确认或取消。取消未付款订单不扣款，撤销最后一笔已付款权益后才允许新购。没有渠道对账或取消回调时可能长期阻塞新购，发布前须接入。演示见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
+#### 订单入账边界
+
+两种支付协议都要求验单端在返回 PAID 前，由订单事务完成 Authoritative 项入账。VerifiedOrderGrant 保留冻结清单，客户端只将 Local 项交给履约服务。通用奖励接口拒绝操作号或来源以 `iap:` 开头的请求。商品混合两类奖励时，权威项以原订单查单核对，本地项按原单防重。自定义验单网关须遵循相同契约。服务端钱包溢出返回 409 wallet_overflow 时，客户端保留收据和订单等待恢复，腾出余额空间后用原单重试。
+
+PurchaseService 把原会话快照和实时会话交给订单处理器。权益通知中切号时停止后续发奖和确认，返回 OwnerChanged。切回原账号后装载原存档，调用 RecoverPendingAsync。参见[客户端回归](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/OrderRegressionTests.cs)和[服务端重放与退款测试](../../Server/hcgf-bff/internal/store/order_settlement_test.go)。
+
 #### 礼包清单与旧订单升级
 
 [Go 商品配置](../../Server/hcgf-bff/internal/store/store.go)会拒绝字段类型错误和包含无效奖励项的礼包。每项需要非空 itemId、正整数 amount。origin 可为 Paid 或 Free，authority 可为 Local 或 Authoritative，省略时分别使用 Paid、Local。更新失败时保留原目录。仅发权益的商品可以不填奖励。上线前用实际配置跑一遍导入，排除曾经被静默跳过的条目。
@@ -59,7 +65,7 @@ stateDiagram-v2
 - `CANCELLED` 只使用推送订单的服务端编号。客户端通过 `EntitlementRevocationContext.UnpaidCancellation` 处理。已核实未付款的订单结束等待，保留权益与钱包，跳过退款回调。历史客户端误记为 Refunded 的未验单推送记录可在同步时更正。缺失的本地订单不补造。
 - `REFUNDED` 继续按成交快照和撤销编号处理。没有本地扣回明细也可能是已付款退款，不能从金额、权益或空列表推断订单状态。
 - 如果取消事件携带客户订单号、权益或扣回明细，或本地已有验单与履约证据，停止本次同步并核对原单。未知终态也拒绝处理。已成功处理的前序事件可安全重放。
-- 先升级 Go，再升级客户端。兼容旧接口时，缺少该字段沿用历史退款逻辑，仍可能把未付款取消标为 Refunded。新旧混用期间禁止用本地标签做财务对账。示例见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+- 客户端要求返回 orderStatus 和同事务的 entitlements 数组。缺失、类型不符或状态未知时停止同步。退款后已复购同名权益时，保留当前权益，旧订单仍按原编号扣回本地付费项并记防重。示例见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 只有 PENDING 可以取消，只有 PAID 可以扣回。遇到未知状态或原单已有撤销却恢复为 PAID 时，退款请求返回 503。撤销同步按订单首条事件核对同账号原单和终态，缺单、错账号、终态冲突或撤销权益不符时，权益与商业状态接口都返回 storage_unavailable。客户端保留本地账本，修复后重试。[迁移 0008](../../Server/hcgf-bff/migrations/0008_order_scope.sql) 增加账号范围索引。同步还会从订单反查撤销事件，避免撤销记录全部丢失时返回空列表。订单查询、同键预下单、回执重试和支付推送都在读取订单时核对状态与撤销记录。若取消后订单异常回退到 PENDING，迟到推送返回 503，不发奖。恢复取消状态及原始事件后重放应仍为 CANCELLED。对照检查仍有必要，订单与事件同时丢失或同时被改成另一组合理值时只能依靠外部流水发现。
 
@@ -114,7 +120,7 @@ Go 针对同一订单仅同步第一条撤销事件，其他有效付费订单�
 
 ### 2.2 两阶段跨桶幂等履约（`MonetizationFulfillmentService`）
 
-业务统一调用 `FulfillRewardAsync`。混合奖励要求注入 `IPlayerSession` 和远端端口，默认模块会从容器解析。缺少必要依赖返回 Unavailable。远端先按操作号确认权威项，回到原会话后才进入下图的本地流程。切号返回 PendingRecovery，不能给新账户写入。只有当前操作能触发随附的冷却与报价回调，其他积压记录由 `ReconcileAllPending` 单独恢复。
+订单以外的业务奖励统一调用 `FulfillRewardAsync`。混合奖励要求注入 `IPlayerSession` 和远端端口，默认模块会从容器解析。缺少必要依赖返回 Unavailable。远端先按操作号确认权威项，回到原会话后才进入下图的本地流程。切号返回 PendingRecovery，不能给新账户写入。只有当前操作能触发随附的冷却与报价回调，其他积压记录由 `ReconcileAllPending` 单独恢复。
 
 [HTTP 履约端口](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/HttpRemoteRewardFulfillmentPort.cs) 只接受符合[回执契约](../../Server/hcgf-bff/api/openapi.yaml)的 HTTP 200。账户、操作号、来源以及每一项的顺序、物品、整数数量、来源账本和 Authoritative 标记均须匹配。newlyGranted 必须是布尔值，首次发放和已发放重放都可确认。createdAtMs 必须是整数。自定义 BFF 升级时先补齐响应字段。若响应为空、错单、缺项或仅返回 202，客户端返回 PendingRecovery(VerificationFailed)，不写本地奖励。使用原操作号和原始明细重试，避免重复远端入账。回执匹配不能代替服务端渠道验奖。
 

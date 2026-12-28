@@ -64,6 +64,9 @@ namespace HCGF.Monetization.Tests
 
         private static int Main()
         {
+            Run(nameof(Checkout_EntitlementSwitch), Checkout_EntitlementSwitch);
+            Run(nameof(Checkout_WalletOverflow), Checkout_WalletOverflow);
+            Run("RefundSync_FirstAfterRepurchase", () => CheckRefundSync(bundle: true, retained: true));
             Run(nameof(RefundSync_PaidBundle), RefundSync_PaidBundle);
             Run(nameof(RefundSync_PendingGrant), RefundSync_PendingGrant);
             Run(nameof(Order_FinalWriteFailure), Order_FinalWriteFailure);
@@ -202,7 +205,7 @@ namespace HCGF.Monetization.Tests
             var sync = new BffRevocationSyncService(new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport)), session, purchases);
             bool Apply(string id, string status = "CANCELLED", string extra = "")
             {
-                body = "{\"scopeId\":\"" + owner + "\",\"revocations\":[{\"revocationId\":\"cancel\",\"orderId\":\"" +
+                body = "{\"scopeId\":\"" + owner + "\",\"entitlements\":[],\"revocations\":[{\"revocationId\":\"cancel\",\"orderId\":\"" +
                     id + "\",\"orderStatus\":\"" + status + "\"" + extra + "}]}";
                 return sync.SyncServerRevocationsAsync().GetAwaiter().GetResult().Succeeded;
             }
@@ -224,7 +227,7 @@ namespace HCGF.Monetization.Tests
         private static void RefundSync_StopsOnSwitch() => CheckRefundSync(switchOwner: true);
         private static void RefundSync_RejectsForeignState() => CheckRefundSync(foreign: true);
 
-        private static void CheckRefundSync(bool switchOwner = false, bool foreign = false, bool bundle = false, bool deferred = false)
+        private static void CheckRefundSync(bool switchOwner = false, bool foreign = false, bool bundle = false, bool deferred = false, bool retained = false)
         {
             using var session = SignIn("refund_a");
             var owner = session.Current.Scope.StorageId;
@@ -260,9 +263,10 @@ namespace HCGF.Monetization.Tests
             }
             var processor = new PurchaseOrderProcessor(channel, gateway, save, orders, rights, fulfillment);
             var purchases = new PurchaseService(channel, gateway, session, save, orders, processor, rights, fulfillment);
-            var body = "{\"scopeId\":\"" + (foreign ? "another" : owner) + "\",\"revocations\":[" +
-                "{\"revocationId\":\"first\",\"orderId\":\"server\",\"clientOrderId\":\"local\",\"entitlementId\":\"bundle\"}," +
-                "{\"revocationId\":\"second\",\"orderId\":\"two\",\"entitlementId\":\"other\"}]}";
+            var body = "{\"scopeId\":\"" + (foreign ? "another" : owner) + "\",\"entitlements\":[],\"revocations\":[" +
+                "{\"orderStatus\":\"REFUNDED\",\"revocationId\":\"first\",\"orderId\":\"server\",\"clientOrderId\":\"local\",\"entitlementId\":\"bundle\"}," +
+                "{\"orderStatus\":\"REFUNDED\",\"revocationId\":\"second\",\"orderId\":\"two\",\"entitlementId\":\"other\"}]}";
+            if (retained) body = body.Replace("[]", "[\"bundle\"]");
             if (bundle)
                 body = body.Replace("\"first\"", "\"first\",\"localPaid\":[" +
                     "{\"itemId\":\"coins\",\"amount\":2000,\"origin\":\"Paid\",\"authority\":\"Local\"}," +
@@ -296,7 +300,7 @@ namespace HCGF.Monetization.Tests
                 store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
                 Assert(inv.GetBalance("coins").Paid == (deferred ? 10 : 2010) && inv.GetBalance("gems").Paid == (deferred ? 0 : 50), "Bundle rollback");
             }
-            if (bundle && !deferred)
+            if (bundle && !deferred && !retained)
             {
                 var local = new RewardSpec(new ItemAmount("coins", 2000, AssetAuthority.Local, CurrencyOrigin.Paid),
                     new ItemAmount("gems", 50, AssetAuthority.Local, CurrencyOrigin.Paid));
@@ -315,7 +319,8 @@ namespace HCGF.Monetization.Tests
             else
             {
                 save.LoadForCurrentSession();
-                Assert(result.Succeeded && orders.Find("local").State == PurchaseOrderState.Refunded && !rights.HasEntitlement("bundle"),
+                Assert(result.Succeeded && orders.Find("local").State == PurchaseOrderState.Refunded && rights.HasEntitlement("bundle") == retained &&
+                    (!retained || !dispatched.Contains("bundle")),
                     "Refund did not match local receipt order");
                 if (bundle)
                 {
@@ -2351,6 +2356,8 @@ namespace HCGF.Monetization.Tests
                     RedirectStandardError = true,
                     UseShellExecute = false
                 };
+                File.WriteAllText(tmpDb + ".catalog", LoopbackCatalog);
+                psi.Environment["HCGF_CATALOG_PATH"] = tmpDb + ".catalog";
                 psi.Environment["PORT"] = port.ToString();
                 psi.Environment.Remove("HCGF_TLS_CERT_FILE");
                 psi.Environment.Remove("HCGF_TLS_KEY_FILE");
@@ -2461,6 +2468,15 @@ namespace HCGF.Monetization.Tests
                 var loopProc = new PurchaseOrderProcessor(loopChan, iapGateway, loopSave, loopOrders, loopEntSvc, loopFulfill);
                 var loopIap = new PurchaseService(loopChan, iapGateway, loopSess2, loopSave, loopOrders, loopProc, loopEntSvc, loopFulfill);
 
+                var auditFulfill = new MonetizationFulfillmentService(loopSave, loopPending, loopClaims,
+                    new EconomyFulfillmentPort(loopInv), new HttpRemoteRewardFulfillmentPort(bffSession, loopSess2), loopSess2);
+                var auditProc = new PurchaseOrderProcessor(loopChan, iapGateway, loopSave, loopOrders, loopEntSvc, auditFulfill);
+                var auditIap = new PurchaseService(loopChan, iapGateway, loopSess2, loopSave, loopOrders, auditProc, loopEntSvc, auditFulfill);
+                var sale = auditIap.PurchaseAsync("audit").GetAwaiter().GetResult();
+                var wallet = bffSession.GetAuthenticatedAsync(scopeObj.StorageId, "/v1/wallet/auditcoins").GetAwaiter().GetResult();
+                Assert(sale.Succeeded && HCGF.Kernel.Serialization.MiniJsonReader.ParseObject(wallet.Body).GetInt64("balance") == 7 &&
+                    loopInv.GetBalance("ticket").Paid == 1 && loopInv.GetTotal("auditcoins") == 0, "Order must settle mixed rewards exactly once");
+
                 var fa2 = iapGateway.VerifyReceiptAsync(scopeObj.StorageId, "loc_loop_2", "no_ads_pack", "apple", "rcpt_loop_2", CancellationToken.None).GetAwaiter().GetResult();
                 Assert(fa2.Succeeded, "Scope2 Family A failed");
                 using (var refReq2 = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/v1/iap/refund"))
@@ -2541,6 +2557,7 @@ namespace HCGF.Monetization.Tests
                 {
                     try { proc.Kill(entireProcessTree: true); proc.WaitForExit(3000); } catch { }
                 }
+                File.Delete(tmpDb + ".catalog");
                 if (File.Exists(tmpDb)) { try { File.Delete(tmpDb); } catch { } }
             }
         }

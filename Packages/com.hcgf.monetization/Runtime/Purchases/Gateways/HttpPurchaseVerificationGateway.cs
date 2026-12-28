@@ -96,8 +96,14 @@ namespace HCGF.Monetization.Purchases.Gateways
             var effStore = string.IsNullOrWhiteSpace(storeId) ? _defaultStoreId : storeId;
             var body = $"{{\"storeId\":\"{MiniJsonReader.EscapeString(effStore)}\",\"clientOrderId\":\"{MiniJsonReader.EscapeString(orderId)}\",\"productId\":\"{MiniJsonReader.EscapeString(productId)}\",\"receiptToken\":\"{MiniJsonReader.EscapeString(storeToken)}\"}}";
             var resp = await _bff.PostAuthenticatedAsync(ownerStorageId, "/v1/iap/verify-receipt", body, allowRetry: true, ct: ct);
-            if (resp.StatusCode == 409 && MiniJsonReader.ParseObject(resp.Body).GetString("error") == "guest_already_migrated")
-                return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.OwnerChanged, receipt: orderId);
+            if (resp.StatusCode == 409)
+            {
+                var error = MiniJsonReader.ParseObject(resp.Body).GetString("error");
+                if (error == "guest_already_migrated")
+                    return OperationResult<VerifiedOrderGrant>.PendingRecovery(ErrorCode.OwnerChanged, receipt: orderId);
+                if (error == "wallet_overflow")
+                    return OperationResult<VerifiedOrderGrant>.PendingRecovery(new ErrorCode(error), receipt: orderId);
+            }
             if (IsTerminalClientRejection(resp.StatusCode))
                 return OperationResult<VerifiedOrderGrant>.Rejected(ErrorCode.VerificationFailed);
             if (!resp.IsSuccess)
