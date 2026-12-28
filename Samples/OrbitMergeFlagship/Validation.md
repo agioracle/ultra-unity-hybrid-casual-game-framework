@@ -6,6 +6,17 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 目录与代码规范复验 eff2390
+
+2026-12-29，基线 da5d33e。[目录和示例职责](SampleGuide.md#示例代码放在哪里) · [场景测试清单](Verification/PlayMode.md#目录调整后核对)
+
+| 检查项 | 实测与范围 |
+| --- | --- |
+| 目录与引用 | 1450020 将四个玩法适配器集中到 Bootstrap/Gameplay，eff2390 将场景夹具归入 Tests/PlayMode/OrbitMerge。13 个移动文件的 .meta 与基线逐字节一致，四个新增 GUID 无冲突，场景、预制体和程序集定义未修改。游戏内 Beacon 更新到新源码路径，33 个入口由场景测试遍历 |
+| 依赖与生命周期 | [关卡启动测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs#L595)覆盖四个用例的缺失依赖、提前输入和正常开局。[独立 Pulse](Verification/Pulse/README.md) 在空目录重新编译，提前点击无反馈，失败、重试、胜利和晋级通过。原有场景回归覆盖 Snake 池复用、Cargo 撤销分支、Beacon 计时器退出、Forge 取消及回滚 |
+| 执行记录 | 仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`，隔离 PlayMode 65/65。Go BFF 联调及三进程恢复通过，最终一次发奖、七颗宝石、两个会话。`HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh` 默认门禁通过，Go race 含缓存 |
+| 未复测 | 宿主 Unity 套件、小游戏开发者工具、真机与生产渠道。5 ms 专用磁盘门禁沿用此前未通过结论 |
+
 ## Pulse 独立复用与结构回归 da00e03
 
 2026-12-29，以 bb5bb15 为对照。bb40496 分离玩法契约，8424362 整理窗口注册、异步结果检查和 HUD 状态读取，da00e03 拆分测试并保护大厅容量。原版本的测试链接按现有文件定位，历史输入摘要和命令仍对应当时的目录结构。
@@ -20,7 +31,7 @@
 2026-12-29，基于 f561820。五类 33 行的目标、标题和源码路径与变更前一致。未移动场景、预制体或资源，未改框架包。[接入指南](SampleGuide.md) · [小游戏复验步骤](PlatformVerification.md)
 
 - 仓库根执行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh`，共享门禁通过，含 .NET 270 项、Node 51 项和 Go race（复用缓存）。并行导入期间 HotProgress P95 为 7.01 ms。Unity 退出后单跑 HCGF.FitnessAndConsumers.Tests，`HCGF_STRICT_PERF=1` 下 14/15 通过。存档 P95 为 5.62 ms，同盘 4 KiB 对照为 5.36 ms。**严格门禁未通过**，沿用原有强制落盘与 5 ms 标准。
-- `./Tools/Scripts/run_unity_tests.sh all` 隔离导入，宿主 EditMode 14/14、PlayMode 2/2。首次 Samples 62/63，新增测试在关闭后查找已隐藏标题。仅将标题读取移到关闭前，重跑 `./Tools/Scripts/run_unity_tests.sh sample`，PlayMode 63/63。[大厅用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Navigation.cs#L66)覆盖返回、缓存分类、短页隐藏、文字溢出、入口文件、全模式导航与暂停。[远征用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Expedition.cs#L116)覆盖离开再进入与结算。
+- `./Tools/Scripts/run_unity_tests.sh all` 隔离导入，宿主 EditMode 14/14、PlayMode 2/2。首次 Samples 62/63，新增测试在关闭后查找已隐藏标题。仅将标题读取移到关闭前，重跑 `./Tools/Scripts/run_unity_tests.sh sample`，PlayMode 63/63。[大厅用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L66)覆盖返回、缓存分类、短页隐藏、文字溢出、入口文件、全模式导航与暂停。[远征用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Expedition.cs#L116)覆盖离开再进入与结算。
 - 本地 Go BFF 联调通过。发奖、恢复、完成三个独立进程结束后的数据库记录依次为 1/7/1、1/7/2、1/7/2（发奖操作数、宝石数、会话数）。未更改平台或通信实现，本轮未重导小游戏、未复测开发者工具及真机。历史平台结果仍按原版本解读。
 
 ## 验收状态与退出条件
@@ -85,7 +96,7 @@
 | --- | --- |
 | .NET | RefundSync_Cancelled 先失败后通过。可修正旧版未验单推送记录，拒绝已履约订单、冲突字段和未知状态。没有本地记录时不创建订单 |
 | G | [双进程 HTTP](../../Tools/Verification/orbit-bff.test.cjs) 16 轮推送与退款竞争，两个权益视图与查单终态一致。Go -race 39 项通过 |
-| E + G | [Order Lab](README.md#order-lab-验单与补单) 先退礼包再复购，TT 创建未付款订单。[运行器](../../Tools/Scripts/run_unity_tests.sh)通过本机 HTTP 取消该单。[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 两轮 Sync Refunds → Reload → Poll → Check Wallet，均为 Rows 2、Handled 1、Bundle True、Cancelled、Pending 0，钱包 2000/50 匹配。SQLite 同账号按顺序为 REFUNDED、PAID、CANCELLED。仅开发回执和模拟商店 |
+| E + G | [Order Lab](README.md#order-lab-验单与补单) 先退礼包再复购，TT 创建未付款订单。[运行器](../../Tools/Scripts/run_unity_tests.sh)通过本机 HTTP 取消该单。[PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 两轮 Sync Refunds → Reload → Poll → Check Wallet，均为 Rows 2、Handled 1、Bundle True、Cancelled、Pending 0，钱包 2000/50 匹配。SQLite 同账号按顺序为 REFUNDED、PAID、CANCELLED。仅开发回执和模拟商店 |
 | T + G 导出 (`ValidationEvidence/a572c4d9/Douyin-summary.txt`, pruned) · 文件 (`ValidationEvidence/a572c4d9/Douyin-runtime.json`, pruned) | TT → Poll 等待，运行器对同单发送两次取消，SQLite CANCELLED、1 条撤销。首次 Poll 提示 Rejected verification_failed。Sync Refunds → Reload 显示 Cancelled，重复同步后 Poll Cancelled，Handled 0，钱包 0/0 Match。发起云同步时两次登录迟到，21.53 秒及 12.38 秒，恢复后写入 v1、v2 |
 | W 导出 (`ValidationEvidence/a572c4d9/WeChat-summary.txt`, pruned) · 文件 (`ValidationEvidence/a572c4d9/WeChat-runtime.json`, pruned) | 恢复主界面，Samples 未打开。W/G 订单未验，首触 P1 待人工复核 |
 
@@ -100,7 +111,7 @@
 | 环境 | 操作、合格标准与结果 |
 | --- | --- |
 | .NET [双协议测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) | 正常 PENDING 后模拟断网，修复前误报成功，修复后 PendingRecovery 与 NetworkUnavailable，重试只加 500 |
-| E + G [Order Lab](README.md#order-lab-验单与补单) | [脚本](../../Tools/Scripts/run_unity_tests.sh)和[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs)在三笔待处理订单中只破坏 TT 钻石订单。正常 Poll 等待推送，503 时显示 Poll PendingRecovery network_unavailable，Reload 保留三单、2000/550、Ack 3。恢复后双发推送并反复查询，2000/1650、Pending 0、Ack 3，钱包一致 |
+| E + G [Order Lab](README.md#order-lab-验单与补单) | [脚本](../../Tools/Scripts/run_unity_tests.sh)和[PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs)在三笔待处理订单中只破坏 TT 钻石订单。正常 Poll 等待推送，503 时显示 Poll PendingRecovery network_unavailable，Reload 保留三单、2000/550、Ack 3。恢复后双发推送并反复查询，2000/1650、Pending 0、Ack 3，钱包一致 |
 | T + G 导出 (`ValidationEvidence/f2a5e42b/Douyin-summary.txt`, pruned) · 运行文件 (`ValidationEvidence/f2a5e42b/Douyin-runtime.json`, pruned) | 云同步首次超时，重试 v1。Order Lab → TT → Poll 正常等待，注入 503 后显示 PendingRecovery network_unavailable。重载保留一单，修复后重复模拟推送只加 500，复查钱包一致。Lights Out 两步通关。开发身份和模拟支付，真实渠道待验 |
 | W 导出 (`ValidationEvidence/f2a5e42b/WeChat-summary.txt`, pruned) · 运行文件 (`ValidationEvidence/f2a5e42b/WeChat-runtime.json`, pruned) | 重载显示 Loaded，常规 Cloud Sync CAS 一次未触发，G 未见新会话或写入。该版订单路径未验。按 P1 保留现象，待人工和真机复核 |
 
@@ -145,7 +156,7 @@ Editor 输入 (`ValidationEvidence/f52aaf45/Editor-inputs.json`, pruned) 946 项
 | --- | --- |
 | G [订单存储与商品配置测试](../../Server/hcgf-bff/internal/httpapi/frozen_grants_test.go) | 无效奖励项和字段类型错误拒绝。旧单项订单可恢复。清单截断、空串、无效项或项数不符时不可发奖。修复后回调两次仅结算一次。异常退款保留钱包、订单与权益，清单恢复后同号退款只扣一次 |
 | G 双版本进程与 [0006](../../Server/hcgf-bff/migrations/0006_frozen_grants.sql) | 0488979 创建 PENDING 礼包，停服后新版接同库，回填项数 2。仅保留第一项时推送和同键预下单返回 503，恢复后 2000/50。再缺项退款 503，恢复后 0/0。撤销同步两个入口均拒绝缺项，恢复原文并重启后仅一条撤销、两项扣回 |
-| E/G [Order Lab 场景测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) | 运行 [run_unity_tests.sh sample](../../Tools/Scripts/run_unity_tests.sh)。表恢复后脚本单独移除退款清单第二项。Sync Refunds 不可用，重载仍为 2000/50、Bundle True。恢复原文后再同步，两项归零且权益撤销，复购与撤销重放通过 |
+| E/G [Order Lab 场景测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) | 运行 [run_unity_tests.sh sample](../../Tools/Scripts/run_unity_tests.sh)。表恢复后脚本单独移除退款清单第二项。Sync Refunds 不可用，重载仍为 2000/50、Bundle True。恢复原文后再同步，两项归零且权益撤销，复购与撤销重放通过 |
 | T/G Samples → Store → IAP → Catalog → Bundle | 模拟收据，实际 HTTPS。目录首请求 20.33 秒迟到，重试 4.56 秒。清单少一项时退款 503、Replay 显示 PendingRecovery。恢复原文后退款成功。再移除第二项，Sync Refunds 503，Reload 仍有礼包与两项余额。复原后同号退款未二次扣款，客户端同步 Rows 1 Handled 1、Bundle False，重复同步后 Server 0/0 Match。项目域名豁免已恢复并核对 |
 | W 与外部条件 | 微信本次未复测。T 复用 de2f2c3e 客户端，G 的 25 项输入与 E 相同。未验证真实商店、回调验签与设备。项数不能证明每项内容，也不能还原升级前已缺失的明细 |
 
@@ -153,7 +164,7 @@ Editor 输入 (`ValidationEvidence/cdb5d801/Editor-inputs.json`, pruned) 945 项
 
 ## 会话存储故障 e1ab79f1
 
-2026-12-27，Go 0488979。入口为 Samples PlayMode 的 [LocalGoBff_SessionStorageOutage_RetainsTokenAndSave](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs)，从仓库根运行 [run_unity_tests.sh sample](../../Tools/Scripts/run_unity_tests.sh)。仅在测试脚本的独立 SQLite 内注入故障。见[服务契约与接入说明](../../Docs/modules/save-and-data.md)、失败和复验记录 (`ValidationEvidence/e1ab79f1/Session.txt`, pruned)。
+2026-12-27，Go 0488979。入口为 Samples PlayMode 的 [LocalGoBff_SessionStorageOutage_RetainsTokenAndSave](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs)，从仓库根运行 [run_unity_tests.sh sample](../../Tools/Scripts/run_unity_tests.sh)。仅在测试脚本的独立 SQLite 内注入故障。见[服务契约与接入说明](../../Docs/modules/save-and-data.md)、失败和复验记录 (`ValidationEvidence/e1ab79f1/Session.txt`, pruned)。
 
 | 场景 | 预期及实测 |
 | --- | --- |
@@ -329,7 +340,7 @@ T 临时忽略域名后编译，结束取消、重编、重开详情核实。正
 | --- | --- | --- |
 | G [六种订单组合](../../Server/hcgf-bff/internal/httpapi/migration_orders_test.go)，分别让两端使用同号订单、交叉引用服务端单号、复用预下单键 | 不能合并会共用履约编号的订单，拒绝后保留双方数据。互不相关的编号不阻断 | 修复前后 (`ValidationEvidence/ea6b97f2/Migration.txt`, pruned)。此前三种冲突错误返回 200，预下单键冲突返回 500。现在四种均为 409，空客户端编号及不同用途的键通过 |
 | G [双进程回环](../../Tools/Verification/orbit-bff.test.cjs)，两份不同云档和同编号独立付款，两个进程并发迁移后重启 | 两次 409，存档、订单、权益与钱包均保持原值。后续测试退款不影响另一方 | 验证结果 (`ValidationEvidence/ea6b97f2/Loopback.txt`, pruned)。两边各保留 100 宝石和免广告。仅在隔离实验中将游客迁至空白测试账号，沿用原迁移号重放成功，退款后新账号余额为零，原冲突目标仍有 100 和免广告 |
-| E/G [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs)，两边用相同幂等键预下单再迁移 | 客户端收到 Rejected / VerificationFailed，双方均能查到自己的待支付单 | Unity (`ValidationEvidence/ea6b97f2/Editor.txt`, pruned)新旧迁移用例均通过，宿主 13+2、独立样本 52，三进程发奖最终 1/7/2。门禁 (`ValidationEvidence/ea6b97f2/Gates.txt`, pruned)通过 218 项 .NET 与 33 项 Go |
+| E/G [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs)，两边用相同幂等键预下单再迁移 | 客户端收到 Rejected / VerificationFailed，双方均能查到自己的待支付单 | Unity (`ValidationEvidence/ea6b97f2/Editor.txt`, pruned)新旧迁移用例均通过，宿主 13+2、独立样本 52，三进程发奖最终 1/7/2。门禁 (`ValidationEvidence/ea6b97f2/Gates.txt`, pruned)通过 218 项 .NET 与 33 项 Go |
 | T/G Live Ops → Save Lab → Cloud Move。临时空库首次写游客档时以测试触发器生成同幂等键、不同账号的两笔模拟待支付订单 | 拒绝后原档完整，无成功迁移或游客停用记录 | 抖音与只读查询 (`ValidationEvidence/ea6b97f2/Douyin.txt`, pruned)。前两次会话 23.46 秒、9.67 秒迟到。重试后存档 200，迁移 409，界面 verification_failed。各持一单，游客 v1，迁移和停用均为零 |
 | T/G 备份后移除测试触发器，仅使模拟目标订单的键不再冲突。同一界面和账号对再点 Cloud Move | 原迁移编号可重试，重放不重复转移，旧端写入拒绝 | 恢复记录 (`ValidationEvidence/ea6b97f2/Douyin.txt`, pruned)。迁移 200/200，旧写 409，双方读回 200/200。游客 v0、目标 v1。两单归目标，迁移和停用各一条 |
 | G 升级前按[商业接入说明](../../Docs/modules/monetization-sdk.md#订单与撤销编号兼容性)查历史订单，并运行[内存样例](../../Tools/Verification/orbit-order-collisions.test.sql) | 同账号不同订单共用编号时列出所有相关行，跨账号重号不误报，快照保持不变 | 只读检查 (`ValidationEvidence/ea6b97f2/OrderAudit.txt`, pruned)。复用上面两份开发库快照，拒绝与恢复状态均无账号内冲突。独立副本注入同号和交叉引用，均只命中预期两行。未检查正式库 |
@@ -607,7 +618,7 @@ T 胶囊仍连续触发 onHide 与 onShow，未取得足够长的隐藏窗口，
 
 ## 基线 9fd81c31
 
-2026-12-26，1176383。以 8d82c1b 干净副本叠加本次四个文件并重建分析器，排除主工作区已有的包锁和项目设置差异。对比 82789233，输入变化为 [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)、[PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs)和重建的分析器。开发身份、模拟广告与本地 HTTPS，未验证真实身份或平台验奖。
+2026-12-26，1176383。以 8d82c1b 干净副本叠加本次四个文件并重建分析器，排除主工作区已有的包锁和项目设置差异。对比 82789233，输入变化为 [BffSessionClient](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs)、[PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs)和重建的分析器。开发身份、模拟广告与本地 HTTPS，未验证真实身份或平台验奖。
 
 - 改前失败 (`ValidationEvidence/9fd81c31/Before.txt`, pruned)与改后门禁 (`ValidationEvidence/9fd81c31/Gates-summary.txt`, pruned)。[合成传输测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)在首次登录与 401 续期等待期间各修改一次调用方字典。两次发送均应使用最初的附加凭证，只有登录头更新。直接传入混合大小写 Authorization 时不登录、不上传。修复后 .NET 216、Go race 26、Node 31 (`ValidationEvidence/9fd81c31/Node-summary.txt`, pruned) 通过。
 - Editor (`ValidationEvidence/9fd81c31/Editor-summary.txt`, pruned) Host 13+2、Samples 50、Grant 三次各 1 通过。LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation 用本机 Go 签发两个开发会话。附带另一账户登录头的 POST 在客户端返回 reserved_authorization_header。原账户正常写入 v1，另一账户仍为空。
@@ -699,7 +710,7 @@ T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domai
 
 ## 基线 eeb14372
 
-2026-12-26，4c78fc5。相对上一基线，输入变化为 [UnityHttpService](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs)、[样本测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs)、[门禁](../../Tools/Scripts/run_unity_tests.sh)和重建的分析器。内置传输按单次尝试检查真实时间，截止后首次观察到的完成也丢弃。自定义 IHttpTransport 仍须自行实现时限。见[时限与限制](../../Docs/modules/platform-matrix.md)。
+2026-12-26，4c78fc5。相对上一基线，输入变化为 [UnityHttpService](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs)、[样本测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs)、[门禁](../../Tools/Scripts/run_unity_tests.sh)和重建的分析器。内置传输按单次尝试检查真实时间，截止后首次观察到的完成也丢弃。自定义 IHttpTransport 仍须自行实现时限。见[时限与限制](../../Docs/modules/platform-matrix.md)。
 
 - 门禁 (`ValidationEvidence/eeb14372/Gates-summary.txt`, pruned) 215 项 .NET、23 项 Go -race 通过。工具 (`ValidationEvidence/eeb14372/Node-summary.txt`, pruned) 12 项通过。Editor (`ValidationEvidence/eeb14372/Editor-summary.txt`, pruned) 13 + 2 + 50 项通过，跨进程发奖保持一笔、7 宝石。Network_StalledLoopback_Timeout_And_Cancel_While_Paused 在 timeScale 为零时向本机只监听不响应的服务请求，单次 1 秒、无重试，断言 0.75–3 秒返回失败、状态 0。第二次请求主动取消得到 OperationCanceledException。Editor 此项不区分原生与兜底超时。
 - 抖音导出 (`ValidationEvidence/eeb14372/Douyin-summary.txt`, pruned) 主目录 854,532 字节。运行副本 (`ValidationEvidence/eeb14372/Douyin-runtime.json`, pruned) 12 文件、测试 ID 一致。工具 subpackage ready 确认数据 a4ac1801731c36a5、Wasm fb486e11d4d564ec。两次对照前后都核对工程原值 urlCheck=true，仅本机联调临时关闭，结束取消豁免并编译，文件与原始备份逐字节相同。
@@ -733,7 +744,7 @@ T 临时忽略域名后已恢复，重新编译再现 21100 和 url not in domai
 
 ## 基线 77ec2e4a
 
-2026-12-26，提交 5a35d64。取 81d354a 的干净副本叠加该提交的两处 C# 修改并重建分析器。和 [7ef1a6d6](#基线-7ef1a6d6) 相比输入差异仅为分析器 DLL、[MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs)、[PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs)。旧版存档、账号迁移、订单与奖励记录仍按原版引用。本轮不重计这些平台路径。
+2026-12-26，提交 5a35d64。取 81d354a 的干净副本叠加该提交的两处 C# 修改并重建分析器。和 [7ef1a6d6](#基线-7ef1a6d6) 相比输入差异仅为分析器 DLL、[MeteorSource](Assets/Game/Bootstrap/MeteorPolicy.cs)、[PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs)。旧版存档、账号迁移、订单与奖励记录仍按原版引用。本轮不重计这些平台路径。
 
 [Config Lab 复验步骤](README.md#config-lab-本机-go-配置分发)。开发接口只声明 401、404、503 三种错误。小游戏断连也可能合成 500，因此其他失败统一提示 BFF unavailable。真实的未约定 500 同样只显示通用提示，需对照网络与服务日志。未修改通用 HTTP 状态码、鉴权或支付语义。
 
@@ -827,7 +838,7 @@ W/T 使用 6d64a876 测试目录的临时副本差异，只针对 [Host Slots](R
 | 第二回合 Cut、Shield、Shield 失败，Clear 后 Charge、Charge、Fire | 回退到第二回合的 8、8、0 与 Hit 7，未重置关卡。重试击败首领 |
 | 从 Live Ops 再开一局，按两回合通关顺序获胜，连点两次 Fight，返回 Live Ops | W 任务 83 → 84、经验 5000 → 5050、活动 100 → 101，金币 1735。T 任务 81 → 82、经验 4250 → 4300、活动 85 → 86，金币 1285。各只结算一次 |
 
-E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs#L425)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见结果和变更输入 (`ValidationEvidence/163af9a9/Forge.txt`, pruned)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
+E 增量 163af9a9，基于 69fc6d6 的[按钮回归](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs#L427)。三招分别失败，三次在指定招式 Casting 期间点 Clear、Fight、Stop，逐次核对计划和五个战斗数值，再验战败、重试、三关与退出。见结果和变更输入 (`ValidationEvidence/163af9a9/Forge.txt`, pruned)。只覆盖该玩法能触发的能量不足和取消，未注入撤销实现自身抛错。
 
 ### 历史证据复用
 
@@ -959,13 +970,13 @@ Save Lab 两行使用内存存储注入故障，未向真实宿主写入损坏�
 [生命周期约定](../../Docs/architecture/lifecycle.md) · [直接故障注入](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) · 离线门禁 (`ValidationEvidence/7c62098f/Gates-summary.txt`, pruned) · PlayMode (`ValidationEvidence/7c62098f/PlayMode-cases.txt`, pruned)
 
 - 原 Queue_BrokenObserver 只测 SerialAsyncQueue。新用例 Commands_FailingListenersCannotChangeOutcome 在修复前报 listener，Runtime 40/41。修复后 41/41。队列保留业务异常，重新 Drain 只执行剩余命令。历史变化和命令结果的首个监听器抛错，后续监听器仍收到通知。过期监听器可安全退订。抛异常的监听器只在 .NET 注入。
-- Live Ops → [Forge Duel](Assets/Game/Bootstrap/ForgeTurn.cs) → Charge、Fire、Fire、Fight。低能量应回滚，Back 换 Shield 后 Fight、Stop 取消也应保留计划。再次 Fight，首领和玩家各剩 8，能量 0。Charge、Charge、Fire、Fight 后胜利。E 覆盖失败、取消、战败、三次胜利和退出。
+- Live Ops → [Forge Duel](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) → Charge、Fire、Fire、Fight。低能量应回滚，Back 换 Shield 后 Fight、Stop 取消也应保留计划。再次 Fight，首领和玩家各剩 8，能量 0。Charge、Charge、Fire、Fight 后胜利。E 覆盖失败、取消、战败、三次胜利和退出。
 - [Cargo](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 首关按行从 0 编号。5、Undo 显示 0 步且可重做，Redo 后 P 在 5、B 在 6。Undo、0、Redo 后旧分支失效，P 仍在 0。Undo、5、6 后两步交付。对应 [CommandHistory](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs)。
 - Live Ops → [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Buffer 三次。实验时钟推进后 B、C 分别过期，Pending 应为 2 → 1 → 0，Last 为 - → A → D。实际使用 [CommandBuffer](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs)，时间模拟。
 
 ### 远征窗口与本机服务
 
-[玩法](README.md#forge-expedition-综合示例) · [窗口生命周期](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) · [体力与日期](Assets/Game/Features/Expedition/ExpeditionUseCase.cs) · [测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Expedition.cs)
+[玩法](README.md#forge-expedition-综合示例) · [窗口生命周期](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) · [体力与日期](Assets/Game/Features/Expedition/ExpeditionUseCase.cs) · [测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Expedition.cs)
 
 E 手动时钟推进 60 秒，缓存关闭期间推进一天，关闭时不改隐藏视图，重开恢复满体力且每日胜场清零。W/T 用本机时钟，Samples → Play Forge Expedition → Fight、Charge、Fire，停留跨分钟，不切后台、不重新进入。预期体力自动回升，首领 8、HP 14、盾 0、能量 0、距攻击 1 步及 Your move 均不变。再 Charge 两次、Fire 两次，末次不重复结算。
 
@@ -994,7 +1005,7 @@ W 在 iPhone 12/13 Pro 75% 自动重载后，首次点 Cloud Sync CAS 可见中�
 
 ### Test Refs 和游戏配置隔离
 
-[操作说明](README.md#config-lab-跨表引用与取消恢复) · [加载和校验](Assets/Game/Bootstrap/ReferenceTrial.cs) · [注入](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [功能入口](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) · [按钮测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs)
+[操作说明](README.md#config-lab-跨表引用与取消恢复) · [加载和校验](Assets/Game/Bootstrap/ReferenceTrial.cs) · [注入](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [功能入口](Assets/Game/Features/OrbitMerge/ConfigPanel.cs) · [按钮测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs)
 
 | Live Ops → Config Lab | 预期 | E 隔离 PlayMode |
 | --- | --- | --- |
@@ -1057,7 +1068,7 @@ Editor (`ValidationEvidence/dfe2d9c7/Editor.json`, pruned)、微信 (`Validation
 
 ### 授权提示返回晚于拒绝或取消
 
-[.NET 复现](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)的两个测试在修复前 (`ValidationEvidence/0e55b016/Before.txt`, pruned)均错误开放了 SDK。运行 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) 的 Privacy_LateNativeReply_CannotOverrideDenialOrCancellation，用延迟桥模拟平台提示。调用 EnsureConsentAsync 后先明确拒绝，或取消请求，然后让桥返回允许。预期旧响应不能重新开放 SDK，后续新请求仍可用。实现检查决定版本及取消令牌。此入口仅用于测试，不会在游戏内调用真实隐私 SDK。
+[.NET 复现](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)的两个测试在修复前 (`ValidationEvidence/0e55b016/Before.txt`, pruned)均错误开放了 SDK。运行 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) 的 Privacy_LateNativeReply_CannotOverrideDenialOrCancellation，用延迟桥模拟平台提示。调用 EnsureConsentAsync 后先明确拒绝，或取消请求，然后让桥返回允许。预期旧响应不能重新开放 SDK，后续新请求仍可用。实现检查决定版本及取消令牌。此入口仅用于测试，不会在游戏内调用真实隐私 SDK。
 
 离线门禁 (`ValidationEvidence/0e55b016/Gates-summary.txt`, pruned)两个回归用例均通过，共 212 项 .NET、20 项 Go 通过。Editor 结果 (`ValidationEvidence/0e55b016/Editor-summary.txt`, pruned)主工程 12+2、样本 48 项 (`ValidationEvidence/0e55b016/PlayMode-cases.txt`, pruned)和三次独立进程恢复均通过，含本地 Go 存档冲突和重放。G 不参与授权判断。接入真实平台桥后仍需复验原生弹窗延迟、撤回和取消期间零 SDK 调用。
 
@@ -1069,7 +1080,7 @@ Editor (`ValidationEvidence/dfe2d9c7/Editor.json`, pruned)、微信 (`Validation
 
 [主页](Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs) → Privacy → [PrivacyChoicePresenter](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs) → [用例](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) → IConsentService。由[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注册独立 Popup。选择页不缓存，关闭时解绑两个按钮。仅针对误点一次便授予权限的风险，微信原生首触问题见[独立对照](#微信原生坐标对照)。
 
-旧实现 (`ValidationEvidence/86a55d41/Before.txt`, pruned)在打开选择时即允许 SDK。修复后在[主场景 PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.EndToEnd.cs)执行 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence。实际按钮通过 EventSystem 射线命中，旧按钮回调由测试显式触发。
+旧实现 (`ValidationEvidence/86a55d41/Before.txt`, pruned)在打开选择时即允许 SDK。修复后在[主场景 PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.EndToEnd.cs)执行 StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence。实际按钮通过 EventSystem 射线命中，旧按钮回调由测试显式触发。
 
 | 步骤 | 预期 | E 开发模拟实测 |
 | --- | --- | --- |
@@ -1106,7 +1117,7 @@ Editor 结果 (`ValidationEvidence/86a55d41/Editor-summary.txt`, pruned)主工�
 | [Go HTTP 和 SQLite](../../Server/hcgf-bff/internal/httpapi/router_test.go)，TestGuestMigrationDuringVerification、TestGuestMigrationRetires | 两条连接在验证回调内完成迁移，再返回验单或验奖成功。另一组先预下单，再迁移，旧账号重试写入；原订单重复推送两次 | Go race (`ValidationEvidence/c7fd8ed4/Gates-summary.txt`, pruned) 两次迟到写入均拒绝，钱包未写入。旧端三种写入及查单返回 409，未调用验证器，目标只到账 500 |
 | G，TestStorageErrorsNeverReportEmptyWalletOrState | 暂时让测试库订单表不可用，轮询原订单，恢复表后再查 | 先 503 storage_unavailable，后 200。活跃的无关账号仍不可读他人订单 |
 | [.NET + G](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)，RealGoBff_SubprocessHttpLoopback | 保留原玩家会话和待处理推送单，另一账号迁移后调用 RecoverPendingAsync，重新加载原玩家商业账本 | 返回 PendingRecovery、OwnerChanged，订单仍 StorePending，未确认。使用本机 HTTP 与内存桶 |
-| [独立样本 E + G](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs)，LocalGoBff_RetiredGuest_CannotResumeCommerce | 运行 run_unity_tests.sh sample。旧端尝试下新单、询单、验单、发奖，目标账号查询原单并重放迁移 | PlayMode (`ValidationEvidence/c7fd8ed4/PlayMode-cases.txt`, pruned) 新预下单拒绝，后三项待恢复，错误均为 owner_changed。目标持有待支付订单。Save Lab → Cloud Move 的面板仅演示存档迁移 |
+| [独立样本 E + G](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs)，LocalGoBff_RetiredGuest_CannotResumeCommerce | 运行 run_unity_tests.sh sample。旧端尝试下新单、询单、验单、发奖，目标账号查询原单并重放迁移 | PlayMode (`ValidationEvidence/c7fd8ed4/PlayMode-cases.txt`, pruned) 新预下单拒绝，后三项待恢复，错误均为 owner_changed。目标持有待支付订单。Save Lab → Cloud Move 的面板仅演示存档迁移 |
 
 Unity 结果 (`ValidationEvidence/c7fd8ed4/Editor-summary.txt`, pruned)主工程 12+2、样本 47 项、跨进程三阶段均通过。最终干净副本全量门禁 210 项 .NET、20 项 Go 通过。中间版本曾因 Roslyn 内部 MissingMethodException 中断，不计入最终结果。仅使用开发身份及测试订单。升级前确认旧客户端可识别 409 guest_already_migrated，避免把待恢复订单误取消。
 
@@ -1252,7 +1263,7 @@ W+G 在完整重载后进入 Live Ops → Debug Lab → Order Lab。使用空 SQ
 | 路径 | 正常与异常标准 | 结果 |
 | --- | --- | --- |
 | [数据池](../../Packages/com.hcgf.framework/Runtime/Pooling/BoundedObjectPool.cs) → [回调测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首次租借、预热复用和归还时抛错。活动与空闲数均应归零，旧句柄失效。归还中嵌套租借不得取走仍在清理的对象 | 修复前 (`ValidationEvidence/fd11fbb1/Pool-before.txt`, pruned)首次租借异常导致活动计数泄漏。修复后 (`ValidationEvidence/fd11fbb1/Offline-cases.txt`, pruned)通过。208 项 .NET、18 项 Go 含竞态检查通过，模拟支付和广告警告 (`ValidationEvidence/fd11fbb1/Gates-summary.txt`, pruned)仍在 |
-| [预制体池](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs) → [PoolCallback](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Resources.cs) | 在真实 GameObject 上注入 OnRent、OnReturn 异常。回调时位置已设置，坏实例下一帧销毁。再租还应有一个可用实例 | E Pool_CallbackFailure 通过，含旧句柄拒绝、复用恢复。只在测试组件中注入异常，玩家不需要手动制造异常 |
+| [预制体池](../../Packages/com.hcgf.framework/Runtime/Pooling/GameObjectPool.cs) → [PoolCallback](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Resources.cs) | 在真实 GameObject 上注入 OnRent、OnReturn 异常。回调时位置已设置，坏实例下一帧销毁。再租还应有一个可用实例 | E Pool_CallbackFailure 通过，含旧句柄拒绝、复用恢复。只在测试组件中注入异常，玩家不需要手动制造异常 |
 | Unity 与本地 Go (`ValidationEvidence/fd11fbb1/Editor-summary.txt`, pruned) | 关卡重启、存档、跨账号隔离、退款、重复确认、故障重试 | E 主工程 11 + 2、Samples 46 项 (`ValidationEvidence/fd11fbb1/PlayMode-cases.txt`, pruned)通过。跨进程三阶段账本仍为 1 次、7 颗宝石。开发身份和模拟商店不覆盖生产回调 |
 
 ### 双端对象回收与重启
@@ -1350,7 +1361,7 @@ E/W/T 基线、依赖锁和开发配置已比对。W、T 均在开发者工具�
 
 [回归用例](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) `AdDispatch_ConsentAndOwnerAtAudioBoundary` 修复前在直接调用未授权展示时失败，55 通过、1 失败。修复[展示协调器](../../Packages/com.hcgf.monetization/Runtime/Ads/Presentation/AdPresentationCoordinator.cs)后该套件 56 项通过。对激励与插屏各执行一遍。未授权、音频中断时撤权、音频中断时切号均为零次渠道展示。恢复音频时切号得到 OwnerChanged，新用户可单独展示。
 
-[旗舰场景测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.EndToEnd.cs) `StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence` 中，经 HUD 授权后监听 AudioInterruptEvent，在中断时撤权，再检查中断和恢复配对、consent_required、余额不变、运行门关闭。解除监听、重新授权并完整观看模拟广告，增加 200 金币。此处撤权由测试监听器触发，用户手动点按可验证展示前拒绝与重新授权。
+[旗舰场景测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.EndToEnd.cs) `StandaloneFlagshipScene_EndToEnd_RealButtons_RoslynBootstrap_And_DiskPersistence` 中，经 HUD 授权后监听 AudioInterruptEvent，在中断时撤权，再检查中断和恢复配对、consent_required、余额不变、运行门关闭。解除监听、重新授权并完整观看模拟广告，增加 200 金币。此处撤权由测试监听器触发，用户手动点按可验证展示前拒绝与重新授权。
 
 ### 小游戏模拟实验
 
@@ -1458,7 +1469,7 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 ### Editor 默认提供者补验
 
-2026-12-26，从 `8d6bdf7` 导出干净副本，仅修改[场景测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs)与[执行脚本](../../Tools/Scripts/run_unity_tests.sh)。[检查摘要和文件指纹](ValidationEvidence/EditorDefaults.txt)单列，未重建 W/T，不计入原 44 项。执行 `./Tools/Scripts/verify_all.sh` 和 `./Tools/Scripts/run_unity_tests.sh all`。脚本必须在样本 XML 中找到 `EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas` 且结果通过。
+2026-12-26，从 `8d6bdf7` 导出干净副本，仅修改[场景测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs)与[执行脚本](../../Tools/Scripts/run_unity_tests.sh)。[检查摘要和文件指纹](ValidationEvidence/EditorDefaults.txt)单列，未重建 W/T，不计入原 44 项。执行 `./Tools/Scripts/verify_all.sh` 和 `./Tools/Scripts/run_unity_tests.sh all`。脚本必须在样本 XML 中找到 `EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas` 且结果通过。
 
 - 新用例保留临时文件存档，取消测试夹具对云传输的 HTTP 覆盖。加载旗舰场景后确认 Editor、非小游戏、区域等于 Screen.safeArea，本地登录 guest_local。默认振动驱动接收 None 和 Heavy，未验证物理振感。
 - Live Ops → Device → Sidebar 由 Device_UnsupportedRecording_AndNumberRush 验证不可用提示。新增契约检查确认未从侧边栏进入，导航返回 PlatformUnsupported。
@@ -1487,7 +1498,7 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 ## 基线 9b78fb0b
 
-2026-12-26，`c954151` 修复样本主界面最上排被宿主菜单遮挡的问题。[布局与复验方法](PlatformVerification.md#短屏与宿主菜单) · [HUD 源码](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) · [PlayMode 断言](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Navigation.cs)
+2026-12-26，`c954151` 修复样本主界面最上排被宿主菜单遮挡的问题。[布局与复验方法](PlatformVerification.md#短屏与宿主菜单) · [HUD 源码](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) · [PlayMode 断言](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs)
 
 微信 Stable 2.01.2510280，Nexus 5（360 × 640，DPR 3，75%）。旧包 f0dde0c4 切换机型后读回 105 分、1100 金币、200 宝石。画布顶边在工具窗口约 y=91，按钮行占 y=104–126，微信胶囊占 y=99–122，Live Ops 与 Flush 被遮挡。无遮挡的 Samples 首次点击也没有打开。两项分开验收。
 
@@ -1550,7 +1561,7 @@ Low Mem 为样本模拟通知，表内数值为运行时 HUD 观察值。真机�
 
 现在先校验和整理完整载荷，再比较版本、远程键值和紧急开关。完全相同的重放保留回滚记录，也会使旧的在途响应失效。仅版本变化或同版本修改参数、开关仍可回滚。见[配置契约](../../Docs/modules/resource-and-config.md)和修复前后测试 (`ValidationEvidence/e8264bad/Replay-regression.txt`, pruned)。
 
-本轮代码为 `2724891`，新增 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) 的 LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play 断言。914 项输入 (`ValidationEvidence/e8264bad/Editor-inputs.json`, pruned) 中 913 项与提交一致，另一个是门禁从源码重建的 HCGF.Codegen.dll。与 4b67f257 仅有该 DLL、配置服务和 PlayMode 测试不同。
+本轮代码为 `2724891`，新增 [PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) 的 LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play 断言。914 项输入 (`ValidationEvidence/e8264bad/Editor-inputs.json`, pruned) 中 913 项与提交一致，另一个是门禁从源码重建的 HCGF.Codegen.dll。与 4b67f257 仅有该 DLL、配置服务和 PlayMode 测试不同。
 
 - 离线门禁 (`ValidationEvidence/e8264bad/Gates-summary.txt`, pruned) 通过 203 项 .NET、BaselineGate、CLI 和 Go -race。模拟广告与支付警告仍在。
 - Unity 2022.3.62f3 (`ValidationEvidence/e8264bad/Editor-summary.txt`, pruned) 主工程 EditMode 11/11、PlayMode 2/2，独立工程 43/43 (`ValidationEvidence/e8264bad/PlayMode-cases.txt`, pruned)，发奖三段跨进程测试通过。E+G 重复拉取后模拟 503 仍能撤销回 V1，再次撤销无历史。
@@ -1686,7 +1697,7 @@ T 重新编译，首触 Lights Out 有效。两副牌结束后回合成，点 Cl
 | 第三关胜后立即再战应提示休息。点 Video 后回合成，检查奖励和钱包 | Resting、consent_required。1100 币，105 分、200 模拟付费币不变 | Resting、consent_required。580 币，30 分、100 模拟付费币不变 |
 | 再次重载并复点满级 Armor 和已领宝箱，应保留结算且不再扣发 | 第 5 轮首关、12 胜、1100 币，体力回到 1/3 | 第 4 轮首关、9 胜、580 币，先见体力 0/3，再次从大厅进入为 1/3 |
 
-两端各三胜一败，各发 120 免费币。T 另花 20 升级，净增 100。体力按[用例 Read](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)的时间锚点恢复，每次进入或操作刷新。双端操作并非同时，未测真机计时边界。战斗进度由 [ExpeditionProgress](Assets/Game/Features/Expedition/ExpeditionProgress.cs) 保存，结算与钱包同属 HotProgress，主界面刷新由[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入 [Presenter](Assets/Game/Features/Expedition/ExpeditionPresenter.cs)。本批 [E 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Expedition.cs) Expedition_Reload_Rollback_AndOfflineStamina 用 ManualClock 验证 59999/60000 ms 和写满回滚，Expedition_Suspend_Settle_Upgrade_AndDailyChest 覆盖首次领取。双端这次仅测已领保护、激励拒绝和本机读档，未测首次领取、真实广告或跨设备迁移。
+两端各三胜一败，各发 120 免费币。T 另花 20 升级，净增 100。体力按[用例 Read](Assets/Game/Features/Expedition/ExpeditionUseCase.cs)的时间锚点恢复，每次进入或操作刷新。双端操作并非同时，未测真机计时边界。战斗进度由 [ExpeditionProgress](Assets/Game/Features/Expedition/ExpeditionProgress.cs) 保存，结算与钱包同属 HotProgress，主界面刷新由[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入 [Presenter](Assets/Game/Features/Expedition/ExpeditionPresenter.cs)。本批 [E 用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Expedition.cs) Expedition_Reload_Rollback_AndOfflineStamina 用 ManualClock 验证 59999/60000 ms 和写满回滚，Expedition_Suspend_Settle_Upgrade_AndDailyChest 覆盖首次领取。双端这次仅测已领保护、激励拒绝和本机读档，未测首次领取、真实广告或跨设备迁移。
 
 ## 基线 3edecd5e
 
@@ -1884,7 +1895,7 @@ T 预热期间出现两条 Trying to get length of sound which is not loaded.，
 
 ## 基线 91bf6397
 
-2026-12-26，Unity 2022.3.62f3。对比 8f797c45 的 909 项输入，变化仅在 [AdLab.Run](Assets/Game/Bootstrap/AdLab.cs) 和 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 的 AdLab_Consent_Banner_FrozenRetry_AndReplay。旧版的[双端实测](#双端广告实验回归)单独保留。
+2026-12-26，Unity 2022.3.62f3。对比 8f797c45 的 909 项输入，变化仅在 [AdLab.Run](Assets/Game/Bootstrap/AdLab.cs) 和 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 的 AdLab_Consent_Banner_FrozenRetry_AndReplay。旧版的[双端实测](#双端广告实验回归)单独保留。
 
 共同输入 (`ValidationEvidence/91bf6397/Editor-inputs.json`, pruned) · Unity 结果摘要 (`ValidationEvidence/91bf6397/Editor-summary.txt`, pruned) · Editor (`ValidationEvidence/91bf6397/Editor.json`, pruned)。verify_all.sh 全量门禁通过，含 .NET 201 项及 Go -race（缓存）。隔离执行 run_unity_tests.sh all，Host EditMode 11/11、PlayMode 2/2、SampleFlagship 42/42、GrantStart/Resume/Done 各 1/1。跨进程发放次数保持 1、宝石 7，会话数 1 → 2 → 2。
 
@@ -1962,14 +1973,14 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 
 | 玩法和代码 | 操作与预期 | 两端实测 |
 | --- | --- | --- |
-| [Snake](Assets/Game/Core/PuzzleRounds.cs) 与 [SnakeBody](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | 2,1 撞身，New Round 后 2,3,7,6,5,9,8,12,13,14，应吃满并复用尾节 | Collision 时果实 1/5、长度 3、复用 0。Feast complete 时 5/5、长度 7、复用 7 |
-| [Beacon](Assets/Game/Bootstrap/BeaconSession.cs) | 点 0 → Samples → Back，点 1 应无效。Resume 后 1,2,3,7,11,15,14。New Round 后连点 12 三次 | 大厅保留 Arcade，Back 后 Paused、1/8、3 命。恢复后 Signal locked、8/8、3 命。重开三次失误 Signal lost、0/8、0 命。此项验证大厅暂停，系统前后台另测 |
+| [Snake](Assets/Game/Core/PuzzleRounds.cs) 与 [SnakeBody](Assets/Game/Bootstrap/Gameplay/SnakeBody.cs) | 2,1 撞身，New Round 后 2,3,7,6,5,9,8,12,13,14，应吃满并复用尾节 | Collision 时果实 1/5、长度 3、复用 0。Feast complete 时 5/5、长度 7、复用 7 |
+| [Beacon](Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) | 点 0 → Samples → Back，点 1 应无效。Resume 后 1,2,3,7,11,15,14。New Round 后连点 12 三次 | 大厅保留 Arcade，Back 后 Paused、1/8、3 命。恢复后 Signal locked、8/8、3 命。重开三次失误 Signal lost、0/8、0 命。此项验证大厅暂停，系统前后台另测 |
 | [Meteor](Assets/Game/Core/PuzzleRounds.cs) | 默认 Drop in 2，底行从左到右 A 至 D。先 D 六次，Continue 后按 AAB BBC CCD DDA 打第一关。每关 Continue 后炮台序列循环右移一列 | 失败时 Impact、1/8。第二、四关均 Sector clear、8/8。第四关追加点 A 仍为 4/4、8/8 |
 | [Summit](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | 8 → Climb 应拒绝，预选 4 改 0，再依次走 5,6,11。每段点 Climb | Fog，0/15、绳索 3、信号弹 1。改选并通关后 15/15、营地 4/4、两项余额 0 |
 | [Summit 单局补给](README.md#summit-登山与机会选择) | Retry → Sim Mode → Sim Shop 两次，应拒绝。再点 Sim Mode → Sim Shop 两次 → Sim Ad 两次，应互斥。按 4,5,10,7 分段 Climb | 模拟 Rejected 时仍有 3 根绳索。第二次兑换后有 6 根，广告提示 Supply already taken。终局 17/15、绳索 1、信号弹 0。Back to Merge 后 W 分数/金币/宝石 105/880/200，T 为 30/380/100，与进入前一致 |
 | [Rail Yard](Assets/Game/Core/RailYard.cs) | 按[调度路线](README.md#rail-yard-装货调度)先尝试发错货并耗尽移箱，Retry 后注入 Fault 发 A，再装 B，连续 Switch 两次，依次完成两关 | 首次 Blocked、Moves 0、订单仍 ABCD。故障后 Sent 1、Listeners 1、Errors 2、Pending 5。切回 A 后 Listeners 1、Canceled 1、Pending 7。两关均 Pending 0，剩余移动 1、0，末关 All eight delivered。Switch 为样本内作用域切换 |
 | [Number Rush](Assets/Game/Features/OrbitMerge/DevicePanel.cs) | Area，点数字 1、4 应重置，再按 1 至 8 完成 | 两端均 Wrong order 后 Tap 1，按序后 Tap Win。安全区原点均为 (0,102)，W 宽 1170、Rec N/A，T 为 1179 × 2277、Rec Idle，控制台逻辑尺寸 393 × 759、像素比 3。此轮未启动录屏 |
-| [Forge Duel](Assets/Game/Bootstrap/ForgeTurn.cs) | Charge、Fire、Fire → Fight。Back 改 Shield，Fight 后立即 Stop。Clear 后连续两回合只充能，再 Continue 按[三关路线](README.md#forge-duel-三步连招)挑战 | Low energy 与 Turn cancelled 均恢复首领/玩家/能量 18/8/1，保留各自计划。纯充能 Defeat，18/0/5。三关胜利分别 0/8/1、0/5/0、0/3/0。每关显示 Quest +1、XP +50、Event +1 |
+| [Forge Duel](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) | Charge、Fire、Fire → Fight。Back 改 Shield，Fight 后立即 Stop。Clear 后连续两回合只充能，再 Continue 按[三关路线](README.md#forge-duel-三步连招)挑战 | Low energy 与 Turn cancelled 均恢复首领/玩家/能量 18/8/1，保留各自计划。纯充能 Defeat，18/0/5。三关胜利分别 0/8/1、0/5/0、0/3/0。每关显示 Quest +1、XP +50、Event +1 |
 
 战后进入 Live Ops，W 显示 Quest 27/2、XP 2200、Event 44，T 显示 Quest 27/2、XP 1550、Event 31。两端沿用各自旧档，未采集首领战前累计值，不能据此断言持久化增量。未点击 +Run。
 
@@ -2039,7 +2050,7 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 | --- | --- | --- |
 | 协议模拟 | [Bff_MigrationProof](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) 注入游客证明过期、持续拒绝、残缺或错配回执。不刷新会员凭证，最多补发一次，回执异常保留本地档 | 修复前凭证刷新和目标会话校验各失败一项。修复后专项 54/54，含真实 Go 子进程迁移及旧写入返回 OwnerChanged |
 | G | [Go 路由测试](../../Server/hcgf-bff/internal/httpapi/router_test.go) 迁移后尝试旧游客写入和反向迁移，两者均应返回 409 | 修复前均返回 200，修复后均为 409，Go -race 通过。全量 .NET 201/201，基线与 CLI 通过 |
-| E+G | [SaveLab_MoveGuest_KeepExisting_RejectCorruption_AndReplay](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Persistence.cs) 连按两次，核验旧写入被拒及读回内容 | Unity 2022.3.62f3 样本 42/42。隔离 SQLite 库中面板和协议用例各产生一条迁移，共两条，两个目标 HotProgress 均 v1、b3JiaXQ=，关联迁出账号的云档数为 0。另跑跨进程恢复 3/3，Host EditMode 11/11、PlayMode 2/2 |
+| E+G | [SaveLab_MoveGuest_KeepExisting_RejectCorruption_AndReplay](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Persistence.cs) 连按两次，核验旧写入被拒及读回内容 | Unity 2022.3.62f3 样本 42/42。隔离 SQLite 库中面板和协议用例各产生一条迁移，共两条，两个目标 HotProgress 均 v1、b3JiaXQ=，关联迁出账号的云档数为 0。另跑跨进程恢复 3/3，Host EditMode 11/11、PlayMode 2/2 |
 | W+G | 开发者工具 2.01.2510280，库 3.18.1。重载 OrbitWeChat 后首触 Samples → Online → Cloud，点两次 Cloud Move。将隔离库内唯一实验游客会话创建时间调早 25 小时，第三次重放 | 未切后台即打开大厅。三次显示 BFF guest v0, member v1, replay OK, stale blocked。第三次实测 migrate-guest 401，随后旧写入 save 409。游客会话时间从 1798261585029 刷新到 1798261602768，会员保持 1798261585078。迁移和迁出记录各 1，会员 v1，游客无档。沿用微信本地调试配置及开发身份，启动仍有 Worker-1 所列的 not support。未验证原生登录或正式证书 |
 | T 本地模拟 | Samples → Online → Cloud，Seed、Device、Archive、Ledger，Move A to B 两次，切回 User A。进度与玩家桶应转移，设备偏好应共享 | 开发者工具实跑。B v2、Seq 1、Score 10、Stars 1，Device/Archive/Ledger 为 1/1/1。切回 A 后 Seq、Score、Stars 均为 0，三个计数为 1/0/0。仅隔离内存测试身份 |
 | T+G 受阻 | 已核对测试 AppID，Compile 后显示 loopback BFF。保持域名校验，点 Cloud Move。预期认证失败时不执行迁移 | 认证请求被 IDE 拒绝，21100 url not in domain list，界面显示 BFF guest write failed。未验证本版抖音网络成功路径。需接入获准的 HTTPS 测试域名或经单独确认在临时工程调试，再按微信步骤复验。启动时有 WebGL texImage3D 告警，未核验真机 |
@@ -2054,7 +2065,7 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 | --- | --- | --- |
 | SDK 模拟 | [PaymentBridgeTests](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs) 使用两端实际桥接类，空订单号、未映射及纯数字 SKU 不得进入直付。显式数量 60 和 120 绑定服务端订单，重复回调只认第一个 | 修复前两端都将错误参数交给模拟 SDK，修复后 16/16。仅模拟，不代表支付沙箱通过 |
 | 协议模拟 | [Monetization.Tests](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) 注入缺失绑定的预下单、外部客户端订单、错误退款和部分异常的礼包。应拒绝启动支付或保留待恢复，整包不发奖 | 修复前 50 通过、3 失败，修复后 53/53。预检失败不占服务端订单，SKU 移除后仍可恢复已付订单。全量 .NET 200/200，Go -race、CLI 和基线通过 |
-| E/G | [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 两个渠道各创建一单。同键重试，错商品和错渠道查单，最后核对原订单 | Unity 2022.3.62f3 样本 42/42。两次错误查询均 PendingRecovery 无奖励，正确查询等待推送，跨账号被拒。另跑三阶段恢复 3/3，最终一笔、7 枚宝石、2 个会话 |
+| E/G | [PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 两个渠道各创建一单。同键重试，错商品和错渠道查单，最后核对原订单 | Unity 2022.3.62f3 样本 42/42。两次错误查询均 PendingRecovery 无奖励，正确查询等待推送，跨账号被拒。另跑三阶段恢复 3/3，最终一笔、7 枚宝石、2 个会话 |
 | W/G | Reload，画布外聚焦后从 Samples → Systems → Runtime and debug → Order Lab 进入。WX 两次 → Poll → TT 两次 → Poll → Reserve Pack → Poll。再 Catalog → Bundle → Replay → SwapSKU | 无需切后台。WX 显示 same order，Poll 等待推送，无发奖。测试礼包重放后 2000 金币、50 宝石、Ack 1。换商品被拒 verification_failed，余额不变。SQLite 由零变为一会话，两个渠道的 gems_500 各一笔 PENDING，微信 no_ads_pack 一笔 PENDING，另有 apple 测试收据 starter_pack 一笔 PAID。这里 TT 是微信内选择的渠道参数 |
 | T 保持校验 | 模拟器断连后在项目列表按完整路径重开。进入同一 Order Lab，点 TT | 平台就绪，登录请求被域名白名单拒绝，21100 url not in domain list，HUD douyin_pay Unavailable，测试余额与 Ack 均为 0。SQLite 仍为上行四笔和一个会话。未重新放宽校验，不能将历史 HTTPS-1 计为本轮成功 |
 
@@ -2107,7 +2118,7 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 
 | 范围 | 操作与标准 | 结果 |
 | --- | --- | --- |
-| E+G | [LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs) 空 ColdArchive 期望版本 2 → 409 空档 → 期望版本 0 重试 → 读回 v1；HotProgress 独立从 0 开始 | 样本 42/42，补发 3/3，宿主 Edit 11/11、Play 2/2。verify_all 的 .NET 190 项及 Go race 通过。Doctor 仍提示广告和内购仅有开发模拟。临时日志 /tmp/orbit-auth-owner-{gates,unity}.log |
+| E+G | [LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs) 空 ColdArchive 期望版本 2 → 409 空档 → 期望版本 0 重试 → 读回 v1；HotProgress 独立从 0 开始 | 样本 42/42，补发 3/3，宿主 Edit 11/11、Play 2/2。verify_all 的 .NET 190 项及 Go race 通过。Doctor 仍提示广告和内购仅有开发模拟。临时日志 /tmp/orbit-auth-owner-{gates,unity}.log |
 | 构建 | 各自测试 AppID 和导出文件逐一核对 | W 主目录 1,246,749 B、WASM 7,689,025 B、数据 7,988,525 B。T 主目录 853,486 B、WASM 64,319,435 B、数据 7,911,203 B。主目录均不含分包。T 的 appConfig 正确，模拟器 launchInfo 仍为另一标识 |
 | W+G 登录刷新 | Reload This Project，Loaded 后首点 Cloud Sync CAS → v1。只在一次性 SQLite 库将唯一会话创建时间调早 25 小时，再点一次 | 控制台 POST /v1/save 401，自动重登并显示 Cloud synced v2，SQLite 仅一条有效会话，HotProgress v2 长 104。模拟过期时间，实际请求。IDE 提示已有网络校验关闭配置，未更改，不代表正式 TLS 验收 |
 | W+G 冲突 | Live Ops → Save Lab → Race 连续四步 | A v1、B 409 Retry blocked、合并、Verified v2，三徽章，Hot v0。SQLite 独立作用域 ColdArchive v2 为 Bw== |
@@ -2130,7 +2141,7 @@ Samples → Puzzles → Orbit Merge 返回。两端主棋盘、分数、Coins �
 
 ## Forge-1 综合参考游戏
 
-2026-12-26，Unity 2022.3.62f3。Samples → Play Forge Expedition。[三关步骤](README.md#forge-expedition-综合示例) · [规则](Assets/Game/Core/ForgeRound.cs) · [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [用例、存档、Presenter、View](Assets/Game/Features/Expedition/) · [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Expedition.cs)
+2026-12-26，Unity 2022.3.62f3。Samples → Play Forge Expedition。[三关步骤](README.md#forge-expedition-综合示例) · [规则](Assets/Game/Core/ForgeRound.cs) · [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) · [用例、存档、Presenter、View](Assets/Game/Features/Expedition/) · [PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Expedition.cs)
 
 E 隔离副本与工作区 Assets/Game 下 69 个文件的路径与内容摘要为 `670619e68e1fee277f1675a8d776b5d5f3944dc63699add4c87765dc9f886ef4`。不含 Bootstrap/Generated、.meta、.asmdef、.unity、.g.cs，不能代表平台配置或整个仓库。日志 /tmp/orbit-forge2.log 与 /tmp/orbit-gates-forge.log 仅在当前机器临时留存。
 
@@ -2157,7 +2168,7 @@ E 隔离副本与工作区 Assets/Game 下 69 个文件的路径与内容摘要�
 
 ## Menu-1 示例大厅
 
-2026-12-26，Unity 2022.3.62f3。点标题左侧 Samples，选择分类和示例。[操作](README.md#samples-示例大厅) · [目录](Assets/Game/Features/SampleMenu/SampleCatalog.cs) · [弹窗](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs) · [视图](Assets/Game/Features/SampleMenu/SampleMenuView.cs) · [场景测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Navigation.cs)。
+2026-12-26，Unity 2022.3.62f3。点标题左侧 Samples，选择分类和示例。[操作](README.md#samples-示例大厅) · [目录](Assets/Game/Features/SampleMenu/SampleCatalog.cs) · [弹窗](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs) · [视图](Assets/Game/Features/SampleMenu/SampleMenuView.cs) · [场景测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs)。
 
 | 项目 | 操作与判定 | 结果 |
 | --- | --- | --- |
@@ -2223,9 +2234,9 @@ E 隔离副本与工作区 Assets/Game 下 69 个文件的路径与内容摘要�
 
 ## Duel-1 三连棋拆分回归
 
-2026-12-26，Unity 2022.3.62f3。[操作与代码分层](README.md#三连棋与-utility-ai) · [隔离测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs)。先在拆分前加入胜利回归，再将落子、状态与棋格显示迁到 Features/Duel。两轮 SampleFlagship 均 39/39 通过。拆分后另验补发 3/3、宿主 EditMode 11/11 和 PlayMode 2/2，verify_all.sh 通过（含 .NET 186 项，Go 竞态测试命中缓存）。测试用 EventSystem.RaycastAll 检查按钮中心命中，随后调用指针点击处理器，不覆盖宿主原生触摸投递。
+2026-12-26，Unity 2022.3.62f3。[操作与代码分层](README.md#三连棋与-utility-ai) · [隔离测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs)。先在拆分前加入胜利回归，再将落子、状态与棋格显示迁到 Features/Duel。两轮 SampleFlagship 均 39/39 通过。拆分后另验补发 3/3、宿主 EditMode 11/11 和 PlayMode 2/2，verify_all.sh 通过（含 .NET 186 项，Go 竞态测试命中缓存）。测试用 EventSystem.RaycastAll 检查按钮中心命中，随后调用指针点击处理器，不覆盖宿主原生触摸投递。
 
-拆分后局部源码指纹为 `79211e22977c780aa4170aeabf22f8f18254d6e774e7bc4a00068b398f0b8be7`。在样本的 Assets/Game 目录用 zsh 或 bash 复算。范围限以下文件，不包括包依赖、平台配置和构建产物。
+拆分后局部源码指纹为 `79211e22977c780aa4170aeabf22f8f18254d6e774e7bc4a00068b398f0b8be7`。这条命令只适用于该历史版本的 Assets/Game 目录，保留当时的原路径。当前测试已拆分，见[用例索引](Verification/PlayMode.md)。范围限以下文件，不包括包依赖、平台配置和构建产物。
 
 ```sh
 shasum -a 256 Core/LineDuel.cs Features/Duel/Contracts/DuelContracts.cs \
@@ -2294,7 +2305,7 @@ shasum -a 256 Core/LineDuel.cs Features/Duel/Contracts/DuelContracts.cs \
 
 | 环境 | 复现 | 实测 |
 | --- | --- | --- |
-| E 本地 | [Trail_Slide_Single_RoundTrip](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Resources.cs)，默认 sample 隔离运行 | 37/37。旧 HUD 和组合根已销毁，原场景令牌取消。场景数与输入系统数均为 1。失败、撤销、重试后分别 4、8、11 步过关，Replay 后 4 步。返回后重新到达 CommercialReady，附加加载显示 Tiles 1/14，卸载后剩 1 个场景 |
+| E 本地 | [Trail_Slide_Single_RoundTrip](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Resources.cs)，默认 sample 隔离运行 | 37/37。旧 HUD 和组合根已销毁，原场景令牌取消。场景数与输入系统数均为 1。失败、撤销、重试后分别 4、8、11 步过关，Replay 后 4 步。返回后重新到达 CommercialReady，附加加载显示 Tiles 1/14，卸载后剩 1 个场景 |
 | E YooAsset | 设置 HCGF_YOOASSET_SOURCE 和 HCGF_YOOASSET_REMOTE=1，启动脚本的本机资源服务器 | 37/37。同一组操作通过，日志确认 YooAsset。首次主地址 503 后从备用地址下载，另跑 TrailWarm、TrailRepair 各 1/1，仅重取缺失的标记包。返回的 Merge 使用 Build Settings 本地场景 |
 | W 本地 | 重载 OrbitWeChat。首关点位置 2、1、2、1，再 Undo、Retry。按说明通关并重玩，点 Merge，再进 Trail 走一步 | Out of moves → 1 move left → 三关 All three solved → Replay 回到 4 步。返回前后首行均 T1/T1/T3/T2，105 分、430 金币、100 付费宝石。附加加载后 Tiles 2/14、Pool 1/3、Refs 1。另次显式 Unload 后 Scenes 0、Pool 0/0、Refs 0 |
 | T 本地 | 重新 Compile，执行相同的失败、撤销、重试、通关、重玩和返回路径 | 三关通过，返回前后 T1/T2/T1/T2，30 分、30 金币、0 付费宝石。控制台依次记录 OrbitTrail (Single)、OrbitMergeFlagship (Single)、OrbitTrail (Additive)。走一步后 Tiles 2/14、Pool 1/3、Refs 1，Unload 后均归零 |
@@ -2309,7 +2320,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 | 环境 | 操作与预期 | 观察 |
 | --- | --- | --- |
-| E | [Summit_Routes_Exclusion_Fog_Budget_AndRetry](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs) 初始禁用，切换一次取消广告及拒绝购买，再切换模拟成功。换项不发奖，三条路径分局领取，重复点无效 | PlayMode 36/36。取消或拒付后仍为 3 根，免费、广告和商店分别得到 4、5、6 根。商店补给后按 R、R、F1、R 登顶，高度 17，余绳 1、信号弹 0 |
+| E | [Summit_Routes_Exclusion_Fog_Budget_AndRetry](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs) 初始禁用，切换一次取消广告及拒绝购买，再切换模拟成功。换项不发奖，三条路径分局领取，重复点无效 | PlayMode 36/36。取消或拒付后仍为 3 根，免费、广告和商店分别得到 4、5、6 根。商店补给后按 R、R、F1、R 登顶，高度 17，余绳 1、信号弹 0 |
 | .NET | [商机回归](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) 使用已取消令牌调用编排器与直接策略，预期取消且无领取、扣费或渠道购买 | 修复前 45/46，修复后含四种直接策略检查 46/46 |
 | W | 重载项目后切换 Sim Mode，先取消广告、拒绝购买，再逐局领取并重复点击，商店局登顶后返回 Merge | WeChatMiniGame。Cancelled 和 Rejected 均保留 3 根。三局分别为 4、5、6 根，均显示 Supply already taken。17/15，余绳 1，信号弹 0，返回主盘 105 分 |
 | T | Compile 后执行同一路径，另重开一局从免费预选改为广告再确认 | DouyinMiniGame。取消、拒绝后仍为 3 根。分局 4、5、6 根且重复领取被拒。17/15，余绳 1，信号弹 0。换选后 5 根，返回主盘 30 分 |
@@ -2320,7 +2331,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 ## 合成棋盘云端恢复
 
-[操作步骤](README.md#跨设备恢复合成棋盘)。主界面 Merge Pair → Cloud Sync CAS。另一台设备 Live Ops → Save Lab → Restore Board → Back to Merge。[HUD](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 复用 Save Lab 下的购买按钮，不调用商店。[OrbitBoardCheckpoint、RestoreBoardAsync](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 对应 v1 布局验证、CAS 版本保护和 HotProgress 本地提交。[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.EndToEnd.cs) 的 StandaloneFlagshipScene 与 CloudBoard 用例可复跑。
+[操作步骤](README.md#跨设备恢复合成棋盘)。主界面 Merge Pair → Cloud Sync CAS。另一台设备 Live Ops → Save Lab → Restore Board → Back to Merge。[HUD](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 复用 Save Lab 下的购买按钮，不调用商店。[OrbitBoardCheckpoint、RestoreBoardAsync](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 对应 v1 布局验证、CAS 版本保护和 HotProgress 本地提交。[PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.EndToEnd.cs) 的 StandaloneFlagshipScene 与 CloudBoard 用例可复跑。
 
 - E+G，隔离脚本。设备 A 在合成、撤回、重放、模拟广告与购买后同步。设备 B 复用演示身份，使用独立 FileBucketStore 目录和新 HTTP 会话，恢复 v1 后逐格核对，得分 30，合成 1 次，无法 Undo，金币不增加，付费余额 0，无免广告权益且未同意隐私。再次恢复显示匹配。重建组合根后加载相同棋盘，继续合成得 60 分。恢复 v1 被拒，上传返回 restore_required，服务端仍为 v1。另一个客户端写入畸形 v2 后，再次恢复和上传均被拦截，读回 v2 内容仍为 AQID。旧摘要、截断、超长、版本、计数、得分及首尾格篡改均拒绝。
 - W+G，开发包主目录扣除分包 1,246,743 字节。空库 Restore Board 提示 No cloud board。105 分同步至 v1，匹配时显示 Board matches v1。继续合成至 135，恢复提示 Local board differs. Kept both.，再次上传提示 restore_required。SQLite 仍为 v1，76 字节，头 4f4d0100，105 分、3 次合成，第一行 1、1、3、2，其余 12 格为 0。Undo 后再匹配并同步，SQLite v2，内容未变。主动停掉本轮 BFF，恢复提示 network_unavailable，105 分与棋盘保留。合成所得 30 金币随本地账本保留，余额 400 → 430。微信优化建议弹窗关闭后曾丢失触控，Actions → Home → 1001 返回后恢复，仍需排查。
@@ -2331,7 +2342,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 [Live Ops → Save Lab → Prism](README.md#prism-镜面光路) 从左上角向右发射。每关两发，点镜面旋转，集齐星星后到达 X，第三关要求至少 8 次反射。[PrismRound](Assets/Game/Core/PrismRound.cs) 记录光路经过的格号及方向。[PrismUseCase](Assets/Game/Features/Stages/PrismUseCase.cs) 先向 IHapticsService 发出结果反馈，再逐次请求反射触感，将 IHapticsDiagnostics 的计数差交给 [HUD](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs)。Buzz 显示服务接受次数与请求次数。真实设备马达仍需人工验收。
 
-- E · [Prism_AllMirrorLayouts_HaveOneSolutionPerStage 与 Prism_Mirrors_BurstThrottle_And_Three_Stages](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs) 通过。枚举 8、32、128 种布局，各有一种解。实点场景按钮验证空发两次失败、锁定、重开、关闭反馈首关 0/4、开启反馈第二关 1/6、第三关四次反射失败后调整两面镜子，八次反射获胜 1/9。继续回第一关，返回主界面基线未变。样本 35/35、三次启动各 1/1，宿主 EditMode 11/11、PlayMode 2/2。
+- E · [Prism_AllMirrorLayouts_HaveOneSolutionPerStage 与 Prism_Mirrors_BurstThrottle_And_Three_Stages](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs) 通过。枚举 8、32、128 种布局，各有一种解。实点场景按钮验证空发两次失败、锁定、重开、关闭反馈首关 0/4、开启反馈第二关 1/6、第三关四次反射失败后调整两面镜子，八次反射获胜 1/9。继续回第一关，返回主界面基线未变。样本 35/35、三次启动各 1/1，宿主 EditMode 11/11、PlayMode 2/2。
 - W、T · 两端重新导出、核对测试 AppID 并在开发者工具内操作。连发两次出现 Out of shots，重试关闭反馈后首关 Hits 3、Buzz 0/4。开启后第二关 Hits 5、Buzz 1/6。第三关收齐四星但 Hits 4 时提示 Miss，再调整两面镜子，最后一发 Hits 8、Buzz 1/9，显示 Beam complete。Next Stage 回到第一关，恢复原开关并经 Live Ops 返回 Merge。T 控制台收到 `vibrateShort:ok`。W 只确认服务计数，基础库 3.18.1 控制台两条错误分别为 `[worker] Uncaught (in promise) Error: not support`（index.js:5，原因待定位）和插件 `WX.ReportGameStart` 开发阶段提示（plugin.js:5）。未启用额外数据上报。两端此次不连接 G。
 - 离线门禁 · `verify_all.sh` 通过。Engine 测试确认上次触发后 49 ms 拦截、50 ms 放行。两端导出目录扣除分包后 W 为 1,246,743 字节，T 为 853,234 字节，最终上传包大小和真机内存另验。
 
@@ -2339,7 +2350,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 进入 [Live Ops → Debug Lab → Order Lab](README.md#order-lab-验单与补单) 点一次 Resume Grant。首次只发放远端奖励。重新启动后等待商业阶段完成，直接查看订单页底部，不点补发按钮。再次重启检查已完成状态。[启动代码](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 调用 [OrderLab.RecoverOnBootAsync](Assets/Game/Bootstrap/OrderLab.cs)，沿用原操作号和持久化明细。此入口仅在已配置本地 BFF 的开发构建中启用。
 
-[隔离脚本](../../Tools/Scripts/run_unity_tests.sh) 依次运行完整样本与三个独立 Editor 进程。每次均执行 [LocalGoBff_GrantIntent_SurvivesPlayerRestart](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs)。四次共用同一 Go 进程和隔离的 FileBucketStore，SQL 仅统计本实验的会话、发奖操作和 vip_gems。
+[隔离脚本](../../Tools/Scripts/run_unity_tests.sh) 依次运行完整样本与三个独立 Editor 进程。每次均执行 [LocalGoBff_GrantIntent_SurvivesPlayerRestart](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs)。四次共用同一 Go 进程和隔离的 FileBucketStore，SQL 仅统计本实验的会话、发奖操作和 vip_gems。
 
 | E+G 阶段 | 检查动作与实际显示 | 发奖笔数 | 远端余额 | 累计鉴权会话 |
 | --- | --- | ---: | ---: | ---: |
@@ -2358,7 +2369,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 入口 [Live Ops → Debug Lab → Order Lab → Resume Grant](README.md#order-lab-验单与补单)。[按钮路由](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 发送动作 18。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 给每次点击重新创建独立会话、存档和履约服务。[GrantIntent 和 ResumeAsync](Assets/Game/Bootstrap/OrderLab.cs) 先写 ColdArchive，再请求权威钻石。首次刻意在远端确认与本地暂存之间停止。保持平台、端口和库不变，重启后同一操作号再次提交，补齐星星并重放。此入口只用于合成账户和开发奖励，不需要真实广告或购买。
 
-- E+G · [运行脚本](../../Tools/Scripts/run_unity_tests.sh) 的 sample 模式连续启动两个独立 Unity 进程，保持同一 Go 服务。[LocalGoBff_GrantIntent_SurvivesPlayerRestart](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 在首个进程点一次看到 Restart now Remote 7 Stars 0，样本 33/33。第二个进程从隔离工程 Library/OrbitGrantLab 的文件存档重建，点两次分别看到 Recovered Remote 7 Stars 4 和 Replay Remote 7 Stars 4，过滤用例 1/1。两次退出后均核对 SQLite，resume_v1 奖励与钱包联查为一笔、余额 7，原商店金币、宝石及 Ack 均为零。宿主 EditMode 11/11、PlayMode 2/2，verify_all 通过。
+- E+G · [运行脚本](../../Tools/Scripts/run_unity_tests.sh) 的 sample 模式连续启动两个独立 Unity 进程，保持同一 Go 服务。[LocalGoBff_GrantIntent_SurvivesPlayerRestart](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 在首个进程点一次看到 Restart now Remote 7 Stars 0，样本 33/33。第二个进程从隔离工程 Library/OrbitGrantLab 的文件存档重建，点两次分别看到 Recovered Remote 7 Stars 4 和 Replay Remote 7 Stars 4，过滤用例 1/1。两次退出后均核对 SQLite，resume_v1 奖励与钱包联查为一笔、余额 7，原商店金币、宝石及 Ack 均为零。宿主 EditMode 11/11、PlayMode 2/2，verify_all 通过。
 - W+G · 本机 51521 新库初始无会话。微信点 Resume Grant 显示 Restart now Remote 7 Stars 0。执行 Reload This Project，回到同一入口再次点击为 Recovered Remote 7 Stars 4，再点为 Replay Remote 7 Stars 4。再次重载后仍显示 Replay Remote 7 Stars 4。只读 SQL 在首发、恢复加重放、第二次重载后分别查到 1、3、4 个会话，始终仅一条操作 `resume_v1:resume_WeChatMiniGame_51521`，唯一钱包行 `vip_gems=7`。SQLite 完整性检查 ok。这是开发者工具重建游戏上下文，未强杀宿主进程。
 - T · 首次进入及重新编译后重试，均显示 Saved. Retry network_unavailable。POST /v1/auth/session 被开发工具以 21100 拒绝，仅支持 HTTPS，未改变网络校验。按 [MiniGameSyncStorage.MakeKey](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 与合成账户计算键，在 Storage 面板刷新确认启动前后该账户均仅有 `hcgf_21f0ecc5b9c51cf23e83ef996b4a0454_2_s1`（ColdArchive），重试后没有 HotProgress 或 CommercialLedger 槽。SQL 无抖音会话。仅验证待处理记录持久化和鉴权失败保护，联网补发未通过。
 - 两个 IL2CPP 导出包均核对测试 AppID、WASM 和数据文件。排除分包后微信主目录 1,246,734 字节，抖音 853,225 字节。此值不含真机内存与平台压缩结果。
@@ -2368,7 +2379,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 入口为 [Live Ops → Debug Lab → Order Lab](README.md#order-lab-验单与补单)。用新账户依次点 Catalog、Bundle、Check Wallet，确认 2000/50 Match。仅在专用临时库模拟故障。[路由](../../Server/hcgf-bff/internal/httpapi/router.go) 在 [SQLite](../../Server/hcgf-bff/internal/store/sqlite_store.go) 读失败时返回 503。[样本](Assets/Game/Bootstrap/OrderLab.cs) 应保留余额及权益，服务恢复后允许重新同步。
 
-- E+G · [运行器](../../Tools/Scripts/run_unity_tests.sh) 为合成礼包完成测试退款，再临时改名隔离库的 wallets、revocations。[场景用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 检查 Check Wallet、Sync Refunds、Reload 的结果，先恢复表再断言。初跑错误码大小写不符，且嵌套枚举提前退出导致后续两项迁移失败。调整后 32/32 通过，日志包含 Storage outage preserved paid balance and rights 和 Refund replay retained repurchase and wallet matched。恢复后先检测 0/0 Mismatch，再同步真实存在的测试退款，重载为 0/0 Match。
+- E+G · [运行器](../../Tools/Scripts/run_unity_tests.sh) 为合成礼包完成测试退款，再临时改名隔离库的 wallets、revocations。[场景用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 检查 Check Wallet、Sync Refunds、Reload 的结果，先恢复表再断言。初跑错误码大小写不符，且嵌套枚举提前退出导致后续两项迁移失败。调整后 32/32 通过，日志包含 Storage outage preserved paid balance and rights 和 Refund replay retained repurchase and wallet matched。恢复后先检测 0/0 Mismatch，再同步真实存在的测试退款，重载为 0/0 Match。
 - W+G · 复用 Check Wallet 导出包，换用新编译的 Go 和全新库，未发退款。两表暂时不可用时，依次看到 Wallet unavailable、Refunds Unavailable network_unavailable、Last Completed Bundle True，Coins 2000 Gems 50 Pending 0 Ack 1。恢复后 Rows 0 Handled 0 Bundle True、Server 2000/50 Match。停止 Go 进程后再次提示 Wallet unavailable。原端口、原库启动新进程，微信点 Replay 显示 Verify Completed，再对账仍为 2000/50 Match、Ack 1。SQL 确认一个会话、一笔 PAID、一份权益、零撤销，完整性检查 ok。未重启微信客户端。
 - [Go HTTP 测试](../../Server/hcgf-bff/internal/httpapi/router_test.go) · TestStorageErrorsNeverReportEmptyWalletOrState 对钱包、撤销、权益三张表分别模拟不可读，修复前返回 200 和零值或空数组，修复后 503，恢复后 200。TestWalletOverflowRollsBackWholeRewardAndMigration 验证多项奖励第二项溢出时整体回滚，原操作号重试成功，到达 Int64 上限后合并游客余额返回 409，两账户均不变。未用小游戏发放极限数值。
 - 隔离宿主 EditMode 11/11、PlayMode 2/2，verify_all 全部通过，包括 185 项 .NET 测试及 Go -race 下的两项新增 HTTP 用例。
@@ -2378,7 +2389,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 入口 [Live Ops → Debug Lab → Order Lab → Check Wallet](README.md#order-lab-验单与补单)。在新实验账户依次点 Catalog、Bundle、Check Wallet。服务端测试退款后，先只读对账，再点 Sync Refunds、Reload、Check Wallet。重新购买后再同步旧退款并对账。[ReadWalletAsync](Assets/Game/Bootstrap/OrderLab.cs) 读取当前账户的 coins 和 gems。顺序读取只能核对静止期间的余额，不能替代原子快照。
 
-- E+G · [LocalGoBff_OrderLab_ReceiptBinding_AndLostAck](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 通过。测试脚本向独立 Go 进程发送合成订单的同号及异号重复退款。购买后 Server 2000/50 Match，退款未同步时 Server 0/0 Mismatch 且本地仍为 2000/50。同步、重载后 Coins 0 Gems 0 Ack 1，Server 0/0 Match。重新购买并同步旧事件后 Coins 2000 Gems 50 Ack 2，Server 2000/50 Match。样本 PlayMode 32/32，未跳过。
+- E+G · [LocalGoBff_OrderLab_ReceiptBinding_AndLostAck](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 通过。测试脚本向独立 Go 进程发送合成订单的同号及异号重复退款。购买后 Server 2000/50 Match，退款未同步时 Server 0/0 Mismatch 且本地仍为 2000/50。同步、重载后 Coins 0 Gems 0 Ack 1，Server 0/0 Match。重新购买并同步旧事件后 Coins 2000 Gems 50 Ack 2，Server 2000/50 Match。样本 PlayMode 32/32，未跳过。
 - [Go 验单和退款](../../Server/hcgf-bff/internal/store/sqlite_store.go) 从成交明细提取 localPaid。[客户端同步](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs) 校验账户与明细，[ReversePaidOrder](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs) 将退款标记和[整份礼包扣回](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) 在 HotProgress 同批提交。原发奖尚未提交时，锁定该订单的发奖键，避免后续积压队列重新发放。余额不足只扣到零。真实退款凭据、多设备同步、已消费部分的追偿及升级旧数据仍需验证。
 
 - W+G · 新包 Test store only，真实本地 HTTP 配合合成收据。Catalog 3，Bundle 后 Check Wallet 为 Server 2000/50 Match，SQLite 一笔 PAID、一份权益。同号两次和异号一次 webhook 的 newlyRevoked 依次为 true、false、false。SQLite 一笔 REFUNDED、两条撤销记录、零权益，余额 0/0。微信显示 Server 0/0 Mismatch，本地仍为 2000/50。切换开发工具后微信画布一度不响应点击，模拟 Home → 1001 恢复后 Sync Refunds 显示 Rows 1 Handled 1 Bundle False。Reload 后 Server 0/0 Match。再同步、复购并重放后 1/1/True，Ack 2，重载后 Server 2000/50 Match。SQLite 各一笔 PAID 和 REFUNDED，余额 2000/50，一份权益。未验证进程重启，画布失去响应原因待查。
@@ -2389,7 +2400,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 [Live Ops → Debug Lab → Order Lab → Sync Refunds](README.md#order-lab-验单与补单) 使用 [OrderLab.Run](Assets/Game/Bootstrap/OrderLab.cs)、[BffRevocationSyncService](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/BffMonetizationClients.cs) 和 [PurchaseService.ProcessRefundAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs)。钱包由 BFF 扣回。以下为加入 Check Wallet 前的旧版证据，当时本地演示只撤销权益和更新订单。测试不登录真实商店，不发起真实退款。
 
-- E+G · [隔离脚本](../../Tools/Scripts/run_unity_tests.sh) 启动临时 SQLite 与回环 BFF，在 [LocalGoBff_OrderLab_ReceiptBinding_AndLostAck](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 的新实验账户中点击 Catalog → Bundle → Sync Refunds，看到 Rows 0 Handled 0 Bundle True。脚本从测试库定位合成订单，发送三次鉴权 webhook（同号两次，异号一次）。再同步为 1/1/False，Reload 显示 Refunded，重复同步仍为 1/1/False。重新购买后同步为 1/1/True，Reload 为 Completed。日志确认 Refund replay retained repurchase，样本 32/32 无跳过。
+- E+G · [隔离脚本](../../Tools/Scripts/run_unity_tests.sh) 启动临时 SQLite 与回环 BFF，在 [LocalGoBff_OrderLab_ReceiptBinding_AndLostAck](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 的新实验账户中点击 Catalog → Bundle → Sync Refunds，看到 Rows 0 Handled 0 Bundle True。脚本从测试库定位合成订单，发送三次鉴权 webhook（同号两次，异号一次）。再同步为 1/1/False，Reload 显示 Refunded，重复同步仍为 1/1/False。重新购买后同步为 1/1/True，Reload 为 Completed。日志确认 Refund replay retained repurchase，样本 32/32 无跳过。
 - G · [TestRefundIdentityAndRepurchase](../../Server/hcgf-bff/internal/httpapi/router_test.go) 修改前同一事件号换订单或账户仍成功，另一事件号重复退款会误报撤销仍由第二笔购买授予的 no_ads。修复后冲突被拒绝，首笔退款只返回一个带本地订单号、不带权益名的撤销事件，最后一笔退款才撤销权益。
 - [商业测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) 三个 RefundSync 用例先失败，修复后通过。校验响应所属账户、客户端订单映射、通知引发切号后停止剩余回调与事件。回调以已提交状态为准，未验证进程中断后的副作用补偿。
 
@@ -2403,7 +2414,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 [Live Ops → Debug Lab → Order Lab → Mixed](README.md#order-lab-验单与补单) 由 [CreateOrderRun](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注入当前实验账户和 HTTP 端口，[MixedAsync](Assets/Game/Bootstrap/OrderLab.cs) 调用 [FulfillRewardAsync](../../Packages/com.hcgf.monetization/Runtime/Core/Fulfillment/MonetizationFulfillmentService.cs)。操作号在当前实验账户内固定。Reload 同时承担原 State 的订单状态查询。
 
-- E+G · [LocalGoBff_OrderLab_ReceiptBinding_AndLostAck](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 隔离样本 PlayMode 32/32，4 项本机 BFF 均运行。真实 HTTP 请求，开发验奖，模拟本地提交中断。Mixed 第一次返回 Interrupted Remote 7 Stars 0，Reload 仍显示 Bundle True，随后两次 Mixed 均为 Applied Remote 7 Stars 4。付费金币 2000、付费钻石 550、Pending 0、Ack 3 没有变化。Reset 后新账户为 0，返回 Merge 主存档统计未变。
+- E+G · [LocalGoBff_OrderLab_ReceiptBinding_AndLostAck](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 隔离样本 PlayMode 32/32，4 项本机 BFF 均运行。真实 HTTP 请求，开发验奖，模拟本地提交中断。Mixed 第一次返回 Interrupted Remote 7 Stars 0，Reload 仍显示 Bundle True，随后两次 Mixed 均为 Applied Remote 7 Stars 4。付费金币 2000、付费钻石 550、Pending 0、Ack 3 没有变化。Reset 后新账户为 0，返回 Merge 主存档统计未变。
 - [商业回归用例](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) 修改前缺端口、远端失败、回调串单三项均失败。修复后先确认远端，切号时拒绝把奖励写给新玩家，回调只跟随当前操作。进程恰在远端确认之后、本地暂存之前退出仍需上层保存原操作号与奖励。此实验未覆盖真机广告验奖、平台付费、断电或真实进程重启。
 
 - G · [HTTP 回归](../../Server/hcgf-bff/internal/httpapi/router_test.go) 确认旧实现同一操作号换来源仍返回 200。[SQLiteStore](../../Server/hcgf-bff/internal/store/sqlite_store.go) 修复后，更换来源、数量、来源账本或物品分别返回 409，原余额保持 25。同内容重放为 200 且 newlyGranted=false。verify_all 二次运行全过（180 项 .NET 和 Go race）。首次并行执行遇到磁盘写满，已改为串行。Unity 依赖缓存用 HCGF_CLONE_PACKAGE_CACHE=1，宿主 EditMode 11/11、PlayMode 2/2。
@@ -2418,7 +2429,7 @@ W 在首轮已返回主盘后弹出优化建议，关闭后点击 Live Ops 无�
 
 [引擎回归](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) 修改前 23 通过、4 失败。原实现会让第二次打开绕过进行中的请求，返回操作后迟到的回调可能报告成功，已打开窗口刷新不清理旧订阅，服务释放后在途窗口仍可回写。修复后 27/27，另检查输入阻塞计数、首次取消的视图销毁以及复用缓存。全量 verify_all 通过（176 项 .NET，Go race 使用缓存）。
 
-E 的 [PopupProbe_Back_Close_DelayedCompletion_AndReuse](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Navigation.cs) 交替操作 Got it 和 Skip tour 共四轮。首轮取消后原遮罩销毁，新队列页出现。后续三轮复用同一实例。每次打开时共两个窗口，关闭后只留 HUD，GuideMask 不可见，回到正常 Popup Tour 仍显示第一张。样本 PlayMode 32/32，包含 4 个本机 G 用例。
+E 的 [PopupProbe_Back_Close_DelayedCompletion_AndReuse](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs) 交替操作 Got it 和 Skip tour 共四轮。首轮取消后原遮罩销毁，新队列页出现。后续三轮复用同一实例。每次打开时共两个窗口，关闭后只留 HUD，GuideMask 不可见，回到正常 Popup Tour 仍显示第一张。样本 PlayMode 32/32，包含 4 个本机 G 用例。
 
 W、T 均在开发者工具加载新导出包，核对各自测试 AppID。进入 Cancel UI，出现 Opening 时点击遮罩后的 Live Ops 未切页。点 Got it 触发 HandleBackPressed，下一页显示 Queue resumed 和 Duplicate blocked. Open canceled.。关闭结果页再进，改点 Skip tour 触发显式 Close，得到相同结果。这里用按钮调用返回处理，未测试设备物理返回键。两端均使用本地模式，未联调 G。
 
@@ -2431,7 +2442,7 @@ W、T 均在开发者工具加载新导出包，核对各自测试 AppID。进�
 
 核对 Packages 源码中 13 个 HcgfModule、30 个 HcgfProvider 声明，均已在文末索引列出。每个构建只安装其中适用的提供者。编译选择不证明对应服务完成初始化、凭据有效或外部系统可用。
 
-[Roslyn 测试](../../Tools/DotNet/Tests/HCGF.Codegen.Tests/Program.cs) 新增多选、模拟标记、优先覆盖断言，修改前 25 通过 3 失败，修改后 28/28。E 的 [DebugLab_CommandOwnership_AnchoredTime_AndIsolation](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) 验证时间非负且不倒退，逐页读取 12 项，检查唯一性、hcgf.save.file、模拟广告和循环回到摘要。该次场景加载四个时间点都为 0 ms，不能据此估算整包冷启动时间。Modules 显示 13 个注册项，0 个禁用项。
+[Roslyn 测试](../../Tools/DotNet/Tests/HCGF.Codegen.Tests/Program.cs) 新增多选、模拟标记、优先覆盖断言，修改前 25 通过 3 失败，修改后 28/28。E 的 [DebugLab_CommandOwnership_AnchoredTime_AndIsolation](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) 验证时间非负且不倒退，逐页读取 12 项，检查唯一性、hcgf.save.file、模拟广告和循环回到摘要。该次场景加载四个时间点都为 0 ms，不能据此估算整包冷启动时间。Modules 显示 13 个注册项，0 个禁用项。
 
 T 开发者工具加载数据标识 0151d75131748f27，SDK 显示游戏加载 2,710 ms。Boot 显示 Platform 22、Config 28、HUD 35、Commercial 37 ms，13 个提供者。抽查第 4 项 IAdMediationProvider 为 Sim hcgf.monetization.ads.sim，第 13 项 ISaveBucketStore 为 Prod hcgf.save.douyin。点 +Day 再点 Boot 回到同一组时间。已清除实验偏移。SDK 计时和样本时间范围不同，均为单次观测。
 
@@ -2443,7 +2454,7 @@ W 开发者工具重载后，Live Ops 保留上轮 Pulse 的 Quest 17、Event 17
 
 入口及路线见 [Live Ops → Save Lab → Pulse](README.md#pulse-连锁引爆)。[纯核](Assets/Game/Core/PulseRound.cs) 用固定队列传递伤害，用 BoundedRingBuffer 保存最后四次引爆。[PulseUseCase](Assets/Game/Features/Stages/PulseUseCase.cs) 处理过关、重试和触感，宿主记录 Live Ops 进度。[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 禁用已熄灭和终局格，显示剩余步数与最后一手的传播顺序。
 
-E 首次编译发现棋盘选择表达式 CS1026，修复后样本 PlayMode 31/31，含 4 个本机 G 用例。见 [Pulse_Chain_Loss_Retry_And_Three_Stages 和 Pulse_Exhaustive_Budget_And_Ring_History](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs)。真实场景按钮验证第一关失败、重试、三关通关并回到第 1 关。枚举 256、4,096、65,536 个固定长度输入，遇到熄灭格即停止该序列。检查最短解、剩余格、消耗次数和历史记录上限。另用独立推演得到各关有效通关序列 72、171、1,232 条。没有提前通关的路线。
+E 首次编译发现棋盘选择表达式 CS1026，修复后样本 PlayMode 31/31，含 4 个本机 G 用例。见 [Pulse_Chain_Loss_Retry_And_Three_Stages 和 Pulse_Exhaustive_Budget_And_Ring_History](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs)。真实场景按钮验证第一关失败、重试、三关通关并回到第 1 关。枚举 256、4,096、65,536 个固定长度输入，遇到熄灭格即停止该序列。检查最短解、剩余格、消耗次数和历史记录上限。另用独立推演得到各关有效通关序列 72、171、1,232 条。没有提前通关的路线。
 
 W、T 开发者工具均运行新导出的 IL2CPP 包，测试 AppID 和 Unity 产物核对通过。首关 1、2 显示 Out of shots，Retry 后 3、3、8 成功，重复点击已熄灭格未扣步。第二关 1、1、3，第三关 1、1、2、13。三次终局 Chain 分别为 15、16、2，末尾记录为 9/16/5/1、1/5/9/13、13/14。Next Stage 回到第一关 2 步 16 格。
 
@@ -2457,7 +2468,7 @@ W 保持 Buzz Off，前后 Live Ops 的 Quest 和 Event 均由 14 增至 17，XP
 
 [CloudFence 回归](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs) 首轮 31 通过、5 失败。修复 KeepRemote 第二次提交覆盖、退出后冲突仍可见、拉取中切号返回旧文档、旧传输混桶、覆盖重试再次 409 仍显示第一次冲突。另加在途操作防重、取消后释放、旧传输不能丢弃权威令牌的断言。该组复测 37/37。主界面 Cloud Sync CAS 使用 KeepRemote。新版支持恢复合成棋盘，见文首。
 
-E+G 隔离 PlayMode 要求 [LocalGoBff_ArchiveRace_Conflict_Union_And_Replay](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs) 通过。逐次点 Race，A 写 ColdArchive v1，B 旧版本被拒，重试被拦截，重新拉取合并为 v2。连续两次读回均显示 3 badges、Hot v0。Save Lab 本地统计、主会话和主进度序号不变。样本 29/29，包含 4 个本机 G 测试。
+E+G 隔离 PlayMode 要求 [LocalGoBff_ArchiveRace_Conflict_Union_And_Replay](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs) 通过。逐次点 Race，A 写 ColdArchive v1，B 旧版本被拒，重试被拦截，重新拉取合并为 v2。连续两次读回均显示 3 badges、Hot v0。Save Lab 本地统计、主会话和主进度序号不变。样本 29/29，包含 4 个本机 G 测试。
 
 W+G 微信开发者工具重新加载 IL2CPP 包，连接本机 54650 的独立测试库。第二次点 Race 显示 `BFF B conflict. Retry blocked.`，此时只读 SQL 确认一个会话，实验作用域仅有 `ColdArchive|1|Aw==`。第三次点击显示 Red+Gold+Blue，接着两次均为 `BFF Verified v2. 3 badges. Hot v0.`。同一查询仅有 `ColdArchive|2|Bw==`，证明冲突未覆盖 v1，合并只写一次，热桶未创建。微信开发者工具 2.01.2510280、基础库 3.18.1 的 Console 中，收起设置面板后筛选 Errors。07:12:30 的两条记录分别为 `POST /v1/save 409 (Conflict)` 和插件的 `xhr_onload: save下载失败: statusCode=409`。它们分别来自请求层和插件层，不能据此推断发生两次写入。07:13:15 新增一条 WX.ReportGameStart 开发提示，本轮未新增数据上报。
 
@@ -2473,7 +2484,7 @@ T 抖音开发者工具实跑 IL2CPP，端口 0，使用模拟传输。按同样
 
 [Engine 回归](../../Tools/DotNet/Tests/HCGF.Engine.Tests/Program.cs) 首轮 19 通过、4 失败。无源误报成功、取消后写入、旧请求覆盖新请求、切号后旧响应写入均已复现并修复。复跑 23/23，全量离线门禁通过（.NET 166 项）。Go 竞态测试 TestDevMeteorConfig 验证生产路由 404、无凭据 401、两账号身份隔离、故障 503、恢复后按服务器配置下发 5。测试账号由开发鉴权签发，未验证平台真实身份。
 
-E+G 隔离脚本要求 [LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Online.cs) 实际通过。V1 → BFF 503 保持 Drop 3，Freeze → Fetch 为 Drop 3、go-4，Thaw 后 4。再次 503 后 Undo 回到 v1。在途 Fetch 后立即按 V1 保持本地值。重试成功后 Play，底行发射一次，Drop in 4 → 3。样本 PlayMode 28/28，包含 3 个 G 用例。
+E+G 隔离脚本要求 [LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs) 实际通过。V1 → BFF 503 保持 Drop 3，Freeze → Fetch 为 Drop 3、go-4，Thaw 后 4。再次 503 后 Undo 回到 v1。在途 Fetch 后立即按 V1 保持本地值。重试成功后 Play，底行发射一次，Drop in 4 → 3。样本 PlayMode 28/28，包含 3 个 G 用例。
 
 宿主 EditMode 11/11、PlayMode 2/2。W、T 均使用新导出的开发包。主目录扣除分包后 W 为 1,245,754 字节、T 为 852,505 字节。已核对 AppID、Wasm、数据文件。该统计不能代替平台首包计费口径和真机测量。
 
@@ -2499,7 +2510,7 @@ T 修复前控制台已有 onHide、onShow，返回后 Beacon 仍在计时，Liv
 | Resume → 点左上角 → 再次回切，保留首击。恢复后按 1、2、3、7、11、15、14 通关 | 1/8 暂停，最终 8/8、Lives 3、Signal locked | 1/8 暂停，最终 8/8、Lives 3、Signal locked |
 | Live Ops → Sound Lab → Loop → 回切 → Drop，返回后应有声音，释放后引用归零 | 音乐 50%，选择场景期间静音，返回后有输出，Drop 后 0/0 | 音乐 100%，开发者工具立即回前台，有输出，Drop 后 0/0。未形成足够长的后台静音窗口 |
 
-E 的 [Beacon 与音频回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs) 用合成平台事件和 Unity 焦点消息检查恢复顺序。平台已显示但未获焦点、已获焦点但平台仍隐藏时均保持暂停。广告音频中断结束时若平台仍隐藏，循环音乐仍静音。首次宿主 EditMode 通过 SendMessage 模拟焦点触发 ShouldRunBehaviour 断言。将焦点消息移至 PlayMode，[EditMode](../../Packages/com.hcgf.framework/Tests/Editor/UnityEngineEditModeTests.cs) 保留重复、交错、切换事件总线等断言。重跑样本 27/27（含 G 的两个用例），宿主 EditMode 11/11、PlayMode 2/2。全量离线门禁通过，.NET 162 项，Go 竞态测试命中缓存。
+E 的 [Beacon 与音频回归](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs) 用合成平台事件和 Unity 焦点消息检查恢复顺序。平台已显示但未获焦点、已获焦点但平台仍隐藏时均保持暂停。广告音频中断结束时若平台仍隐藏，循环音乐仍静音。首次宿主 EditMode 通过 SendMessage 模拟焦点触发 ShouldRunBehaviour 断言。将焦点消息移至 PlayMode，[EditMode](../../Packages/com.hcgf.framework/Tests/Editor/UnityEngineEditModeTests.cs) 保留重复、交错、切换事件总线等断言。重跑样本 27/27（含 G 的两个用例），宿主 EditMode 11/11、PlayMode 2/2。全量离线门禁通过，.NET 162 项，Go 竞态测试命中缓存。
 
 系统回录 24 kHz 双声道，按 WAV 数据段每 0.5 秒取 16 位绝对峰值。W 为 4134 → 连续五段 0 → 4672、4155、3720、4450、4259。T 七段峰值在 7435–9335。两端 Drop 后对照三段均为 0。回录涵盖系统输出，无法据此证明真机音频焦点和后台行为。W 仍见 WebGL 纹理告警。本玩法无需 BFF。
 
@@ -2513,7 +2524,7 @@ E 的 [Beacon 与音频回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTest
 | Sound Lab → Drop → Warm → Hold → Low Mem → Free → Low Mem | 有租约的资源保留，释放后可清空 | Cache/Refs 从预热后的 2/0 到两次告警后的 1/1、0/0 |
 | 开启音乐和音效，Loop → Pop → 等音效结束 → Low Mem → Drop | 单次告警回收闲置音效，保留循环音乐 | Cache/Refs 2/2 → 1/1 → 0/0 |
 
-E 的 [PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Resources.cs) 还检查重开后 Pool 1/5 → 1/0、同一在用标记和音频中断期间保留两份引用。手动停止短音效后再清理，剩循环音乐一份。隔离工程样本 27/27、宿主 EditMode 11/11、PlayMode 2/2。先复现 4 项失败，修复回收过程中重新取得资源、异常上报失败、销毁后继续通知及音频清理顺序后，Runtime 38/38、Engine 19/19，全量 .NET 162 项通过，Go 竞态测试命中缓存。
+E 的 [PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Resources.cs) 还检查重开后 Pool 1/5 → 1/0、同一在用标记和音频中断期间保留两份引用。手动停止短音效后再清理，剩循环音乐一份。隔离工程样本 27/27、宿主 EditMode 11/11、PlayMode 2/2。先复现 4 项失败，修复回收过程中重新取得资源、异常上报失败、销毁后继续通知及音频清理顺序后，Runtime 38/38、Engine 19/19，全量 .NET 162 项通过，Go 竞态测试命中缓存。
 
 W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWarning Registered`，预热和重新加载仍有 `Trying to get length of sound which is not loaded.` 提示。W 未取得同类注册日志。按钮验证只覆盖告警处理逻辑和引用计数，系统实际派发、真机内存峰值及音频表现仍待验收。
 
@@ -2528,7 +2539,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 | 环境 | 操作、预期与实测 |
 | --- | --- |
-| E | [RailYard_QueuedShipments_AndOwnerSwitch](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs) 在实际场景点击按钮。错装 B 被拒，移箱两次后 Blocked。Retry → 移开 B → Fault → 装 A 显示 Sent 1、Errors 2、Pending 5。连续切号十次，均只有一个监听器、取消一个等待任务、余下七个新任务。两关按说明通关，第二关用完三次移动后仍能发完 BCD，最终 Pending 0。离开后主游戏会话未变。样本 27/27，含两项 Go 联调。主工程 EditMode 11/11，PlayMode 2/2 |
+| E | [RailYard_QueuedShipments_AndOwnerSwitch](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs) 在实际场景点击按钮。错装 B 被拒，移箱两次后 Blocked。Retry → 移开 B → Fault → 装 A 显示 Sent 1、Errors 2、Pending 5。连续切号十次，均只有一个监听器、取消一个等待任务、余下七个新任务。两关按说明通关，第二关用完三次移动后仍能发完 BCD，最终 Pending 0。离开后主游戏会话未变。样本 27/27，含两项 Go 联调。主工程 EditMode 11/11，PlayMode 2/2 |
 | W | 微信开发者工具中选 B 错装被拒，C 来回移箱后 Blocked。Retry 后 Fault 发 A，显示 Sent 1、Listeners 1、Errors 2、Pending 5。Switch 两次回到 A，Listeners 1、Canceled 1、Pending 7。再次触发 Fault 后继续完成 ABCD。Next 后 Pending 15，按说明移三次，剩余 BCD 时 Moves 0，装完显示 All eight delivered、Pending 0 |
 | T | 抖音开发者工具 tt-minigame 执行同一路线。错装与死局重试生效，注入故障后 Sent 1、Errors 2、Pending 5。切回 A 后只有一个发货监听器，取消一个等待任务。再次注入异常后第一关交付完毕。第二关从 ACBDABCD、Moves 3 开始，剩余 BCD 时 Moves 0，最后清空全部箱子和任务 |
 
@@ -2542,7 +2553,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 | 环境 | 实测操作和结果 |
 | --- | --- |
-| E | [SessionLab_DelayedResults_Scopes_AndOwnerFences](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Persistence.cs) 使用实际按钮，跨帧切号。旧批次返回 owner_changed，切号、重登、登出或释放前挂起的回调均被拒绝。当前会话写入后 Saved 2、Points 11，切回 A 仍有 11 分。Reenter 被拒绝。Exit 后全部七个令牌取消，离开面板时未改变主游戏账号。独立样本 26/26，另含两项本地 Go 联调。主工程 EditMode 11/11、PlayMode 2/2 |
+| E | [SessionLab_DelayedResults_Scopes_AndOwnerFences](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Persistence.cs) 使用实际按钮，跨帧切号。旧批次返回 owner_changed，切号、重登、登出或释放前挂起的回调均被拒绝。当前会话写入后 Saved 2、Points 11，切回 A 仍有 11 分。Reenter 被拒绝。Exit 后全部七个令牌取消，离开面板时未改变主游戏账号。独立样本 26/26，另含两项本地 Go 联调。主工程 EditMode 11/11、PlayMode 2/2 |
 | W | Watch → Hold → Wait → B → Finish 显示 owner_changed。Deliver 显示 Stale callback blocked，B 为 0 分。Reenter 被拒绝，当前 A、Epoch 3。正常写入两次后 B → A，Epoch 5、Saved 2、Points 11。重新 Watch → Hold → Wait → Close 后旧批次和回调均被拒绝。Check 显示 Player Game Run，Exit 增加 Scene UI Tx App。微信插件提示 IndexedDB 不可用，实验不依赖 PlayerPrefs |
 | T | tt-minigame 执行同一序列。B、Epoch 2 的旧写入返回 owner_changed，异步结果被拦截。Reenter 显示 Nested sign-in blocked。切回 A、Epoch 5 后回读 11 分、序号 2。Close 后旧批次与回调均被拒绝。Check 仅三项取消，Exit 七项全部取消 |
 
@@ -2554,7 +2565,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 | 环境 | 实测操作和结果 |
 | --- | --- |
-| E | [EventLab_Privacy_Retry_Reload_AndBatch](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) 解析 FileBucketStore。Pause 后重载整个场景，Track 被拒绝，Inspect 仍为 Masked、Errors 0。Allow → Send 发送 1 条，检查后存储 0 B。Burst → Quit 后切回内存再进入 Host，先 Deny 再授权发送 0 条。Reset 后存储 0 B。25/25 通过。此项未退出 Editor 进程 |
+| E | [EventLab_Privacy_Retry_Reload_AndBatch](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) 解析 FileBucketStore。Pause 后重载整个场景，Track 被拒绝，Inspect 仍为 Masked、Errors 0。Allow → Send 发送 1 条，检查后存储 0 B。Burst → Quit 后切回内存再进入 Host，先 Deny 再授权发送 0 条。Reset 后存储 0 B。25/25 通过。此项未退出 Editor 进程 |
 | W | MiniGameSyncBucketStore。Deny → Allow → Queue → Pause 保存 60 B，Masked、Errors 0。重新编译后 Host Consent Off，A/B 均为 0，仍有 60 B。Allow → Send 显示 Flushed 1、Batches 1，A/B 各 1，Inspect 为 0 B。Burst → Quit 后 480 B，再次编译仍为 480 B，Deny → Allow → Send 显示 Flushed 0、Batches 0，Inspect 为 0 B |
 | T | tt-minigame 重新编译两次，使用 MiniGameSyncBucketStore。第一次重新进入 Host 仍有 60 B，授权关，A/B 均为 0。允许后发送 1 条，1 批，Inspect 为 0 B。第二次从 480 B 开始，先拒绝再允许，发送 0 条，0 批，Inspect 为 0 B。两次非空检查均为 Masked、Errors 0 |
 
@@ -2573,7 +2584,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 | [RevenueAttributionBridge](../../Packages/com.hcgf.monetization/Runtime/Core/Revenue/RevenueAttributionBridge.cs) | 首个提供者在广告或购买归因期间撤权 | 后续提供者对应调用均为 0 |
 | [OperationTracer](../../Packages/com.hcgf.framework/Runtime/Diagnostics/OperationTracer.cs) | 同一段详情包含模拟授权头、收据、访问字段和普通阶段名 | 三项合成敏感值均不再可见，保留 stage=verified |
 
-- E · [EventLab_Privacy_Retry_Reload_AndBatch](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) 在隔离场景执行上述按钮序列。未授权拒绝，非法名称和过滤各计 1。队列容量 8，连续写 10 条丢弃 2 条。回调内撤权后显示 A 13、B 11、待发送 0，重置后归零。退出未改主游戏授权。独立样本 25 项全过，包含两项回环 Go 联调。
+- E · [EventLab_Privacy_Retry_Reload_AndBatch](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) 在隔离场景执行上述按钮序列。未授权拒绝，非法名称和过滤各计 1。队列容量 8，连续写 10 条丢弃 2 条。回调内撤权后显示 A 13、B 11、待发送 0，重置后归零。退出未改主游戏授权。独立样本 25 项全过，包含两项回环 Go 联调。
 - W · Trace 显示两阶段、已遮蔽并保留阶段信息。Revenue 授权前 0/0，授权后 1/1。仅 A 故障时 B 仍接收，全失败后 Queue 1、A 2、B 1。恢复后 Queue 0、A 3、B 2，Check 确认两项脱敏。Burst → Pause → Deny 显示存储 0 B，再授权、重载和发送为 0 条。排队两次后 Revoke，A 4、B 2，B 未再接收。
 - T · Trace 同样通过。Revenue 正常 1/1，分别在广告和购买回调中撤权后为 0/0、1/0。FailIO 后存储 0 B、写错误 1，Quit → Reload → Send 恢复 1 条且脱敏正确。Burst 后再次重载，发送 8 条，累计 2 批。排队两次后 Revoke 显示授权关闭、A 10、B 9、队列 0。
 - W、T 导出检查均通过，排除分包的主目录分别为 1,245,745 B 和 852,496 B。两次构建的 websockify 调试代理仍因端口占用未启动。T 使用 SDK 导出目录直接编译，基本信息选中项、导出配置和 SDK 日志均与指定测试 AppID 相符。模拟器 launchInfo.appId 和 refererInfo.appId 显示另一标识，未确认来源，不能据此证明真实渠道身份。网络校验选项未修改。
@@ -2584,7 +2595,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 | 环境 | 操作与预期 | 实际证据 |
 | --- | --- | --- |
-| E | [Summit_Routes_Exclusion_Fog_Budget_AndRetry](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs) 逐格测试三选一、重复确认、重开和返回 | 81 种输入逐段核对，51 种遇到不可选路线被拦截，30 种可走完，1 种达到 15。交换前换选不扣费，已选列及重复确认锁定，Hint 连续四次达到 15。主游戏余额未变 |
+| E | [Summit_Routes_Exclusion_Fog_Budget_AndRetry](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs) 逐格测试三选一、重复确认、重开和返回 | 81 种输入逐段核对，51 种遇到不可选路线被拦截，30 种可走完，1 种达到 15。交换前换选不扣费，已选列及重复确认锁定，Hint 连续四次达到 15。主游戏余额未变 |
 | E 诊断 | 退出练习应保留原账本查询委托 | 首次运行重现预期委托变 null。修复 [EconomyService.Dispose](../../Packages/com.hcgf.framework/Modules/Economy/EconomyService.cs) 后相同引用断言通过。一次隔离运行在场景初始化遇到原生锁等待，终止该副本后串行重跑，样本 24 项全过，包括两项 Go 联调 |
 | T | 首段选信号弹，再走步行、信号弹、步行、步行。Retry 后四轮 Hint → Climb | 浓雾拒绝。第二段用完信号弹后再选被拒，仍为高度 4、绳索 3、信号弹 0。四段结束 6/15，重试后 15/15，装备均为 0 |
 | W | 首段先选绳索再改步行，第二段 R2，第三段 R1，第四段先试 R2 再用 F1 | 浓雾拒绝。高度 8、绳索 0、信号弹 1 时 R2 返回 insufficient_balance。F1 后 15/15，四段完成，装备均为 0 |
@@ -2593,7 +2604,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 ## Order Lab 验单与恢复
 
-入口为 [Live Ops → Debug Lab → Order Lab](README.md#order-lab-验单与补单)。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 创建隔离账户与 [TestStore](Assets/Game/Bootstrap/OrderLab.cs)，[场景用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 为 LocalGoBff_OrderLab_ReceiptBinding_AndLostAck。商店收据和确认是模拟信号。目录、鉴权、验单、查单和预下单使用本地 Go HTTP 服务，开发环境接受模拟收据。真实商店验签、支付回调和退款仍待验收。
+入口为 [Live Ops → Debug Lab → Order Lab](README.md#order-lab-验单与补单)。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 创建隔离账户与 [TestStore](Assets/Game/Bootstrap/OrderLab.cs)，[场景用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 为 LocalGoBff_OrderLab_ReceiptBinding_AndLostAck。商店收据和确认是模拟信号。目录、鉴权、验单、查单和预下单使用本地 Go HTTP 服务，开发环境接受模拟收据。真实商店验签、支付回调和退款仍待验收。
 
 - G · 2026-12-26。[TestReceiptBoundToFirstClientOrder](../../Server/hcgf-bff/internal/httpapi/router_test.go) 在修复前复现换单号和清空单号均返回 200，查单返回原始收据。修复 [SQLiteStore.VerifyReceiptFamilyA](../../Server/hcgf-bff/internal/store/sqlite_store.go) 和 OrderRecord 的序列化后，同单重试响应一致，另两个请求均为 409，响应不再返回收据。Go race 回归通过。
 
@@ -2610,7 +2621,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 | 环境 | 操作与预期 | 实际证据 |
 | --- | --- | --- |
 | .NET | 检查[不支持横幅、撤回授权与销毁](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs)及[超时、重复、取消](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs) | 147 项通过，含 Banner_Unsupported_Withdrawal_And_Disposal 与 AdCallbacks_FirstSignalAndTimeout。Go 8 项通过，本轮复用缓存 |
-| E | [AdLab_Consent_Banner_FrozenRetry_AndReplay](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs) 按操作表逐个点击 16 个按钮，检查主游戏状态与实验隔离 | 宿主 EditMode 11/11、PlayMode 2/2，样本 22/22（含本机 Go BFF）。横幅未授权拒绝，允许后开启，撤回、Hide 或 NoAds 后关闭。取消、渠道失败、无填充、断网和超时均未发奖。Lost 后 Unconfirmed，Ignored 3。Retry 按原价到账 20，Ignored 4。Replay 增量 0。Dup Rev 后余额 40、Events 3。回主界面原统计和授权不变，实时故障源未激活 |
+| E | [AdLab_Consent_Banner_FrozenRetry_AndReplay](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 按操作表逐个点击 16 个按钮，检查主游戏状态与实验隔离 | 宿主 EditMode 11/11、PlayMode 2/2，样本 22/22（含本机 Go BFF）。横幅未授权拒绝，允许后开启，撤回、Hide 或 NoAds 后关闭。取消、渠道失败、无填充、断网和超时均未发奖。Lost 后 Unconfirmed，Ignored 3。Retry 按原价到账 20，Ignored 4。Replay 增量 0。Dup Rev 后余额 40、Events 3。回主界面原统计和授权不变，实时故障源未激活 |
 | T 4.5.6，模拟广告 | 从未授权开始按表点击，核对 Banner、Cancel、Lost、Retry、Dup Rev、Replay、NoAds 和返回主游戏 | consent_required。横幅 On → Off。Frozen 20 Cancelled。超时余额 0，Ignored 3，Frozen 20 Unconfirmed。重试 Paid +20，Ignored 4。最后 Paid +0，Ignored 5，Coins 40，Events 3。免广告后 Banner blocked。返回主游戏 355 金币，100 宝石，授权关闭 |
 | W Stable 2.01.2510280，模拟广告 | 清编译缓存后加载新包，按同样路径检查 | consent_required。横幅 On → Off。Frozen 20 Cancelled。超时余额 0，Ignored 3，Frozen 20 Unconfirmed。重试 Paid +20，Ignored 4。最后 Paid +0，Ignored 5，Coins 40，Events 3。免广告后 Banner blocked。回到主游戏 400 金币，100 宝石，授权关闭 |
 
@@ -2620,7 +2631,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 ## YooAsset 版 Trail
 
-2026-12-26，Unity 2022.3.62f3，YooAsset 2.3.18。按[切换步骤](README.md#trail-切换到-yooasset)启用可选 Editor 菜单，或在隔离脚本设置 HCGF_YOOASSET_SOURCE。代码见[采集和初始化](Assets/Game/Optional/YooTrail/YooTrail.cs)、[适配器](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs)、[场景与取消](Assets/Game/Bootstrap/TrailStage.cs)、[预制体池](Assets/Game/Bootstrap/TrailMarkers.cs)、[两项 Trail 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Resources.cs)。此路径按包名显式组装两个服务，不切换全局默认提供者。
+2026-12-26，Unity 2022.3.62f3，YooAsset 2.3.18。按[切换步骤](README.md#trail-切换到-yooasset)启用可选 Editor 菜单，或在隔离脚本设置 HCGF_YOOASSET_SOURCE。代码见[采集和初始化](Assets/Game/Optional/YooTrail/YooTrail.cs)、[适配器](../../Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs)、[场景与取消](Assets/Game/Bootstrap/TrailStage.cs)、[预制体池](Assets/Game/Bootstrap/TrailMarkers.cs)、[两项 Trail 用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Resources.cs)。此路径按包名显式组装两个服务，不切换全局默认提供者。
 
 | 环境 | 操作与预期 | 实际证据 |
 | --- | --- | --- |
@@ -2638,7 +2649,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 ## Device 与 Number Rush
 
-2026-12-26，Live Ops → Device。[操作](README.md#device-与-number-rush)、[面板](Assets/Game/Features/OrbitMerge/DevicePanel.cs)、[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs)、[录屏回归](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs)。不涉及 BFF。位置按棋盘左上起 0 到 15 编号。先点 8 应重置，再点 9、14、11、8、13、10、15、12 应获胜。Area 显示安全区，Sidebar 只查询来源。帧率为请求值。
+2026-12-26，Live Ops → Device。[操作](README.md#device-与-number-rush)、[面板](Assets/Game/Features/OrbitMerge/DevicePanel.cs)、[PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs)、[录屏回归](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs)。不涉及 BFF。位置按棋盘左上起 0 到 15 编号。先点 8 应重置，再点 9、14、11、8、13、10、15、12 应获胜。Area 显示安全区，Sidebar 只查询来源。帧率为请求值。
 
 | 环境 | 预期 | 实际 |
 | --- | --- | --- |
@@ -2677,7 +2688,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 ## Vault 双账本与离线恢复
 
-2026-12-26，入口 Live Ops → Vault。见[按钮顺序与预期余额](README.md#vault-双账本与离线恢复)、[VaultLab](Assets/Game/Bootstrap/VaultLab.cs)、[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs)、[恢复起点实现](../../Packages/com.hcgf.framework/Modules/Economy/OfflineRegenTracker.cs)。真实运行本地双账本和 HotProgress 编解码。账号、时间和付费燃料均为模拟，Reload 在内存中重载，不涉及 BFF 退款、设备重启或真实支付。
+2026-12-26，入口 Live Ops → Vault。见[按钮顺序与预期余额](README.md#vault-双账本与离线恢复)、[VaultLab](Assets/Game/Bootstrap/VaultLab.cs)、[按钮回归](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs)、[恢复起点实现](../../Packages/com.hcgf.framework/Modules/Economy/OfflineRegenTracker.cs)。真实运行本地双账本和 HotProgress 编解码。账号、时间和付费燃料均为模拟，Reload 在内存中重载，不涉及 BFF 退款、设备重启或真实支付。
 
 新增 Regen_RollbackSpend 和 Regen_ClawbackFromFull。修复前经济所在套件 22 通过、2 失败。前者在满额时回拨并消费，后者在满额停留 5 分钟后扣回，重载均能提前恢复。修复后 24/24，起点后 59,999 毫秒均恢复 0，60,000 毫秒均恢复 1。
 
@@ -2691,7 +2702,7 @@ W、T 均运行新导出的 IL2CPP 包。T 启动日志出现一次 `OnMemoryWar
 
 ## Forge Duel 三步连招
 
-Live Ops → Forge Duel。[操作与通关顺序](README.md#forge-duel-三步连招)，[战斗规则](Assets/Game/Core/ForgeRound.cs)，[异步组合命令和反击](Assets/Game/Bootstrap/ForgeTurn.cs)，[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs)。本地对局不调用 BFF。
+Live Ops → Forge Duel。[操作与通关顺序](README.md#forge-duel-三步连招)，[战斗规则](Assets/Game/Core/ForgeRound.cs)，[异步组合命令和反击](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs)，[按钮回归](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs)。本地对局不调用 BFF。
 
 2026-12-26，新增 Commands_LastStepCancellationRollsBack 和 Commands_ThrowingGuardIsIsolated。修复前 Runtime 27/29，末步执行中收到取消没有撤销，条件抛错导致后续命令无法继续。修复后 29/29。参见[生命周期说明](../../Docs/architecture/lifecycle.md)。
 
@@ -2709,7 +2720,7 @@ Live Ops → Forge Duel。[操作与通关顺序](README.md#forge-duel-三步连
 
 FitnessAndConsumers.Tests 首次 13/14，跨游戏请求未被拦截。拦截后再次 13/14，远端拒绝时已把游客进度复制到目标账号。将本地写入移至远端确认之后并检查会话代次。Go 的 TestGuestMigration_SamePlatformAllowed_CrossPlatformRejected 复现把相同编号用于不同目标仍返回 200。修复后同一对账号重试 200，换目标 409。
 
-全量离线验证通过，139 项 .NET，Go 竞态测试首轮 7 项通过、第二轮命中缓存。FitnessAndConsumers 14/14，补测了远端拒绝前不写入目标、同账号重新登录隔离旧回调、写入结果不确定时保留游客档并按原编号重试。独立样本首轮 12/13，新用例误把脚本注入的 HTTP 传输当作内存模拟，未等响应就断言。改为按实际传输标识来源并等待结果。Unity 复跑主工程 EditMode 11、PlayMode 2、独立样本 13 项通过，见 [SaveLab_MoveGuest_KeepExisting_RejectCorruption_AndReplay 与 LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Persistence.cs)。
+全量离线验证通过，139 项 .NET，Go 竞态测试首轮 7 项通过、第二轮命中缓存。FitnessAndConsumers 14/14，补测了远端拒绝前不写入目标、同账号重新登录隔离旧回调、写入结果不确定时保留游客档并按原编号重试。独立样本首轮 12/13，新用例误把脚本注入的 HTTP 传输当作内存模拟，未等响应就断言。改为按实际传输标识来源并等待结果。Unity 复跑主工程 EditMode 11、PlayMode 2、独立样本 13 项通过，见 [SaveLab_MoveGuest_KeepExisting_RejectCorruption_AndReplay 与 LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Persistence.cs)。
 
 | 操作与预期 | 实际证据 |
 | --- | --- |
@@ -2727,7 +2738,7 @@ FitnessAndConsumers.Tests 首次 13/14，跨游戏请求未被拦截。拦截后
 
 | 环境 | 步骤与预期 | 实际证据 |
 | --- | --- | --- |
-| E | [PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) 点击 Modules 遍历后回到总览，核对核心与配置可用。点击授权及撤回，检查激励广告能力的查询结果 | Debug Lab inspected 13 registered and 0 disabled modules。13 项均为 Enabled。广告能力 runtime_gate_closed → 可用 → runtime_gate_closed。主工程 EditMode 11/11、PlayMode 2/2，样本 21/21 含本地 Go 联调。145 项 .NET、8 项 Go 通过，Go 本次复用缓存 |
+| E | [PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) 点击 Modules 遍历后回到总览，核对核心与配置可用。点击授权及撤回，检查激励广告能力的查询结果 | Debug Lab inspected 13 registered and 0 disabled modules。13 项均为 Enabled。广告能力 runtime_gate_closed → 可用 → runtime_gate_closed。主工程 EditMode 11/11、PlayMode 2/2，样本 21/21 含本地 Go 联调。145 项 .NET、8 项 Go 通过，Go 本次复用缓存 |
 | T 4.5.6 | 启动后查看总览和首项。回主界面切换授权，每次重进总览。最后按 +Day → Clocks | Platform ready 为 DouyinMiniGame。Modules 13，Off 0，首项 hcgf.runtime.core Enabled。Ad gate 依次 Ready、Enabled、Ready。Fault 86400s。导出校验 WASM 63,620,232 字节，数据 7,806,216 字节，排除分包后本地目录 851,951 字节 |
 | W Stable 2.01.2510280 | 清编译缓存后重新编译，按抖音相同步骤查询并切换授权 | Platform ready 为 WeChatMiniGame。Modules 13，Off 0，首项 hcgf.runtime.core Enabled。Ad gate 依次 Ready、Enabled、Ready。Fault 86400s。导出校验 WASM 7,571,512 字节，数据 7,865,093 字节。仍有 WebGL GL_INVALID_ENUM 与 IndexedDB 不可用提示 |
 
@@ -2743,7 +2754,7 @@ FitnessAndConsumers.Tests 首次 13/14，跨游戏请求未被拦截。拦截后
 
 | 环境和步骤 | 预期 | 2026-12-26 实测 |
 | --- | --- | --- |
-| E+G [DebugLab_LocalGoTime_AnchorsGameWithoutMutatingLab](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) | 模拟 +Day 后按 BFF 两次，两次游戏锚点均在本机请求时间范围内 | 通过。实验钟保持 86400 秒 LocalUnverified，模拟 Anchor、Reset 和离开面板不改变游戏锚点 |
+| E+G [DebugLab_LocalGoTime_AnchorsGameWithoutMutatingLab](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) | 模拟 +Day 后按 BFF 两次，两次游戏锚点均在本机请求时间范围内 | 通过。实验钟保持 86400 秒 LocalUnverified，模拟 Anchor、Reset 和离开面板不改变游戏锚点 |
 | W+G 2.01.2510280，+Day → BFF → BFF | 两次真实校时，实验时间不变 | 两次显示 Game: ServerAnchored，毫秒值递增，实验时间保持 86400 秒。临时工程原有网络校验豁免生效，不代表正式域名通过 |
 | W+G 停止服务 → BFF → 同端口重启 → BFF | 离线保留信任状态，恢复后能刷新 | 控制台 ERR_CONNECTION_REFUSED，界面 BFF unavailable. Game: ServerAnchored。服务恢复后再次显示服务器毫秒值，全程未重启客户端 |
 | W+G Back to Merge → Cloud Sync CAS 两次 | 写入独立 SQLite | 界面 v1 → v2，数据库一个会话，cloud_saves_v2 的 HotProgress 版本 2，解码为 score=105、merges=3 |
@@ -2755,7 +2766,7 @@ FitnessAndConsumers.Tests 首次 13/14，跨游戏请求未被拦截。拦截后
 
 [PlatformStudio.Tests](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/Program.cs) 复现旧注册句柄释放时移除新命令，修复前 4/5，修复并增加非开发装配检查后 6/6。分组调用不会误选同名命令。非开发上下文只安装空实现。实际 Release 包待验。
 
-2026-12-26 全量门禁 138 项 .NET 通过，Go 竞态测试命中缓存。Unity 主工程 EditMode 11、PlayMode 2、独立样本 PlayMode 11 通过。E 的 [DebugLab_CommandOwnership_AnchoredTime_AndIsolation](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs) 还断言面板重置后回到 0 分、0 次、0 秒，主游戏的诊断桥没有被解绑或注入偏移。
+2026-12-26 全量门禁 138 项 .NET 通过，Go 竞态测试命中缓存。Unity 主工程 EditMode 11、PlayMode 2、独立样本 PlayMode 11 通过。E 的 [DebugLab_CommandOwnership_AnchoredTime_AndIsolation](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs) 还断言面板重置后回到 0 分、0 次、0 秒，主游戏的诊断桥没有被解绑或注入偏移。
 
 | 操作 | 预期 | W Stable 2.01.2510280、T 4.5.6 开发包实测 |
 | --- | --- | --- |
@@ -2772,7 +2783,7 @@ FitnessAndConsumers.Tests 首次 13/14，跨游戏请求未被拦截。拦截后
 
 2026-12-26，使用 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注入的隔离会话和内存存储。[SaveLab](Assets/Game/Bootstrap/SaveLab.cs) 不操作玩家文件或小游戏平台存储。容量和写入结果为模拟，二进制帧编码、双槽选择、CRC 校验、迁移、回滚、重放和清档调用真实框架实现。A/B 是演示账号，Ledger 是独立计数器。
 
-[Runtime 回归测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) 首次 24 通过、3 失败，修复后 27/27。全量门禁通过，.NET 共 137 项。Unity 主工程 EditMode 11 项、PlayMode 2 项和独立样本 PlayMode 10 项均通过，含 [SaveLab_Migration_Crc_Rollback_Retry_Reset_AndOwnerIsolation](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Persistence.cs)。另跑 `go -C Server/hcgf-bff test -race -count=1 -v ./...`，HTTP API 7 项通过。此项仅验证后端，不覆盖抖音到本机的网络连接。
+[Runtime 回归测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) 首次 24 通过、3 失败，修复后 27/27。全量门禁通过，.NET 共 137 项。Unity 主工程 EditMode 11 项、PlayMode 2 项和独立样本 PlayMode 10 项均通过，含 [SaveLab_Migration_Crc_Rollback_Retry_Reset_AndOwnerIsolation](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Persistence.cs)。另跑 `go -C Server/hcgf-bff test -race -count=1 -v ./...`，HTTP API 7 项通过。此项仅验证后端，不覆盖抖音到本机的网络连接。
 
 | 用例 | 复现与修复后预期 |
 | --- | --- |
@@ -2827,7 +2838,7 @@ E 另校验主游戏账号、存档序号和统计值。两端导出文件与 Un
 
 ## Beacon 限时追踪回归
 
-2026-12-26，Runtime 的 TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc 新增槽位复用断言。首次 24 通过、1 失败。1 秒到期的回调取消后面一个槽位并新建 0.5 秒定时器，新回调在同一次 Tick 提前触发。记录创建时的 Tick 后，原用例和稳态分配断言通过，Runtime 25/25。全量 verify_all.sh 通过，含 Go 竞态测试（缓存命中）。Unity 宿主 11 + 2、独立样本 9/9。见 [Beacon_RealFrameTimeout_Pause_Restart_Win_AndExit](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Gameplay.cs)。
+2026-12-26，Runtime 的 TimerService_ScaledUnscaled_Repeat_Pause_Cancel_And_ZeroGc 新增槽位复用断言。首次 24 通过、1 失败。1 秒到期的回调取消后面一个槽位并新建 0.5 秒定时器，新回调在同一次 Tick 提前触发。记录创建时的 Tick 后，原用例和稳态分配断言通过，Runtime 25/25。全量 verify_all.sh 通过，含 Go 竞态测试（缓存命中）。Unity 宿主 11 + 2、独立样本 9/9。见 [Beacon_RealFrameTimeout_Pause_Restart_Win_AndExit](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs)。
 
 | 环境 | 操作与实测 |
 | --- | --- |
@@ -2839,13 +2850,13 @@ E 另校验主游戏账号、存档序号和统计值。两端导出文件与 Un
 
 ## Popup Tour 与队列重入回归
 
-2026-12-26，Engine 组新增断言复现 Clear 后旧弹窗尚未退出，新提示永久滞留（18 通过、1 失败）。切换取消源后再取消旧委托，在旧委托退出时调度新队列。相同用例重跑 19/19。全量 verify_all.sh 通过，含 135 项 .NET 测试和 Go 竞态测试（缓存命中）。Unity 隔离宿主 11 + 2、独立工程 8/8 含本地 Go BFF。见 [PopupTour_Priority_Mask_Back_Skip_AndReopen](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Navigation.cs)，射线命中 GuideMask，验证窗口计数 1 → 2 → 1、缓存按钮实例复用和 HUD 不处理返回。
+2026-12-26，Engine 组新增断言复现 Clear 后旧弹窗尚未退出，新提示永久滞留（18 通过、1 失败）。切换取消源后再取消旧委托，在旧委托退出时调度新队列。相同用例重跑 19/19。全量 verify_all.sh 通过，含 135 项 .NET 测试和 Go 竞态测试（缓存命中）。Unity 隔离宿主 11 + 2、独立工程 8/8 含本地 Go BFF。见 [PopupTour_Priority_Mask_Back_Skip_AndReopen](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs)，射线命中 GuideMask，验证窗口计数 1 → 2 → 1、缓存按钮实例复用和 HUD 不处理返回。
 
 微信 Stable 2.01.2510280 与抖音 4.5.6，导出主目录扣除分包后分别为 1,241,746 和 849,186 字节，Wasm、数据包和测试 AppID 匹配。微信自动重载日志显示 fileSize=7798824，控制台有 GL_INVALID_ENUM 警告。两端点击遮罩下方的 Merge 未切换模式。依次看到 Live Ops、Config Lab、Sound Lab，关闭、重开并跳过后能返回 Merge。小游戏用本地说明文本，本轮未连接支付或广告。两端导出有调试端口 54998 占用，未验证调试代理连接。
 
 ## Config Lab 与 Meteor 联动回归
 
-2026-12-26，`RemoteConfig_InvalidValuesAndEligibilityChanges` 先后复现 NaN 覆盖导致有效值丢失、实验资格失效后仍覆盖参数。修复后 Engine 组 19/19。全量 `verify_all.sh` 通过，含 135 项 .NET 测试和 Go 竞态测试（缓存命中）。隔离 Unity 首轮新增配置用例通过，原端到端用例加载场景后首次点击 BtnLive 未命中。保留 GraphicRaycaster 断言，等一帧再点击，`run_unity_tests.sh all` 重跑宿主 11/11 和 2/2、样本 7/7，含本地 Go BFF。见 [ConfigLab_RealInputs 与 Meteor_EachConfiguredIntervalIsPlayable](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.Services.cs)。
+2026-12-26，`RemoteConfig_InvalidValuesAndEligibilityChanges` 先后复现 NaN 覆盖导致有效值丢失、实验资格失效后仍覆盖参数。修复后 Engine 组 19/19。全量 `verify_all.sh` 通过，含 135 项 .NET 测试和 Go 竞态测试（缓存命中）。隔离 Unity 首轮新增配置用例通过，原端到端用例加载场景后首次点击 BtnLive 未命中。保留 GraphicRaycaster 断言，等一帧再点击，`run_unity_tests.sh all` 重跑宿主 11/11 和 2/2、样本 7/7，含本地 Go BFF。见 [ConfigLab_RealInputs 与 Meteor_EachConfiguredIntervalIsPlayable](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs)。
 
 微信 Stable 2.01.2510280 和抖音 4.5.6 的测试 AppID、Wasm 和数据包均已比对。排除分包后的导出目录分别为 1,241,421 和 848,931 字节。两次导出均有 Unity 调试代理 54998 端口占用日志，监听者属于其他工程，未停止。开发者工具运行正常不代表调试代理连接通过。微信仍在初始化中先点击画布。
 
@@ -2921,7 +2932,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | Line Duel | [Duel-1](#duel-1-三连棋拆分回归)、Core/LineDuel.cs，HCGF.Algorithms.UtilityAI | 按行从零编号，下 0、1、3。AI 下 5、2、8 后胜出，禁止再落子。New Round 重开 | [8f797c45 双端玩家胜与 AI 胜](#微信切窗与原生触摸对照)，E 见 Duel-1 |
 | Memory | [MemoryUseCase](Assets/Game/Features/Stages/MemoryUseCase.cs) 和 MemoryPairs | 翻开 16 张牌，按相同字母配对。错配留到下一次点击，八对后锁盘，重开重新洗牌 | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 通过。T 首局错配 1 次后 9 次尝试配齐 8 对，显示 All pairs found。W 8 次配齐 8 对 |
 | Lights Out | [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs) 和 SwitchGrid | 点击左上及第三行第三列，全灭后进第二关。重试重置步数，边缘不跨行 | [de2f2c3e T 第一关及进阶通过，W 入口未触发](#同版渲染复验-de2f2c3e)。[8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E、T 两步通过首关，第二关重置后为 0 步。W 2 步显示 All lights off |
-| Cargo 推箱子 | Core/PuzzleRounds.cs 的 CargoRound，Bootstrap/OrbitMergeLifetimeScope.cs 的 MoveHistory，Runtime/Commands/CommandHistory.cs | 首关点 5、Undo、Redo、6，Next Level 后点 9、13、14、10、6。两次显示 Delivered!。撤销后改走应清除 Redo | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 覆盖跨行、分支、换关及两次交付。T 实测 2 步和 5 步，vibrateShort:ok。W 在 mini 上两关 2 步和 5 步，Pro 首关 2 步，均在初始化时先点过画布 |
+| Cargo 推箱子 | Core/PuzzleRounds.cs 的 CargoRound，[MoveHistory](Assets/Game/Bootstrap/Gameplay/MoveHistory.cs)，Runtime/Commands/CommandHistory.cs | 首关点 5、Undo、Redo、6，Next Level 后点 9、13、14、10、6。两次显示 Delivered!。撤销后改走应清除 Redo | [8f797c45 双端回归](#双端解谜回归)。历史记录见下述结果。E 覆盖跨行、分支、换关及两次交付。T 实测 2 步和 5 步，vibrateShort:ok。W 在 mini 上两关 2 步和 5 步，Pro 首关 2 步，均在初始化时先点过画布 |
 | Meteor 陨石防线 | Core/PuzzleRounds.cs 的 MeteorDefense，OrbitMergeUseCase.PlayCell | 首关点最右炮台 6 次应失败。Continue 后从左到右 A 至 D，点 AAB、BBC、CCD、DDA，清场后进入第 2 关，回到 Merge 分数不变 | E 四关各 12 发通过，终局拒绝输入。E、W、T 实测首关失败、重试、8/8、进入第 2 关，返回后 W 保留 105 分、305 金币，T 保留 60 分、260 金币 |
 | Live Ops → Popup Tour | Features/OrbitMerge/GuideView.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 点击遮罩外层的 Merge 不穿透，Got it 依次显示 01、02、03，重开后 Skip tour 直接返回 | E/W/T，见 Popup Tour 回归 |
 | Live Ops → Config Lab 表引用 | Features/OrbitMerge/ConfigPanel.cs、Core/Configs/Generated | Table 连点三次，核对 50 coins、80 coins、5 gems | E/W/T 核对三行，见 Config Lab 回归记录 |
@@ -2939,9 +2950,9 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | Live Ops → Save Lab → Rail Yard | Core/RailYard.cs、Bootstrap/RailLab.cs | 四轨移箱，按 ABCD、ACBDABCD 分别通关并清空任务 | 见 Rail Yard 回归 |
 | Live Ops → Save Lab → Sessions | Bootstrap/SessionLab.cs、Runtime/Lifecycle/PlayerSessionService.cs | Hold → Wait → B → Finish → Deliver 两次均拒绝，Check 检查 Watch 后取消的作用域 | 见 Sessions 回归 |
 | Live Ops → Save Lab | Bootstrap/SaveLab.cs、Bootstrap/OrbitMergeLifetimeScope.cs | Seed、Upgrade、+10、Reload、Damage 应从 20 回到 10，Stars 1 | E/W/T 见 Save Lab 回归 |
-| Live Ops → Forge Duel | Core/ForgeRound.cs、Bootstrap/ForgeTurn.cs | Charge、Fire、Fire 撤销，改为 Shield 后重试。按 README 挑战三关 | [E/W/T 本轮回滚](#forge-逐招回滚)与[历史三关](#forge-duel-三步连招) |
-| Live Ops → Beacon | Core/BeaconRound.cs、Bootstrap/BeaconSession.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 0、1、2、3、7、11、15、14 命中获胜，暂停禁用棋盘，三次超时或误点失败 | E/W/T，见 Beacon 回归 |
-| Live Ops → Snake | Core/PuzzleRounds.cs 的 SnakeRound、Bootstrap/OrbitMergeLifetimeScope.cs 的 SnakeBody | 2、1 撞身，New Round 显示 Reused 2。2、3 后点 4 不跨行，再点 7、6、5、9、8、12、13、14。预期 Fruit 5/5、Length 7、Reused 7，完成后停止移动 | E/W/T 撞身后显示 Collision，重开复用 2 节，通关显示 Feast complete!。W/T 实测 5/5、长度 7、复用 7 |
+| Live Ops → Forge Duel | Core/ForgeRound.cs、Bootstrap/Gameplay/ForgeTurn.cs | Charge、Fire、Fire 撤销，改为 Shield 后重试。按 README 挑战三关 | [E/W/T 本轮回滚](#forge-逐招回滚)与[历史三关](#forge-duel-三步连招) |
+| Live Ops → Beacon | Core/BeaconRound.cs、Bootstrap/Gameplay/BeaconSession.cs、Bootstrap/OrbitMergeLifetimeScope.cs | 0、1、2、3、7、11、15、14 命中获胜，暂停禁用棋盘，三次超时或误点失败 | E/W/T，见 Beacon 回归 |
+| Live Ops → Snake | Core/PuzzleRounds.cs 的 SnakeRound、[SnakeBody](Assets/Game/Bootstrap/Gameplay/SnakeBody.cs) | 2、1 撞身，New Round 显示 Reused 2。2、3 后点 4 不跨行，再点 7、6、5、9、8、12、13、14。预期 Fruit 5/5、Length 7、Reused 7，完成后停止移动 | E/W/T 撞身后显示 Collision，重开复用 2 节，通关显示 Feast complete!。W/T 实测 5/5、长度 7、复用 7 |
 | Live Ops 入场与玩法 | Bootstrap/LiveOpsBindings.cs、Features/OrbitMerge/LiveOpsPanel.cs、OrbitMergeUseCase.PlayCell | 选 Live Ops 看进度，通关后返回看 Quest、XP 和 Event。+Run 模拟一次进度 | E/W/T。两端均实玩 Lights Out，按 0、10 通关。W 另用一次 +Run，T 另用两次（其中一次 Early） |
 | Daily 与 Gift | Features/CheckIn/CheckInFeature.cs、Features/Offer/OfferFeature.cs | 每 UTC 日各领一次 10 和 5 金币，Stats 显示两项计数，再领不增加 | E/W/T。W 305→320，T 260→275，Stats 两项均为 1 |
 | Quest、Pass、VIP | Features/Quest/QuestFeature.cs、Features/BattlePass/BattlePassFeature.cs | 进度不足时拒领，通关两次领 20 和 30 金币。无对应付费战令权益时 VIP 被拒 | E 进度不足拒领。E/W/T 达标后领取，已有免广告权益仍返回 premium_required |
@@ -2953,7 +2964,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | Show Interstitial | OrbitMergeUseCase.TryInterstitialAsync | 对照广告频控、免广告权益和拒绝原因 | T 激励后立即点击显示 policy_suppressed。待查策略追踪、各规则命中 |
 | Buy No-Ads Pack | Bootstrap/OrbitMergeLifetimeScope.cs 内 FlagshipProductCatalogSource，OrbitMergeUseCase.BuyNoAdsPackAsync | 从表加载 SKU，模拟订单生效并重载，权益保留 | [重复购买回归](#免广告包重复购买与取消)。E、T、W 模拟通过。T 刷新后 NoAds=True 且 PaidGems=100。退款、补单及真实渠道待验 |
 | Save Lab → Race | Bootstrap/CloudRace.cs | 连续点击观察分桶冲突、重试拦截、徽章合并与核验 | [六步与权限拒绝](#基线-7f0c7b45) |
-| Cloud Sync CAS | OrbitMergeUseCase.SyncCloudAsync，Tests/PlayMode/OrbitMergePlayModeTests.EndToEnd.cs | 通过脚本启动本地 BFF。点击同步后读回 score=30 和 merges=1。旧版本冲突，另一账号不可见 | E+G 六玩法构建通过。T 显示 Cloud synced v2，W 显示 Cloud synced v1，均使用开发模拟。新版合成棋盘恢复见文首 |
+| Cloud Sync CAS | OrbitMergeUseCase.SyncCloudAsync，Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.EndToEnd.cs | 通过脚本启动本地 BFF。点击同步后读回 score=30 和 merges=1。旧版本冲突，另一账号不可见 | E+G 六玩法构建通过。T 显示 Cloud synced v2，W 显示 Cloud synced v1，均使用开发模拟。新版合成棋盘恢复见文首 |
 | Buzz 和强度 | OrbitMergeUseCase.ChangePreference，Modules/Platform/DefaultPlatformServices.cs | Normal 切换 Strong，关闭振动，重启。开启时请求触感 | E、W、T 重启保留 Strong。T 关闭后解谜无振动日志，再开启收到 vibrateShort:ok。真机触感待验 |
 | Inbox、News | OrbitMergeUseCase.ChangePreference，Modules/UI/RedDotService.cs | 点 Inbox、News、Inbox，Home 从 3 归零，子项变灰。再点空项新增 1 | E、W、T 清零，E 重新新增。W、T 重启恢复演示初值 3 |
 | Queue、Flush | Features/OrbitMerge/OrbitMergeUseCase.cs 的 ChangePreference，Bootstrap/OrbitMergeLifetimeScope.cs 的 LocalEventMonitor | 未授权 Queue 应被拒绝。授权后排队两次，Flush 显示 2 条、脱敏 2 条，再次 Flush 两项归零 | E、W、T 通过。另排队 16 次并重载场景或刷新模拟器，Flush 后 16 条均脱敏，撤销后拒收。本地接收器模拟离线，未接第三方服务 |
@@ -2994,10 +3005,10 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [平台设置覆盖](../../Packages/com.hcgf.framework/Runtime/Settings/RuntimeSettingsRegistry.cs) | [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注册基础值与覆盖，Live Ops → Debug Lab → Profile | 顺序切换基础、微信、抖音、抖音开发和实际设置，核对 150、240、300、400 ms 及平台回退。切换时清空队列 | E DebugLab、N RuntimeSettingsRegistry。W/T 本轮只核对实装值，逐档预览见 [dc50e133](#基线-dc50e133)。另见 [D014](DevelopmentCoverage.md)，E 外部资产保存、卸载、重读、优先级与空项回退通过 |
 | [分阶段启动](../../Packages/com.hcgf.framework/Runtime/Bootstrap/StagedBootPipeline.cs)、就绪状态 | [启动入口](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)、Debug Lab | 正常显示启动耗时。未授权不应启动三方 SDK。注入依赖环应拒绝并报告 | E DebugLab。N StagedBoot、CapabilityReadiness。无真实三方初始化证据 |
 | [会话、生命周期、事件](SourceIndex.md#lifecycle) | [Sessions](Assets/Game/Bootstrap/SessionLab.cs)、[Rail Yard](Assets/Game/Bootstrap/RailLab.cs) | Hold、Wait、切 B、完成旧回调，不能改 B。运输途中切号，旧订阅与排队任务应释放 | E SessionLab、RailYard。W 完整重载首触成功，普通编译失败，重载后可操作。N MultiProviderFanout、ShutdownCoordinator，退出故障隔离仅离线 |
-| [定时器与状态机](Assets/Game/Bootstrap/BeaconSession.cs) | Live Ops → Beacon，连续点 0、1、2、3、7、11、15、14 | 暂停冻结，超时重开可胜，退出不得残留计时。回调中移除并新建定时器不得提前执行 | E Beacon。N TimerService。真机系统挂起未验 |
+| [定时器与状态机](Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) | Live Ops → Beacon，连续点 0、1、2、3、7、11、15、14 | 暂停冻结，超时重开可胜，退出不得残留计时。回调中移除并新建定时器不得提前执行 | E Beacon。N TimerService。真机系统挂起未验 |
 | [可信时钟与调试命令](Assets/Game/Bootstrap/DebugLab.cs) | Live Ops → Debug Lab，Bind、Run、Swap、Run、Drop | 累计 6，释放后命令不可执行。BFF 校时不能改变独立实验时钟 | E DebugLab，E+G DebugLab_LocalGoTime。N TrustedClock、Debug_CommandRegistry。未验生产鉴权 |
 | [命令历史](../../Packages/com.hcgf.framework/Runtime/Commands/CommandHistory.cs) | Cargo → 5、Undo、Redo、Undo、0 | 还原移动，新分支使旧重做失效。事务取消须回滚 | a2966ca3 E 旗舰用例 (`ValidationEvidence/a2966ca3/PlayMode-cases.txt`, pruned) 断言越行无效、改走后 Redo no、重复交付不增进度、两关 Delivered。[W/T 同一玩法基线两关](#微信重载与三端玩法对照)，[W/T 7c62098f](#基线-7c62098f) 首关两步交付，改走后旧分支失效。N Commands_Composite |
-| [异步组合与队列](Assets/Game/Bootstrap/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | [E/W/T 逐招回滚与重试](#forge-逐招回滚)。N Commands_LastStep、Commands_ThrowingGuard。Queue_BrokenObserver 仅覆盖 SerialAsyncQueue，CommandQueue 故障另见 [7c62098f](#命令结果与恢复) |
+| [异步组合与队列](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) | Forge Duel → Charge、Fire、Fire，改用 Shield 重试，再试 Stop | 能量不足回滚整个回合，取消保留计划，不能执行遗留反击 | [E/W/T 逐招回滚与重试](#forge-逐招回滚)。N Commands_LastStep、Commands_ThrowingGuard。Queue_BrokenObserver 仅覆盖 SerialAsyncQueue，CommandQueue 故障另见 [7c62098f](#命令结果与恢复) |
 | [命令结果与监听器](../../Packages/com.hcgf.framework/Runtime/Commands/CommandContracts.cs) | 正常入口为 Forge Duel、Cargo、Debug Lab → Buffer。异常注入见 [Commands_FailingListenersCannotChangeOutcome](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/Program.cs) | 首个监听器抛错，次个仍收到实际结果。失败命令原异常不变，续跑仅执行剩余命令。历史可撤销和重做，过期通知中退订后不再收到执行通知 | 7c62098f 离线回归。E/W/T 玩家入口未注入监听器故障，无 Go 依赖 |
 | [输入缓冲](../../Packages/com.hcgf.framework/Runtime/Commands/CommandBuffer.cs) | [Debug Lab](Assets/Game/Bootstrap/DebugLab.cs) → Buffer 三次 | 满队列 A/B，短期 B 到期，加入 C 仍应执行 A。C 到期后只执行 D，待处理数依次 2、1、0。换 Profile 或 Reset 清空 | E DebugLab，N Commands_MixedExpiry 修复前错误淘汰 A，修复后通过。使用可控时钟 |
 | [回退、确定性、饱和计数](SourceIndex.md#kernel) | [棋盘](Assets/Game/Core/OrbitMergeBoard.cs)、[关卡](Assets/Game/Core/PuzzleRounds.cs)、LimitedEvent | 合成后撤销，重复种子重开，活动计数接近上限不可翻负 | E StandaloneFlagshipScene 主流程。N D003、D007–D009、D099–D103 补测非法范围、零快照和饱和边界 |
@@ -3137,7 +3148,7 @@ V1/V2 和错误载荷均为样本内注入。两个本地玩家使用同一标�
 | [`hcgf.monetization.iap`](../../Packages/com.hcgf.monetization/Runtime/Purchases/PurchasesModule.cs) | 模块 | 模 E/T 终态恢复 [031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt)。[终态写入失败](#终态写入失败-031adcb4)、[未付款取消](#未付款取消-a572c4d9)， [轮询失败与等待](#轮询错误恢复-f2a5e42b)，[取消与迟到推送](#取消订单与迟到推送-a46e4962)，[订单失联与重试](#撤销与原单失联-f52aaf45)，[E/T 与 G 礼包缺项恢复](#礼包清单缺项-cdb5d801)，[de2f2c3e T/G 丢确认补单](#抖音同库重启联调-de2f2c3e)，[E/T 与 G 退款及复购](#基线-f1c817b5)，[T/G 丢确认补单](#基线-1f1fdf61)，[T/G 补单](#同版开发包-bf25b091)，[E/T 与 G 订单重放及退款](#基线-8ca6888f)，缺商店验签 | E+G OrderLab 开发回执与丢确认 | E+G 回执、推送、退款和丢确认 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | 商品表和模拟购买。E、W、T 获得免广告与 100 钻石 | [模拟](#免广告包重复购买与取消) |
 | [`hcgf.monetization.iap.channel.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IPurchaseChannel | 模 E 旗舰免广告 | E 旗舰场景模拟免广告 | E 模拟免广告与 100 付费币 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | 模拟商店。E 商品价格 $2.99，未知 SKU 被拒绝 | [模拟](#order-lab-验单与恢复) |
 | [`hcgf.monetization.iap.gateway.sim`](../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs) | IPurchaseVerificationGateway | 模 E 旗舰交易 | E 旗舰场景模拟交易 | E 主流程模拟验单 | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) | 模拟校验。E、W、T 已验到账，重复回调与退款待验 | [模拟](#免广告包重复购买与取消) |
-| [`hcgf.monetization.iap.http`](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) | IPurchaseVerificationGateway | 模 T/G 一次验单 [031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt)。[异常撤销 503](#撤销与原单失联-f52aaf45)，[T/G 缺项重放 503](#礼包清单缺项-cdb5d801)，[de2f2c3e T/G 开发回执与钱包读回](#抖音同库重启联调-de2f2c3e)，[E/G 迁移后查单](#基线-ea6b97f2)，[G 订单号边界](#基线-f1c817b5)，[T/G 重放读回](#基线-1f1fdf61)，[T/G 迟到回执](#同版开发包-bf25b091)，[E/T 与 G 开发验单](#基线-8ca6888f)，[G 开发退款](#go-存档必填字段与权益对照)，未接商店 | E+G OrderLab 开发验单 | E+G 开发验单，未接商店 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | [回执绑定](#orderbinding-1-下单与结算校验)、[Reserve Pack](#reserve-pack-跨渠道预下单)、Order Lab 的 E+G、W+G 和 T 失败分支见下方历史记录，T+G 成功条件见 [HTTPS-1](#https-1-本机联调与首触)。Tests/PlayMode/OrbitMergePlayModeTests.Commerce.cs 的 LocalGoBff 用例。执行 run_unity_tests.sh sample，E+G 已验 wechat_midas、douyin_pay 同键预创建返回同一单、同键换商品被拒，待支付不发奖，异账号查询和空收据被拒。未接真实商店或平台验签 | [W/T+G](#https-1-本机联调与首触) |
+| [`hcgf.monetization.iap.http`](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs) | IPurchaseVerificationGateway | 模 T/G 一次验单 [031adcb4 运行记录](ValidationEvidence/031adcb4/Runtime.txt)。[异常撤销 503](#撤销与原单失联-f52aaf45)，[T/G 缺项重放 503](#礼包清单缺项-cdb5d801)，[de2f2c3e T/G 开发回执与钱包读回](#抖音同库重启联调-de2f2c3e)，[E/G 迁移后查单](#基线-ea6b97f2)，[G 订单号边界](#基线-f1c817b5)，[T/G 重放读回](#基线-1f1fdf61)，[T/G 迟到回执](#同版开发包-bf25b091)，[E/T 与 G 开发验单](#基线-8ca6888f)，[G 开发退款](#go-存档必填字段与权益对照)，未接商店 | E+G OrderLab 开发验单 | E+G 开发验单，未接商店 | [OrderLab](Assets/Game/Bootstrap/OrderLab.cs) | [回执绑定](#orderbinding-1-下单与结算校验)、[Reserve Pack](#reserve-pack-跨渠道预下单)、Order Lab 的 E+G、W+G 和 T 失败分支见下方历史记录，T+G 成功条件见 [HTTPS-1](#https-1-本机联调与首触)。Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs 的 LocalGoBff 用例。执行 run_unity_tests.sh sample，E+G 已验 wechat_midas、douyin_pay 同键预创建返回同一单、同键换商品被拒，待支付不发奖，异账号查询和空收据被拒。未接真实商店或平台验签 | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.monetization.opportunities`](../../Packages/com.hcgf.monetization/Runtime/Opportunities/OpportunitiesModule.cs) | 模块 | 实 E Summit 互斥与预算，商店模拟 | E Summit 互斥与预算 | E Summit 排斥与预算 | [SummitPanel](Assets/Game/Features/OrbitMerge/SummitPanel.cs) | Live Ops 的 Free 和 Swap 分别展示免费与金币策略。Summit 三选一及排序已在 E、W、T 实测，见文首 | [历史](#summit-单局补给与多选一) |
 | [`hcgf.network.unity`](../../Packages/com.hcgf.framework/Modules/Network/UnityHttpService.cs) | IHttpService | 实 [T 停服重连与 W 接续](#基线-6c29a99f)，[E 暂停超时、W/T 迟到响应](#基线-eeb14372)，[W/G、T/G 历史 HTTPS](#同版双端本地服务) | E 请求头保护，E+G HTTP，W+G 调试 HTTPS，T 受阻 | E+G HTTP，W+G 回环 HTTPS 调试豁免 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G 用 UnityHttpService 访问回环地址，鉴权与云档通过。W+G 已写入，T+G 临时调试联通，恢复校验后域名受限，见 [HTTPS-1](#https-1-本机联调与首触) | [W/T+G](#https-1-本机联调与首触) |
 | [`hcgf.online.bff.http`](../../Packages/com.hcgf.online/Runtime/Bff/BffSessionClient.cs) | IBffHttpClient | 实 [E/G、T/G 会话存储异常恢复](#会话存储故障-e1ab79f1)，[G 路由隔离与 T/G 开发会话](#基线-1f1fdf61)，[T/G 首登重试，W 未触发](#同版开发包-bf25b091)，[T/G 同环境重启](#基线-bf25b091)、[W/T 续期及 403 读回](#基线-6c29a99f)，[E/G 请求头隔离及 W/T 续期](#基线-9fd81c31)、[W/T 开发会话续期与共存](#基线-6e7fa710) | E+G 会话隔离，W+G 开发会话，T 受阻 | E+G 账号隔离，W+G 两个开发身份 | [OrbitMergeLifetimeScope](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) | E+G、W+G 校时及开发凭据联调。T+G 开发会话见 [HTTPS-1](#https-1-本机联调与首触)。失效并发重试仅有 .NET 测试证据 | [W/T+G](#https-1-本机联调与首触) |
