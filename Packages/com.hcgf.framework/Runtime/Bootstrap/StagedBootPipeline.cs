@@ -166,12 +166,12 @@ namespace HCGF.Runtime.Bootstrap
             {
                 for (var i = 0; i < depStep.DependsOn.Count; i++)
                 {
-                    var d = depStep.DependsOn[i];
-                    if (!string.IsNullOrEmpty(d) && _skippedStepIds.Contains(d.Trim()))
-                    {
-                        depSkipped = true;
-                        break;
-                    }
+                    var d = depStep.DependsOn[i]?.Trim();
+                    if (string.IsNullOrEmpty(d) || _completedStepIds.Contains(d)) continue;
+                    // A cancelled prerequisite is unfinished, not consent-skipped.
+                    // Retry it through the stage runner before starting this step.
+                    if (!_skippedStepIds.Contains(d)) return;
+                    depSkipped = true;
                 }
             }
 
@@ -190,7 +190,7 @@ namespace HCGF.Runtime.Bootstrap
                 _completedSteps.Add(step);
                 if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
                 {
-                    _completedStepIds.Add(ds.StepId);
+                    _completedStepIds.Add(ds.StepId.Trim());
                     _skippedStepIds.Remove(ds.StepId.Trim());
                 }
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false));
@@ -205,7 +205,7 @@ namespace HCGF.Runtime.Bootstrap
                 _completedSteps.Add(step);
                 if (step is IDependentBootStep ds && !string.IsNullOrEmpty(ds.StepId))
                 {
-                    _completedStepIds.Add(ds.StepId);
+                    _completedStepIds.Add(ds.StepId.Trim());
                     _skippedStepIds.Remove(ds.StepId.Trim());
                 }
                 _outcomes.Add(new BootStepOutcome(step.Description, step.Stage, executed: true, skippedForConsent: false, degradedError: ex));

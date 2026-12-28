@@ -51,6 +51,7 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Queue_BrokenObserverDoesNotHideFailure), Queue_BrokenObserverDoesNotHideFailure);
             Run(nameof(Session_DisposalStopsNotification), Session_DisposalStopsNotification);
             Run(nameof(Boot_ResumeCancellationRetainsDependencies), Boot_ResumeCancellationRetainsDependencies);
+            Run(nameof(Boot_StepTimeoutBlocksDependent), Boot_StepTimeoutBlocksDependent);
             Run(nameof(SessionChanged_SnapshotsSwitchSignOutAndDispose), SessionChanged_SnapshotsSwitchSignOutAndDispose);
             Run(nameof(Session_DisposeFencesPendingSave), Session_DisposeFencesPendingSave);
             Run(nameof(Session_RejectReentrantSignIn), Session_RejectReentrantSignIn);

@@ -18,6 +18,37 @@ namespace HCGF.Monetization.Tests
 {
     internal static partial class Program
     {
+        private static void Analytics_NestedRegrantInvalidatesQueue()
+        {
+            var store = new InMemoryBucketStore();
+            var prefs = new ConsentPrefsModel();
+            var bus = new StructEventBus();
+            using var owner = SignIn("nested_analytics");
+            var save = new ShardedSaveService(store, owner, new ISaveableModel[] { prefs }, bus: bus);
+            save.LoadForCurrentSession();
+            var consent = new LocalConsentService(prefs, save);
+            consent.ApplyDecision(ConsentState.GrantedPersonalized);
+            var original = consent.GrantEpoch;
+            var messages = new List<AnalyticsEvent>();
+            int notified = 0;
+            consent.ConsentChanged += () => notified++;
+            using var pipe = new AnalyticsPipelineService(new[] { new RecordingSink(messages) }, consent, optionalPersistStore: store);
+            pipe.IsOnline = false;
+            Assert(pipe.Track("old") && pipe.BufferedCount == 1, "queue not populated");
+            bool once = true;
+            using var hook = bus.Subscribe<SaveBucketCommittedEvent>(_ =>
+            {
+                if (!once) return;
+                once = false;
+                consent.ApplyDecision(ConsentState.GrantedPersonalized);
+            });
+            consent.ApplyDecision(ConsentState.Denied);
+            pipe.IsOnline = true;
+            Assert(consent.GrantEpoch > original && consent.AllowsThirdPartySdks && notified == 1 &&
+                pipe.BufferedCount == 0 && pipe.FlushBuffered() == 0 && messages.Count == 0, "old queue survived regrant");
+            Assert(pipe.Track("fresh") && messages.Count == 1 && messages[0].Name == "fresh", "fresh event lost");
+        }
+
         private static void Analytics_LateResolveAfterWithdrawal()
         {
             var store = new InMemoryBucketStore();

@@ -283,7 +283,12 @@ namespace HCGF.Analytics
         // The platform SDK (notably TT.PlayerPrefs) may not exist during DI construction.
         private bool EnsureBufferLoaded()
         {
-            if (_bufferLoaded) return true;
+            if (_bufferLoaded)
+            {
+                // A preceding consent observer can flush before our notification runs.
+                if (_bufferEpoch != CurrentEpoch) OnConsentChanged();
+                return true;
+            }
             try
             {
                 _bufferEpoch = CurrentEpoch;

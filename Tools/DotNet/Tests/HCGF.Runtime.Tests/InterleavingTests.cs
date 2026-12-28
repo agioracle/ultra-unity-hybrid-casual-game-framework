@@ -21,6 +21,24 @@ namespace HCGF.Runtime.Tests
             Assert(stopped && !notified && !session.Current.IsReady, "disposal propagated a stale owner");
         }
 
+        private static void Boot_StepTimeoutBlocksDependent()
+        {
+            int attempts = 0, ready = 0;
+            var pipe = new StagedBootPipeline(new IBootStep[]
+            {
+                new TestDepStep("source", "Source", BootStage.Stage1_Background, 0, Array.Empty<string>(), false, true, () =>
+                {
+                    if (++attempts == 1) throw new OperationCanceledException();
+                }),
+                new TestDepStep("ready", "Ready", BootStage.Stage2_CommercialReady, 0, new[] { " source " }, false, false, () => ready++)
+            });
+            pipe.RunBackgroundAndCommercialStagesAsync().GetAwaiter().GetResult();
+            Assert(attempts == 1 && ready == 0 && !pipe.CommercialReadyReached && pipe.Outcomes.Count == 0, "timeout bypassed dependency");
+            pipe.RunBackgroundAndCommercialStagesAsync().GetAwaiter().GetResult();
+            pipe.RunBackgroundAndCommercialStagesAsync().GetAwaiter().GetResult();
+            Assert(attempts == 2 && ready == 1 && pipe.CommercialReadyReached && pipe.Outcomes.Count == 2, "retry did not converge");
+        }
+
         private static void Boot_ResumeCancellationRetainsDependencies()
         {
             using var cancel = new CancellationTokenSource();

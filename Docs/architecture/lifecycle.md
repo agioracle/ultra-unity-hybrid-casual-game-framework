@@ -152,3 +152,5 @@ CommandQueue、CommandHistory 和 CommandBuffer 的 `Observed` 只通知结果�
 - 授权恢复按依赖顺序执行。开始前取消或步骤抛出 OperationCanceledException 时，未完成项及其依赖标记继续保留，下一次 ResumeConsentGatedStepsAsync 从该项重试。已成功或已按策略降级的步骤不重跑。步骤应响应令牌，外部副作用须可幂等重试。商业阶段的步骤全部结束后才可就绪。
 - SessionChanged 中释放 PlayerSessionService 会立即停止剩余通知，正在执行的登录或退出抛出 ObjectDisposedException。见[交错时序测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/InterleavingTests.cs)。
 - 开发构建中首次解析 ISimulationFaultSource 或 RuntimeSimulationFaultSource 时挂接 Studio 故障桥。只构建容器不会挂接。最后解析的容器持有当前委托，其销毁后清空委托，不恢复更早的实例。参考 [Debug_LiveBridgeBelongsToLastResolvedContainer](../../Packages/com.hcgf.framework/Tests/Editor/UnityEngineEditModeTests.cs)。
+
+首次后台启动时，前置步骤自行取消也会阻止后续依赖执行。再次调用 RunBackgroundAndCommercialStagesAsync 补齐未完成步骤。只有因授权跳过的步骤才通过 ResumeConsentGatedStepsAsync 恢复。

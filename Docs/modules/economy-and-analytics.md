@@ -84,3 +84,5 @@ LocalConsentService 以最近一次决策为准。存档成功事件内再次撤
 接入持久队列前先加载设备偏好。自定义授权服务应同时实现 IConsentPersistenceStatus 和 IConsentChangeSource。前者提供持久的授权期编号，后者负责实时清理。仅实现 IConsentService 无法识别首次创建管线之前的授权变化。设备偏好重置时须一并清理关联的队列，避免重用编号。开发期 hcgf.privacy.consent 桶记录升级到 schema 2，未提供旧版迁移。测试使用全新设备数据目录。
 
 Track 和 FlushBuffered 从过滤、恢复到分发期间都拒绝嵌套调用，分别返回 false 和 0。过滤器抛出取消异常时，保留磁盘源记录，重试时从头加载。回归见 [Analytics_LateResolveAfterWithdrawal 与 Analytics_NoRecursiveRestore](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/ConsentLifecycleTests.cs)。
+
+撤权提交回调中同步重新授权，即使最终授权类型与最初相同，新的有效授权期也会触发 ConsentChanged，使内存中的旧队列失效。没有确认的授权不会单独触发授权期变更通知。

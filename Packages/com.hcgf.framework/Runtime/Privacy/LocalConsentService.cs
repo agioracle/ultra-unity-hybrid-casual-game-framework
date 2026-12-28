@@ -76,7 +76,7 @@ namespace HCGF.Runtime.Privacy
 
         // A decision (including resetting Unknown to Unknown) supersedes outstanding prompts.
         private int _decisionVersion;
-        private ConsentState? _beforeCommit;
+        private (ConsentState State, long Epoch)? _beforeCommit;
 
         public event Action ConsentChanged;
 
@@ -105,7 +105,7 @@ namespace HCGF.Runtime.Privacy
             var version = unchecked(++_decisionVersion);
             var before = CurrentState;
             var wasRestricted = !AllowsThirdPartySdks;
-            _beforeCommit ??= before;
+            _beforeCommit ??= (before, GrantEpoch);
             if (_save == null)
             {
                 _model.SetState(new MemoryPrefsBatch(), state);
@@ -124,10 +124,10 @@ namespace HCGF.Runtime.Privacy
                 catch (System.IO.IOException) { /* Storage unavailable. Keep the restriction. */ }
             }
             if (version != _decisionVersion) return;
-            before = _beforeCommit.Value;
+            var initial = _beforeCommit.Value;
             _beforeCommit = null;
             var observers = ConsentChanged;
-            if (CurrentState == before || observers == null) return;
+            if ((CurrentState == initial.State && (!AllowsThirdPartySdks || GrantEpoch == initial.Epoch)) || observers == null) return;
             foreach (Action notify in observers.GetInvocationList())
             {
                 try { notify(); }
