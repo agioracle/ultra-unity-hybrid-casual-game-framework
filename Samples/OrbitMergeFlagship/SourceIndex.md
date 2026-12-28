@@ -2,7 +2,7 @@
 
 [类与公开方法反查](CapabilitySources.md) · [验收矩阵](Validation.md#源码能力追踪) · [注册项](Validation.md#模块与提供者源码索引) · [下方实现文件](#实现文件)
 
-以下统计保留原扫描版本。按当前能力找用法时，从[任务导航](DevelopmentCoverage.md#按任务查找)进入，点击编号可查对应源码与复验条件。
+`fc6b2ce` 在原扫描基础上新增 IConsentPersistenceStatus，现列 108 个接口，其中 Contracts 91 个。新增接口由样本直接使用。下文保留原扫描统计。按当前能力找用法时，从[任务导航](DevelopmentCoverage.md#按任务查找)进入，点击编号可查对应源码与复验条件。
 
 2026-12-27 按 86e11f4 的[隔离输入](Validation.md#基线-bf25b091)重新核对声明、成员、派生实现与引用位置。用 Roslyn 读取八包、五个运营模板、CLI、BaselineGate 和 Codegen 的手写 C# 语法树，合并条件编译分支，排除 Tests、Generated、bin、obj、*.g.cs。按声明统计 107 个公开接口，含 Contracts 下 90 个。链接行号以该基线为准，MonetizationContracts 的接口行号已按未付款取消修复后的源码更新。成员仅列本接口声明名，重载以源码为准。
 
@@ -173,8 +173,9 @@
 
 | 接口 | 声明成员 | 直接派生线索 | 样本引用线索 |
 | --- | --- | --- | --- |
-| [IConsentChangeSource](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L15) | ConsentChanged | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | 未直接命名 |
-| [IConsentService](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L24) | CurrentState、AllowsThirdPartySdks、ApplyDecision、EnsureConsentAsync | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | [OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)、[OrbitMergeUseCase](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) |
+| [IConsentPersistenceStatus](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L15) | HasUnsavedDecision | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L915) |
+| [IConsentChangeSource](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L21) | ConsentChanged | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | 未直接命名 |
+| [IConsentService](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L30) | CurrentState、AllowsThirdPartySdks、ApplyDecision、EnsureConsentAsync | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | [OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)、[OrbitMergeUseCase](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) |
 
 ## Save
 

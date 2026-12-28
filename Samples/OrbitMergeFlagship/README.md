@@ -1083,6 +1083,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 - 点击 Buzz 切换振动，点强度按钮依次切换 Normal、Strong、Weak。开启时点击强度会请求一次 Medium 触感。开发者工具只能检验调用和回调，触感需真机确认。
 - Inbox 和 News 表示两个本地演示计数，初值为 2 和 1。每次点击阅读一条，归零后再点新增一条。标题 Home 显示红点树汇总，重新进入场景后重新初始化。
 - EN / 中文 将选择写入设备 Prefs 桶，演示 `OrbitPreferences` 与隐私、触觉偏好共存。只在提交成功后切换语言。
+- 若撤回时出现 `Off now. Save failed: retry Decline`，本次运行已停用广告和分析。等存档空闲或释放空间后，重新打开 Privacy，点 Decline 确认保存。若未保存就退出，下次启动可能读到原授权。见[状态处理](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L915)和[存档占用测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L3159)。
 - 点 Privacy 打开[隐私选择页](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)。仅打开、按返回或点 Decline 都不会启用广告或分析。点 Allow 后授予非个性化授权，主页按钮变为 Withdraw Consent。撤回只需一次点击，再点激励广告应被拒且没有发奖。测试包默认使用模拟服务。上线前需按实际提供者、用途及平台要求设计告知和授权流程，不能直接复用示例文案。
 
 ### 本地化字体

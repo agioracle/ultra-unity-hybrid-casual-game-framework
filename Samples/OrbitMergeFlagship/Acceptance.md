@@ -4,9 +4,19 @@
 
 **开发集成阶段已完成。** 可按下列实测范围开展游戏开发和本地联调。[同版双端大厅和本地云存档](ValidationEvidence/5fdfec5a/CloudSync.txt)已通过，微信首触 P1 仍待人工和真机确认。**生产发布未通过。** 10 组外部条件未关闭，不给出全框架通过率。
 
+## 合并前增量回归
+
+2026-12-28，运行时 `fc6b2ce`，工作流 `38f1d9b`。[失败复现、回归和构建指纹](ValidationEvidence/DevelopmentIntegration/MergeReview.txt)按本轮执行范围记录。历史 137 项沿用各条证据，未逐项重跑。
+
+- D063。`f961b2d` 修复撤权写入失败后继续允许 SDK 的问题。[故障注入](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/Program.cs#L571)覆盖写失败、超容量、结果不确定、空间不足，断言横幅关闭、埋点停止、重试保存并重新读回。[Samples](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L3159)占用存档后点击撤权，检查提示和重试。若未写入就退出，重启仍可能读回旧授权。
+- D078。`fc6b2ce` 在广告加载、展示和重试前核对授权。[SDK 替身](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/AdBridgeTests.cs#L22)验证抖音迟到加载和重新授权、微信激励与插屏重试被拦截，已展示且满足条件的奖励仍可结算。
+- 严格门禁通过，.NET 232 项、Go 竞态 39 项、Node 49 项。Unity 主工程 EditMode 13 项、PlayMode 2 项、Samples PlayMode 59 项全部通过，包含本地 Go 联调。三进程恢复最终 1 笔发奖、7 宝石、2 个会话。
+- Editor、微信、抖音的 949 项输入和依赖锁一致，基线 `5ac1222b`。双端用官方 SDK 和 `probe` 配置完成 IL2CPP 开发导出，分包与播放器匹配。本轮未在开发者工具重新交互，未验证真实广告库存或真机。
+- 在 macOS 干净快照逐步执行 [CI](../../.github/workflows/hcgf-ci.yml) 的 .NET 作业脚本，核对 Roslyn 引用摘要、样本五项检查及模拟广告和支付的发布拒绝。远端 Ubuntu 作业仍需在合并前核对。
+
 ## 本次交付
 
-[五项接入补充](DevelopmentCoverage.md#五项接入补充)已完成，详见[复验记录](ValidationEvidence/DevelopmentIntegration/FiveChecks.txt)。仅改测试、测试程序集依赖和文档，未新增玩法或改变游戏运行时。
+以下为 `93fee3e` 交付时的范围。[五项接入补充](DevelopmentCoverage.md#五项接入补充)已完成，详见[复验记录](ValidationEvidence/DevelopmentIntegration/FiveChecks.txt)。仅改测试、测试程序集依赖和文档，未新增玩法或改变游戏运行时。
 
 | 基线或提交 | 可采用的结论 |
 |---|---|

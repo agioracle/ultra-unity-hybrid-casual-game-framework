@@ -13,6 +13,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 - 本机 Go 联调覆盖开发身份、校时、冲突读回、迁移、订单与发奖恢复、配置分发及服务故障。支持本机 TLS 和独立 Trail 资源服务。双端同版实测范围见[云档记录](Samples/OrbitMergeFlagship/ValidationEvidence/5fdfec5a/CloudSync.txt)。
 
 ### Fixed
+- 隐私选择写入失败时保持本次运行关闭第三方服务，Samples 提示重试。微信和抖音广告桥在撤权后阻止后续加载和展示，保留已展示的结算回调。
+- Ubuntu CI 使用核验过摘要的 Roslyn 4.3.1 引用，增加独立样本五项 CLI 检查和 Release Doctor 拒绝断言。
 - 修正配置重载取消后的旧表保护、窗口与资源取消清理、对象池重入、切号和存档恢复边界。Trail 先释放标记再卸载场景并清理资源。Unity 批处理退出问题的处理范围见[专项记录](Samples/OrbitMergeFlagship/ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt)。
 - 加强订单绑定、未付款取消与退款区分、撤权和多项奖励一致性检查。升级存量数据库前先核对[环境隔离](Docs/modules/save-and-data.md#go-持久库环境隔离)与[订单兼容规则](Docs/modules/monetization-sdk.md)。
 - 同步宿主 UPM 依赖锁，移除失效的 SampleScene 引用。宿主构建场景只保留 Boot。独立样本保留 OrbitMergeFlagship 和 OrbitTrail。

@@ -13,7 +13,7 @@ HCGF Ultra 面向 Unity 2022.3 LTS 的广告与内购混合变现游戏。仓库
 | 开发新功能 | [按任务查用法](Samples/OrbitMergeFlagship/DevelopmentCoverage.md#按任务查找) · [按接口找实现](Samples/OrbitMergeFlagship/SourceIndex.md) · [按源文件查验证](Samples/OrbitMergeFlagship/CapabilitySources.md) | 从用例追到契约、示例、失败恢复和测试记录 |
 | 接入后端 | [本机 Go 联调](Samples/OrbitMergeFlagship/README.md#本机-go-联调) · [小游戏 HTTPS](Samples/OrbitMergeFlagship/README.md#本机-https-联调) · [路由](Server/hcgf-bff/internal/httpapi/router.go) | 以客户端、服务端和 SQLite 读回核对结果。默认样本使用模拟云服务 |
 
-[版本与证据](Samples/OrbitMergeFlagship/Acceptance.md#本次交付)区分冻结版 `214fd34`、三端共同回归 `5f03bf4`、Trail 清理修复 `3dcaad1` 和交付代码 `93fee3e`。后续专项只覆盖各自注明的范围。模块和提供者的[注册索引](Samples/OrbitMergeFlagship/Validation.md#模块与提供者源码索引)用于查装配，不能据此推算实测通过率。
+[版本与证据](Samples/OrbitMergeFlagship/Acceptance.md#本次交付)区分冻结版 `214fd34`、三端共同回归 `5f03bf4`、Trail 清理修复 `3dcaad1` 和原交付代码 `93fee3e`。[合并前回归](Samples/OrbitMergeFlagship/Acceptance.md#合并前增量回归)记录 `fc6b2ce` 的撤权与广告桥修复，以及 CI 增量检查。后续专项只覆盖各自注明的范围。模块和提供者的[注册索引](Samples/OrbitMergeFlagship/Validation.md#模块与提供者源码索引)用于查装配，不能据此推算实测通过率。
 
 ## 框架组成
 

@@ -1,0 +1,64 @@
+2026-12-28 macOS / Unity 2022.3.62f3 / local snapshots fc6b2ce (runtime), 38f1d9b (workflow)
+Regression before fixes (new assertions against preceding behavior)
+[FAIL] Withdrawal_SaveFaults_BlockAndRetry: withdrawal must survive Failed
+[FAIL] WithdrawalDuringAdLoad: TT late load after withdrawal
+
+HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 31 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+[PASS] Withdrawal_SaveFaults_BlockAndRetry
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 66 passed, 0 failed.
+[PASS] WithdrawalDuringAdLoad
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 25 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 42 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 13 passed, 0 failed.
+HCGF Ultra Baseline & Anti-Drift Gate: PASSED (0 violations, 0 waivers).
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+go test -race -v ./... top-level passes: 39
+
+./Tools/Scripts/run_unity_tests.sh all
+Result (Host/EditMode): <test-run id="2" testcasecount="13" result="Passed" total="13" passed="13" failed="0" inconclusive="0" skipped="0"
+Result (Host/PlayMode): <test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0"
+Result (SampleFlagship/PlayMode): <test-run id="2" testcasecount="59" result="Passed" total="59" passed="59" failed="0" inconclusive="0" skipped="0"
+Confirmed LocalGoBff_MigrationPreservesConflictingOrders
+Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+Confirmed LocalGoBff_SessionStorageOutage_RetainsTokenAndSave
+Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+SampleFlagship grant operations|gems|sessions = 0|0|0
+Result (GrantStart/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+GrantStart grant operations|gems|sessions = 1|7|1
+Result (GrantResume/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+GrantResume grant operations|gems|sessions = 1|7|2
+Result (GrantDone/PlayMode): <test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+
+node --test (Tools/Verification, 7 suites)
+# tests 49
+# pass 49
+# fail 0
+# skipped 0
+
+Workflow shell steps replayed locally on macOS, not a hosted Ubuntu run.
+roslyn.nupkg: OK
+[Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IAdMediationProvider' only has DevelopmentSimulation provider 'hcgf.monetization.ads.sim' active.
+[Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IPurchaseChannel' only has DevelopmentSimulation provider 'hcgf.monetization.iap.channel.sim' active.
+Sample doctor --release exit 1. Guard accepted the expected pair only. Rejected exit 0, missing, duplicate, extra and exit 134 fixtures.
+
+Orbit compare: 949 inputs and resolved dependencies match. Probe mode, no inventory or SDK runtime claim.
+{"platform":"Editor","baseline":"5ac1222b442c66f80987625f5f8808b63d73a9fb131e29c1fc23f4095e57c6a8","lock":"4d429b2fe1af4540de638992a4c987afab5462fe488f8e61c9029ec4008463d3","sdk":null,"output":"820a183f3f20a93100319c91736294a5695b86b7689cb31afed935b73f4e050c"}
+{"platform":"WeChat","baseline":"5ac1222b442c66f80987625f5f8808b63d73a9fb131e29c1fc23f4095e57c6a8","lock":"4d429b2fe1af4540de638992a4c987afab5462fe488f8e61c9029ec4008463d3","sdk":"d6082a02da80b1db9529912bfea10aaf382a9e862716177433152ac2cb0978b6","output":"5094095b9159f6cf6c095e6c01ca9083901cdbe69df40530959d6662556ebd80"}
+wasmcode 7710475 bytes, player matches
+data-package 8018168 bytes, player matches
+Main folder excluding subpackages: 1247512 bytes
+Orbit evidence WeChat changed paths: 649 output files: 66
+{"platform":"Douyin","baseline":"5ac1222b442c66f80987625f5f8808b63d73a9fb131e29c1fc23f4095e57c6a8","lock":"4d429b2fe1af4540de638992a4c987afab5462fe488f8e61c9029ec4008463d3","sdk":"b151a1c5760e23bde6d49a561a01b362d828917da48599a088450abfa1674594","output":"7c664bf2f8ab380e1646b419225dab3b7433d5eb9351b4eba839bbade074eaf4"}
+wasmcode 64806150 bytes, player matches
+data-package 8004579 bytes, player matches
+Main folder excluding subpackages: 854779 bytes
+Orbit evidence Douyin changed paths: 180 output files: 13
