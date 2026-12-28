@@ -29,6 +29,8 @@ cmp "$FIRST/$dll" "$SECOND/$dll"
 
 Ubuntu 作业安装 .NET 8 和 9，并从 NuGet 下载 Microsoft.Net.Compilers.Toolset 4.3.1。工作流先校验固定的 SHA-256，再提取两个 Roslyn 程序集，通过 `UnityRoslynDir` 传给 MSBuild。下载失败或摘要不符时停止。此步骤只为 CI 准备编译引用，Unity 隔离测试和包内分析器重建仍由本机脚本执行。
 
+Ubuntu 的 .NET 作业先在 `Server/hcgf-bff` 编译 `./cmd/hcgf-bff`，预热当前作业的 Go 构建缓存。回环测试仍通过 `go run` 启动真实服务，健康检查保留 25 秒时限。独立 Go 作业的 `-race` 构建不能替代此步骤。Linux 区分大小写，导表测试使用模板中的 `JSON/Localization/zh-CN.json`。
+
 第 4 阶段对宿主和独立样本运行普通 Doctor、归属和平台检查，检查宿主已有锁、样本锁及样本导表。Release Doctor 单独执行。[CI 工作流](../../.github/workflows/hcgf-ci.yml)要求根工程 Release Doctor 成功，并对独立样本依次执行 `ownership`、`lock --verify`、`config check`、`doctor`、`platform validate`。随后样本 `doctor --release` 必须返回 1，且仅报告广告和支付两个模拟提供者的 CommercialReadiness 错误。意外放行、漏报或多出错误都导致作业失败。预期的拒绝项见[排错说明](troubleshooting.md#独立样本与本机服务)。
 
 ## 2. 隔离 Unity EditMode / PlayMode 测试（`./Tools/Scripts/run_unity_tests.sh`）

@@ -37,6 +37,11 @@ jobs:
         run: |
           dotnet build Tools/DotNet/HCGF.Kernel/HCGF.Kernel.csproj -c Release -warnaserror
           dotnet build Tools/DotNet/HCGF.Contracts.CompileVerify/HCGF.Contracts.CompileVerify.csproj -c Release -warnaserror
+      # The loopback test starts this package with go run. Populate the non-race
+      # build cache before its 25-second service readiness deadline starts.
+      - name: Build Go BFF for .NET loopback tests
+        working-directory: Server/hcgf-bff
+        run: go build -o "$RUNNER_TEMP/hcgf-bff" ./cmd/hcgf-bff
       - name: Run Pure .NET Verification Suites
         run: |
           for csproj in $(find Tools/DotNet/Tests -maxdepth 2 -name '*.csproj' 2>/dev/null | sort); do
