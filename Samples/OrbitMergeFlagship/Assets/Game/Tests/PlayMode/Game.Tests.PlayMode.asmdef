@@ -8,6 +8,7 @@
     "HCGF.Kernel",
     "HCGF.Contracts",
     "HCGF.Runtime",
+    "HCGF.Config",
     "HCGF.UI",
     "HCGF.Debug",
     "HCGF.Network",

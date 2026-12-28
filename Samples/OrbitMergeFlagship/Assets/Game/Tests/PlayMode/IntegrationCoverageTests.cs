@@ -2,6 +2,9 @@ using System.Collections;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Game.Bootstrap;
+using Game.Core.Configs.Generated;
+using HCGF.Config;
+using HCGF.Runtime.Assets;
 using HCGF.Contracts.Assets;
 using HCGF.Contracts.Modules;
 using HCGF.Network;
@@ -18,6 +21,125 @@ namespace Game.Tests.PlayMode
     public sealed class IntegrationCoverageTests
     {
 #if UNITY_EDITOR
+        // Only the fixture depends on AssetDatabase. A player supplies its own address registrations.
+        private static void RegisterText(LocalAssetService local, string address, string path)
+        {
+            local.RegisterLogicalAddress<TextAsset>(address, _ =>
+            {
+                var text = UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>(path);
+                if (!text) throw new System.Collections.Generic.KeyNotFoundException(address);
+                return UniTask.FromResult(text);
+            });
+        }
+
+        private static ConfigService CreateItemConfig(IAssetService assets)
+        {
+            var loader = JsonConfigTableLoader<ItemConfigTable>.FromAssetService<TextAsset>(
+                assets, "tables/items", asset => asset.text, json =>
+                {
+                    var table = ItemConfigTable.ParseJson(json);
+                    // The generated reader tolerates missing fields. Reject unusable tables before publication.
+                    if (!table.TryGet("coins", out var coins) || coins.MaxStack <= 0)
+                        throw new System.FormatException("Missing or invalid coins row");
+                    return table;
+                });
+            return new ConfigService(new[] { loader });
+        }
+
+        [UnityTest]
+        public IEnumerator AssetTable_ReloadPreservesPublishedRows() => UniTask.ToCoroutine(async () =>
+        {
+            var local = new LocalAssetService();
+            const string address = "tables/items";
+            RegisterText(local, address, ItemConfigTable.DefaultAssetPath);
+            var config = CreateItemConfig(local);
+            await config.LoadAllAsync();
+            var published = config.Get<ItemConfigTable>();
+            Assert.IsTrue(published.TryGet("coins", out var row));
+            Assert.AreEqual(999999, row.MaxStack);
+
+            async UniTask CheckReleased()
+            {
+                Assert.IsEmpty(local.GetActiveLeaseDiagnostics());
+                await local.UnloadUnusedAsync();
+                Assert.AreEqual(0, local.CachedCount);
+                Assert.IsTrue(config.IsLoaded);
+                Assert.AreSame(published, config.Get<ItemConfigTable>());
+            }
+
+            await CheckReleased();
+            RegisterText(local, address, "Assets/Game/Configs/Tables/Missing.json");
+            try { await config.LoadAllAsync(); Assert.Fail("Missing asset accepted"); }
+            catch (System.Collections.Generic.KeyNotFoundException) { }
+            await CheckReleased();
+
+            local.RegisterLogicalAddress<TextAsset>(address, _ => UniTask.FromResult(new TextAsset("not-json")),
+                asset => Object.Destroy(asset));
+            try { await config.LoadAllAsync(); Assert.Fail("Invalid table accepted"); }
+            catch (System.FormatException) { }
+            await CheckReleased();
+
+            RegisterText(local, address, ItemConfigTable.DefaultAssetPath);
+            Assert.IsTrue(await config.LoadAllAsync(new CancellationToken(true)).SuppressCancellationThrow());
+            await CheckReleased();
+            await config.LoadAllAsync();
+            Assert.AreNotSame(published, config.Get<ItemConfigTable>());
+            Assert.IsTrue(config.Get<ItemConfigTable>().TryGet("coins", out _));
+            Assert.IsEmpty(local.GetActiveLeaseDiagnostics());
+            await local.UnloadUnusedAsync();
+        });
+
+        private static UniTask<bool> LoadLanguage(LocalizationService language, IAssetService assets,
+            string code, string address, CancellationToken ct = default)
+        {
+            return LocalizationJsonLoader.LoadFromAssetAsync<TextAsset>(language, assets, code, address,
+                asset => string.IsNullOrWhiteSpace(asset.text)
+                    ? throw new System.FormatException("Empty translation asset") : asset.text, ct);
+        }
+
+        [UnityTest]
+        public IEnumerator AssetLanguage_SwitchRefreshAndRelease() => UniTask.ToCoroutine(async () =>
+        {
+            var local = new LocalAssetService();
+            RegisterText(local, "lang/en", "Assets/Game/Configs/Localization/en.json");
+            RegisterText(local, "lang/zh", "Assets/Game/Configs/Localization/zh-CN.json");
+            local.RegisterLogicalAddress<TextAsset>("lang/null", _ => UniTask.FromResult<TextAsset>(null));
+            local.RegisterLogicalAddress<TextAsset>("lang/empty", _ => UniTask.FromResult(new TextAsset(" ")),
+                asset => Object.Destroy(asset));
+            var bus = new HCGF.Runtime.Events.StructEventBus();
+            var language = new LocalizationService(bus);
+            var host = new GameObject("Language example", typeof(RectTransform), typeof(UnityEngine.UI.Text));
+            try
+            {
+                var label = host.GetComponent<UnityEngine.UI.Text>();
+                void Refresh() => label.text = language.Get("item_coins");
+                using var subscription = bus.Subscribe<HCGF.Contracts.Lifecycle.LanguageChangedEvent>(_ => Refresh());
+                Assert.IsTrue(await LoadLanguage(language, local, "en", "lang/en"));
+                Refresh();
+                Assert.AreEqual("Coins", label.text);
+                Assert.IsTrue(await LoadLanguage(language, local, "zh-CN", "lang/zh"));
+                language.SetLanguage("zh-CN");
+                Assert.AreEqual("金币", label.text);
+                Assert.IsEmpty(local.GetActiveLeaseDiagnostics());
+                await local.UnloadUnusedAsync();
+                Assert.IsFalse(await LoadLanguage(language, local, "zh-CN", "lang/missing"));
+                try { await LoadLanguage(language, local, "zh-CN", "lang/null"); Assert.Fail("Null asset accepted"); }
+                catch (System.InvalidOperationException ex) { StringAssert.Contains("lang/null", ex.Message); }
+                try { await LoadLanguage(language, local, "zh-CN", "lang/empty"); Assert.Fail("Blank language accepted"); }
+                catch (System.FormatException) { }
+                var cancelled = await LoadLanguage(language, local, "zh-CN", "lang/en",
+                    new CancellationToken(true)).SuppressCancellationThrow();
+                Assert.IsTrue(cancelled.IsCanceled);
+                Assert.AreEqual("金币", language.Get("item_coins"));
+                Assert.IsEmpty(local.GetActiveLeaseDiagnostics());
+                await local.UnloadUnusedAsync();
+                Assert.AreEqual(0, local.CachedCount);
+                language.SetLanguage("en");
+                Assert.AreEqual("Coins", label.text);
+            }
+            finally { Object.Destroy(host); }
+        });
+
         [Test]
         public void Profile_ReloadExternalAssets_OverrideAndFallback()
         {
