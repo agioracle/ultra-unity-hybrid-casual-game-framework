@@ -1,0 +1,108 @@
+2026-12-28 CST · D038 · f707c6cf8faf721494e5879e2f0956eb7963559a · Unity 2022.3.62f3 · YooAsset 2.3.18
+范围为独立 OrbitMergeFlagship 在 macOS Editor 的 PlayMode，加载实体场景和预制体。本机 Go HTTP 资源服务器与 Go BFF 各自监听回环地址。未接入公网 CDN 或小游戏缓存。
+
+复验
+1. git archive f707c6c 解包到一次性工作目录，在该副本执行 git apply Samples/OrbitMergeFlagship/YooAssetProviders.patch。
+2. 设置 HCGF_YOOASSET_SOURCE 指向本机 com.tuyoogame.yooasset@2.3.18 SDK 根目录。克隆 UPM 缓存，设置 HCGF_CLONE_PACKAGE_CACHE=1 和独立 ORBIT_EVIDENCE_DIR。
+3. 分别以 HCGF_YOOASSET_REMOTE=1 和 HCGF_YOOASSET_OFFLINE=1 运行 ./Tools/Scripts/run_unity_tests.sh sample，不同时启用。每次创建新工程。脚本临时副本仅在 cleanup 前额外复制 XML、Unity 日志及 HTTP 请求日志。仓库脚本与 SDK 未改。
+4. 对照 Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs 中 Trail_Buttons_Restart_Win_Unload_Reenter_AndExit。以 XML 逐用例结果、进程退出码、客户端日志和服务端请求交叉核验。XML 时间为 UTC，HTTP 时间为 CST。
+
+观测
+remote-first 保留为失败。首次主站返回 503，备用地址提供两包。重启未新增分包请求。删标记包并令主备 503 后，加载失败，场景数不变、池和引用为零。恢复后仅重新下载标记包。
+TrailRepair 的 1/1 结果已写入 XML，但 Unity 退出阶段在 AsyncOperation.Finalize 调用链出现 PhysicsManager 原生异常，退出 134。同一时段另有独立 Studio 探针运行，未证实因果。不能据此判定运行时缺陷已修复。
+remote 使用相同输入，等 Studio 退出后重新运行。57/57、三阶段发奖、TrailWarm 和 TrailRepair 全部成功，脚本正常退出。三次分包下载成功，分别为场景包、标记包和恢复时补回的标记包。重启复用两包，场景未重复下载。下方仅列 .bundle 请求，不含版本和清单请求。
+offline 在另一干净副本验证本地缺包拒绝，归还文件后验证实体场景及标记重新加载。详见下方离线结果。
+
+相对 5fdfec5a 的输入差异，共 949 项，以下 3 个文件变化。
+Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef 849e7d4bfcb18046b39e0bf249c6fdf01a47aaddf2295cf3d92c1415cda781d8
+Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs e0068ee51cd12070ff867a7c99641a3045c9600e16070b9caeaa0af236a3026c
+Tools/Scripts/run_unity_tests.sh cc81270a6393b9b29dc60b91427cc85a09c76809b64235475919af3736e52ed0
+
+remote-first · 0a4222efff435d1ec13e99c28db1554a75f09e18a40205137776c0f50baaa5ed
+SampleFlagship 57/57 2026-12-28 02:23:13Z XML sha256 d83bc2bdd7cf1878b17c41f061da7601431c6ae6cf39f4e431c2d4cb3d6e62c9
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+[OrbitMerge] Remote Trail two bundles cached
+[OrbitMerge] YooAsset Trail manifest ready: 2 tagged assets
+[OrbitMerge] Remote Trail cache reused
+[OrbitMerge] Remote Trail scene and marker bundles loaded
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: YooAsset
+GrantStart 1/1 2026-12-28 02:24:05Z XML sha256 c9a23c3ae66628b2eed04f9c7ee4a6b952b77d9220ae1484b979d8bce585d3d5
+GrantResume 1/1 2026-12-28 02:24:12Z XML sha256 52f2ef91932cf4de7a0821d9136ceb0d9adce50f8d00d41035333e8464c0c460
+GrantDone 1/1 2026-12-28 02:24:23Z XML sha256 ecfae4ab1645d298dc58d4caab56777b4eb58e8bdcfbcf958406b88ea0e816e9
+TrailWarm 1/1 2026-12-28 02:24:31Z XML sha256 b585fc72c1c84e58909b7bf32fc3ccbfe7a8554a1335e93576939f6efe1cd24b
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+[OrbitMerge] Remote Trail cache reused
+[OrbitMerge] YooAsset Trail manifest ready: 2 tagged assets
+[OrbitMerge] Remote Trail scene and marker bundles loaded
+TrailRepair 1/1 2026-12-28 02:24:40Z XML sha256 bf9a318e619cb2ce8eb781fb26ec464f13cf49b72b2f00a3869d16a51e1f5fe0
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+[OrbitMerge] Remote Trail outage rejected before opening scene
+[OrbitMerge] Remote Trail one bundle restored
+[OrbitMerge] YooAsset Trail manifest ready: 2 tagged assets
+[OrbitMerge] Remote Trail scene and marker bundles loaded
+[OrbitMerge] Remote Trail cache reused
+Fatal Error! GetManagerFromContext: pointer to object of manager 'PhysicsManager' is NULL (table index 9)
+#9  0x00000100cd3614 in PhysicsModule::GetDefaultPhysicsSceneHandle() const
+#10 0x00000100ab09e4 in UnityScene::~UnityScene()
+#11 0x00000100a809d8 in LoadSceneOperation::~LoadSceneOperation()
+#14 0x0000015c6bff40 in  UnityEngine.AsyncOperation:Finalize ()
+2026/12/28 10:23:54 primary 503 assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle
+2026/12/28 10:23:54 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:23:55 backup serve assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle bytes=5652
+2026/12/28 10:23:55 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+2026/12/28 10:24:40 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:24:41 backup 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:24:42 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:24:42 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:24:43 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+  Restart loaded both Trail bundles without new bundle requests.
+  Only the missing marker bundle downloaded again.
+[ERROR] Unity [TrailRepair] PlayMode tests failed (exit=134).
+
+remote · 0a4222efff435d1ec13e99c28db1554a75f09e18a40205137776c0f50baaa5ed
+SampleFlagship 57/57 2026-12-28 02:26:41Z XML sha256 9e34479ed1500d6575bc01c41c54140e43a767547b13d4ee3de65f8b5eb957bc
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+[OrbitMerge] Remote Trail two bundles cached
+[OrbitMerge] YooAsset Trail manifest ready: 2 tagged assets
+[OrbitMerge] Remote Trail cache reused
+[OrbitMerge] Remote Trail scene and marker bundles loaded
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: YooAsset
+GrantStart 1/1 2026-12-28 02:27:32Z XML sha256 7375d221a4dad73d9851316690af3482a62ecc0d4af65301be6edf1da887d93b
+GrantResume 1/1 2026-12-28 02:27:40Z XML sha256 793f68fdeebaa3d27ab173b3c6c33d75d9be0075b1ead7afa69dc532e187da38
+GrantDone 1/1 2026-12-28 02:27:48Z XML sha256 e02da99b4971a7370efceaf29efd622b4c6d2416413b4e0d076c48f2fcc7f47d
+TrailWarm 1/1 2026-12-28 02:27:56Z XML sha256 007afc18d3a902291cb77c6025496be118026afcb572dc04cb3f232f9f093d34
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+[OrbitMerge] Remote Trail cache reused
+[OrbitMerge] YooAsset Trail manifest ready: 2 tagged assets
+[OrbitMerge] Remote Trail scene and marker bundles loaded
+TrailRepair 1/1 2026-12-28 02:28:04Z XML sha256 b238358a0530e3d41c7488660311bc7b24cadd6240b0aa66c8d93da0f594f2fc
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+[OrbitMerge] Remote Trail outage rejected before opening scene
+[OrbitMerge] Remote Trail one bundle restored
+[OrbitMerge] YooAsset Trail manifest ready: 2 tagged assets
+[OrbitMerge] Remote Trail scene and marker bundles loaded
+[OrbitMerge] Remote Trail cache reused
+2026/12/28 10:27:21 primary 503 assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle
+2026/12/28 10:27:21 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:27:22 backup serve assets_game_scenes_orbittrail_64c6c066f2046a58dfdc7a5a4df0a465.bundle bytes=5652
+2026/12/28 10:27:22 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+2026/12/28 10:28:04 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:28:05 backup 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:28:06 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:28:06 primary 503 assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle
+2026/12/28 10:28:07 backup serve assets_game_resources_orbittrailmarker_def8a5e4048ff9422dc3aca2f964cccb.bundle bytes=3721
+  Restart loaded both Trail bundles without new bundle requests.
+  Only the missing marker bundle downloaded again.
+=== ALL ISOLATED UNITY TESTS PASSED ===
+
+offline · 0a4222efff435d1ec13e99c28db1554a75f09e18a40205137776c0f50baaa5ed
+SampleFlagship 57/57 2026-12-28 02:29:40Z XML sha256 ef0995c3a93bbf82b96750d674b15a1710e9a197bdb0fcda987e7c698d3c32b2
+[OrbitMerge] YooAsset manifest installers resolved both contracts and shared leases
+[OrbitMerge] Missing Trail bundle rejected before opening scene
+[OrbitMerge] YooAsset Trail manifest ready: 2 tagged assets
+[OrbitMerge] Offline Trail scene and marker bundles loaded
+[OrbitMerge] Single Slide solved 4/8/11, Merge restarted, additive retry OK: YooAsset
+GrantStart 1/1 2026-12-28 02:30:29Z XML sha256 8023c280a096878d672dc0151a7730936e2db16a154d77d374938dbd92caff42
+GrantResume 1/1 2026-12-28 02:30:37Z XML sha256 bed7fda25243828069d1f34f00cdd69db624b3f25669773a9d1c409920cef96e
+GrantDone 1/1 2026-12-28 02:30:45Z XML sha256 677ddac0158ec69fd5661f77b17927376cc00a917b190ec3bc7475f14fb5062c
+=== ALL ISOLATED UNITY TESTS PASSED ===
