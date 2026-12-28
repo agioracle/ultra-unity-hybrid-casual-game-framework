@@ -14,3 +14,12 @@ il2cpp --convert-to-cpp 75 assembly arguments --assembly=Library/Bee/artifacts/W
 
 2026-12-28 CST。路径范围同 orbit-baseline.cjs 的 snapshot。独立枚举 Git 树并逐个计算原始 blob 的 SHA-256，比较三份清单和依赖锁。上列四项工作区差异未进入构建。产物摘要由各自清单 artifacts 重新计算。两端 SDK 指纹与 031adcb4 相同。
 从每端唯一一条 il2cpp --convert-to-cpp 的 --assembly 参数提取全部 HCGF.Adapter.*.Bridge.dll，分别只包含本端桥，均未出现独立 Newtonsoft.Json.dll。此检查不证明宿主登录、分享或回调行为。
+
+2026-12-28 · b3ce0f3 后本地分析器复核。仅校正工作区缓存的包内 DLL，未改 Git 中的 DLL、运行时代码或已导出包。
+旧文件与 91bf6397/Editor-inputs.json 对应项一致，备份后替换。按 verify_all.sh 第一步在隔离目录以 Unity 2022.3.62f3 的 csc 编译 5f03bf4 的生成器，新文件与该提交和当前 HEAD 的 DLL 逐字节一致。
+旧 SHA-256 b8cdc0b5d2dc778de0ff7f239484c7e9a525601847c31611f84c16950e765294
+新 SHA-256 85d7281cc9abe8bed28cb5a504cdfcf424658c6f37e47a2becaae44ec2823ad3
+针对性对照取 Tools/DotNet/Tests/HCGF.Codegen.Tests/Program.cs 的 HCGF003_ReleaseBuildRejectsSimulationProvider。在临时副本只运行该项，分别直接引用两个 DLL，使用 .NET 9.0.3 和 Unity Roslyn。首次编译有 CS1701 引用版本兼容警告，复测打印各符号组合的诊断。未启动 Unity 或验证已打开 Editor 的热重载。
+旧件 UNITY_ANDROID HCGF003=True，UNITY_ANDROID+HCGF_DEV_TEST HCGF003=False，断言失败后停止，其他平台未测旧件。
+新件 UNITY_ANDROID、UNITY_IOS、WECHAT_MINIGAME、DOUYIN_MINIGAME 各自单独定义或附加 HCGF_DEV_TEST 共 8 种组合均报 HCGF003，四种 DEVELOPMENT_BUILD 和 UNITY_EDITOR 无错误，1 passed, 0 failed。
+校正后将各端清单 files 的每个 SHA-256 与本机文件对比，均为 946/949。剩余差异为上列三项 Samples 的 URP GUID 配对与 iOS 图标设置。保留原有设置。根工程 Packages/packages-lock.json 在 Samples 清单范围外。复现验收包使用 5f03bf4 的干净检出。
