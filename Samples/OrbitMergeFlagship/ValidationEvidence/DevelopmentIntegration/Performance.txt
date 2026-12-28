@@ -1,0 +1,120 @@
+2026-12-28 runtime 3de2999, sample a1cc84f, tests a964625
+HCGF Ultra Roslyn 4.3 Codegen Verification: 28 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 33 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 79 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 28 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 45 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 15 passed, 0 failed.
+ok  	github.com/hcgf/hcgf-bff/cmd/hcgf-bff	1.556s
+ok  	github.com/hcgf/hcgf-bff/cmd/trail-assets	(cached)
+ok  	github.com/hcgf/hcgf-bff/internal/httpapi	4.477s
+ok  	github.com/hcgf/hcgf-bff/internal/store	2.872s
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+# tests 51
+# pass 51
+# fail 0
+  Result (Host/EditMode) count="14" result="Passed" total="14" passed="14" failed="0" inconclusive="0" skipped="0"
+  Result (Host/PlayMode) count="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0"
+  Result (SampleFlagship/PlayMode) count="63" result="Passed" total="63" passed="63" failed="0" inconclusive="0" skipped="0"
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode) count="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode) count="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode) count="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+[BENCH] 1,001-file warm incremental Stage-A Roslyn step: 6.68 ms (budget < 150 ms)
+[PERF] HCGF.Runtime IL=122880 compileMs=254.88
+[PERF] HCGF.Network IL=14848 compileMs=78.04
+[PERF] HCGF.Economy IL=23552 compileMs=103.86
+[PERF] HCGF.Online IL=42496 compileMs=120.33
+[PERF] HCGF.Monetization.Core IL=30208 compileMs=112.44
+[PERF] HCGF.Monetization.Ads IL=45056 compileMs=100.38
+[PERF] HCGF.Monetization.Purchases IL=65024 compileMs=159.96
+[PERF] HCGF.Monetization.Opportunities IL=13824 compileMs=62.23
+[PERF] Minimal IL=225792 stageAMs=254.88 sharedIL=102912
+[PERF] IAA IL=301056 stageAMs=467.70 sharedIL=102912
+[PERF] Hybrid IL=460800 stageAMs=992.11 sharedIL=102912
+[BENCH] UtilityAI 1,000 steady-state ticks allocated: 0 bytes
+[BENCH] RewindBuffer 1,000 record/undo cycles allocated: 0 bytes
+[PERF] FileBucketStore 4KiB control p95=10.79 p99=12.13 ms
+[BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=8.95 ms, P99=10.63 ms
+[PERF] HotProgress P95 missed the 5 ms target
+[PERF] delegate initial=0 bytes=14180 p95=0.020 p99=0.062 ms
+[PERF] delegate initial=1024 bytes=192907 p95=0.211 p99=0.454 ms
+[PERF] delegate initial=4096 bytes=717198 p95=0.886 p99=0.934 ms
+[PERF] commercial day=30 pinned=300 payload=5408
+[PERF] commercial day=90 pinned=900 payload=16208
+[PERF] commercial day=365 pinned=3650 payload=65708
+[PERF] sceneToHudMs=128.01 bootHudMs=1 idleTickAllocations=0 calibration=1 editorAllocationsPerFrame=2.00 inboxAllocations=33.50 inboxP95ms=0.019 inboxP99ms=0.041
+[PERF] Minimal registrationAllocations=83.00 registrationP95ms=0.0095
+[PERF] IAA registrationAllocations=177.00 registrationP95ms=0.0205
+[PERF] Hybrid registrationAllocations=336.00 registrationP95ms=0.0470
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=5188 refs=0
+WeChat development mainFolderBytes=1248123
+wasmcode 7725063 bytes, player matches
+data-package 8022409 bytes, player matches
+Douyin development mainFolderBytes=854621
+wasmcode 64644167 bytes, player matches
+data-package 7944584 bytes, player matches
+First concurrent export and verification (failed)
+    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=26.49 ms, P99=49.17 ms
+Release serial 1
+[PERF] FileBucketStore 4KiB control p95=6.19 p99=6.90 ms
+    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=6.34 ms, P99=8.15 ms
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+Release serial 2
+[PERF] FileBucketStore 4KiB control p95=6.07 p99=6.29 ms
+    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=6.72 ms, P99=8.43 ms
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+Release serial 3
+[PERF] FileBucketStore 4KiB control p95=6.41 p99=6.98 ms
+    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=6.60 ms, P99=6.80 ms
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+Release serial strict
+[PERF] FileBucketStore 4KiB control p95=6.49 p99=7.42 ms
+    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=6.55 ms, P99=7.00 ms
+  [FAIL] Performance_ShardedSaveP95P99_RealDiskFileBucketStore: HotProgress P95 6.55ms exceeds runner budget
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 1 failed.
+[PERF] delegate initial=0 bytes=14180 p95=0.017 p99=0.021 ms
+[PERF] delegate initial=1024 bytes=192917 p95=0.125 p99=0.355 ms
+[PERF] delegate initial=4096 bytes=717420 p95=0.695 p99=0.913 ms
+[PERF] commercial day=30 pinned=300 payload=5408
+[PERF] commercial day=90 pinned=900 payload=16208
+[PERF] commercial day=365 pinned=3650 payload=65708
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 28 passed, 0 failed.
+Developer tools, manual UI readings from opt-in IL2CPP development exports
+WeChat Stable 2.01.2510280
+[OrbitMerge] Platform ready: WeChatMiniGame
+[PERF] Host 105/105   HUD 51ms   Unity 2.44s
+P95 2.00ms   P99 3.00ms
+Worker console: Uncaught (in promise) Error: not support
+game.js SHA256 eead7c3f1d3575b7f220af3c84d931945bdb08dd9123f4f5797d36ba9d191623
+wasm.br SHA256 1c12f46b060d8ee2dedd2c4778ea30852bc1cd173c681fe99a7a4908e2b8d63f
+Douyin 4.5.6 TTSDK 6.9.4
+[OrbitMerge] Platform ready: DouyinMiniGame
+[PERF] Host 105/105   HUD 39ms   Unity 2.50s
+P95 4.00ms   P99 5.00ms
+game.js SHA256 cc38a35b7c79fbf80071c25b73dffd2ade1ea8e0cc78394eadfdf06925880264
+wasm SHA256 a11dc9f1648102221b81805b7b8c56757e2f42edb92add625ff65e579b8596ea
+Previous single-slot probe f368c68
+initial=0 chars=3296 allocated=15688 p95=0.017ms writes=1 reads=1 checks=2
+initial=1024 chars=30604 allocated=214897 p95=0.153ms writes=1 reads=1 checks=2
+initial=4096 chars=109324 allocated=799214 p95=0.624ms writes=1 reads=1 checks=2
+Unity perf filter f368c68 with new tests
+[PERF] sceneToHudMs=267.91 bootHudMs=20 idleTickAllocations=0 calibration=1 editorAllocationsPerFrame=2.00 inboxAllocations=46.50 inboxP95ms=0.020 inboxP99ms=0.042
+[PERF] Minimal registrationAllocations=83.00 registrationP95ms=0.0156
+[PERF] IAA registrationAllocations=177.00 registrationP95ms=0.0335
+[PERF] Hybrid registrationAllocations=336.00 registrationP95ms=0.0502
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=12615 refs=0
+=== ALL ISOLATED UNITY TESTS PASSED ===
+Unity perf filter a964625
+[PERF] sceneToHudMs=249.43 bootHudMs=21 idleTickAllocations=0 calibration=1 editorAllocationsPerFrame=2.00 inboxAllocations=33.50 inboxP95ms=0.017 inboxP99ms=0.024
+[PERF] Minimal registrationAllocations=83.00 registrationP95ms=0.0150
+[PERF] IAA registrationAllocations=177.00 registrationP95ms=0.0220
+[PERF] Hybrid registrationAllocations=336.00 registrationP95ms=0.0558
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=12694 refs=0
+=== ALL ISOLATED UNITY TESTS PASSED ===
