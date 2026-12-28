@@ -2,6 +2,7 @@
 using System;
 using Cysharp.Threading.Tasks;
 using Game.Bootstrap;
+using Game.Features.OrbitMerge;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using HCGF.Platform;
@@ -30,6 +31,24 @@ public sealed class OrbitPerformance : MonoBehaviour
             await UniTask.WaitUntil(() => boot.FirstInteractiveReached, cancellationToken: ct);
             var hud = root.Container.Resolve<BootTimings>().HudMs;
             var ready = Time.realtimeSinceStartupAsDouble;
+            // Exercise the same Samples command on IL2CPP. Do not synthesize touch events.
+            var game = root.Container.Resolve<OrbitMergeUseCase>();
+            var view = FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var localSave = root.Container.Resolve<ISaveService>();
+            var sequence = localSave.GetSequence(SaveBucket.HotProgress);
+            var cells = view.RenderedCells;
+            int renders = view.BoardRenderCount;
+            if (cells == null || game.CreatedLabCount != 0) throw new InvalidOperationException("Unexpected boot state");
+            for (int i = 0; i < 100; ++i)
+            {
+                var before = view.RenderedStatusText;
+                game.ChangePreference(PreferenceAction.Inbox);
+                if (before == view.RenderedStatusText || !ReferenceEquals(cells, view.RenderedCells))
+                    throw new InvalidOperationException("Inbox update or snapshot reuse failed");
+            }
+            if (view.BoardRenderCount != renders || game.CreatedLabCount != 0 ||
+                sequence != localSave.GetSequence(SaveBucket.HotProgress))
+                throw new InvalidOperationException("Inbox caused board, lab or save work");
             var store = root.Container.Resolve<ISaveBucketStore>();
             if (!(store is MiniGameSyncBucketStore)) throw new InvalidOperationException("Host slots required");
             var scope = new PlatformScope("com.studio.perf", "bench", PlayerId.Parse(Guid.NewGuid().ToString("N")));
@@ -56,7 +75,7 @@ public sealed class OrbitPerformance : MonoBehaviour
             }
             finally { store.DeleteScope(scope.StorageId); }
             Array.Sort(times);
-            _result = $"Host 105/105   HUD {hud}ms   Unity {ready:F2}s\nP95 {times[94]:F2}ms   P99 {times[98]:F2}ms";
+            _result = $"Inbox 100/100   Host 105/105\nHUD {hud}ms   Unity {ready:F2}s\nP95 {times[94]:F2}ms   P99 {times[98]:F2}ms";
             Debug.Log("[PERF] " + _result);
         }
         catch (OperationCanceledException) { }
@@ -67,7 +86,7 @@ public sealed class OrbitPerformance : MonoBehaviour
     private void OnGUI()
     {
         if (_result == null) return;
-        GUI.Box(new Rect(0, Screen.height / 3, Screen.width, Screen.width / 5), _result,
+        GUI.Box(new Rect(0, Screen.height / 3, Screen.width, Screen.width / 4), _result,
             new GUIStyle(GUI.skin.box) { fontSize = Mathf.Max(12, Screen.width / 24) });
     }
 }
