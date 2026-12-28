@@ -30,14 +30,19 @@
 ## 3. 权威黄金样板（Canonical Reference）
 
 新增业务功能、UI 窗口、存档模型或商业接入前，**先读取活代码样板**，严禁凭空编造框架 API：
-- 独立旗舰工程（已通过完整 Unity PlayMode 闭环）：`Samples/OrbitMergeFlagship/Assets/Game/`
+- 独立旗舰工程（按[开发集成验收报告](Samples/OrbitMergeFlagship/Acceptance.md)区分验证版本、环境和限制）：`Samples/OrbitMergeFlagship/Assets/Game/`
   - 组合根：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`
   - 纯核玩法：`Samples/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs`
   - 契约级 UseCase + 存档：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`
   - Passive MVP + R3：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs` & `OrbitMergeHudViewBehaviour.cs`
+  - 大厅与独立切片：[SampleCatalog](Samples/OrbitMergeFlagship/Assets/Game/Features/SampleMenu/SampleCatalog.cs) 与 [Expedition](Samples/OrbitMergeFlagship/Assets/Game/Features/Expedition)
+  - 配置与语言：[场景内置资源](Samples/OrbitMergeFlagship/Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245)与[按地址加载](Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L35)
+  - [按任务查验证](Samples/OrbitMergeFlagship/DevelopmentCoverage.md#按任务查找) · [按源码查能力](Samples/OrbitMergeFlagship/CapabilitySources.md) · [生产与真机条件](Samples/OrbitMergeFlagship/ReleaseGates.md)
 - 可复用垂直切片模板：`Tools/Templates/Features/{BattlePass,CheckIn,LimitedEvent,Offer,Quest}/`
 
 ## 4. 机器可执行验证闭环（改完代码必跑）
+
+命令从仓库根执行。`--project .` 适用于宿主。检查独立工程时指定 `--project Samples/OrbitMergeFlagship`。默认样本用普通 Doctor，`doctor --release` 应拒绝模拟广告和内购。不要为通过检查放宽门禁。核对检出时的分析器版本见[验证指南](Docs/runbooks/verification-and-ci.md)。
 
 ```bash
 # 1. 全量离线门禁（重建 Roslyn 分析器 + netstandard2.1 编译 + 全部 .NET 测试 + BaselineGate + CLI Doctor/Lock/Ownership/Platform + Go BFF -race）

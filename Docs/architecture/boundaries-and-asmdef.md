@@ -21,7 +21,7 @@
 
 图只列关键依赖。虚线表示按项目选择，需要在程序集引用和提供者选择中同步配置。Roslyn 只处理可见程序集。对照 [Samples 的 Game.Core](../../Samples/OrbitMergeFlagship/Assets/Game/Core/Game.Core.asmdef)、[Game.Features](../../Samples/OrbitMergeFlagship/Assets/Game/Features/Game.Features.asmdef) 和 [Game.Bootstrap](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Game.Bootstrap.asmdef) 查看实际依赖。
 
-8 个 UPM 包、核心包内的 8 个 Modules 子目录和[注册清单中的 13 个模块、30 个提供者](../../Samples/OrbitMergeFlagship/Validation.md#模块与提供者源码索引)统计对象不同。5 个运营模板生成到业务切片。Utility AI 和回退算法由 `HCGF.Algorithms` 提供。开发模拟程序集出现在组合根引用中，发行时还要验证实际选择及条件编译。
+8 个 UPM 包、核心包内的 8 个 Modules 子目录和[注册清单中的 13 个模块、30 个提供者](../../Samples/OrbitMergeFlagship/Validation.md#模块与提供者源码索引)统计对象不同。5 个运营模板生成到业务切片。[Utility AI](../../Packages/com.hcgf.algorithms/Runtime/UtilityAI/UtilityAiEngine.cs) 位于 `HCGF.Algorithms`，[RewindBuffer](../../Packages/com.hcgf.framework/Kernel/RewindBuffer.cs) 位于 `HCGF.Kernel`。开发模拟程序集出现在组合根引用中，发行时还要验证实际选择及条件编译。
 
 ```mermaid
 flowchart TD

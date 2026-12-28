@@ -14,7 +14,7 @@
 | 统计维度 | 数量 | 说明 |
 |---|---:|---|
 | 总需求条目 | 62 | 完整覆盖 27 章理想设计 + 参考项目全部迁移能力（由 `HCGF.BaselineGate` 自动校核） |
-| `Verified` | 60 | 按下表各行的测试层级和门禁记录。运营能力由经济模块与五个业务模板提供，玩法算法由 `HCGF.Algorithms` 提供 |
+| `Verified` | 60 | 按下表各行的测试层级和门禁记录。运营能力由经济模块与五个业务模板提供，Utility AI 位于 `HCGF.Algorithms`，回退缓冲区位于 `HCGF.Kernel` |
 | `In Progress` | 2 | `REQ-20.1`（真机/小游戏多端冷启/包体/内存实测矩阵）与 `REQ-22.3`（7 项新手任务真人计时记录）—— 自动化门禁均已通过，待真机与真人实测采数补录，严禁虚标 `Verified` |
 | `Not Started` | 0 | 渠道与真机条件见[生产发布待办](../Samples/OrbitMergeFlagship/ReleaseGates.md)，真人计时见 REQ-22.3 |
 
@@ -40,7 +40,7 @@
 | `REQ-05.1` | 5.1 清晰游戏目录 | 规范 v2 `Assets/Game` + `Assets/Art` + `Assets/Settings` 与 3 个默认业务程序集 | M1/M3 | `Verified` | `Assets/` + `Create Game` 模板 | L4 | `GATE-M3-PROJECT-LAYOUT` |
 | `REQ-05.2` | 5.2 按功能垂直组织 | `Assets/Game/Features/<Feature>/` 自含脚本与专属 Prefab；复杂度随功能增长 | M3 | `Verified` | `Assets/Game/Features/` + `Create Feature` | L5 | `GATE-M3-VERTICAL-SLICE` |
 | `REQ-05.3` | 5.3 程序集表达真实依赖 | 接入广告/支付/云存档后，`Game.Core` 仅引用 `HCGF.Kernel`，`Game.Features` 依赖不变 | M1/M4 | `Verified` | `HCGF.BaselineGate` + 场景 B 回归 | L1/L4 | `GATE-M1-ASMDEF` |
-| `REQ-06.1` | 6.1 可独立选择玩法工具库 | `com.hcgf.algorithms` 提供独立零 GC 纯 C# 玩法库（`UtilityAI`/`Rewind` 起步，后续按两品类复证演进） | M6 | `Verified` | `Packages/com.hcgf.algorithms` | L1/L4 | `GATE-M6-GAMEPLAY-KITS` |
+| `REQ-06.1` | 6.1 可独立选择玩法工具库 | `com.hcgf.algorithms` 提供可选的纯 C# Utility AI 算法 | M6 | `Verified` | `Packages/com.hcgf.algorithms` | L1/L4 | `GATE-M6-GAMEPLAY-KITS` |
 | `REQ-06.2` | 6.2 纯 C# 核心玩法 | 核心玩法不依赖 Unity/UI/存档/广告/支付/DI，不强迫普通规则类套接口 | M1 | `Verified` | `Assets/Game/Core/Rules` | L1 | `GATE-GAMECORE-PURE` |
 | `REQ-06.3` | 6.3 高频热路径零 GC 与小游戏兼容 | 支持连续数组/结构体/预分配缓冲/零分配热路径，不强制走事件总线/Command/R3，兼容 WebGL 单线程 | M1/M6 | `Verified` | `HCGF.FitnessAndConsumers.Tests` + 0 B/frame 实测 | L1/L7 | `GATE-HOTPATH-0GC` |
 | `REQ-07.1` | 7 分层 API（L1/L2/L3） | L1 极简业务用例、L2 事务与策略编排、L3 底层能力契约与契约测试；禁止全局 ServiceLocator | M3 | `Verified` | `Contracts` + `Game.Features` 用例门面 | L2/L5 | `GATE-M3-LAYERED-API` |
@@ -65,7 +65,7 @@
 | `REQ-14.3` | 14.3 音频与触觉反馈设置服务 | 独立 `HCGF.Audio`（1 BGM + 8 延迟 SFX 池、BGM/SFX 开关与音量持久化、50ms 限流、`AppPause`/`AudioInterrupt` 双标志防误恢复、低内存清缓存）+ `HCGF.Platform` 统一 `IHapticsService`/`IHapticsDriver`（开关与强弱档位持久化、50ms 节流）；移除低内聚 `Modules/Feedback`（Toast/飞奖励交由游戏层按美术定制） | M3 | `Verified` | `Modules/Audio` + `Modules/Platform` | L5 | `GATE-M3-AUDIO-HAPTICS` |
 | `REQ-14.4` | 参考迁移 · WebGL 安全 HTTP 网络层 | `HCGF.Network`（`UnityWebRequest` + `UniTask`、同源 HTTPS 凭据保护、`redirectLimit=0`、首次 `await` 前凭据快照、GET 退避重试、非幂等 POST 禁重试、防 CR/LF 注入） | M3/M4 | `Verified` | `Modules/Network` | L2/L5 | `GATE-M3-NETWORK` |
 | `REQ-14.5` | 参考迁移 · 平台服务与小游戏官方 SDK 适配桥 | `HCGF.Platform`（`IPlatformService`/`IHapticsService`/`IGameRecorderService`/`ISidebarService` + `DelegateSyncStorageBridge`/`MiniGameSyncBucketStore`）+ 微信 `WeChatWASM.WX` / 抖音 `TTSDK.TT` 官方 C# SDK 直连桥接（零 `.jslib`） | M3/M5 | `Verified` | `Modules/Platform` + `com.hcgf.adapter.{wechat,douyin}` | L3/L5 | `GATE-M5-MINIGAME-BRIDGE` |
-| `REQ-14.6` | 参考迁移 · 纯 C# 玩法算法库（UtilityAI / Rewind） | `HCGF.Algorithms` 中的 Utility AI 与回退算法（`noEngineReferences: true`, `autoReferenced: false`），完整保留零分配与边界保护语义 | M6 | `Verified` | `Packages/com.hcgf.algorithms` | L1 | `GATE-M6-REF-GAMEPLAY` |
+| `REQ-14.6` | 参考迁移 · 纯 C# 玩法算法库（UtilityAI / Rewind） | `HCGF.Algorithms` 的 Utility AI 与 `HCGF.Kernel` 的 `RewindBuffer<TState>`，验证分配与边界行为 | M6 | `Verified` | `Packages/com.hcgf.algorithms` + `Packages/com.hcgf.framework/Kernel/RewindBuffer.cs` | L1 | `GATE-M6-REF-GAMEPLAY` |
 | `REQ-14.7` | 参考迁移 · 游戏内 GM 调试浮窗与命令注册 | `HCGF.Debug`（`IDebugCommandRegistry` 业务零 `#if`、Release 退化为零开销空实现、`GMDebugOverlay` FPS/MB 浮标与低内存/安全重置/商业模拟），联动 Simulation Center | M5 | `Verified` | `Modules/Debug` | L5 | `GATE-M5-GM-DEBUG` |
 | `REQ-15.1` | 15.1 可复用运营模块生态 | `Economy`/`CheckIn`/`Quest`/`Offer`/`BattlePass`/`LimitedEvent` 由一个可选经济模块和五个可复用业务模板组成，按需接入 | M4/M6 | `Verified` | `Packages/com.hcgf.framework/Modules/Economy` + `Tools/Templates/Features` | L2/L4 | `GATE-M6-LIVEOPS` |
 | `REQ-15.2` | 15.2 统一 A/B 实验服务 | Assignment / Eligibility / Parameter / Exposure / Persistence / Diagnostics（稳定分组、曝光持久化、策略版本追溯） | M3/M4 | `Verified` | `Modules/Config` | L2 | `GATE-M4-EXPERIMENT` |

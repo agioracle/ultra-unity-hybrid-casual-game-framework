@@ -4,13 +4,13 @@
 
 ## 1. 全量离线验证入口（`./Tools/Scripts/verify_all.sh`）
 
-`verify_all.sh` 按顺序执行 5 个零豁免阶段（100% 离线，零外部 NuGet 依赖）：
+从仓库根目录执行。准备 Unity 2022.3.62f3、.NET 9 SDK、Go 工具链及模块缓存。Unity 安装目录不同可设置 `UNITY_CONTENTS`。首次还原、Go 模块或工具链下载可能需要联网。Go 版本以 [go.mod](../../Server/hcgf-bff/go.mod) 为准。核对[脚本](../../Tools/Scripts/verify_all.sh)五阶段的实际输出，跳过的检查不算通过。
 
 | 阶段 | 执行内容 | 拦截目标 |
 | :---: | :--- | :--- |
 | **[1/5]** | 使用 Unity 2022.3 内置 Roslyn 4.3.1 `csc.dll` 重建 `HCGF.Codegen.dll`（`-warnaserror`） | 防止源码与分析器二进制漂移 |
 | **[2/5]** | 挂载 `HCGF.Codegen.dll` 逐个编译 `Kernel` / `Contracts` / `Runtime` / `ToolingCore` / 8 模块 / 5 商业化程序集 / `Online` / `Algorithms` / `Templates` / 4 适配器 + `Tools/DotNet/HCGF.BridgeCompileStubs/BridgeCompileStubs.cs` 桥接（`-warnaserror`） | 验证 `netstandard2.1` 兼容、触发 `HCGF001–HCGF014`、防 `#if HCGF_HAS_*` 桥接腐烂 |
-| **[3/5]** | 运行 `Tools/DotNet/Tests/*` 全部纯 `.NET` 套件（`Kernel` / `Codegen` / `Runtime` / `Engine` / `Monetization` / `PlatformStudio` / `FitnessAndConsumers`） | L1–L4 业务逻辑、事务存档、商业状态机、工具链与适配度函数 |
+| **[3/5]** | 运行 `Tools/DotNet/Tests/*` 全部纯 `.NET` 套件（`Kernel` / `Codegen` / `Runtime` / `Engine` / `Monetization` / `PlatformStudio` / `FitnessAndConsumers` / `Tooling`） | L1–L4 业务逻辑、事务存档、商业状态机、工具链与适配度函数 |
 | **[4/5]** | 运行 `HCGF.BaselineGate`（含 `--api-dir`）+ `HCGF.Cli`（`ownership` / `lock --verify` / `doctor` / `platform validate`） | 8 包拓扑、`.asmdef` 边界、反 Stub、GUID 冻结、公开 API 兼容、RTM 完整性、10 维体检 |
 | **[5/5]** | `cd Server/hcgf-bff && go test -race -v ./...` | Go + Gin + SQLite BFF 鉴权、CAS、游客迁移、双协议 IAP 与并发竞态检测 |
 
@@ -23,11 +23,17 @@ dll=Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll
 cmp "$FIRST/$dll" "$SECOND/$dll"
 ```
 
+### 宿主和独立样本的检查范围
+
+[CI 的 Go 作业](../../.github/workflows/hcgf-ci.yml)初始安装 1.24，[后端模块](../../Server/hcgf-bff/go.mod)声明 Go 1.26.0 和 toolchain go1.26.12。允许自动切换工具链的环境可能发生下载。离线执行前在 `Server/hcgf-bff` 目录核实 `go version` 和依赖缓存。远端 CI 结果与本地测试分别记录。
+
+第 4 阶段对宿主和独立样本运行普通 Doctor、归属和平台检查，检查宿主已有锁、样本锁及样本导表。Release Doctor 单独执行。[CI 工作流](../../.github/workflows/hcgf-ci.yml)检查根工程的发布配置。开发样本保留模拟渠道，预期的拒绝项见[排错说明](troubleshooting.md#独立样本与本机服务)。
+
 ## 2. 隔离 Unity EditMode / PlayMode 测试（`./Tools/Scripts/run_unity_tests.sh`）
 
 - **严禁直接对正在被 Unity Editor 打开（存在 `Temp/UnityLockfile`）的主目录启动 Unity Batchmode**。
 - macOS 同一 APFS 卷磁盘空间紧张时，可选 `HCGF_CLONE_PACKAGE_CACHE=1 ./Tools/Scripts/run_unity_tests.sh sample`。仅用写时复制预填充隔离工程的 UPM PackageCache，仍由 Unity 解析依赖。默认从空缓存验证。可按 sample、edit、play 分次执行以释放临时空间。
-- `run_unity_tests.sh` 会通过 `rsync` 拷贝干净隔离副本到 `/tmp/hcgf-ultra-unity-test.XXXXXXXX` 后执行 Batchmode 测试并在退出时自动清理：
+- `run_unity_tests.sh` 用 rsync 复制工作树并排除 Library、Temp 等本地目录。未提交的源码也会进入副本。要验证指定提交，请先核实检出版本与工作区。脚本默认使用 macOS Unity Hub 安装路径，其他路径设置 `UNITY_BIN`。副本位于 `/tmp/hcgf-ultra-unity-test.XXXXXXXX`，正常退出时清理，需留证时先保存命令输出。
 
 ```bash
 ./Tools/Scripts/run_unity_tests.sh edit    # Host EditMode
@@ -36,7 +42,9 @@ cmp "$FIRST/$dll" "$SECOND/$dll"
 ./Tools/Scripts/run_unity_tests.sh all     # 全部执行（单阶段默认超时 300s，可设 UNITY_TEST_TIMEOUT_SEC）
 ```
 
-标准 `sample` 和 `all` 会启动仅绑定回环地址的临时 Go BFF，核对两项独立的 PlayMode 结果。日志须包含 `Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation` 和 `Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck`。任一用例缺失、跳过或失败都会使脚本退出非零。手动复现见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+标准 `sample` 和 `all` 在运行 SampleFlagship 时启动回环 Go 服务，使用独立的临时 SQLite 文件。准备好 go、curl、sqlite3 和 rsync。按[脚本断言](../../Tools/Scripts/run_unity_tests.sh#L448)核对七项 `LocalGoBff_*` 用例，覆盖迁移订单冲突、旧游客交易、会话存储中断、校时与账号隔离、验单确认丢失、配置重试和档案冲突。另有玩法、棋盘恢复及数据库检查。
+
+随后用三个 Unity 进程验证发奖恢复。按“奖励操作数、宝石余额、会话数”依次检查 `GrantStart` 为 `1/7/1`、`GrantResume` 和 `GrantDone` 均为 `1/7/2`。XML 通过还需进程正常退出。可选的 [YooAsset 远程模式](../../Samples/OrbitMergeFlagship/README.md#trail-切换到-yooasset)追加 `TrailWarm` 和 `TrailRepair`。检查末行 `ALL ISOLATED UNITY TESTS PASSED` 和脚本退出码。双端开发者工具需[另外导出与联调](../../Samples/OrbitMergeFlagship/README.md#连接本机-go-bff)。
 
 ## 3. 10 维 Project Doctor（`HCGF.Cli doctor`）
 
@@ -57,7 +65,11 @@ cmp "$FIRST/$dll" "$SECOND/$dll"
 
 > 支持 `doctor --fix` 执行安全自动修复；发版及 CI（`.github/workflows/hcgf-ci.yml`）强制运行 `doctor --release`。
 
-## 4. 冷启动 AI Agent 文档验收基准（替代传统新人测试）
+## 4. 文档与开发接入复核
+
+修改示例后，从开发指南定位组合根和调用点，核对当前分支中的类型、参数、资源来源、编译条件和失败处理。命令要注明执行目录和目标工程。检查链接时同时核对定位行的声明与示例含义。更新验证结论时记录提交、环境和可复查的输出，保留旧版失败及复验范围。纯文档校对不增加运行验证次数。
+
+### 冷启动 AI Agent 文档验收基准
 
 每次框架升级或文档变更后，用**零历史上下文的新 Agent**跑通以下 3 项基准任务，出现任何找错文件、编造 API 或违反红线即回补 `AGENTS.md` / 配方 / Roslyn 规则：
 1. **UI + 存档切片**：仅凭 `AGENTS.md` 与 `Docs/recipes/add-ui-feature.md`，新增一个带每日次数存档（`HotProgress`）、R3 Passive MVP 与单测的功能切片，要求 `verify_all.sh` 一次通过。

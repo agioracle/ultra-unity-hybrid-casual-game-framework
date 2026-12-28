@@ -7,7 +7,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+### Added
+- 独立 Samples 增加[示例大厅和 Forge Expedition](Samples/OrbitMergeFlagship/README.md#第一次打开)，串联关卡、体力、成长、经济、结算、模拟广告和活动。提供资源、场景、UI、调试、在线服务与商业化实验。
+- 补充[开发集成能力清单](Samples/OrbitMergeFlagship/DevelopmentCoverage.md#按任务查找)、[实现反查](Samples/OrbitMergeFlagship/CapabilitySources.md)和[版本化验收报告](Samples/OrbitMergeFlagship/Acceptance.md)。新增表与语言包的资源服务用例、平台 GC 委托、会话通知与启动结果回归。
+- 本机 Go 联调覆盖开发身份、校时、冲突读回、迁移、订单与发奖恢复、配置分发及服务故障。支持本机 TLS 和独立 Trail 资源服务。双端同版实测范围见[云档记录](Samples/OrbitMergeFlagship/ValidationEvidence/5fdfec5a/CloudSync.txt)。
+
+### Fixed
+- 修正配置重载取消后的旧表保护、窗口与资源取消清理、对象池重入、切号和存档恢复边界。Trail 先释放标记再卸载场景并清理资源。Unity 批处理退出问题的处理范围见[专项记录](Samples/OrbitMergeFlagship/ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt)。
+- 加强订单绑定、未付款取消与退款区分、撤权和多项奖励一致性检查。升级存量数据库前先核对[环境隔离](Docs/modules/save-and-data.md#go-持久库环境隔离)与[订单兼容规则](Docs/modules/monetization-sdk.md)。
+- 同步宿主 UPM 依赖锁，移除失效的 SampleScene 引用。宿主构建场景只保留 Boot。独立样本保留 OrbitMergeFlagship 和 OrbitTrail。
+
 ### Changed
+- Samples 内置表与语言改由场景绑定 TextAsset，保留按地址及文件加载接口。详见[配置接入指南](Docs/modules/resource-and-config.md#按数据来源选择加载入口)。
+- 更新框架接入配方、验证脚本说明、需求映射与排错步骤。开发集成已结项，[生产发布待办](Samples/OrbitMergeFlagship/ReleaseGates.md)单列，微信首触仍待人工及真机确认。
 - **文档体系 Agent-First 重构**：
   - 将原有 `v1` 过程文档、旧 RFC 与旧版说明完整归档至 `Docs/_archive/2026-12-26-v1/`（`Docs/baselines/` 与 CI 受管 `Docs/RTM_IDEAL_FRAMEWORK.md` 保持原位）。
   - 重写根目录精简入口 `AGENTS.md`（<150 行硬红线 + 权限边界 + 验证闭环 + 按需路由）与 `README.md`。
