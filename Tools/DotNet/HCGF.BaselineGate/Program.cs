@@ -631,6 +631,9 @@ namespace HCGF.BaselineGate
         private static string FormatType(Type t)
         {
             if (t == null) return "void";
+            // Reflection's FullName embeds assembly versions for ref/out generic
+            // arguments. The Unity compiler and SDK builds use different versions.
+            if (t.IsByRef) return FormatType(t.GetElementType()) + "&";
             if (!t.IsGenericType) return t.FullName ?? t.Name;
             var def = t.GetGenericTypeDefinition().FullName ?? t.Name;
             var tick = def.IndexOf('`');
