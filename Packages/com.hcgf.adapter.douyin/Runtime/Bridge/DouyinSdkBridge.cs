@@ -5,6 +5,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
@@ -190,7 +191,7 @@ namespace HCGF.Adapter.Douyin
                 getRemainingBytes: null);
         }
 
-        internal IAdMediationProvider CreateAdProvider()
+        internal IAdMediationProvider CreateAdProvider(IConsentService consent)
         {
             // A placement override may supply the unit even when the format has no default.
             bool mapped = false;
@@ -200,15 +201,16 @@ namespace HCGF.Adapter.Douyin
                     { mapped = true; break; }
 
             return new DouyinAdMediationProvider(
-                rewardedBridge: mapped || !string.IsNullOrWhiteSpace(_config.RewardedAdUnitId) ? ShowRewardedAdAsync : null,
-                interstitialBridge: mapped || !string.IsNullOrWhiteSpace(_config.InterstitialAdUnitId) ? ShowInterstitialAdAsync : null,
-                showBannerBridge: mapped || !string.IsNullOrWhiteSpace(_config.BannerAdUnitId) ? ShowBanner : null,
+                rewardedBridge: mapped || !string.IsNullOrWhiteSpace(_config.RewardedAdUnitId) ? (slot, id, token) => ShowRewardedAdAsync(consent, slot, id, token) : null,
+                interstitialBridge: mapped || !string.IsNullOrWhiteSpace(_config.InterstitialAdUnitId) ? (slot, token) => ShowInterstitialAdAsync(consent, slot, token) : null,
+                showBannerBridge: mapped || !string.IsNullOrWhiteSpace(_config.BannerAdUnitId) ? slot => consent?.AllowsThirdPartySdks == true && ShowBanner(slot) : null,
                 hideBannerBridge: HideBanner);
         }
 
-        public async UniTask<OperationResult> ShowRewardedAdAsync(string placement, OperationId operationId, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowRewardedAdAsync(IConsentService consent, string placement, OperationId operationId, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.RewardedAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -217,7 +219,7 @@ namespace HCGF.Adapter.Douyin
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            using var tcs = new AdCallback(OperationResult.PendingRecovery(new ErrorCode("ad_timeout"), operationId.Value));
+            using var tcs = new AdCallback(OperationResult.PendingRecovery(new ErrorCode("ad_timeout"), operationId.Value), consent: consent);
             RewardedAdClosedDelegate onClose = (isEnded, _) =>
             {
                 tcs.TrySetResult(isEnded
@@ -235,7 +237,7 @@ namespace HCGF.Adapter.Douyin
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
-                    if (tcs.IsPending) ad.Show();
+                    if (tcs.TryBeginShow()) ad.Show();
                     return await tcs.Task;
                 }
             }
@@ -246,9 +248,10 @@ namespace HCGF.Adapter.Douyin
             }
         }
 
-        public async UniTask<OperationResult> ShowInterstitialAdAsync(string placement, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowInterstitialAdAsync(IConsentService consent, string placement, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.InterstitialAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -257,12 +260,12 @@ namespace HCGF.Adapter.Douyin
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            using var tcs = new AdCallback(OperationResult.Unavailable(new ErrorCode("ad_timeout")));
+            using var tcs = new AdCallback(OperationResult.Unavailable(new ErrorCode("ad_timeout")), consent: consent);
             int showStarted = 0;
             AdLoadDelegate onLoad = () =>
             {
                 if (tcs.IsPending && !ct.IsCancellationRequested &&
-                    Interlocked.Exchange(ref showStarted, 1) == 0)
+                    Interlocked.Exchange(ref showStarted, 1) == 0 && tcs.TryBeginShow())
                     ad.Show();
             };
             AdCloseDelegate onClose = () => tcs.TrySetResult(OperationResult.Completed($"tt_interstitial:{placement}"));
@@ -275,7 +278,7 @@ namespace HCGF.Adapter.Douyin
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
-                    if (tcs.IsPending) ad.Load();
+                    if (tcs.TryBeginLoad()) ad.Load();
                     return await tcs.Task;
                 }
             }
@@ -540,7 +543,7 @@ namespace HCGF.Adapter.Douyin
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IAdMediationProvider>(_ => bridge.CreateAdProvider());
+            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IConsentService>()));
         }
     }
 

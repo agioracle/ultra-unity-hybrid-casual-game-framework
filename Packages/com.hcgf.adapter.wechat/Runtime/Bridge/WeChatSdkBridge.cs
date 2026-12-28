@@ -4,6 +4,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Monetization;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Save;
@@ -172,7 +173,7 @@ namespace HCGF.Adapter.WeChat
             return device != null && string.Equals(device.platform, "ios", StringComparison.OrdinalIgnoreCase);
         }
 
-        internal IAdMediationProvider CreateAdProvider()
+        internal IAdMediationProvider CreateAdProvider(IConsentService consent)
         {
             // A placement override may supply the unit even when the format has no default.
             bool mapped = false;
@@ -182,15 +183,16 @@ namespace HCGF.Adapter.WeChat
                     { mapped = true; break; }
 
             return new WeChatAdMediationProvider(
-                rewardedBridge: mapped || !string.IsNullOrWhiteSpace(_config.RewardedAdUnitId) ? ShowRewardedAdAsync : null,
-                interstitialBridge: mapped || !string.IsNullOrWhiteSpace(_config.InterstitialAdUnitId) ? ShowInterstitialAdAsync : null,
-                showBannerBridge: mapped || !string.IsNullOrWhiteSpace(_config.BannerAdUnitId) ? ShowBanner : null,
+                rewardedBridge: mapped || !string.IsNullOrWhiteSpace(_config.RewardedAdUnitId) ? (slot, id, token) => ShowRewardedAdAsync(consent, slot, id, token) : null,
+                interstitialBridge: mapped || !string.IsNullOrWhiteSpace(_config.InterstitialAdUnitId) ? (slot, token) => ShowInterstitialAdAsync(consent, slot, token) : null,
+                showBannerBridge: mapped || !string.IsNullOrWhiteSpace(_config.BannerAdUnitId) ? slot => consent?.AllowsThirdPartySdks == true && ShowBanner(slot) : null,
                 hideBannerBridge: HideBanner);
         }
 
-        public async UniTask<OperationResult> ShowRewardedAdAsync(string placement, OperationId operationId, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowRewardedAdAsync(IConsentService consent, string placement, OperationId operationId, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.RewardedAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -199,7 +201,7 @@ namespace HCGF.Adapter.WeChat
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            using var tcs = new AdCallback(OperationResult.PendingRecovery(new ErrorCode("ad_timeout"), operationId.Value));
+            using var tcs = new AdCallback(OperationResult.PendingRecovery(new ErrorCode("ad_timeout"), operationId.Value), consent: consent);
             Action<WXRewardedVideoAdOnCloseResponse> onClose = res =>
             {
                 var ended = res != null && res.isEnded;
@@ -218,7 +220,7 @@ namespace HCGF.Adapter.WeChat
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
-                    if (!tcs.IsPending) return await tcs.Task;
+                    if (!tcs.TryBeginShow()) return await tcs.Task;
                     // Initial show -> one load -> one retry, even if the SDK repeats a callback.
                     int retryStage = 0;
                     ad.Show(
@@ -226,12 +228,12 @@ namespace HCGF.Adapter.WeChat
                         failed: _ =>
                         {
                             if (!tcs.IsPending || ct.IsCancellationRequested ||
-                                Interlocked.CompareExchange(ref retryStage, 1, 0) != 0) return;
+                                Interlocked.CompareExchange(ref retryStage, 1, 0) != 0 || !tcs.TryBeginLoad()) return;
                             ad.Load(
                                 success: _2 =>
                                 {
                                     if (!tcs.IsPending || ct.IsCancellationRequested ||
-                                        Interlocked.CompareExchange(ref retryStage, 2, 1) != 1) return;
+                                        Interlocked.CompareExchange(ref retryStage, 2, 1) != 1 || !tcs.TryBeginShow()) return;
                                     ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
                                 },
                                 failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
@@ -246,9 +248,10 @@ namespace HCGF.Adapter.WeChat
             }
         }
 
-        public async UniTask<OperationResult> ShowInterstitialAdAsync(string placement, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowInterstitialAdAsync(IConsentService consent, string placement, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
+            if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
             var unitId = _config.ResolveAdUnitId(placement, _config.InterstitialAdUnitId);
             if (string.IsNullOrWhiteSpace(unitId))
                 return OperationResult.Unavailable(ErrorCode.NotReady);
@@ -257,7 +260,7 @@ namespace HCGF.Adapter.WeChat
             if (ad == null)
                 return OperationResult.Unavailable(ErrorCode.NotReady);
 
-            using var tcs = new AdCallback(OperationResult.Unavailable(new ErrorCode("ad_timeout")));
+            using var tcs = new AdCallback(OperationResult.Unavailable(new ErrorCode("ad_timeout")), consent: consent);
             Action onClose = () => tcs.TrySetResult(OperationResult.Completed($"wx_interstitial:{placement}"));
             Action<WXADErrorResponse> onError = _ => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable));
 
@@ -267,7 +270,7 @@ namespace HCGF.Adapter.WeChat
             {
                 using (ct.Register(() => tcs.TrySetResult(OperationResult.Cancelled())))
                 {
-                    if (!tcs.IsPending) return await tcs.Task;
+                    if (!tcs.TryBeginShow()) return await tcs.Task;
                     // Initial show -> one load -> one retry, even if the SDK repeats a callback.
                     int retryStage = 0;
                     ad.Show(
@@ -275,12 +278,12 @@ namespace HCGF.Adapter.WeChat
                         failed: _ =>
                         {
                             if (!tcs.IsPending || ct.IsCancellationRequested ||
-                                Interlocked.CompareExchange(ref retryStage, 1, 0) != 0) return;
+                                Interlocked.CompareExchange(ref retryStage, 1, 0) != 0 || !tcs.TryBeginLoad()) return;
                             ad.Load(
                                 success: _2 =>
                                 {
                                     if (!tcs.IsPending || ct.IsCancellationRequested ||
-                                        Interlocked.CompareExchange(ref retryStage, 2, 1) != 1) return;
+                                        Interlocked.CompareExchange(ref retryStage, 2, 1) != 1 || !tcs.TryBeginShow()) return;
                                     ad.Show(failed: _3 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
                                 },
                                 failed: _2 => tcs.TrySetResult(OperationResult.Unavailable(ErrorCode.NetworkUnavailable)));
@@ -460,7 +463,7 @@ namespace HCGF.Adapter.WeChat
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IAdMediationProvider>(_ => bridge.CreateAdProvider());
+            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IConsentService>()));
         }
     }
 

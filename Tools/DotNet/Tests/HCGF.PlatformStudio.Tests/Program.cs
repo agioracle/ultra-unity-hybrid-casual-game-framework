@@ -36,6 +36,7 @@ namespace HCGF.PlatformStudio.Tests
             Run(nameof(WeChatPaymentBinding), WeChatPaymentBinding);
             Run(nameof(DouyinSidebar_LatestShowOnly), DouyinSidebar_LatestShowOnly);
             Run(nameof(DouyinPaymentBinding), DouyinPaymentBinding);
+            Run(nameof(WithdrawalDuringAdLoad), WithdrawalDuringAdLoad);
             Run(nameof(PlatformAdReadiness), PlatformAdReadiness);
             Run(nameof(WeChatRewarded), WeChatRewarded);
             Run(nameof(WeChatInterstitial), WeChatInterstitial);

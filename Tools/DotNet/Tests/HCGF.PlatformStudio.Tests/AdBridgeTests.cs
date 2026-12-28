@@ -1,4 +1,7 @@
 using System.Threading;
+using HCGF.Runtime.Privacy;
+using HCGF.Contracts.Privacy;
+using HCGF.Kernel.Results;
 using HCGF.Adapter.Douyin;
 using HCGF.Adapter.WeChat;
 using HCGF.Kernel.Identity;
@@ -9,17 +12,64 @@ namespace HCGF.PlatformStudio.Tests
 {
     internal static partial class Program
     {
+        private static LocalConsentService Granted()
+        {
+            var consent = new LocalConsentService(new ConsentPrefsModel());
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            return consent;
+        }
+
+        private static void WithdrawalDuringAdLoad()
+        {
+            var consent = Granted();
+            var wx = new WeChatSdkBridge(new WeChatAdapterConfig { RewardedAdUnitId = "r", InterstitialAdUnitId = "i" })
+                .CreateAdProvider(consent);
+            var tt = new DouyinSdkBridge(new DouyinAdapterConfig { RewardedAdUnitId = "r", InterstitialAdUnitId = "i" })
+                .CreateAdProvider(consent);
+            var id = OperationId.Parse("ad_revocation");
+            var pending = tt.ShowInterstitialAsync("i");
+            var interstitial = TT.Interstitial;
+            consent.ApplyDecision(ConsentState.Denied);
+            consent.ApplyDecision(ConsentState.GrantedPersonalized);
+            interstitial.Loaded();
+            interstitial.Close();
+            Assert(interstitial.Shows == 0 && pending.GetAwaiter().GetResult().Reason == ErrorCode.ConsentRequired &&
+                interstitial.Destroyed && !interstitial.Subscribed, "TT late load after withdrawal");
+
+            var retry = wx.ShowRewardedAsync("r", id);
+            var video = WX.Rewarded;
+            video.ShowFailed(null);
+            consent.ApplyDecision(ConsentState.Denied);
+            video.Loaded(null);
+            Assert(video.Shows == 1 && retry.GetAwaiter().GetResult().Reason == ErrorCode.ConsentRequired &&
+                video.Close == null, "WX rewarded retry after withdrawal");
+
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            var failed = wx.ShowInterstitialAsync("i");
+            var popup = WX.Interstitial;
+            consent.ApplyDecision(ConsentState.Denied);
+            popup.ShowFailed(null);
+            Assert(popup.Loads == 0 && failed.GetAwaiter().GetResult().Reason == ErrorCode.ConsentRequired &&
+                popup.Destroyed, "WX reload after withdrawal");
+
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            var showing = tt.ShowRewardedAsync("r", id);
+            consent.ApplyDecision(ConsentState.Denied);
+            TT.Rewarded.Close(true);
+            Assert(showing.GetAwaiter().GetResult().Succeeded, "already displayed reward was lost");
+        }
+
         private static void PlatformAdReadiness()
         {
-            var wx = new WeChatSdkBridge(null).CreateAdProvider();
-            var tt = new DouyinSdkBridge(null).CreateAdProvider();
+            var wx = new WeChatSdkBridge(null).CreateAdProvider(Granted());
+            var tt = new DouyinSdkBridge(null).CreateAdProvider(Granted());
             Assert(!wx.CheckReadiness().IsReady && !tt.CheckReadiness().IsReady, "Missing units reported ready");
-            wx = new WeChatSdkBridge(new WeChatAdapterConfig { RewardedAdUnitId = "test" }).CreateAdProvider();
-            tt = new DouyinSdkBridge(new DouyinAdapterConfig { InterstitialAdUnitId = "test" }).CreateAdProvider();
+            wx = new WeChatSdkBridge(new WeChatAdapterConfig { RewardedAdUnitId = "test" }).CreateAdProvider(Granted());
+            tt = new DouyinSdkBridge(new DouyinAdapterConfig { InterstitialAdUnitId = "test" }).CreateAdProvider(Granted());
             Assert(wx.CheckReadiness("rewarded").IsReady && !wx.CheckReadiness("interstitial").IsReady &&
                 !tt.CheckReadiness("rewarded").IsReady && tt.CheckReadiness("interstitial").IsReady &&
                 !wx.CheckReadiness("banner").IsReady && !tt.CheckReadiness("banner").IsReady, "Wrong ad format");
-            tt = new DouyinSdkBridge(new DouyinAdapterConfig { PlacementAdUnitOverrides = { ["bonus"] = "test" } }).CreateAdProvider();
+            tt = new DouyinSdkBridge(new DouyinAdapterConfig { PlacementAdUnitOverrides = { ["bonus"] = "test" } }).CreateAdProvider(Granted());
             Assert(tt.CheckReadiness("rewarded").IsReady, "Placement override lost");
         }
 
@@ -28,14 +78,14 @@ namespace HCGF.PlatformStudio.Tests
             var bridge = new WeChatSdkBridge(new WeChatAdapterConfig
             {
                 PlacementAdUnitOverrides = { ["bonus"] = "test-unit" }
-            });
+            }).CreateAdProvider(Granted());
             var id = OperationId.Parse("op_wx_bonus");
             WX.Rewarded = null;
-            Assert(!bridge.ShowRewardedAdAsync("missing", id).GetAwaiter().GetResult().Succeeded &&
+            Assert(!bridge.ShowRewardedAsync("missing", id).GetAwaiter().GetResult().Succeeded &&
                 WX.Rewarded == null, "Missing unit should not call WX");
             foreach (var ended in new bool?[] { null, false, true })
             {
-                var result = bridge.ShowRewardedAdAsync("bonus", id);
+                var result = bridge.ShowRewardedAsync("bonus", id);
                 var ad = WX.Rewarded;
                 Assert(WX.LastUnit == "test-unit" && ad.Shows == 1, "WX unit or show count");
                 var close = ad.Close;
@@ -46,13 +96,13 @@ namespace HCGF.PlatformStudio.Tests
             }
 
             using var cancel = new CancellationTokenSource();
-            var pending = bridge.ShowRewardedAdAsync("bonus", id, cancel.Token);
+            var pending = bridge.ShowRewardedAsync("bonus", id, cancel.Token);
             var video = WX.Rewarded;
             video.ShowFailed(null);
             cancel.Cancel();
             video.Loaded(null);
             Assert(pending.GetAwaiter().GetResult().IsCancelled && video.Shows == 1, "WX late load");
-            var retry = bridge.ShowRewardedAdAsync("bonus", id);
+            var retry = bridge.ShowRewardedAsync("bonus", id);
             video = WX.Rewarded;
             video.ShowFailed(null);
             video.ShowFailed(null);
@@ -65,8 +115,8 @@ namespace HCGF.PlatformStudio.Tests
 
         private static void WeChatInterstitial()
         {
-            var bridge = new WeChatSdkBridge(new WeChatAdapterConfig { InterstitialAdUnitId = "test-unit" });
-            var result = bridge.ShowInterstitialAdAsync("end");
+            var bridge = new WeChatSdkBridge(new WeChatAdapterConfig { InterstitialAdUnitId = "test-unit" }).CreateAdProvider(Granted());
+            var result = bridge.ShowInterstitialAsync("end");
             var ad = WX.Interstitial;
             ad.ShowFailed(null);
             ad.Loaded(null);
@@ -78,21 +128,21 @@ namespace HCGF.PlatformStudio.Tests
 
         private static void DouyinRewarded()
         {
-            var bridge = new DouyinSdkBridge(new DouyinAdapterConfig { RewardedAdUnitId = "test-unit" });
+            var bridge = new DouyinSdkBridge(new DouyinAdapterConfig { RewardedAdUnitId = "test-unit" }).CreateAdProvider(Granted());
             var id = OperationId.Parse("op_tt_bonus");
             TT.Rewarded = null;
-            Assert(bridge.ShowRewardedAdAsync("bonus", id, new CancellationToken(true))
+            Assert(bridge.ShowRewardedAsync("bonus", id, new CancellationToken(true))
                 .GetAwaiter().GetResult().IsCancelled && TT.Rewarded == null, "Cancelled before TT create");
             foreach (var ended in new[] { false, true })
             {
-                var result = bridge.ShowRewardedAdAsync("bonus", id);
+                var result = bridge.ShowRewardedAsync("bonus", id);
                 var ad = TT.Rewarded;
                 ad.Close(ended);
                 ad.Fail();
                 Assert(result.GetAwaiter().GetResult().Succeeded == ended && !ad.Subscribed &&
                     ad.Shows == 1, "TT close result or cleanup");
             }
-            var failed = bridge.ShowRewardedAdAsync("bonus", id);
+            var failed = bridge.ShowRewardedAsync("bonus", id);
             TT.Rewarded.Fail();
             TT.Rewarded.Close(true);
             Assert(!failed.GetAwaiter().GetResult().Succeeded, "TT rewarded after error");
@@ -100,8 +150,8 @@ namespace HCGF.PlatformStudio.Tests
 
         private static void DouyinInterstitial()
         {
-            var bridge = new DouyinSdkBridge(new DouyinAdapterConfig { InterstitialAdUnitId = "test-unit" });
-            var result = bridge.ShowInterstitialAdAsync("end");
+            var bridge = new DouyinSdkBridge(new DouyinAdapterConfig { InterstitialAdUnitId = "test-unit" }).CreateAdProvider(Granted());
+            var result = bridge.ShowInterstitialAsync("end");
             var ad = TT.Interstitial;
             ad.Loaded();
             ad.Loaded();
