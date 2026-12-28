@@ -5,6 +5,7 @@ using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Platform;
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Buffers.Binary;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -249,11 +250,11 @@ namespace Game.Features.OrbitMerge
         public int StageNumber { get; }
         public string RoundStats { get; }
         public bool TrailTransition { get; }
-        public int[] Cells { get; }
+        public IReadOnlyList<int> Cells { get; }
 
         public OrbitMergeHudState(
             string title, int score, int targetScore, long coins, long paidGems,
-            bool hasNoAds, bool consentGranted, bool canUndo, string language, string status, int[] cells,
+            bool hasNoAds, bool consentGranted, bool canUndo, string language, string status, IReadOnlyList<int> cells,
             BoardMode mode, bool beaconPaused, bool finished, bool stageWon, int stageNumber, string roundStats,
             bool vibrate, HapticStrength strength, int inbox, int news, int unread, bool trailTransition)
         {
@@ -307,14 +308,17 @@ namespace Game.Features.OrbitMerge
         private readonly IPurchaseService _purchases;
         private readonly ICloudSaveService _cloud;
         private readonly IRedDotService _redDots;
+        private readonly IDisposable _inboxWatch, _newsWatch, _homeWatch;
+        private int _inbox, _news, _unread;
+        private IReadOnlyList<int> _cells;
         private readonly Action<string> _showToast;
-        private readonly IRailLab _rail;
-        private readonly ISessionLab _sessions;
-        private readonly IEventLab _eventsLab;
-        private readonly SummitPanel _summit;
-        private readonly IOrderLab _orderLab;
-        private readonly IAdLab _adLab;
-        private readonly IDebugLab _debugLab;
+        private readonly Lazy<IRailLab> _rail;
+        private readonly Lazy<ISessionLab> _sessions;
+        private readonly Lazy<IEventLab> _eventsLab;
+        private readonly Lazy<SummitPanel> _summit;
+        private readonly Lazy<IOrderLab> _orderLab;
+        private readonly Lazy<IAdLab> _adLab;
+        private readonly Lazy<IDebugLab> _debugLab;
         private readonly ReactiveProperty<OrbitMergeHudState> _hudState;
         private string _status = "Ready";
         private bool _disposed;
@@ -341,7 +345,7 @@ namespace Game.Features.OrbitMerge
             IMoveHistory moves,
             ISnakeBody body,
             Func<ISaveLab> createLab,
-            IVaultLab vault,
+            Lazy<IVaultLab> vault,
             DevicePanel device,
             ITrailStage trail, IMemoryPressureService pressure,
             Func<IForgeTurn> createTurn,
@@ -354,7 +358,7 @@ namespace Game.Features.OrbitMerge
             Action<bool> setOffline,
             Func<int> redacted,
             Action<string> showToast,
-            IDebugLab debugLab, IAdLab adLab, IOrderLab orderLab, SummitPanel summit, IEventLab eventsLab, ISessionLab sessions, IRailLab rail,
+            Lazy<IDebugLab> debugLab, Lazy<IAdLab> adLab, Lazy<IOrderLab> orderLab, Lazy<SummitPanel> summit, Lazy<IEventLab> eventsLab, Lazy<ISessionLab> sessions, Lazy<IRailLab> rail,
             Func<IDuelRound> createDuel, Func<BoardMode, IStageGame> createStage)
         {
             _prefs = prefs ?? throw new ArgumentNullException(nameof(prefs));
@@ -371,6 +375,10 @@ namespace Game.Features.OrbitMerge
             _purchases = purchases;
             _cloud = cloud;
             _redDots = redDots;
+            // Subscribe delivers the initial count. Avoid repeated path parsing on unrelated updates.
+            _inboxWatch = redDots.Subscribe("home/inbox", count => _inbox = count);
+            _newsWatch = redDots.Subscribe("home/news", count => _news = count);
+            _homeWatch = redDots.Subscribe("home", count => _unread = count);
             _haptics = haptics;
             _moves = moves;
             _body = body;
@@ -406,6 +414,14 @@ namespace Game.Features.OrbitMerge
             _eventsLab = eventsLab;
         }
 
+        // Expose activation without resolving anything, including during teardown.
+        public int CreatedLabCount =>
+            (_saveLab == null ? 0 : 1) + (_vault.IsValueCreated ? 1 : 0) +
+            (_rail.IsValueCreated ? 1 : 0) + (_sessions.IsValueCreated ? 1 : 0) +
+            (_eventsLab.IsValueCreated ? 1 : 0) + (_summit.IsValueCreated ? 1 : 0) +
+            (_orderLab.IsValueCreated ? 1 : 0) + (_adLab.IsValueCreated ? 1 : 0) +
+            (_debugLab.IsValueCreated ? 1 : 0);
+
         public void HydrateFromSave()
         {
             _loc.SetLanguage(_prefs.Language);
@@ -437,7 +453,7 @@ namespace Game.Features.OrbitMerge
         private ISaveLab Lab => _saveLab ??= _createLab();
         private string _coinText, _title;
         private readonly DevicePanel _device;
-        private readonly IVaultLab _vault;
+        private readonly Lazy<IVaultLab> _vault;
         private bool _vaultStarted;
         private readonly ITrailStage _trailStage;
         private readonly IMemoryPressureService _pressure;
@@ -490,20 +506,32 @@ namespace Game.Features.OrbitMerge
                 PublishState("Meteor disabled. Open Config Lab and tap Allow.");
                 return;
             }
+            ExitCurrentMode();
+            _mode = mode == _mode ? BoardMode.Merge : mode;
+            if (_mode == BoardMode.Merge) PublishState("Back to Orbit Merge");
+            else StartRound();
+        }
+
+        // The container owns the lab shells. End only the active run, without resolving inactive labs.
+        private void ExitCurrentMode()
+        {
             _screenRevision++;
-            if (_mode == BoardMode.Trail) LeaveTrail();
-            if (_mode == BoardMode.Device) _device.Close();
-            if (_mode == BoardMode.Config) _tuning.CancelFetch();
-            if (_mode == BoardMode.DebugLab) _debugLab.Dispose();
-            if (_mode == BoardMode.Rail) _rail.Dispose();
-            if (_mode == BoardMode.SessionLab) _sessions.Dispose();
-            if (_mode == BoardMode.EventLab) _eventsLab.Dispose();
-            if (_mode == BoardMode.Summit) _summit.Dispose();
-            if (_mode == BoardMode.OrderLab) _orderLab.Dispose();
-            if (_mode == BoardMode.AdLab) _adLab.Dispose();
+            switch (_mode)
+            {
+                case BoardMode.Trail: LeaveTrail(); break;
+                case BoardMode.Device: _device.Close(); break;
+                case BoardMode.Sound: _sound.Close(); break;
+                case BoardMode.Config: _tuning.CancelFetch(); break;
+                case BoardMode.DebugLab: _debugLab.Value.Dispose(); break;
+                case BoardMode.Rail: _rail.Value.Dispose(); break;
+                case BoardMode.SessionLab: _sessions.Value.Dispose(); break;
+                case BoardMode.EventLab: _eventsLab.Value.Dispose(); break;
+                case BoardMode.Summit: _summit.Value.Dispose(); break;
+                case BoardMode.OrderLab: _orderLab.Value.Dispose(); break;
+                case BoardMode.AdLab: _adLab.Value.Dispose(); break;
+            }
             StopForge();
             _beacon.Stop();
-            _mode = mode == _mode ? BoardMode.Merge : mode;
             _stageGame = null;
             _duel = null;
             _meteor = null;
@@ -511,8 +539,6 @@ namespace Game.Features.OrbitMerge
             _body.Clear();
             _cargo = null;
             _moves.Clear();
-            if (_mode == BoardMode.Merge) PublishState("Back to Orbit Merge");
-            else StartRound();
         }
 
         private void StartRound()
@@ -542,29 +568,29 @@ namespace Game.Features.OrbitMerge
                     PublishState("Tap 1 to 8. Record: silent, 30s, no share.");
                     break;
                 case BoardMode.Vault:
-                    PublishState(_vaultStarted ? "Simulated balances. Reset clears A and B." : _vault.Tap(0));
+                    PublishState(_vaultStarted ? "Simulated balances. Reset clears A and B." : _vault.Value.Tap(0));
                     _vaultStarted = true;
                     break;
                 case BoardMode.Rail:
-                    PublishState(_rail.Open());
+                    PublishState(_rail.Value.Open());
                     break;
                 case BoardMode.SessionLab:
-                    PublishState(_sessions.Open());
+                    PublishState(_sessions.Value.Open());
                     break;
                 case BoardMode.EventLab:
-                    PublishState(_eventsLab.Open());
+                    PublishState(_eventsLab.Value.Open());
                     break;
                 case BoardMode.Summit:
-                    PublishState(_summit.Open());
+                    PublishState(_summit.Value.Open());
                     break;
                 case BoardMode.OrderLab:
-                    PublishState(_orderLab.Open());
+                    PublishState(_orderLab.Value.Open());
                     break;
                 case BoardMode.AdLab:
-                    PublishState(_adLab.Open());
+                    PublishState(_adLab.Value.Open());
                     break;
                 case BoardMode.DebugLab:
-                    PublishState(_debugLab.Open());
+                    PublishState(_debugLab.Value.Open());
                     break;
                 case BoardMode.SaveLab:
                     PublishState("Local slots. Race tests two cloud clients.");
@@ -724,38 +750,38 @@ namespace Game.Features.OrbitMerge
                 if (!_disposed && result != null && !ct.IsCancellationRequested && _mode == BoardMode.Device && revision == _screenRevision) PublishState(result);
                 return;
             }
-            if (_mode == BoardMode.Rail) { PublishState(_rail.Tap(index)); return; }
-            if (_mode == BoardMode.SessionLab) { PublishState(_sessions.Tap(index)); return; }
-            if (_mode == BoardMode.EventLab) { PublishState(_eventsLab.Tap(index)); return; }
+            if (_mode == BoardMode.Rail) { PublishState(_rail.Value.Tap(index)); return; }
+            if (_mode == BoardMode.SessionLab) { PublishState(_sessions.Value.Tap(index)); return; }
+            if (_mode == BoardMode.EventLab) { PublishState(_eventsLab.Value.Tap(index)); return; }
             if (_mode == BoardMode.Summit)
             {
-                var climb = await _summit.TapAsync(index, ct);
+                var climb = await _summit.Value.TapAsync(index, ct);
                 if (!_disposed && climb != null && !ct.IsCancellationRequested && _mode == BoardMode.Summit && revision == _screenRevision) PublishState(climb);
                 return;
             }
             if (_mode == BoardMode.OrderLab)
             {
                 PublishState("Checking order...");
-                var orderMessage = await _orderLab.TapAsync(index, ct);
+                var orderMessage = await _orderLab.Value.TapAsync(index, ct);
                 if (!_disposed && orderMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.OrderLab && revision == _screenRevision) PublishState(orderMessage);
                 return;
             }
             if (_mode == BoardMode.AdLab)
             {
                 if (index == 7) PublishState("Waiting for ad close...");
-                var adMessage = await _adLab.TapAsync(index, ct);
+                var adMessage = await _adLab.Value.TapAsync(index, ct);
                 if (!_disposed && adMessage != null && !ct.IsCancellationRequested && _mode == BoardMode.AdLab && revision == _screenRevision) PublishState(adMessage);
                 return;
             }
-            if (_mode == BoardMode.Vault) { PublishState(_vault.Tap(index)); return; }
+            if (_mode == BoardMode.Vault) { PublishState(_vault.Value.Tap(index)); return; }
             if (_forge != null) { await ForgeAsync(index, ct); return; }
             if (_mode == BoardMode.DebugLab)
             {
-                if (index != 14) PublishState(_debugLab.Tap(index));
+                if (index != 14) PublishState(_debugLab.Value.Tap(index));
                 else
                 {
                     PublishState("Requesting BFF time...");
-                    var status = await _debugLab.SyncAsync(ct);
+                    var status = await _debugLab.Value.SyncAsync(ct);
                     if (!_disposed && status != null && !ct.IsCancellationRequested && _mode == BoardMode.DebugLab && revision == _screenRevision)
                         PublishState(status);
                 }
@@ -962,9 +988,9 @@ namespace Game.Features.OrbitMerge
                 case PreferenceAction.Inbox:
                 case PreferenceAction.News:
                     var path = action == PreferenceAction.Inbox ? "home/inbox" : "home/news";
-                    var count = _redDots.GetCount(path);
+                    var count = action == PreferenceAction.Inbox ? _inbox : _news;
                     _redDots.SetCount(path, count > 0 ? count - 1 : 1);
-                    PublishState($"Home unread: {_redDots.GetCount("home")}   /   Tap an empty inbox to add one.");
+                    PublishState($"Home unread: {_unread}   /   Tap an empty inbox to add one.");
                     return;
             }
             _haptics.Play(HapticIntensity.Medium);
@@ -1153,10 +1179,21 @@ namespace Game.Features.OrbitMerge
                     targetScore = row.TargetScore;
             }
 
-            var cellsCopy = new int[OrbitMergeBoard.CellCount];
+            // Compare actual cell values so undo, restore and async completions cannot miss invalidation.
+            int[] changed = _cells == null ? new int[OrbitMergeBoard.CellCount] : null;
             for (var i = 0; i < OrbitMergeBoard.CellCount; i++)
-                cellsCopy[i] = _stageGame != null ? _stageGame[i] :
-                    _mode == BoardMode.Rail ? _rail.Cell(i) : _mode == BoardMode.Summit ? _summit.Cell(i) : _mode == BoardMode.Device ? _device.Cell(i) : _mode == BoardMode.Trail ? (_trail?[i] ?? -1) : _forge != null ? (i == 7 ? _forge.Attack : (int)_forge[i - 4]) : _beacon.Round?[i] ?? _snake?[i] ?? _meteor?[i] ?? _cargo?[i] ?? _duel?[i] ?? _board.GetCell(i);
+            {
+                var value = _stageGame != null ? _stageGame[i] :
+                    _mode == BoardMode.Rail ? _rail.Value.Cell(i) : _mode == BoardMode.Summit ? _summit.Value.Cell(i) : _mode == BoardMode.Device ? _device.Cell(i) : _mode == BoardMode.Trail ? (_trail?[i] ?? -1) : _forge != null ? (i == 7 ? _forge.Attack : (int)_forge[i - 4]) : _beacon.Round?[i] ?? _snake?[i] ?? _meteor?[i] ?? _cargo?[i] ?? _duel?[i] ?? _board.GetCell(i);
+                if (changed == null)
+                {
+                    if (_cells[i] == value) continue;
+                    changed = new int[OrbitMergeBoard.CellCount];
+                    for (var j = 0; j < i; j++) changed[j] = _cells[j];
+                }
+                changed[i] = value;
+            }
+            if (changed != null) _cells = Array.AsReadOnly(changed);
 
             var title = _loc != null ? _loc.Get(LocalizationKeys.item_coins) : "Orbit Merge";
             if (_title == null || title != _coinText)
@@ -1167,9 +1204,9 @@ namespace Game.Features.OrbitMerge
             return new OrbitMergeHudState(
                 vibrate: _haptics.Enabled,
                 strength: _haptics.Strength,
-                inbox: _redDots.GetCount("home/inbox"),
-                news: _redDots.GetCount("home/news"),
-                unread: _redDots.GetCount("home"),
+                inbox: _inbox,
+                news: _news,
+                unread: _unread,
                 title: _title,
                 score: _board.Score,
                 targetScore: targetScore,
@@ -1181,7 +1218,7 @@ namespace Game.Features.OrbitMerge
                 language: _loc?.CurrentLanguage ?? "en",
                 status: _status,
                 trailTransition: _trailTransition,
-                cells: cellsCopy,
+                cells: _cells,
                 mode: _mode,
                 beaconPaused: _beacon.Paused,
                 stageWon: _stageGame?.Won == true, stageNumber: _stageGame?.Stage ?? 0,
@@ -1189,7 +1226,7 @@ namespace Game.Features.OrbitMerge
                 roundStats: _stageGame != null ? _stageGame.Stats :
                     _mode == BoardMode.Trail ? (_trail == null ? $"OrbitTrail   Scenes {(_trailStage.Loaded ? 1 : 0)}   {_trailStage.MarkerStats}" :
                         $"Scenes 1   Tiles {_trail.Count}/{_trail.Target}   {_trailStage.MarkerStats}") : _forge != null ? $"Boss {_forge.Stage}/3   HP {_forge.State.Boss}   You {_forge.State.Health}   Energy {_forge.State.Energy}   Block {_forge.State.Shield}" :
-                    _mode == BoardMode.Rail ? _rail.Stats : _mode == BoardMode.SessionLab ? _sessions.Stats : _mode == BoardMode.EventLab ? _eventsLab.Stats : _mode == BoardMode.Summit ? _summit.Stats : _mode == BoardMode.OrderLab ? _orderLab.Stats : _mode == BoardMode.AdLab ? _adLab.Stats : _mode == BoardMode.Device ? _device.Stats : _mode == BoardMode.Vault ? _vault.Stats : _mode == BoardMode.DebugLab ? _debugLab.Stats : _mode == BoardMode.SaveLab ? Lab.Stats : _beacon.Round != null ? $"Hits {_beacon.Round.Hits}/8   Lives {_beacon.Round.Lives}   {(_beacon.Paused ? "Paused" : _beacon.Round.Finished ? "End" : _beacon.Round.Deadline.ToString("0.##") + "s / tap")}" :
+                    _mode == BoardMode.Rail ? _rail.Value.Stats : _mode == BoardMode.SessionLab ? _sessions.Value.Stats : _mode == BoardMode.EventLab ? _eventsLab.Value.Stats : _mode == BoardMode.Summit ? _summit.Value.Stats : _mode == BoardMode.OrderLab ? _orderLab.Value.Stats : _mode == BoardMode.AdLab ? _adLab.Value.Stats : _mode == BoardMode.Device ? _device.Stats : _mode == BoardMode.Vault ? _vault.Value.Stats : _mode == BoardMode.DebugLab ? _debugLab.Value.Stats : _mode == BoardMode.SaveLab ? Lab.Stats : _beacon.Round != null ? $"Hits {_beacon.Round.Hits}/8   Lives {_beacon.Round.Lives}   {(_beacon.Paused ? "Paused" : _beacon.Round.Finished ? "End" : _beacon.Round.Deadline.ToString("0.##") + "s / tap")}" :
                     _mode == BoardMode.Config ? _tuning.Stats : _mode == BoardMode.Sound ? _sound.Stats : _mode == BoardMode.Live ? _live.Stats :
                     _snake != null ? $"Fruit {_snake.Eaten}/5     Length {_body.Length}     Reused {_body.Reused}" :
                     _meteor != null ? $"Sector {_sector}/4    Cleared {_meteor.Destroyed}/8    Drop in {_meteor.UntilDrop}" :
@@ -1201,23 +1238,13 @@ namespace Game.Features.OrbitMerge
         {
             if (_disposed) return;
             _disposed = true;
-            _screenRevision++;
-            _body.Clear();
+            ExitCurrentMode();
             _pauseSubscription.Dispose();
-            if (_mode == BoardMode.Trail) LeaveTrail();
-            StopForge();
-            _beacon.Stop();
+            _inboxWatch.Dispose();
+            _newsWatch.Dispose();
+            _homeWatch.Dispose();
             _sound.Dispose();
-            _device.Close();
-            _tuning.CancelFetch();
-            _debugLab.Dispose();
-            _rail.Dispose();
-            _sessions.Dispose();
-            _eventsLab.Dispose();
-            _summit.Dispose();
-            _orderLab.Dispose();
-            _adLab.Dispose();
-            _vault.Dispose();
+            if (_vault.IsValueCreated) _vault.Value.Dispose();
             _hudState.Dispose();
         }
     }

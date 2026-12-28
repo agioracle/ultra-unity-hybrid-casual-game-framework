@@ -515,7 +515,7 @@ namespace Game.Bootstrap
                     new MoveHistory(),
                     new SnakeBody(),
                     () => r.Resolve<ISaveLab>(),
-                    r.Resolve<IVaultLab>(),
+                    new Lazy<IVaultLab>(() => r.Resolve<IVaultLab>(), false),
                     new DevicePanel(r.Resolve<IPlatformService>(), r.Resolve<IGameRecorderService>(), r.Resolve<ISidebarService>()),
                     r.Resolve<TrailStage>(), r.Resolve<IMemoryPressureService>(),
                     () => new ForgeTurn(),
@@ -528,7 +528,13 @@ namespace Game.Bootstrap
                     offline => pipeline.IsOnline = !offline,
                     () => monitor.Redacted,
                     msg => Debug.Log($"[Toast] {msg}"),
-                    r.Resolve<IDebugLab>(), r.Resolve<IAdLab>(), r.Resolve<IOrderLab>(), r.Resolve<SummitPanel>(), r.Resolve<IEventLab>(), r.Resolve<ISessionLab>(), r.Resolve<IRailLab>(),
+                    new Lazy<IDebugLab>(() => r.Resolve<IDebugLab>(), false),
+                    new Lazy<IAdLab>(() => r.Resolve<IAdLab>(), false),
+                    new Lazy<IOrderLab>(() => r.Resolve<IOrderLab>(), false),
+                    new Lazy<SummitPanel>(() => r.Resolve<SummitPanel>(), false),
+                    new Lazy<IEventLab>(() => r.Resolve<IEventLab>(), false),
+                    new Lazy<ISessionLab>(() => r.Resolve<ISessionLab>(), false),
+                    new Lazy<IRailLab>(() => r.Resolve<IRailLab>(), false),
                     () => new DuelUseCase(),
                     mode => mode switch
                     {

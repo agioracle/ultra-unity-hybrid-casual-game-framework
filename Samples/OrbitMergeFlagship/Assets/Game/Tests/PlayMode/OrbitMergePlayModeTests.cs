@@ -1925,6 +1925,12 @@ namespace Game.Tests.PlayMode
                 }
             });
 
+            var game = root.Container.Resolve<OrbitMergeUseCase>();
+            var save = root.Container.Resolve<ISaveService>();
+            Assert.AreEqual(0, game.CreatedLabCount);
+            var sequence = save.GetSequence(SaveBucket.HotProgress);
+            var board = view.RenderedCells;
+            var renders = view.BoardRenderCount;
             Click(view.InboxButton);
             var times = new double[100];
             int allocations = 0;
@@ -1942,7 +1948,36 @@ namespace Game.Tests.PlayMode
                 allocations += Allocations(Inbox);
                 times[i] = (end - t) * 1000;
                 Assert.AreNotEqual(previous, view.RenderedStatusText);
+                Assert.AreSame(board, view.RenderedCells);
             }
+            Assert.LessOrEqual(allocations, 2000, "Inbox averaged over 20 main-thread GC.Alloc events");
+            Assert.AreEqual(renders, view.BoardRenderCount);
+            Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
+            Assert.AreEqual(0, game.CreatedLabCount);
+            var original = new int[board.Count];
+            for (int i = 0; i < board.Count; ++i) original[i] = board[i];
+            var modes = new[] { Game.Core.BoardMode.Duel, Game.Core.BoardMode.Memory,
+                Game.Core.BoardMode.Cargo, Game.Core.BoardMode.Snake, Game.Core.BoardMode.Pulse };
+            for (int i = 0; i < 500; i++)
+            {
+                game.SelectMode(modes[i % modes.Length]);
+                Assert.AreEqual(modes[i % modes.Length], game.CurrentMode);
+                game.SelectMode(Game.Core.BoardMode.Merge);
+                Assert.AreEqual(Game.Core.BoardMode.Merge, game.CurrentMode);
+                if (i % 10 == 0) yield return null;
+            }
+            CollectionAssert.AreEqual(original, board);
+            CollectionAssert.AreEqual(original, view.RenderedCells);
+            Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
+            Assert.AreEqual(0, game.CreatedLabCount);
+            for (int i = 0; i < 20; ++i)
+            {
+                game.SelectMode(Game.Core.BoardMode.Rail);
+                Assert.AreEqual(1, game.CreatedLabCount);
+                game.SelectMode(Game.Core.BoardMode.Merge);
+            }
+            Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
+            Debug.Log("[Samples] idleLabs=0 switches=1000 railVisits=20 extraHotCommits=0 inboxBoardRedraws=0");
             System.Array.Sort(times);
             Debug.Log($"[PERF] sceneToHudMs={elapsed:F2} bootHudMs={timings.HudMs} idleTickAllocations={idleCount} calibration={control} editorAllocationsPerFrame={editorCount/60.0:F2} inboxAllocations={allocations/100.0:F2} inboxP95ms={times[94]:F3} inboxP99ms={times[98]:F3}");
         }
@@ -2094,28 +2129,32 @@ namespace Game.Tests.PlayMode
             AssertTrailBundlesReleased();
             if (!yoo)
             {
-                // Compare after the same cleanup at both ends. Never force collection in gameplay.
-                yield return Resources.UnloadUnusedAssets();
-                var managed = System.GC.GetTotalMemory(true);
-                var allocated = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
-                for (int cycle = 0; cycle < 20; cycle++)
+                int windows = System.Environment.GetEnvironmentVariable("ORBIT_SOAK") == "1" ? 5 : 1;
+                for (int window = 0; window < windows; window++)
                 {
-                    Tap(0);
-                    yield return WaitStatus("Cover");
-                    Assert.AreEqual(1, MarkerRefs());
-                    Tap(1);
-                    Assert.IsNotNull(Marker(0));
-                    Click(view.UndoButton);
-                    yield return WaitStatus("Unloaded");
-                    Assert.AreEqual(initial, SceneManager.sceneCount);
-                    Assert.AreEqual(0, MarkerRefs());
-                    Assert.IsNull(Marker(0));
-                    Assert.IsNull(Object.FindObjectOfType<TrailMap>());
+                    // Compare after the same cleanup at both ends. Never force collection in gameplay.
+                    yield return Resources.UnloadUnusedAssets();
+                    var managed = System.GC.GetTotalMemory(true);
+                    var allocated = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+                    for (int cycle = 0; cycle < 20; cycle++)
+                    {
+                        Tap(0);
+                        yield return WaitStatus("Cover");
+                        Assert.AreEqual(1, MarkerRefs());
+                        Tap(1);
+                        Assert.IsNotNull(Marker(0));
+                        Click(view.UndoButton);
+                        yield return WaitStatus("Unloaded");
+                        Assert.AreEqual(initial, SceneManager.sceneCount);
+                        Assert.AreEqual(0, MarkerRefs());
+                        Assert.IsNull(Marker(0));
+                        Assert.IsNull(Object.FindObjectOfType<TrailMap>());
+                    }
+                    yield return Resources.UnloadUnusedAssets();
+                    long delta = System.GC.GetTotalMemory(true) - managed;
+                    long total = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() - allocated;
+                    Debug.Log($"[PERF] Trail cycles=20 managedDelta={delta} editorAllocatedDelta={total} refs=0");
                 }
-                yield return Resources.UnloadUnusedAssets();
-                long delta = System.GC.GetTotalMemory(true) - managed;
-                long total = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() - allocated;
-                Debug.Log($"[PERF] Trail cycles=20 managedDelta={delta} editorAllocatedDelta={total} refs=0");
             }
             Tap(0);
             yield return WaitStatus("Cover");
@@ -3639,6 +3678,15 @@ namespace Game.Tests.PlayMode
             Sound(8);
             Click(restoredView.ToggleLangButton);
             StringAssert.Contains("Low memory simulated", restoredView.RenderedStatusText);
+            Counts(1, 1);
+            var consoleGame = next.Resolve<OrbitMergeUseCase>();
+            consoleGame.SelectMode(Game.Core.BoardMode.Merge);
+            consoleGame.SelectMode(Game.Core.BoardMode.Sound);
+            Sound(15);
+            StringAssert.Contains("No manual lease", restoredView.RenderedStatusText);
+            Counts(1, 0);
+            Sound(8);
+            yield return WaitForStatus(restoredView, "Holding Pop");
             Counts(1, 1);
             Sound(9);
             Sound(10);
