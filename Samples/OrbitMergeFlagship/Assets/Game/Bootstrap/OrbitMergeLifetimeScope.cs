@@ -512,7 +512,7 @@ namespace Game.Bootstrap
                     r.Resolve<IHapticsService>(),
                     new MoveHistory(),
                     new SnakeBody(),
-                    r.Resolve<ISaveLab>(),
+                    () => r.Resolve<ISaveLab>(),
                     r.Resolve<IVaultLab>(),
                     new DevicePanel(r.Resolve<IPlatformService>(), r.Resolve<IGameRecorderService>(), r.Resolve<ISidebarService>()),
                     r.Resolve<TrailStage>(), r.Resolve<IMemoryPressureService>(),

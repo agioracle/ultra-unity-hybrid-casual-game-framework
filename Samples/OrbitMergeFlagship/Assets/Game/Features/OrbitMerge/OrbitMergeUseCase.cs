@@ -339,7 +339,7 @@ namespace Game.Features.OrbitMerge
             IHapticsService haptics,
             IMoveHistory moves,
             ISnakeBody body,
-            ISaveLab lab,
+            Func<ISaveLab> createLab,
             IVaultLab vault,
             DevicePanel device,
             ITrailStage trail, IMemoryPressureService pressure,
@@ -373,7 +373,7 @@ namespace Game.Features.OrbitMerge
             _haptics = haptics;
             _moves = moves;
             _body = body;
-            _lab = lab;
+            _createLab = createLab;
             _vault = vault;
             _trailStage = trail;
             _pressure = pressure;
@@ -430,7 +430,11 @@ namespace Game.Features.OrbitMerge
         private IForgeTurn _turn;
         private ForgeRound _forge;
         private SnakeRound _snake;
-        private readonly ISaveLab _lab;
+        // Container owns the singleton. Ordinary play must not create lab accounts or seed their stores.
+        private readonly Func<ISaveLab> _createLab;
+        private ISaveLab _saveLab;
+        private ISaveLab Lab => _saveLab ??= _createLab();
+        private string _coinText, _title;
         private readonly DevicePanel _device;
         private readonly IVaultLab _vault;
         private bool _vaultStarted;
@@ -761,16 +765,16 @@ namespace Game.Features.OrbitMerge
                 else if (index == 18)
                 {
                     PublishState("Checking archive...");
-                    var status = await _lab.RaceAsync(ct);
+                    var status = await Lab.RaceAsync(ct);
                     if (!ct.IsCancellationRequested && _mode == BoardMode.SaveLab) PublishState(status);
                 }
                 else if (index == 16 || index == 17)
                 {
                     PublishState("Checking guest migration...");
-                    var result = await _lab.MoveAsync(index == 17, ct);
+                    var result = await Lab.MoveAsync(index == 17, ct);
                     if (!ct.IsCancellationRequested && _mode == BoardMode.SaveLab) PublishState(result);
                 }
-                else PublishState(_lab.Tap(index));
+                else PublishState(Lab.Tap(index));
                 return;
             }
             if (_mode == BoardMode.Config)
@@ -1158,13 +1162,18 @@ namespace Game.Features.OrbitMerge
                     _mode == BoardMode.Rail ? _rail.Cell(i) : _mode == BoardMode.Summit ? _summit.Cell(i) : _mode == BoardMode.Device ? _device.Cell(i) : _mode == BoardMode.Trail ? (_trail?[i] ?? -1) : _forge != null ? (i == 7 ? _forge.Attack : (int)_forge[i - 4]) : _beacon.Round?[i] ?? _snake?[i] ?? _meteor?[i] ?? _cargo?[i] ?? _duel?[i] ?? _board.GetCell(i);
 
             var title = _loc != null ? _loc.Get(LocalizationKeys.item_coins) : "Orbit Merge";
+            if (_title == null || title != _coinText)
+            {
+                _coinText = title;
+                _title = "Orbit Merge - " + title;
+            }
             return new OrbitMergeHudState(
                 vibrate: _haptics.Enabled,
                 strength: _haptics.Strength,
                 inbox: _redDots.GetCount("home/inbox"),
                 news: _redDots.GetCount("home/news"),
                 unread: _redDots.GetCount("home"),
-                title: "Orbit Merge - " + title,
+                title: _title,
                 score: _board.Score,
                 targetScore: targetScore,
                 coins: _economy != null ? _economy.GetTotal("coins") : 0,
@@ -1183,7 +1192,7 @@ namespace Game.Features.OrbitMerge
                 roundStats: _stageGame != null ? _stageGame.Stats :
                     _mode == BoardMode.Trail ? (_trail == null ? $"OrbitTrail   Scenes {(_trailStage.Loaded ? 1 : 0)}   {_trailStage.MarkerStats}" :
                         $"Scenes 1   Tiles {_trail.Count}/{_trail.Target}   {_trailStage.MarkerStats}") : _forge != null ? $"Boss {_forge.Stage}/3   HP {_forge.State.Boss}   You {_forge.State.Health}   Energy {_forge.State.Energy}   Block {_forge.State.Shield}" :
-                    _mode == BoardMode.Rail ? _rail.Stats : _mode == BoardMode.SessionLab ? _sessions.Stats : _mode == BoardMode.EventLab ? _eventsLab.Stats : _mode == BoardMode.Summit ? _summit.Stats : _mode == BoardMode.OrderLab ? _orderLab.Stats : _mode == BoardMode.AdLab ? _adLab.Stats : _mode == BoardMode.Device ? _device.Stats : _mode == BoardMode.Vault ? _vault.Stats : _mode == BoardMode.DebugLab ? _debugLab.Stats : _mode == BoardMode.SaveLab ? _lab.Stats : _beacon.Round != null ? $"Hits {_beacon.Round.Hits}/8   Lives {_beacon.Round.Lives}   {(_beacon.Paused ? "Paused" : _beacon.Round.Finished ? "End" : _beacon.Round.Deadline.ToString("0.##") + "s / tap")}" :
+                    _mode == BoardMode.Rail ? _rail.Stats : _mode == BoardMode.SessionLab ? _sessions.Stats : _mode == BoardMode.EventLab ? _eventsLab.Stats : _mode == BoardMode.Summit ? _summit.Stats : _mode == BoardMode.OrderLab ? _orderLab.Stats : _mode == BoardMode.AdLab ? _adLab.Stats : _mode == BoardMode.Device ? _device.Stats : _mode == BoardMode.Vault ? _vault.Stats : _mode == BoardMode.DebugLab ? _debugLab.Stats : _mode == BoardMode.SaveLab ? Lab.Stats : _beacon.Round != null ? $"Hits {_beacon.Round.Hits}/8   Lives {_beacon.Round.Lives}   {(_beacon.Paused ? "Paused" : _beacon.Round.Finished ? "End" : _beacon.Round.Deadline.ToString("0.##") + "s / tap")}" :
                     _mode == BoardMode.Config ? _tuning.Stats : _mode == BoardMode.Sound ? _sound.Stats : _mode == BoardMode.Live ? _live.Stats :
                     _snake != null ? $"Fruit {_snake.Eaten}/5     Length {_body.Length}     Reused {_body.Reused}" :
                     _meteor != null ? $"Sector {_sector}/4    Cleared {_meteor.Destroyed}/8    Drop in {_meteor.UntilDrop}" :

@@ -368,12 +368,34 @@ namespace Game.Features.OrbitMerge
             _cellButtons[index].interactable = enabled;
         }
 
+        // Cache formatted values, not snapshots. Other panels temporarily replace these labels.
+        private string _inboxText, _newsText, _strengthText;
+        private int _inboxCount, _newsCount, _strengthIndex;
+        private static readonly string[] SnakeTiles = { ".", "H", "o", "F" };
+        private static readonly string[] CargoTiles = { ".", "P", "B", "D", "#" };
+        private static readonly string[] MergeTiles = { ".", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12" };
+
         public void Render(in OrbitMergeHudState state)
         {
             _vibrationLabel.text = state.Vibrate ? "Buzz: On" : "Buzz: Off";
-            _strengthLabel.text = state.Strength.ToString();
-            _inboxLabel.text = $"Inbox {state.Inbox}";
-            _newsLabel.text = $"News {state.News}";
+            if (_strengthText == null || _strengthIndex != (int)state.Strength)
+            {
+                _strengthIndex = (int)state.Strength;
+                _strengthText = state.Strength.ToString();
+            }
+            _strengthLabel.text = _strengthText;
+            if (_inboxText == null || _inboxCount != state.Inbox)
+            {
+                _inboxCount = state.Inbox;
+                _inboxText = $"Inbox {state.Inbox}";
+            }
+            if (_newsText == null || _newsCount != state.News)
+            {
+                _newsCount = state.News;
+                _newsText = $"News {state.News}";
+            }
+            _inboxLabel.text = _inboxText;
+            _newsLabel.text = _newsText;
             _inboxButton.image.color = state.Inbox > 0 ? new Color(.61f,.18f,.26f) : new Color(.16f,.24f,.34f);
             _newsButton.image.color = state.News > 0 ? new Color(.61f,.18f,.26f) : new Color(.16f,.24f,.34f);
             var forge = state.Mode == BoardMode.Forge;
@@ -516,9 +538,9 @@ namespace Game.Features.OrbitMerge
                         snake ? (cell == 3 ? Color.yellow : cell == 1 ? Color.cyan : cell == 2 ? Color.green : Color.gray) :
                         meteor ? (cell > 0 ? new Color(1f, .56f, .28f) : cell < 0 ? Color.cyan : Color.gray) :
                         Color.white;
-                    _cellLabels[i].text = _sessionLab ? SessionActions[i] : eventLab ? EventActions[i] : orderLab ? OrderActions[i] : adLab ? AdActions[i] : device ? (i < 8 ? DevicePanel.Actions[i] : cell == 0 ? "" : cell.ToString()) : vault ? VaultActions[i] : debugLab ? DebugActions[i] : saveLab ? SaveActions[i] : beacon ? (cell == 1 ? "GO" : cell == 2 ? "NEXT" : ".") : config ? ConfigPanel.Labels[i] : sound ? SoundPanel.Labels[i] : live ? LiveOpsPanel.Labels[i] : snake ? ".HoF"[cell].ToString() : meteor ? (cell < 0 ? "^" : cell == 0 ? "." : cell.ToString()) :
-                        cargo ? ".PBD#"[cell].ToString() :
-                        cell > 0 ? "T" + cell : ".";
+                    _cellLabels[i].text = _sessionLab ? SessionActions[i] : eventLab ? EventActions[i] : orderLab ? OrderActions[i] : adLab ? AdActions[i] : device ? (i < 8 ? DevicePanel.Actions[i] : cell == 0 ? "" : cell.ToString()) : vault ? VaultActions[i] : debugLab ? DebugActions[i] : saveLab ? SaveActions[i] : beacon ? (cell == 1 ? "GO" : cell == 2 ? "NEXT" : ".") : config ? ConfigPanel.Labels[i] : sound ? SoundPanel.Labels[i] : live ? LiveOpsPanel.Labels[i] : snake ? SnakeTiles[cell] : meteor ? (cell < 0 ? "^" : cell == 0 ? "." : cell.ToString()) :
+                        cargo ? CargoTiles[cell] :
+                        cell <= 0 ? "." : cell < MergeTiles.Length ? MergeTiles[cell] : "T" + cell;
                 }
             }
         }

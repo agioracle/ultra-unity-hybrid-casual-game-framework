@@ -1110,3 +1110,7 @@ hb-subset 'NotoSansSC[wght].ttf' --instance=wght=500 --unicodes=20-7E --text+=�
 Merge 和 Expedition 遇到 `Indeterminate` 时通过 `ISaveService.RetryPendingRecovery()` 核实并补写原帧。若仍显示 Save pending，恢复存储后再点击操作。该次点击只处理原帧，看到 Save recovered 后再继续游戏。不要手动重发奖励。棋盘恢复以确认后的模型为准，余额读取同桶钱包。Merge 的补子不增加合成数，云检查点允许确定性重放后的一次合法补子，撤销重玩按深度防重。
 
 Trail 加载和卸载期间暂停 Restart。场景消失后，资源清理仍可能跨帧，须等待卸载完成。可在 [PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 运行 `MergeAndExpedition_RecoverOriginalFrameBeforeAnotherAction`、`EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas` 和 `Trail_RestartCannotRaceDelayedTrim`。后者用可控的本地异步清理替身验证时序。
+
+## 启动与 HUD 分配
+
+组合根传入 `Func<ISaveLab>`，首次访问 Save Lab 时由容器解析单例并管理释放。普通玩法启动无需创建实验账号或预写实验存档。HUD 只缓存最近一次标题、强度与消息计数文本，以及固定格子标签。切换面板后仍重新赋值，避免其他面板留下旧文本。棋盘快照继续独立持有数据，订阅方可以安全保留旧状态。
