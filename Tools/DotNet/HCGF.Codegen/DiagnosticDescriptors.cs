@@ -115,5 +115,29 @@ namespace HCGF.Codegen
             category: "HCGF.Performance",
             defaultSeverity: DiagnosticSeverity.Error,
             isEnabledByDefault: true);
+
+        public static readonly DiagnosticDescriptor InvalidSaveFieldDefinition = new DiagnosticDescriptor(
+            id: "HCGF015",
+            title: "Invalid [SaveField] definition in [HcgfSave] / [HcgfSaveStruct]",
+            messageFormat: "Member '{0}' in '{1}' has an invalid [SaveField] definition: {2}",
+            category: "HCGF.Save",
+            defaultSeverity: DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
+
+        public static readonly DiagnosticDescriptor SaveTypeMustBePartial = new DiagnosticDescriptor(
+            id: "HCGF016",
+            title: "[HcgfSave] / [HcgfSaveStruct] type must be declared partial",
+            messageFormat: "Type '{0}' marked with [HcgfSave] or [HcgfSaveStruct] (and any containing type) must be declared partial",
+            category: "HCGF.Save",
+            defaultSeverity: DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
+
+        public static readonly DiagnosticDescriptor DuplicateSaveKey = new DiagnosticDescriptor(
+            id: "HCGF017",
+            title: "Duplicate [HcgfSave] key in assembly",
+            messageFormat: "SaveKey '{0}' is declared by multiple [HcgfSave] types ({1})",
+            category: "HCGF.Save",
+            defaultSeverity: DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
     }
 }

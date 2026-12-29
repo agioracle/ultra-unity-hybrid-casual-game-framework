@@ -51,6 +51,9 @@ namespace HCGF.Codegen.Tests
             Run(nameof(HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures), HCGF014_R3ForbiddenInCoreAndKits_AllowedInFeatures);
             Run(nameof(ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses), ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses);
             Run(nameof(Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014), Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014);
+            Run(nameof(V2_HcgfSaveModelGenerator_RoundTrip_AdditiveEvolution_And_Migrate), V2_HcgfSaveModelGenerator_RoundTrip_AdditiveEvolution_And_Migrate);
+            Run(nameof(V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017), V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017);
+            Run(nameof(V2_ZeroTouchAutoWiring_Save_Feature_Window_In_Bootstrap), V2_ZeroTouchAutoWiring_Save_Feature_Window_In_Bootstrap);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -76,7 +79,7 @@ using System;
 
 namespace Test.Modules
 {
-    public sealed class FakeAsset : IAssetService
+    public sealed class FakeAsset : IAssets
     {
         public bool ContainsAddress(string a) => false;
         public UniTask<AssetLease<T>> LoadAsync<T>(string a, CancellationToken ct = default) where T : class => throw new NotImplementedException();
@@ -84,14 +87,14 @@ namespace Test.Modules
         public UniTask UnloadUnusedAsync(CancellationToken ct = default) => UniTask.CompletedTask;
     }
 
-    [HcgfProvider(Contract = typeof(IAssetService), Id = ""test.assets"", Kind = ProviderKind.Production)]
+    [HcgfProvider(Contract = typeof(IAssets), Id = ""test.assets"", Kind = ProviderKind.Production)]
     internal sealed class AssetProv : IHcgfProviderInstaller
     {
-        public void Install(IServiceRegistrar r, IModuleInstallContext c) => r.RegisterSingleton<FakeAsset, IAssetService>();
+        public void Install(IServiceRegistrar r, IModuleInstallContext c) => r.RegisterSingleton<FakeAsset, IAssets>();
     }
 
     [HcgfModule(Id = ""mod.consumer"", Order = 10)]
-    [HcgfRequiresCapability(typeof(IAssetService))]
+    [HcgfRequiresCapability(typeof(IAssets))]
     [HcgfRequiresCapability(typeof(IRewardFulfillmentPort))]
     internal sealed class ConsumerMod : IHcgfModuleInstaller
     {
@@ -176,7 +179,7 @@ using HCGF.Contracts.Assets;
 [assembly: HcgfProviderAssembly]
 namespace Test.Sim
 {
-    [HcgfProvider(Contract = typeof(IAssetService), Id = ""sim.assets"", Kind = ProviderKind.DevelopmentSimulation)]
+    [HcgfProvider(Contract = typeof(IAssets), Id = ""sim.assets"", Kind = ProviderKind.DevelopmentSimulation)]
     internal sealed class SimProv : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }");
             const string bootstrap = "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]";
@@ -202,9 +205,9 @@ using HCGF.Contracts.Assets;
 [assembly: HcgfProviderAssembly]
 namespace Test.Dup
 {
-    [HcgfProvider(Contract = typeof(IAssetService), Id = ""p1"")]
+    [HcgfProvider(Contract = typeof(IAssets), Id = ""p1"")]
     internal sealed class P1 : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
-    [HcgfProvider(Contract = typeof(IAssetService), Id = ""p2"")]
+    [HcgfProvider(Contract = typeof(IAssets), Id = ""p2"")]
     internal sealed class P2 : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }");
             var (_, diags) = RunStageB("Game.Bootstrap", "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]", new[] { dupAsm }, new[] { "UNITY_EDITOR" });
@@ -217,7 +220,7 @@ namespace Test.Dup
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Assets;
 [assembly: HcgfBootstrapAssembly]
-[assembly: HcgfSelectProvider(typeof(IAssetService), ""nonexistent.provider"")]
+[assembly: HcgfSelectProvider(typeof(IAssets), ""nonexistent.provider"")]
 ", Array.Empty<MetadataReference>(), new[] { "UNITY_EDITOR" });
             AssertHasDiag(diags, "HCGF005");
         }
@@ -231,7 +234,7 @@ using HCGF.Contracts.Assets;
 namespace Test.Req
 {
     [HcgfModule(Id = ""needs.assets"")]
-    [HcgfRequiresCapability(typeof(IAssetService))]
+    [HcgfRequiresCapability(typeof(IAssets))]
     internal sealed class M : IHcgfModuleInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }");
             var (_, diags) = RunStageB("Game.Bootstrap", "[assembly: HCGF.Contracts.Modules.HcgfBootstrapAssembly]", new[] { mod }, new[] { "UNITY_EDITOR" });
@@ -709,20 +712,20 @@ using HCGF.Contracts.Platform;
 [assembly: HcgfProviderAssembly]
 namespace Test.DualProviders
 {
-    [HcgfProvider(Contract = typeof(IPlatformService), Id = ""plat.default"", Kind = ProviderKind.Production)]
+    [HcgfProvider(Contract = typeof(IPlatform), Id = ""plat.default"", Kind = ProviderKind.Production)]
     internal sealed class P1 : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
-    [HcgfProvider(Contract = typeof(IPlatformService), Id = ""plat.override"", Kind = ProviderKind.Production)]
+    [HcgfProvider(Contract = typeof(IPlatform), Id = ""plat.override"", Kind = ProviderKind.Production)]
     internal sealed class P2 : IHcgfProviderInstaller { public void Install(IServiceRegistrar r, IModuleInstallContext c) { } }
 }");
             var (src, diags) = RunStageB("Game.Bootstrap", @"
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Platform;
 [assembly: HcgfBootstrapAssembly]
-[assembly: HcgfSelectProvider(typeof(IPlatformService), ""plat.default"")]
-[assembly: HcgfSelectProvider(typeof(IPlatformService), ""plat.override"", -10)]
+[assembly: HcgfSelectProvider(typeof(IPlatform), ""plat.default"")]
+[assembly: HcgfSelectProvider(typeof(IPlatform), ""plat.override"", -10)]
 ", new[] { provAsm }, new[] { "UNITY_ANDROID" });
             AssertNoErrors(diags);
-            Assert(src.Contains("(\"HCGF.Contracts.Platform.IPlatformService\", \"plat.override\", (ProviderKind)0)") && !src.Contains("\"plat.default\""),
+            Assert(src.Contains("(\"HCGF.Contracts.Platform.IPlatform\", \"plat.override\", (ProviderKind)0)") && !src.Contains("\"plat.default\""),
                 "Diagnostics must include only the selected production provider");
             Assert(src.Contains("InstallProvider_plat_override(") && !src.Contains("InstallProvider_plat_default("),
                 "Priority -10 switch-provider must beat priority 0 default selection:\n" + src);
@@ -880,6 +883,232 @@ namespace R3 { public class ReactiveProperty<T> { } }
 namespace HCGF.Algorithms { public class Bad { public R3.ReactiveProperty<int> P; } }
 ");
             AssertHasDiag(d3, "HCGF014");
+        }
+
+        private static void V2_HcgfSaveModelGenerator_RoundTrip_AdditiveEvolution_And_Migrate()
+        {
+            const string src = @"
+using System.Collections.Generic;
+using HCGF.Contracts.Save;
+
+namespace Demo.Saves
+{
+    public enum HeroRank : byte { Bronze = 0, Silver = 1, Gold = 2 }
+
+    [HcgfSaveStruct]
+    public partial struct CombatStats
+    {
+        [SaveField(0)] public int Hp;
+        [SaveField(1)] public float CritRate;
+    }
+
+    [HcgfSaveStruct]
+    public sealed partial class NestedNote
+    {
+        [SaveField(0)] public string Author { get; set; }
+    }
+
+    [HcgfSave(""demo.hero"", Version = 2, Bucket = SaveBucket.HotProgress)]
+    public sealed partial class HeroSave
+    {
+        [SaveField(0)] public int Level { get; set; }
+        [SaveField(1)] public string Name { get; set; }
+        [SaveField(2)] public HeroRank Rank { get; set; }
+        [SaveField(3)] public CombatStats Stats { get; set; }
+        [SaveField(4)] public int[] Medals { get; set; }
+        [SaveField(5)] public List<string> Tags { get; } = new List<string>();
+        [SaveField(6)] public NestedNote Note { get; set; }
+        [SaveField(7)] public double ExtraTrailing { get; set; } = 3.5;
+
+        partial void OnMigrate(int fromVersion, ref SaveReader reader, ref bool handled)
+        {
+            if (fromVersion == 1 && reader.TryReadInt32(out var oldLevel))
+            {
+                Level = oldLevel * 10;
+                Name = ""Migrated"";
+                handled = true;
+            }
+        }
+    }
+}";
+            var parseOpts = new CSharpParseOptions(LanguageVersion.CSharp9);
+            var tree = CSharpSyntaxTree.ParseText(src, parseOpts);
+            var comp = CSharpCompilation.Create(
+                "Demo.Saves.Test",
+                new[] { tree },
+                BaseRefs(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var driver = CSharpGeneratorDriver.Create(new[] { new HcgfSaveModelGenerator().AsSourceGenerator() }, parseOptions: parseOpts);
+            driver.RunGeneratorsAndUpdateCompilation(comp, out var updatedComp, out var genDiags);
+            AssertNoErrors(genDiags);
+
+            using var ms = new MemoryStream();
+            var emit = updatedComp.Emit(ms);
+            Assert(emit.Success, "Generated [HcgfSave] code failed to compile:\n" + string.Join("\n", emit.Diagnostics));
+
+            var asm = Assembly.Load(ms.ToArray());
+            var heroType = asm.GetType("Demo.Saves.HeroSave");
+            var statsType = asm.GetType("Demo.Saves.CombatStats");
+            var noteType = asm.GetType("Demo.Saves.NestedNote");
+            var rankType = asm.GetType("Demo.Saves.HeroRank");
+            Assert(heroType != null && statsType != null && noteType != null, "Missing generated types");
+
+            var model = (HCGF.Contracts.Save.ISaveableModel)Activator.CreateInstance(heroType);
+            Assert(model.SaveKey == "demo.hero", "Wrong SaveKey");
+            Assert(model.SchemaVersion == 2, "Wrong SchemaVersion");
+            Assert(model.Bucket == HCGF.Contracts.Save.SaveBucket.HotProgress, "Wrong Bucket");
+
+            heroType.GetProperty("Level").SetValue(model, 7);
+            heroType.GetProperty("Name").SetValue(model, "Aria");
+            heroType.GetProperty("Rank").SetValue(model, Enum.ToObject(rankType, (byte)2));
+            var stats = Activator.CreateInstance(statsType);
+            statsType.GetField("Hp").SetValue(stats, 42);
+            statsType.GetField("CritRate").SetValue(stats, 0.25f);
+            heroType.GetProperty("Stats").SetValue(model, stats);
+            heroType.GetProperty("Medals").SetValue(model, new[] { 10, 20, 30 });
+            ((List<string>)heroType.GetProperty("Tags").GetValue(model)).AddRange(new[] { "alpha", "beta" });
+            var note = Activator.CreateInstance(noteType);
+            noteType.GetProperty("Author").SetValue(note, "Lead");
+            heroType.GetProperty("Note").SetValue(model, note);
+            heroType.GetProperty("ExtraTrailing").SetValue(model, 9.25);
+
+            var writer = new HCGF.Contracts.Save.SaveByteBufferWriter(128);
+            model.Serialize(writer);
+            var bytes = writer.ToArray();
+
+            var restored = (HCGF.Contracts.Save.ISaveableModel)Activator.CreateInstance(heroType);
+            restored.Deserialize(bytes, 2);
+            Assert((int)heroType.GetProperty("Level").GetValue(restored) == 7, "Level mismatch");
+            Assert((string)heroType.GetProperty("Name").GetValue(restored) == "Aria", "Name mismatch");
+            Assert((byte)heroType.GetProperty("Rank").GetValue(restored) == 2, "Rank mismatch");
+            var rStats = heroType.GetProperty("Stats").GetValue(restored);
+            Assert((int)statsType.GetField("Hp").GetValue(rStats) == 42, "Nested struct Hp mismatch");
+            Assert(Math.Abs((float)statsType.GetField("CritRate").GetValue(rStats) - 0.25f) < 0.0001f, "Nested struct CritRate mismatch");
+            var rMedals = (int[])heroType.GetProperty("Medals").GetValue(restored);
+            Assert(rMedals.Length == 3 && rMedals[2] == 30, "Array mismatch");
+            var rTags = (List<string>)heroType.GetProperty("Tags").GetValue(restored);
+            Assert(rTags.Count == 2 && rTags[1] == "beta", "List mismatch");
+            var rNote = heroType.GetProperty("Note").GetValue(restored);
+            Assert((string)noteType.GetProperty("Author").GetValue(rNote) == "Lead", "Nested class mismatch");
+            Assert(Math.Abs((double)heroType.GetProperty("ExtraTrailing").GetValue(restored) - 9.25) < 0.0001, "Double mismatch");
+
+            // Additive backward compat: payload missing trailing double field (last 8 bytes) still deserializes cleanly!
+            var truncatedTrailing = bytes.Take(bytes.Length - 8).ToArray();
+            restored.Deserialize(truncatedTrailing, 2);
+            Assert((int)heroType.GetProperty("Level").GetValue(restored) == 7, "Additive compat failed");
+            Assert(Math.Abs((double)heroType.GetProperty("ExtraTrailing").GetValue(restored)) < 0.0001, "Trailing field should stay default");
+
+            // Schema migration v1 -> v2 via OnMigrate partial hook
+            var v1Writer = new HCGF.Contracts.Save.SaveByteBufferWriter(16);
+            HCGF.Contracts.Save.SaveBinaryIO.WriteInt32(v1Writer, 4);
+            restored.Deserialize(v1Writer.WrittenSpan, 1);
+            Assert((int)heroType.GetProperty("Level").GetValue(restored) == 40, "OnMigrate Level mismatch");
+            Assert((string)heroType.GetProperty("Name").GetValue(restored) == "Migrated", "OnMigrate Name mismatch");
+        }
+
+        private static void V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017()
+        {
+            ImmutableArray<Diagnostic> RunSaveGen(string src)
+            {
+                var tree = CSharpSyntaxTree.ParseText(src, new CSharpParseOptions(LanguageVersion.CSharp9));
+                var comp = CSharpCompilation.Create("Diag.Save", new[] { tree }, BaseRefs(),
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+                var driver = CSharpGeneratorDriver.Create(new HcgfSaveModelGenerator());
+                driver.RunGeneratorsAndUpdateCompilation(comp, out _, out var diags);
+                return diags;
+            }
+
+            // HCGF016: missing partial
+            AssertHasDiag(RunSaveGen(@"
+using HCGF.Contracts.Save;
+namespace T { [HcgfSave(""k1"")] public sealed class NotPartial { [SaveField(0)] public int A { get; set; } } }
+"), "HCGF016");
+
+            // HCGF015: duplicate order & unsupported type
+            AssertHasDiag(RunSaveGen(@"
+using System;
+using HCGF.Contracts.Save;
+namespace T { [HcgfSave(""k2"")] public sealed partial class BadField { [SaveField(0)] public int A { get; set; } [SaveField(0)] public int B { get; set; } [SaveField(1)] public DateTime Bad { get; set; } } }
+"), "HCGF015");
+
+            // HCGF017: duplicate save key
+            AssertHasDiag(RunSaveGen(@"
+using HCGF.Contracts.Save;
+namespace T {
+    [HcgfSave(""dup.key"")] public sealed partial class S1 { [SaveField(0)] public int A { get; set; } }
+    [HcgfSave(""dup.key"")] public sealed partial class S2 { [SaveField(0)] public int B { get; set; } }
+}
+"), "HCGF017");
+        }
+
+        private static void V2_ZeroTouchAutoWiring_Save_Feature_Window_In_Bootstrap()
+        {
+            var parseOpts = new CSharpParseOptions(LanguageVersion.CSharp9);
+            const string featSrc = @"
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Save;
+using HCGF.Contracts.UI;
+
+namespace Demo.Features.DailyBonus
+{
+    [HcgfSave(""demo.dailybonus"", Version = 1)]
+    public sealed partial class DailyBonusSave
+    {
+        [SaveField(0)] public int ClaimCount { get; set; }
+    }
+
+    public interface IDailyBonusApi { int Count { get; } }
+
+    [HcgfFeature(As = typeof(IDailyBonusApi))]
+    public sealed class DailyBonusUseCase : IDailyBonusApi
+    {
+        private readonly IGameSave _save;
+        public DailyBonusUseCase(IGameSave save, int bonus = 10) => _save = save;
+        public int Count => _save.Read<DailyBonusSave>().ClaimCount;
+    }
+
+    [HcgfWindow(Layer = UILayer.Popup, Cache = true)]
+    public sealed class DailyBonusPresenter : IWindowPresenter
+    {
+        private readonly DailyBonusUseCase _uc;
+        public DailyBonusPresenter(DailyBonusUseCase uc) => _uc = uc;
+        public UILayer Layer => UILayer.Popup;
+        public bool CacheOnClose => true;
+        public bool Fullscreen => false;
+        public bool CloseOnBack => true;
+        public bool IsOpen => false;
+        public UniTask OpenInternalAsync(object args, CancellationToken ct) => UniTask.CompletedTask;
+        public void BeginClose() { }
+        public void CloseInternal() { }
+        public void Dispose() { }
+    }
+}";
+            var tree = CSharpSyntaxTree.ParseText(featSrc, parseOpts);
+            var comp = CSharpCompilation.Create("Demo.Features", new[] { tree }, BaseRefs(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var driver = CSharpGeneratorDriver.Create(
+                new[] { new HcgfSaveModelGenerator().AsSourceGenerator(), new HcgfAssemblyManifestGenerator().AsSourceGenerator() },
+                parseOptions: parseOpts);
+            driver.RunGeneratorsAndUpdateCompilation(comp, out var outComp, out var genDiags);
+            AssertNoErrors(genDiags);
+
+            using var ms = new MemoryStream();
+            var emit = outComp.Emit(ms);
+            Assert(emit.Success, "Auto-wired feature assembly failed to emit:\n" + string.Join("\n", emit.Diagnostics));
+            var featRef = MetadataReference.CreateFromImage(ms.ToArray());
+
+            var (bootGen, bootDiags) = RunStageB("Demo.Bootstrap", @"
+using HCGF.Contracts.Modules;
+[assembly: HcgfBootstrapAssembly]
+", new[] { featRef }, new[] { "UNITY_EDITOR" });
+            AssertNoErrors(bootDiags);
+            Assert(bootGen.Contains("Demo_Features.__HcgfAssemblyManifest.RegisterAutoWired(registrar)"),
+                "Bootstrap did not emit RegisterAutoWired call:\n" + bootGen);
+            Assert(bootGen.Contains("RegisterFactory<IReadOnlyList<RegisteredWindowDescriptor>>(_ => GetRegisteredWindows(), true)"),
+                "Bootstrap did not auto-register RegisteredWindowDescriptors:\n" + bootGen);
         }
 
         private static void AssertNoErrors(ImmutableArray<Diagnostic> diags)

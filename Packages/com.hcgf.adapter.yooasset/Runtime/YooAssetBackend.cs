@@ -63,12 +63,12 @@ namespace HCGF.Adapter.YooAsset
     }
 
     /// <summary>
-    /// Idle background asset tag preloader driving any IAssetService implementation (Local or YooAsset).
+    /// Idle background asset tag preloader driving any IAssets implementation (Local or YooAsset).
     /// Fault-isolated per tag so one failed tag never stalls the remaining queue.
     /// </summary>
     public sealed class TagPreloadService : IPreloadService, IDisposable
     {
-        private readonly IAssetService _assets;
+        private readonly IAssets _assets;
         private readonly Queue<string> _pendingTags = new Queue<string>();
         private readonly CancellationTokenSource _disposeCts = new CancellationTokenSource();
         private UniTask _activeDrain = UniTask.CompletedTask;
@@ -81,7 +81,7 @@ namespace HCGF.Adapter.YooAsset
         public int FailedCount { get; private set; }
 
         [HCGF.Contracts.Modules.Preserve]
-        public TagPreloadService(IAssetService assets)
+        public TagPreloadService(IAssets assets)
         {
             _assets = assets ?? throw new ArgumentNullException(nameof(assets));
         }

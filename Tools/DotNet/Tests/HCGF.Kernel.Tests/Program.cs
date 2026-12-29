@@ -204,12 +204,12 @@ namespace HCGF.Kernel.Tests
 
         private static void Contracts_CapabilityCardinalityAndMetadata()
         {
-            Assert(GetCardinality(typeof(IAssetService)) == ProviderCardinality.Single, "IAssetService must be Single");
-            Assert(GetCardinality(typeof(ISceneService)) == ProviderCardinality.Single, "ISceneService must be Single");
+            Assert(GetCardinality(typeof(IAssets)) == ProviderCardinality.Single, "IAssets must be Single");
+            Assert(GetCardinality(typeof(IScenes)) == ProviderCardinality.Single, "IScenes must be Single");
             Assert(GetCardinality(typeof(ISaveBucketStore)) == ProviderCardinality.Single, "ISaveBucketStore must be Single");
-            Assert(GetCardinality(typeof(IAudioService)) == ProviderCardinality.Single, "IAudioService must be Single");
+            Assert(GetCardinality(typeof(IAudio)) == ProviderCardinality.Single, "IAudio must be Single");
             Assert(GetCardinality(typeof(IHttpService)) == ProviderCardinality.Single, "IHttpService must be Single");
-            Assert(GetCardinality(typeof(IPlatformService)) == ProviderCardinality.Single, "IPlatformService must be Single");
+            Assert(GetCardinality(typeof(IPlatform)) == ProviderCardinality.Single, "IPlatform must be Single");
             Assert(GetCardinality(typeof(IAnalyticsSink)) == ProviderCardinality.Multiple, "IAnalyticsSink must be Multiple");
             Assert(GetCardinality(typeof(IAttributionProvider)) == ProviderCardinality.Multiple, "IAttributionProvider must be Multiple");
             Assert(GetCardinality(typeof(IMemoryPressureResponder)) == ProviderCardinality.Multiple, "IMemoryPressureResponder must be Multiple");

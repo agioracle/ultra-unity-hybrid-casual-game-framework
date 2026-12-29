@@ -15,7 +15,7 @@ namespace HCGF.Runtime.Assets
     /// Serial local scene coordinator preventing duplicate additive scene loads,
     /// resetting LifecycleScopeRegistry.SceneScope on single-scene transitions, and supporting clean shutdown.
     /// </summary>
-    public sealed class LocalSceneService : ISceneService
+    public sealed class LocalSceneService : IScenes
     {
         private readonly LifecycleScopeRegistry _scopes;
         private readonly HashSet<string> _loadedScenes = new HashSet<string>(StringComparer.Ordinal);

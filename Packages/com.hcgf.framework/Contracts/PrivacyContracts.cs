@@ -29,7 +29,7 @@ namespace HCGF.Contracts.Privacy
     /// Fail-closed privacy compliance gate (GDPR / CCPA / ATT / PIPL) shared by
     /// StagedBootPipeline, Analytics, Attribution, Ads, and IAP.
     /// </summary>
-    public interface IConsentService
+    public interface IPrivacy
     {
         ConsentState CurrentState { get; }
         bool AllowsThirdPartySdks { get; }

@@ -34,6 +34,7 @@ namespace HCGF.Monetization.Purchases
     [HcgfProvidesCapability(typeof(IProductCatalog))]
     [HcgfProvidesCapability(typeof(IPurchaseOrderQuery))]
     [HcgfProvidesCapability(typeof(IPurchaseService))]
+    [HcgfProvidesCapability(typeof(IStore))]
     internal sealed class PurchasesModuleInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -113,6 +114,11 @@ namespace HCGF.Monetization.Purchases
                 return new PurchaseService(channel, gateway, session, save, orders, proc, entitlements, fulfillment, guard, catalog, rc, faults, tracer);
             });
             registrar.RegisterFactory<IPurchaseService>(r => r.Resolve<PurchaseService>());
+            registrar.RegisterFactory<IStore>(r =>
+            {
+                r.TryResolve<IEntitlementQuery>(out var ent);
+                return new StoreFacade(r.Resolve<IPurchaseService>(), r.Resolve<IProductCatalog>(), ent);
+            });
 
             registrar.RegisterFactory<IOpportunityExecutionStrategy>(r =>
                 new IapOpportunityStrategy(r.Resolve<IPurchaseService>()));

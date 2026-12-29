@@ -13,10 +13,10 @@ namespace HCGF.UI
         [SerializeField] private string _localizationKey;
         private TMP_Text _tmpText;
         private Text _uiText;
-        private ILocalizationService _loc;
+        private ILocalization _loc;
         private IDisposable _sub;
 
-        public void Bind(ILocalizationService loc, IEventBus bus, string key = null)
+        public void Bind(ILocalization loc, IEventBus bus, string key = null)
         {
             _loc = loc;
             if (!string.IsNullOrEmpty(key)) _localizationKey = key;

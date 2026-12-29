@@ -12,7 +12,7 @@
 sequenceDiagram
     autonumber
     participant Entry as OrbitMergeBootEntry
-    participant Platform as IPlatformService
+    participant Platform as IPlatform
     participant Config as IConfigService
     participant Sess as PlayerSessionService
     participant Save as ShardedSaveService
@@ -85,7 +85,7 @@ sequenceDiagram
    - 业务订阅去重后的 `AppPauseEvent(isPaused)` 和 `AppQuitEvent`。仅平台适配器发送原始可见性事件。桥接组件仍推进共享计时器，需要冻结的玩法自行暂停对应的 TimerHandle。
    - `AnalyticsPipelineService` 自动在暂停/退出时尝试 Flush 离线缓冲并落盘；`ShutdownCoordinator` 按注册顺序执行有序异步清理。
 2. **内存压力（`MemoryPressureService`）**：
-   - 订阅低内存信号（特别是微信/抖音小游戏 WASM 内存告警），触发 `IAssetService.UnloadUnusedAsync` 与对象池收缩（`BoundedObjectPool` / `PrefabPoolRegistry`）。
+   - 订阅低内存信号（特别是微信/抖音小游戏 WASM 内存告警），触发 `IAssets.UnloadUnusedAsync` 与对象池收缩（`BoundedObjectPool` / `PrefabPoolRegistry`）。
 3. **切号隔离（`PlayerSessionService`）**：
    - 每次切换 `PlatformScope` 递增 `SessionEpoch`。
    - `ShardedSaveService` 提交前校验 `_session.IsCurrent(batch.Owner)`，不匹配立即回滚并返回 `ErrorCode.OwnerChanged`；`SaveBucket.Prefs` 绑定设备域 `__hcgf_device__`，切号不丢失音量/画质/隐私设置。
@@ -95,7 +95,7 @@ sequenceDiagram
 
 - ❌ **在 `MonoBehaviour.Start()` 里手写启动顺序或静态单例初始化** → ✅ 全部通过 `GameLifetimeScope` + `IBootStep` 声明阶段与 `DependsOn`。
 - ❌ **把跨窗口的商业后处理或履约手动绑定到 `WindowScope` 上释放** → ✅ UI 动画/刷新绑定 `WindowScope`，商业交易由 `TransactionScope` + `MonetizationTransactionGuard` 保护完成。
-- ❌ **无 `IConsentService` 时默认放行三方 SDK** → ✅ `StagedBootPipeline.ConsentGranted()` 严格 Fail-Closed：`_consent == null` 等价于未授权。
+- ❌ **无 `IPrivacy` 时默认放行三方 SDK** → ✅ `StagedBootPipeline.ConsentGranted()` 严格 Fail-Closed：`_consent == null` 等价于未授权。
 
 ### 独立样本的启动顺序
 
@@ -117,7 +117,7 @@ Stage 0 成功后启用非商业模块，CommercialReadyReached 为真后才启�
 
 ### 独立样本的计时与暂停
 
-[OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在容器组装完成时绑定 ApplicationLifecycleBridge、IEventBus、IShutdownCoordinator 与 ITimerService。一个计时服务只应由一个桥接组件推进，每帧分别传入缩放时间和未缩放时间。回调中新建的定时器从下次 Tick 开始扣时，复用尚未遍历到的槽位也遵循该规则。
+[OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在容器组装完成时绑定 ApplicationLifecycleBridge、IEventBus、IShutdownCoordinator 与 ITimer。一个计时服务只应由一个桥接组件推进，每帧分别传入缩放时间和未缩放时间。回调中新建的定时器从下次 Tick 开始扣时，复用尚未遍历到的槽位也遵循该规则。
 
 [BeaconSession](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) 每次只持有一个 TimerHandle。暂停保留剩余时间，继续时 Resume，重开或离开时 Cancel。OrbitMergeUseCase 订阅 AppPauseEvent，进入后台时冻结玩法，回前台后由玩家决定何时继续，释放时取消订阅。切换玩法时不要调用共享时钟的 CancelAll。
 

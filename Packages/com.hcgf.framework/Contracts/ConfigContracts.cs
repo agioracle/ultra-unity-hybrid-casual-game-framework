@@ -17,7 +17,7 @@ namespace HCGF.Contracts.Config
         UniTask LoadAllAsync(CancellationToken ct = default);
     }
 
-    public interface ILocalizationService
+    public interface ILocalization
     {
         string CurrentLanguage { get; }
         void SetLanguage(string languageCode);
@@ -48,5 +48,29 @@ namespace HCGF.Contracts.Config
     {
         string GetVariant(string experimentKey, string defaultVariant = "control");
         void RecordExposure(string experimentKey);
+    }
+
+    /// <summary>
+    /// L0 business-facing configuration facade unifying static tables, remote config/emergency switches,
+    /// and deterministic A/B experiments while keeping localization strictly separate (ILocalization).
+    /// </summary>
+    public interface IConfig
+    {
+        bool IsLoaded { get; }
+        bool IsRemoteFetched { get; }
+        string ActiveRemoteVersion { get; }
+        TTable Get<TTable>() where TTable : class;
+        UniTask LoadAllAsync(CancellationToken ct = default);
+        bool IsEmergencyStopped(string switchKey);
+        string GetString(string key, string defaultValue = "");
+        int GetInt(string key, int defaultValue = 0);
+        float GetFloat(string key, float defaultValue = 0f);
+        bool GetBool(string key, bool defaultValue = false);
+        UniTask<bool> FetchRemoteAsync(CancellationToken ct = default);
+        string GetVariant(string experimentKey, string defaultVariant = "control");
+        void RecordExposure(string experimentKey);
+        IConfigService Tables { get; }
+        IRemoteConfigService Remote { get; }
+        IExperimentService Experiments { get; }
     }
 }

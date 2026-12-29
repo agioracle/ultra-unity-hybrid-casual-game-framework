@@ -179,12 +179,29 @@ namespace UnityEngine
         }
     }
 
+    namespace Events
+    {
+        public delegate void UnityAction();
+    }
+
     namespace UI
     {
         public class GraphicRaycaster : Behaviour { }
         public class Graphic : Behaviour { public Color color { get; set; } public bool raycastTarget { get; set; } = true; }
         public class Text : Graphic { public string text { get; set; } }
         public class Image : Graphic { public Sprite sprite { get; set; } }
+        public class Button : Behaviour
+        {
+            public sealed class ButtonClickedEvent
+            {
+                private Action _handlers;
+                public void AddListener(UnityEngine.Events.UnityAction call) => _handlers += () => call?.Invoke();
+                public void RemoveListener(UnityEngine.Events.UnityAction call) { }
+                public void Invoke() => _handlers?.Invoke();
+            }
+            public bool interactable { get; set; } = true;
+            public ButtonClickedEvent onClick { get; } = new ButtonClickedEvent();
+        }
         public class CanvasScaler : Behaviour
         {
             public enum ScaleMode { ConstantPixelSize, ScaleWithScreenSize }

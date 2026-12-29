@@ -58,7 +58,7 @@ namespace HCGF.Adapter.WeChat
                !string.IsNullOrWhiteSpace(MidasOfferId) && !string.IsNullOrWhiteSpace(MidasZoneId);
     }
 
-    public sealed class WeChatPlatformService : IPlatformService
+    public sealed class WeChatPlatformService : IPlatform
     {
         private readonly Func<CancellationToken, UniTask> _initBridge;
         private readonly Func<CancellationToken, UniTask<OperationResult<string>>> _loginBridge;

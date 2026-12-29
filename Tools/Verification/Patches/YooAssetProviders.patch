@@ -51,8 +51,8 @@ index beddc37..1ec85bd 100644
 +            Manifest.InstallProvider_hcgf_scenes_yooasset(registrar, context);
 +            var container = builder.Build();
 +            scopes.ApplicationScope.Track(container);
-+            var assets = (YooAssetService)container.Resolve<IAssetService>();
-+            var scenes = (YooSceneService)container.Resolve<ISceneService>();
++            var assets = (YooAssetService)container.Resolve<IAssets>();
++            var scenes = (YooSceneService)container.Resolve<IScenes>();
 +            var boot = (YooAssetBootStep)container.Resolve<IBootStep>();
 +            if (!ReferenceEquals(assets, container.Resolve<IMemoryPressureResponder>()) ||
 +                !ReferenceEquals(assets, container.Resolve<YooAssetService>()) ||

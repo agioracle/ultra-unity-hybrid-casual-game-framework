@@ -15,7 +15,7 @@ using HCGF.Kernel.Time;
 namespace HCGF.Platform
 {
     [HCGF.Contracts.Modules.Preserve]
-    public sealed class DefaultPlatformService : IPlatformService
+    public sealed class DefaultPlatformService : IPlatform
     {
         public PlatformKind Kind
         {
@@ -140,7 +140,7 @@ namespace HCGF.Platform
     /// Unified haptics service providing persisted Enabled/Strength preferences, 50ms throttling,
     /// strength intensity mapping, and delegation to the active platform IHapticsDriver.
     /// </summary>
-    public sealed class HapticsService : IHapticsService, IHapticsDiagnostics
+    public sealed class HapticsService : IHaptics, IHapticsDiagnostics
     {
         private const long MinCooldownMs = 50;
         private readonly HapticsPrefsModel _prefs;
@@ -264,11 +264,11 @@ namespace HCGF.Platform
             => UniTask.FromResult(OperationResult.Unavailable(ErrorCode.PlatformUnsupported));
     }
 
-    [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.default", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
+    [HcgfProvider(Contract = typeof(IPlatform), Id = "hcgf.platform.default", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
     internal sealed class DefaultPlatformProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
-            => registrar.RegisterSingleton<DefaultPlatformService, IPlatformService>();
+            => registrar.RegisterSingleton<DefaultPlatformService, IPlatform>();
     }
 
     [HcgfProvider(Contract = typeof(IHapticsDriver), Id = "hcgf.haptics.driver.default", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
@@ -281,13 +281,13 @@ namespace HCGF.Platform
     [HcgfModule(Id = "hcgf.haptics", DisplayName = "HCGF Haptics Service", Order = 62, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Runtime)]
     [HcgfModuleSave(HapticsPrefsModel.Key, 1)]
-    [HcgfProvidesCapability(typeof(IHapticsService))]
+    [HcgfProvidesCapability(typeof(IHaptics))]
     internal sealed class HapticsModuleInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             registrar.RegisterSingletonAsSelfAnd<HapticsPrefsModel, ISaveableModel>();
-            registrar.RegisterFactory<IHapticsService>(r =>
+            registrar.RegisterFactory<IHaptics>(r =>
             {
                 var prefs = r.Resolve<HapticsPrefsModel>();
                 r.TryResolve<IHapticsDriver>(out var driver);

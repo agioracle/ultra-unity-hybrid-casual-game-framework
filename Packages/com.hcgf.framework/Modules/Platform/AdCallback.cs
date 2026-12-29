@@ -13,10 +13,10 @@ namespace HCGF.Platform
         private readonly CancellationTokenSource _timer = new CancellationTokenSource();
         private int _finished, _disposed;
 
-        private readonly IConsentService _consent;
+        private readonly IPrivacy _consent;
         private bool _withdrawn, _loading;
 
-        public AdCallback(OperationResult timeout, int milliseconds = 180000, IConsentService consent = null)
+        public AdCallback(OperationResult timeout, int milliseconds = 180000, IPrivacy consent = null)
         {
             if (milliseconds <= 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
             _consent = consent;

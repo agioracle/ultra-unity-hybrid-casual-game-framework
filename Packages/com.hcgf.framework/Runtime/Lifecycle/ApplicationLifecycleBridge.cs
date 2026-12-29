@@ -8,14 +8,14 @@ namespace HCGF.Runtime.Lifecycle
 {
     /// <summary>
     /// Unity MonoBehaviour bridge translating OnApplicationPause, OnApplicationFocus, OnApplicationQuit,
-    /// and Update ticks into HCGF EventBus events, IShutdownCoordinator, and ITimerService.
+    /// and Update ticks into HCGF EventBus events, IShutdownCoordinator, and ITimer.
     /// </summary>
     public sealed class ApplicationLifecycleBridge : MonoBehaviour
     {
         [SerializeField] private bool _treatFocusLossAsPause;
         private IEventBus _eventBus;
         private IShutdownCoordinator _shutdownCoordinator;
-        private ITimerService _timerService;
+        private ITimer _timerService;
         private System.IDisposable _visibility;
         private bool _platformHidden;
         private bool _unityPaused;
@@ -39,7 +39,7 @@ namespace HCGF.Runtime.Lifecycle
         public void Bind(
             IEventBus eventBus,
             IShutdownCoordinator shutdownCoordinator = null,
-            ITimerService timerService = null)
+            ITimer timerService = null)
         {
             if (!ReferenceEquals(_eventBus, eventBus))
             {

@@ -56,7 +56,7 @@ namespace HCGF.Adapter.Douyin
                !string.IsNullOrWhiteSpace(ZoneId) && !string.IsNullOrWhiteSpace(CurrencyType);
     }
 
-    public sealed class DouyinPlatformService : IPlatformService
+    public sealed class DouyinPlatformService : IPlatform
     {
         private readonly Func<CancellationToken, UniTask> _initBridge;
         private readonly Func<CancellationToken, UniTask<OperationResult<string>>> _loginBridge;

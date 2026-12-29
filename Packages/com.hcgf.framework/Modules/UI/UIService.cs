@@ -32,17 +32,32 @@ namespace HCGF.UI
     /// Passive MVP presenter owning an explicit WindowScope: closing cancels open-scoped tasks
     /// and disposes UI subscriptions cleanly without ever cancelling commercial transactions.
     /// </summary>
-    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable, IViewAttachablePresenter where TView : class, IWindowView
+    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable, IViewAttachablePresenter, IWindowDescriptorConfigurable where TView : class, IWindowView
     {
+        private bool _hasDescriptor;
+        private UILayer _descLayer = UILayer.Popup;
+        private bool _descCache;
+        private bool _descFullscreen;
+        private bool _descCloseOnBack = true;
+
         protected TView View { get; private set; }
         protected WindowScope Scope { get; } = new WindowScope();
 
-        public virtual UILayer Layer => UILayer.Popup;
-        public virtual bool CacheOnClose => false;
-        public virtual bool Fullscreen => false;
-        public virtual bool CloseOnBack => true;
+        public virtual UILayer Layer => _hasDescriptor ? _descLayer : UILayer.Popup;
+        public virtual bool CacheOnClose => _hasDescriptor && _descCache;
+        public virtual bool Fullscreen => _hasDescriptor && _descFullscreen;
+        public virtual bool CloseOnBack => !_hasDescriptor || _descCloseOnBack;
         public bool IsOpen { get; private set; }
         public bool IsCulledByFullscreen { get; private set; }
+
+        public void ApplyDescriptor(RegisteredWindowDescriptor descriptor)
+        {
+            _hasDescriptor = true;
+            _descLayer = descriptor.Layer;
+            _descCache = descriptor.Cache;
+            _descFullscreen = descriptor.Fullscreen;
+            _descCloseOnBack = descriptor.CloseOnBack;
+        }
 
         public void AttachView(TView view) => View = view;
 
@@ -135,7 +150,7 @@ namespace HCGF.UI
         }
     }
 
-    public sealed class UIService : IUIService, IDisposable
+    public sealed class UIService : IUI, IDisposable
     {
         private readonly Dictionary<Type, Func<IWindowPresenter>> _factories = new Dictionary<Type, Func<IWindowPresenter>>();
         private readonly Dictionary<Type, IWindowPresenter> _cache = new Dictionary<Type, IWindowPresenter>();
@@ -144,10 +159,12 @@ namespace HCGF.UI
         private readonly Dictionary<Type, CancellationTokenSource> _openingCts = new Dictionary<Type, CancellationTokenSource>();
         private readonly HashSet<Type> _pendingCancelOpen = new HashSet<Type>();
         private readonly Dictionary<Type, RegisteredWindowDescriptor> _descriptors = new Dictionary<Type, RegisteredWindowDescriptor>();
-        private readonly HCGF.Contracts.Assets.IAssetService _assets;
+        private readonly HCGF.Contracts.Assets.IAssets _assets;
         private readonly IOperationTracer _tracer;
         private readonly IViewTransition _transition;
         private readonly UIRuntimeSettings _settings;
+        private readonly IRedDotService _redDots;
+        private readonly IPopupQueue _popups;
         private bool _disposed;
         private Action _acquireInputBlock;
         private Action _releaseInputBlock;
@@ -160,17 +177,24 @@ namespace HCGF.UI
         public int OpenCount => _openStack.Count;
         public int RegisteredDescriptorCount => _descriptors.Count;
         public UIRuntimeSettings Settings => _settings;
+        public IRedDotService RedDots => _redDots;
+        public IPopupQueue Popups => _popups;
+        public bool HandleBack() => HandleBackPressed();
 
         public UIService(
-            HCGF.Contracts.Assets.IAssetService assets = null,
+            HCGF.Contracts.Assets.IAssets assets = null,
             IOperationTracer tracer = null,
             IViewTransition transition = null,
-            UIRuntimeSettings settings = null)
+            UIRuntimeSettings settings = null,
+            IRedDotService redDots = null,
+            IPopupQueue popups = null)
         {
             _assets = assets;
             _tracer = tracer;
             _transition = transition ?? new FadeScaleViewTransition();
             _settings = settings ?? new UIRuntimeSettings();
+            _redDots = redDots ?? new RedDotService();
+            _popups = popups ?? new PopupQueueService();
         }
 
         public void SetInputBlockerHooks(Action acquire, Action release)
@@ -213,6 +237,13 @@ namespace HCGF.UI
         {
             if (factory == null) throw new ArgumentNullException(nameof(factory));
             _factories[typeof(TPresenter)] = () => factory();
+        }
+
+        public void RegisterFactory(Type presenterType, Func<IWindowPresenter> factory)
+        {
+            if (presenterType == null) throw new ArgumentNullException(nameof(presenterType));
+            if (factory == null) throw new ArgumentNullException(nameof(factory));
+            _factories[presenterType] = factory;
         }
 
         public UniTask<TPresenter> OpenAsync<TPresenter>(CancellationToken ct = default) where TPresenter : class, IWindowPresenter
@@ -259,6 +290,11 @@ namespace HCGF.UI
                         throw new KeyNotFoundException($"Window presenter '{type.Name}' has no registered factory.");
                     presenter = factory();
                     createdPresenter = presenter;
+                    if (_descriptors.TryGetValue(type, out var descMeta) &&
+                        presenter is IWindowDescriptorConfigurable configurable)
+                    {
+                        configurable.ApplyDescriptor(descMeta);
+                    }
 
 #if UNITY_5_3_OR_NEWER
                     if (_assets != null && _unityRoot != null &&
@@ -501,6 +537,7 @@ namespace HCGF.UI
     [HcgfModule(Id = "hcgf.ui", DisplayName = "HCGF Passive MVP UI", Order = 50, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Runtime)]
     [HcgfProvidesCapability(typeof(IUIService))]
+    [HcgfProvidesCapability(typeof(IUI))]
     [HcgfProvidesCapability(typeof(IRedDotService))]
     [HcgfProvidesCapability(typeof(IPopupQueue))]
     internal sealed class UIModuleInstaller : IHcgfModuleInstaller
@@ -514,19 +551,27 @@ namespace HCGF.UI
 #else
             registrar.RegisterFactory<IViewTransition>(_ => new FadeScaleViewTransition());
 #endif
+            registrar.RegisterSingletonAsSelfAnd<RedDotService, IRedDotService>();
+            registrar.RegisterSingletonAsSelfAnd<PopupQueueService, IPopupQueue>();
             registrar.RegisterFactory<UIService>(r =>
             {
-                r.TryResolve<HCGF.Contracts.Assets.IAssetService>(out var assets);
+                r.TryResolve<HCGF.Contracts.Assets.IAssets>(out var assets);
                 r.TryResolve<IOperationTracer>(out var tracer);
                 r.TryResolve<IViewTransition>(out var transition);
-                var ui = new UIService(assets, tracer, transition, settings);
+                r.TryResolve<IRedDotService>(out var redDots);
+                r.TryResolve<IPopupQueue>(out var popups);
+                var ui = new UIService(assets, tracer, transition, settings, redDots, popups);
                 if (r.TryResolve<IReadOnlyList<RegisteredWindowDescriptor>>(out var descriptors))
                     ui.RegisterWindowDescriptors(descriptors);
+                if (r.TryResolve<IEnumerable<WindowFactoryRegistration>>(out var factories) && factories != null)
+                {
+                    foreach (var reg in factories)
+                        if (reg != null) ui.RegisterFactory(reg.PresenterType, reg.Factory);
+                }
                 return ui;
             });
             registrar.RegisterFactory<IUIService>(r => r.Resolve<UIService>());
-            registrar.RegisterSingletonAsSelfAnd<RedDotService, IRedDotService>();
-            registrar.RegisterSingletonAsSelfAnd<PopupQueueService, IPopupQueue>();
+            registrar.RegisterFactory<IUI>(r => r.Resolve<UIService>());
         }
     }
 }

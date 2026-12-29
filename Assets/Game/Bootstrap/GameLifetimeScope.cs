@@ -91,7 +91,7 @@ namespace Game.Bootstrap
         private readonly AppRuntimeSettings _appSettings;
         private readonly IEventBus _eventBus;
         private readonly IShutdownCoordinator _shutdown;
-        private readonly HCGF.Contracts.Time.ITimerService _timers;
+        private readonly HCGF.Contracts.Time.ITimer _timers;
 
         public bool FirstInteractiveReached => _pipeline.FirstInteractiveReached;
         public bool CommercialReadyReached => _pipeline.CommercialReadyReached;
@@ -103,7 +103,7 @@ namespace Game.Bootstrap
             AppRuntimeSettings appSettings,
             IEventBus eventBus = null,
             IShutdownCoordinator shutdown = null,
-            HCGF.Contracts.Time.ITimerService timers = null)
+            HCGF.Contracts.Time.ITimer timers = null)
         {
             _pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
             _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
@@ -190,7 +190,6 @@ namespace Game.Bootstrap
             registrar.RegisterInstance(appSettings);
 
             HcgfGeneratedBootstrap.InstallAll(registrar, context);
-            registrar.RegisterInstance<IReadOnlyList<RegisteredWindowDescriptor>>(HcgfGeneratedBootstrap.GetRegisteredWindows());
             ConfigureGame(registrar);
             // The memory service subscribes to Unity on construction, before any warning arrives.
             builder.RegisterBuildCallback(r => r.Resolve<IMemoryPressureService>());

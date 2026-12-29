@@ -39,7 +39,7 @@
 | :--- | :--- | :--- |
 | Unity Batchmode 报另一个 Unity 实例已打开工程 | 主目录存在 `Temp/UnityLockfile`（Editor 正在运行） | 绝不直接对主目录跑 Batchmode，改用 `./Tools/Scripts/run_unity_tests.sh` 隔离副本 |
 | `Bucket '...' has an indeterminate commit awaiting RetryPendingRecovery` | 上次写槽返回 `Indeterminate`，桶已加锁防覆盖 | 调用 `ISaveService.RetryPendingRecovery()` 重放或 `RollbackPendingRecovery()` 解锁 |
-| 激励广告/插屏/埋点全部静默不触发 | Fail-Closed 隐私门控处于 `ConsentState.Unknown` 或 `Denied` | 触发合规授权调用 `IConsentService.ApplyDecision`，再跑 `ResumeConsentGatedStepsAsync` |
+| 激励广告/插屏/埋点全部静默不触发 | Fail-Closed 隐私门控处于 `ConsentState.Unknown` 或 `Denied` | 触发合规授权调用 `IPrivacy.ApplyDecision`，再跑 `ResumeConsentGatedStepsAsync` |
 | `HCGF.Codegen.dll` 修改源码后 Unity 里规则没生效 | 未重新编译分析器 DLL | 运行 `./Tools/Scripts/verify_all.sh` 的 `[1/5]` 步骤重建 `Packages/com.hcgf.framework/Tools/Analyzers/HCGF.Codegen.dll` |
 | Go BFF `/v1/iap/webhook/push` 返回 `403` | 缺失或错误的 `X-Webhook-Secret`（Fail-Closed 设计） | 检查 BFF 启动配置与请求头 `X-Webhook-Secret` 一致性 |
 

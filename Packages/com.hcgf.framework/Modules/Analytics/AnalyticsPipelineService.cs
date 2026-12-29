@@ -13,12 +13,12 @@ using HCGF.Kernel.Collections;
 namespace HCGF.Analytics
 {
     /// <summary>
-    /// Full analytics telemetry pipeline implementing contract-layer IAnalyticsService (Ch 16.1):
+    /// Full analytics telemetry pipeline implementing contract-layer IAnalytics (Ch 16.1):
     ///   Typed & String Events -> Schema Validation -> Strict Fail-Closed Consent Gating -> Event Filter ->
     ///   Substring PII Redaction -> Bounded Offline Buffer (auto-persisted on AppPause/AppQuit) ->
     ///   Batch/Single Fault-Isolated 1:N Sink Fanout (with offline fallback on total sink failure).
     /// </summary>
-    public sealed class AnalyticsPipelineService : IAnalyticsService, IDisposable
+    public sealed class AnalyticsPipelineService : IAnalytics, IDisposable
     {
         private static readonly string[] SensitiveKeyFragments =
         {
@@ -29,7 +29,7 @@ namespace HCGF.Analytics
 
         private const int OfflinePersistBatchThreshold = 16;
         private readonly IReadOnlyList<IAnalyticsSink> _sinks;
-        private readonly IConsentService _consent;
+        private readonly IPrivacy _consent;
         private readonly BoundedRingBuffer<AnalyticsEvent> _offlineBuffer;
         private readonly Action<IAnalyticsSink, Exception> _sinkErrorHandler;
         private readonly Func<string, bool> _eventFilter;
@@ -57,7 +57,7 @@ namespace HCGF.Analytics
 
         public AnalyticsPipelineService(
             IEnumerable<IAnalyticsSink> sinks = null,
-            IConsentService consent = null,
+            IPrivacy consent = null,
             int offlineBufferCapacity = 256,
             Action<IAnalyticsSink, Exception> sinkErrorHandler = null,
             Func<string, bool> eventFilter = null,
@@ -402,7 +402,7 @@ namespace HCGF.Analytics
 
     [HcgfModule(Id = "hcgf.analytics", DisplayName = "HCGF Analytics Pipeline", Order = 90, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Runtime)]
-    [HcgfProvidesCapability(typeof(IAnalyticsService))]
+    [HcgfProvidesCapability(typeof(IAnalytics))]
     [HcgfProvidesCapability(typeof(AnalyticsPipelineService))]
     internal sealed class AnalyticsModuleInstaller : IHcgfModuleInstaller
     {
@@ -411,12 +411,12 @@ namespace HCGF.Analytics
             registrar.RegisterFactory<AnalyticsPipelineService>(r =>
             {
                 r.TryResolve<IEnumerable<IAnalyticsSink>>(out var sinks);
-                r.TryResolve<IConsentService>(out var consent);
+                r.TryResolve<IPrivacy>(out var consent);
                 r.TryResolve<ISaveBucketStore>(out var store);
                 r.TryResolve<IEventBus>(out var bus);
                 return new AnalyticsPipelineService(sinks, consent, optionalPersistStore: store, eventBus: bus);
             });
-            registrar.RegisterFactory<IAnalyticsService>(r => r.Resolve<AnalyticsPipelineService>());
+            registrar.RegisterFactory<IAnalytics>(r => r.Resolve<AnalyticsPipelineService>());
         }
     }
 }

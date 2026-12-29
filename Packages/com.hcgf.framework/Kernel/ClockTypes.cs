@@ -8,6 +8,14 @@ namespace HCGF.Kernel.Time
         long MonotonicMilliseconds { get; }
     }
 
+    public static class ClockExtensions
+    {
+        public const long MillisecondsPerDay = 86_400_000L;
+
+        public static long UtcDayIndex(this IClock clock)
+            => clock == null ? 0L : clock.UtcNowMilliseconds / MillisecondsPerDay;
+    }
+
     public sealed class ManualClock : IClock
     {
         public long UtcNowMilliseconds { get; set; }

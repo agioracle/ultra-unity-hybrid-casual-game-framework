@@ -109,7 +109,7 @@ namespace HCGF.Monetization.Ads.Policy
             AdFrequencyTracker frequency,
             IAdMediationProvider provider,
             IEntitlementQuery entitlements = null,
-            IConsentService consent = null,
+            IPrivacy consent = null,
             IRemoteConfigService remoteConfig = null,
             ISimulationFaultSource faults = null)
         {
@@ -154,10 +154,10 @@ namespace HCGF.Monetization.Ads.Policy
 
     public sealed class PrivacyConsentRule : IAdPolicyRule
     {
-        private readonly IConsentService _consent;
+        private readonly IPrivacy _consent;
         public string RuleName => "PrivacyConsent";
         public int Order => 30;
-        public PrivacyConsentRule(IConsentService consent) => _consent = consent;
+        public PrivacyConsentRule(IPrivacy consent) => _consent = consent;
         public AdDecisionStep Evaluate(in AdPolicyEvaluationInput input)
             => new AdDecisionStep(RuleName, _consent != null && _consent.AllowsThirdPartySdks, _consent?.CurrentState.ToString() ?? "MissingConsentService");
     }

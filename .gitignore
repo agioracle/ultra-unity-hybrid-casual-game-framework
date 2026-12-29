@@ -20,6 +20,13 @@
 /Samples/*/[Bb]uilds/
 /Samples/*/[Ll]ogs/
 /Samples/*/[Uu]ser[Ss]ettings/
+/Samples/*/*/[Ll]ibrary/
+/Samples/*/*/[Tt]emp/
+/Samples/*/*/[Oo]bj/
+/Samples/*/*/[Bb]uild/
+/Samples/*/*/[Bb]uilds/
+/Samples/*/*/[Ll]ogs/
+/Samples/*/*/[Uu]ser[Ss]ettings/
 
 # Visual Studio / Rider / IDE
 .vs/
@@ -40,6 +47,7 @@
 *.VC.db
 !Tools/DotNet/**/*.csproj
 !Tools/DotNet/**/*.sln
+!Samples/**/Verification/**/*.csproj
 
 # .NET & Go build outputs
 Tools/DotNet/**/bin/

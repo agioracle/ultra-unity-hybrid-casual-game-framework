@@ -24,7 +24,7 @@ namespace HCGF.Monetization.Ads.Presentation
     public sealed class AdPresentationCoordinator : IDisposable
     {
         private readonly IAdMediationProvider _provider;
-        private readonly IConsentService _consent;
+        private readonly IPrivacy _consent;
         private readonly IRemoteConfigService _remoteConfig;
         private readonly ISimulationFaultSource _faults;
         private readonly IEventBus _eventBus;
@@ -32,13 +32,13 @@ namespace HCGF.Monetization.Ads.Presentation
         private readonly RevenueAttributionBridge _revenueBridge;
 
         public bool IsShowing { get; private set; }
-        internal IConsentService Consent => _consent;
+        internal IPrivacy Consent => _consent;
         public IAdMediationProvider Provider => _provider;
         public CancellationToken TransactionToken => _guard.TransactionToken;
 
         public AdPresentationCoordinator(
             IAdMediationProvider provider,
-            IConsentService consent = null,
+            IPrivacy consent = null,
             IRemoteConfigService remoteConfig = null,
             ISimulationFaultSource faults = null,
             IEventBus eventBus = null,

@@ -3,7 +3,7 @@
 ## 1. 职责与边界（Scope & Non-Goals）
 
 - **管什么**：
-  - 资源与场景加载抽象：`IAssetService`（返回 `AssetLease<T>` 租约）、`ISceneService`、`IPreloadService`、`AssetReleaseOnDestroy`、`LocalAssetService`（默认内置提供者 `hcgf.assets.local` / `hcgf.scenes.local`）。
+  - 资源与场景加载抽象：`IAssets`（返回 `AssetLease<T>` 租约）、`IScenes`、`IPreloadService`、`AssetReleaseOnDestroy`、`LocalAssetService`（默认内置提供者 `hcgf.assets.local` / `hcgf.scenes.local`）。
   - YooAsset 独立适配器：`Packages/com.hcgf.adapter.yooasset`（仅在安装 YooAsset 并定义 `HCGF_HAS_YOOASSET` 时编译 `Bridge/YooAssetBridge.cs`，提供 `hcgf.assets.yooasset` / `hcgf.scenes.yooasset`）。
   - 静态配置与本地化：`HCGF.Config`（模块 `hcgf.config`）含 `ConfigService`、`LocalizationService`、`FiveLayerRemoteConfigService`（5 层远程配置 + A/B 实验持久化），以及纯 C# 导表引擎 `ToolingCore/ConfigPipeline/ConfigPipelineEngine.cs`（支持 `None / JSON / Luban` 单源）。
 - **不管什么**：`com.hcgf.framework` 核心包绝不强绑定 `YooAsset` 或 `Newtonsoft.Json`；生成配置表类严禁依赖 `UnityEngine.TextAsset`。
@@ -19,8 +19,8 @@ flowchart LR
 ```
 
 - **资源所有权规则（`AssetLease<T>`）**：
-  - 每次 `IAssetService.LoadAsync<T>(address, ct)` 返回可 `Dispose()` 的 `AssetLease<T>`。
-  - **谁申请谁释放**：窗口内资产绑定到 `WindowScope`（`BindDisposable`）；挂载在场景物体上的资产绑定到 `AssetReleaseOnDestroy`；切场景或收到低内存告警时调用 `IAssetService.UnloadUnusedAsync(ct)`。
+  - 每次 `IAssets.LoadAsync<T>(address, ct)` 返回可 `Dispose()` 的 `AssetLease<T>`。
+  - **谁申请谁释放**：窗口内资产绑定到 `WindowScope`（`BindDisposable`）；挂载在场景物体上的资产绑定到 `AssetReleaseOnDestroy`；切场景或收到低内存告警时调用 `IAssets.UnloadUnusedAsync(ct)`。
 
 ### 同步加载与释放后重试
 
@@ -60,7 +60,7 @@ flowchart LR
 | 来源 | 表与语言包接入方式 | 使用边界 |
 |---|---|---|
 | 随场景发布的内置资源 | [样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L344)向 `JsonConfigTableLoader<T>` 传入读取 `TextAsset.text` 的委托和生成的解析器。关卡表另传 `ValidateReferences`。语言用 `LoadJsonInto(loc, language.name, language.text)` 注册 | 业务只读强类型表。改内容后重新导入资源，新增表或语言还要更新绑定和注册 |
-| 需要按地址加载或换源 | [表加载示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L35)使用 `FromAssetService<TextAsset>`，[语言示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L92)使用 `LocalizationJsonLoader.LoadFromAssetAsync` | 组合根向 `IAssetService` 注册地址。两个加载入口负责释放租约。示例中的 `AssetDatabase` 只供 Editor 测试使用。Player 要提供可用的资源后端 |
+| 需要按地址加载或换源 | [表加载示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L35)使用 `FromAssetService<TextAsset>`，[语言示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L92)使用 `LocalizationJsonLoader.LoadFromAssetAsync` | 组合根向 `IAssets` 注册地址。两个加载入口负责释放租约。示例中的 `AssetDatabase` 只供 Editor 测试使用。Player 要提供可用的资源后端 |
 | 可读的本地文件或目录 | [FromFile](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs#L80)读取 UTF-8 文件。[LoadDirectoryInto](../../Packages/com.hcgf.framework/Modules/Config/LocalizationService.cs#L54)按文件名注册语言，目录不存在或无 JSON 时返回 0 | 适用于工具和有文件访问权限的运行环境。不要假定打包后仍能从 `Application.dataPath/Game/Configs` 读到原始工程文件 |
 
 [复验 D044、D047](../../Samples/OrbitMergeFlagship/DevelopmentCoverage.md#五项接入补充)时，先检查必需行、范围和非空文本，再发布配置或切换语言。解析器可能接受空行集。换源前检查旧租约和缓存，取消或失败后确认原表、当前语言和显示仍然可用。
@@ -83,10 +83,10 @@ flowchart LR
 
 ## 5. 严禁事项（Anti-Patterns）
 
-- ❌ 在业务代码里调用 `Resources.Load` 或裸写 `Addressables`/`YooAsset` API → ✅ 一律注入 `IAssetService` 并管理 `AssetLease<T>` 释放。
+- ❌ 在业务代码里调用 `Resources.Load` 或裸写 `Addressables`/`YooAsset` API → ✅ 一律注入 `IAssets` 并管理 `AssetLease<T>` 释放。
 - ❌ 手动修改 `Assets/Game/Core/Configs/Generated/*.g.cs` → ✅ 修改 `Sources/ConfigSource/` 后运行 `hcgf config export`。
 - ❌ 在 `Sources/ConfigSource/` 同时保留 JSON 与 Luban 配置源 → ✅ 单项目严格单源。
-- ❌ 业务层硬编码本地化文案字符串 → ✅ 统一使用生成的 `LocalizationKeys.*` 常量 + `ILocalizationService.Get(...)`。
+- ❌ 业务层硬编码本地化文案字符串 → ✅ 统一使用生成的 `LocalizationKeys.*` 常量 + `ILocalization.Get(...)`。
 
 ## 6. 排错速查
 
@@ -94,7 +94,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `Single-ConfigSource violation` | `Sources/ConfigSource/` 同时存在 JSON 与 Luban 源 | 删除未使用的配置源目录，仅保留当前生效的单一配置源 |
 | `hcgf config check` 失败 | 修改了配置表源数据但未重新导出，或手改了 `.g.cs` | 执行 `hcgf config export --project .` 重新生成并提交 |
-| `Doctor [AssetAddress]` 报错 | `[HcgfWindow(Address = ...)]` 指向了不存在的资产地址 | 核对资产路径并在 `IAssetService` 对应目录/分组中补齐资源 |
+| `Doctor [AssetAddress]` 报错 | `[HcgfWindow(Address = ...)]` 指向了不存在的资产地址 | 核对资产路径并在 `IAssets` 对应目录/分组中补齐资源 |
 | `YooAssetBridge` 未参与编译 | 项目未安装 YooAsset 或未定义 `HCGF_HAS_YOOASSET` | 通过 `Manage Modules` 启用 YooAsset 适配器并确认 Scripting Define |
 
 ## 可选 YooAsset 集成回归

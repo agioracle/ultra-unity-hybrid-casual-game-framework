@@ -18,7 +18,7 @@ namespace HCGF.Config
     {
         public static async UniTask<bool> LoadFromAssetAsync<TAsset>(
             LocalizationService service,
-            IAssetService assets,
+            IAssets assets,
             string languageCode,
             string assetAddress,
             Func<TAsset, string> extractJson,
@@ -39,7 +39,7 @@ namespace HCGF.Config
 
         public static UniTask<bool> LoadFromAssetAsync(
             LocalizationService service,
-            IAssetService assets,
+            IAssets assets,
             string languageCode,
             string assetAddress,
             CancellationToken ct = default)
@@ -132,7 +132,7 @@ namespace HCGF.Config
     /// Multi-language localization service with deterministic fallback chain (current -> fallback -> key)
     /// and post-switch LanguageChangedEvent publication.
     /// </summary>
-    public sealed class LocalizationService : ILocalizationService
+    public sealed class LocalizationService : ILocalization
     {
         private readonly Dictionary<string, Dictionary<string, string>> _dictionaries =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);

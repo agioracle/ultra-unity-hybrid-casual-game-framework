@@ -35,6 +35,8 @@ namespace HCGF.Studio.Editor
         private string _upgradeTarget = "1.1.0";
         private string _newFeatureName = "DailyBonus";
         private bool _newFeatureWithUi = true;
+        private bool _newFeatureWithSave = true;
+        private StageUpgradePlan _pendingStagePlan;
         private string _status = string.Empty;
 
         // Cached workspace metadata (refreshed on OnEnable / explicit user action — ZERO disk scans in OnGUI!)
@@ -130,56 +132,56 @@ namespace HCGF.Studio.Editor
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("Create Feature (Vertical Slice + Passive MVP UI + Prefab)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Stage Evolution (Prototype -> IAA -> Hybrid)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("Preview: Prototype")) _pendingStagePlan = StageUpgradeEngine.PlanUpgrade(ProjectRoot, GamePresetKind.Prototype);
+                if (GUILayout.Button("Preview: IAA")) _pendingStagePlan = StageUpgradeEngine.PlanUpgrade(ProjectRoot, GamePresetKind.Iaa);
+                if (GUILayout.Button("Preview: Hybrid")) _pendingStagePlan = StageUpgradeEngine.PlanUpgrade(ProjectRoot, GamePresetKind.Hybrid);
+                EditorGUILayout.EndHorizontal();
+
+                if (_pendingStagePlan != null)
+                {
+                    var msg = _pendingStagePlan.AlreadySatisfied
+                        ? $"Project already satisfies {_pendingStagePlan.TargetStage} stage."
+                        : $"Upgrade {_pendingStagePlan.CurrentStage} -> {_pendingStagePlan.TargetStage} | Enable: {string.Join(", ", _pendingStagePlan.ModulesToEnable)}";
+                    EditorGUILayout.HelpBox(msg, _pendingStagePlan.CanApply ? MessageType.Info : MessageType.Error);
+                    foreach (var w in _pendingStagePlan.Warnings) EditorGUILayout.HelpBox(w, MessageType.Warning);
+                    foreach (var b in _pendingStagePlan.Blockers) EditorGUILayout.HelpBox(b, MessageType.Error);
+                    using (new EditorGUI.DisabledScope(!_pendingStagePlan.CanApply || _pendingStagePlan.AlreadySatisfied))
+                    {
+                        if (GUILayout.Button($"Apply Upgrade to {_pendingStagePlan.TargetStage}"))
+                        {
+                            var res = StageUpgradeEngine.ApplyUpgrade(ProjectRoot, _pendingStagePlan, _pendingStagePlan.PreviewToken);
+                            _status = res.Succeeded ? res.Summary : string.Join("; ", res.Errors);
+                            _pendingStagePlan = null;
+                            RefreshWorkspaceCache();
+                            AssetDatabase.Refresh();
+                        }
+                    }
+                }
+            }
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Create Feature (v2 Zero-Wiring Vertical Slice + Auto Prefab)", EditorStyles.boldLabel);
             using (new EditorGUILayout.VerticalScope("box"))
             {
                 _newFeatureName = EditorGUILayout.TextField("Feature Name (PascalCase)", _newFeatureName);
-                _newFeatureWithUi = EditorGUILayout.Toggle("Generate Passive MVP UI + Prefab", _newFeatureWithUi);
+                _newFeatureWithSave = EditorGUILayout.Toggle("Generate [HcgfSave] Model", _newFeatureWithSave);
+                _newFeatureWithUi = EditorGUILayout.Toggle("Generate 2-File UI + Auto Prefab", _newFeatureWithUi);
                 if (GUILayout.Button("Generate Feature Slice"))
                 {
-                    var res = GameScaffoldingEngine.CreateFeature(ProjectRoot, _newFeatureName, _newFeatureWithUi);
+                    var res = GameScaffoldingEngine.CreateFeature(ProjectRoot, _newFeatureName, _newFeatureWithUi, withSaveModel: _newFeatureWithSave);
                     if (res.Succeeded && _newFeatureWithUi)
-                        CreateFeaturePrefab(_newFeatureName);
+                        StudioPostCompileHook.QueueFeaturePrefab(_newFeatureName);
+                    else
+                        AssetDatabase.Refresh();
                     _status = res.Succeeded
-                        ? $"Created feature '{_newFeatureName}' ({res.CreatedFiles.Count} files)."
+                        ? $"Created v2 feature '{_newFeatureName}' ({res.CreatedFiles.Count} files). Prefab attaches automatically after script compile."
                         : string.Join("; ", res.Errors);
-                    AssetDatabase.Refresh();
+                    RefreshWorkspaceCache();
                 }
-            }
-        }
-
-        private void CreateFeaturePrefab(string featureName)
-        {
-            var prefabDir = "Assets/Game/Features/" + featureName;
-            Directory.CreateDirectory(Path.Combine(ProjectRoot, prefabDir));
-            var prefabPath = prefabDir + "/" + featureName + "View.prefab";
-            if (File.Exists(Path.Combine(ProjectRoot, prefabPath))) return;
-
-            var go = new GameObject(featureName + "View", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
-            try
-            {
-                var viewType = Type.GetType($"Game.Features.{featureName}.{featureName}ViewBehaviour, Game.Features");
-                Component viewComp = viewType != null ? go.AddComponent(viewType) : null;
-
-                var titleGo = new GameObject("Title", typeof(RectTransform));
-                titleGo.transform.SetParent(go.transform, false);
-                var tmpType = Type.GetType("TMPro.TextMeshProUGUI, Unity.TextMeshPro");
-                Component titleComp = tmpType != null ? titleGo.AddComponent(tmpType) : null;
-                if (viewComp != null && titleComp != null)
-                {
-                    var so = new SerializedObject(viewComp);
-                    var prop = so.FindProperty("_titleTmpText");
-                    if (prop != null)
-                    {
-                        prop.objectReferenceValue = titleComp;
-                        so.ApplyModifiedPropertiesWithoutUndo();
-                    }
-                }
-                PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
-            }
-            finally
-            {
-                DestroyImmediate(go);
             }
         }
 
@@ -223,7 +225,7 @@ namespace HCGF.Studio.Editor
                 }
                 else
                 {
-                    EditorGUILayout.LabelField("(Enter PlayMode to inspect live IAssetService reference counts & leases)");
+                    EditorGUILayout.LabelField("(Enter PlayMode to inspect live IAssets reference counts & leases)");
                 }
             }
         }

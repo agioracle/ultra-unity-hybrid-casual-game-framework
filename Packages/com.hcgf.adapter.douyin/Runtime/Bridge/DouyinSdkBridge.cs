@@ -194,7 +194,7 @@ namespace HCGF.Adapter.Douyin
                 getRemainingBytes: null);
         }
 
-        internal IAdMediationProvider CreateAdProvider(IConsentService consent)
+        internal IAdMediationProvider CreateAdProvider(IPrivacy consent)
         {
             // A placement override may supply the unit even when the format has no default.
             bool mapped = false;
@@ -227,7 +227,7 @@ namespace HCGF.Adapter.Douyin
                 });
         }
 
-        private async UniTask<OperationResult> ShowRewardedAdAsync(IConsentService consent, string placement, OperationId operationId, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowRewardedAdAsync(IPrivacy consent, string placement, OperationId operationId, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
@@ -268,7 +268,7 @@ namespace HCGF.Adapter.Douyin
             }
         }
 
-        private async UniTask<OperationResult> ShowInterstitialAdAsync(IConsentService consent, string placement, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowInterstitialAdAsync(IPrivacy consent, string placement, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
@@ -548,7 +548,7 @@ namespace HCGF.Adapter.Douyin
             => Shared.GetValue(registrar, _ => new DouyinSdkBridge(context.GetSettingsOrDefault<DouyinAdapterConfig>()));
     }
 
-    [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.douyin", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.DouyinMiniGame)]
+    [HcgfProvider(Contract = typeof(IPlatform), Id = "hcgf.platform.douyin", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.DouyinMiniGame)]
     internal sealed class DouyinPlatformProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -556,7 +556,7 @@ namespace HCGF.Adapter.Douyin
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
             registrar.RegisterFactory<DouyinLifecycle>(r =>
                 new DouyinLifecycle(r.Resolve<IMemoryPressureService>(), r.Resolve<IEventBus>(), bridge));
-            registrar.RegisterFactory<IPlatformService>(r => new DouyinPlatformService(
+            registrar.RegisterFactory<IPlatform>(r => new DouyinPlatformService(
                 loginBridge: bridge.LoginAsync,
                 shareBridge: bridge.ShareAsync,
                 initBridge: async ct =>
@@ -597,7 +597,7 @@ namespace HCGF.Adapter.Douyin
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = DouyinBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IConsentService>()));
+            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IPrivacy>()));
         }
     }
 

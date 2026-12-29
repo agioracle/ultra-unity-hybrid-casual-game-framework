@@ -42,7 +42,7 @@ namespace HCGF.Runtime.Providers
         }
     }
 
-    [HcgfProvider(Contract = typeof(IAssetService), Id = "hcgf.assets.local", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
+    [HcgfProvider(Contract = typeof(IAssets), Id = "hcgf.assets.local", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
     internal sealed class LocalAssetProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -72,12 +72,12 @@ namespace HCGF.Runtime.Providers
 #endif
                 return svc;
             });
-            registrar.RegisterFactory<IAssetService>(r => r.Resolve<LocalAssetService>());
+            registrar.RegisterFactory<IAssets>(r => r.Resolve<LocalAssetService>());
             registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<LocalAssetService>());
         }
     }
 
-    [HcgfProvider(Contract = typeof(ISceneService), Id = "hcgf.scenes.local", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
+    [HcgfProvider(Contract = typeof(IScenes), Id = "hcgf.scenes.local", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
     internal sealed class LocalSceneProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -87,7 +87,7 @@ namespace HCGF.Runtime.Providers
                 r.TryResolve<LifecycleScopeRegistry>(out var scopes);
                 return new LocalSceneService(scopes);
             });
-            registrar.RegisterFactory<ISceneService>(r => r.Resolve<LocalSceneService>());
+            registrar.RegisterFactory<IScenes>(r => r.Resolve<LocalSceneService>());
         }
     }
 
@@ -118,13 +118,14 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(IEventBus))]
     [HcgfProvidesCapability(typeof(IPlayerSession))]
     [HcgfProvidesCapability(typeof(ISaveService))]
+    [HcgfProvidesCapability(typeof(IGameSave))]
     [HcgfProvidesCapability(typeof(ILocalClaimLedger))]
-    [HcgfProvidesCapability(typeof(IConsentService))]
+    [HcgfProvidesCapability(typeof(IPrivacy))]
     [HcgfProvidesCapability(typeof(IMemoryPressureService))]
     [HcgfProvidesCapability(typeof(IOperationTracer))]
     [HcgfProvidesCapability(typeof(IModuleReadinessRegistry))]
     [HcgfProvidesCapability(typeof(ITrustedClock))]
-    [HcgfProvidesCapability(typeof(ITimerService))]
+    [HcgfProvidesCapability(typeof(ITimer))]
     [HcgfProvidesCapability(typeof(IShutdownCoordinator))]
     [HcgfProvidesCapability(typeof(LifecycleScopeRegistry))]
     internal sealed class CoreRuntimeModule : IHcgfModuleInstaller
@@ -157,7 +158,7 @@ namespace HCGF.Runtime.Providers
             registrar.RegisterSingletonAsSelfAnd<StructEventBus, IEventBus>();
             registrar.RegisterSingletonAsSelfAnd<ShutdownCoordinator, IShutdownCoordinator>();
             registrar.RegisterFactory<TimerService>(_ => new TimerService());
-            registrar.RegisterFactory<ITimerService>(resolver => resolver.Resolve<TimerService>());
+            registrar.RegisterFactory<ITimer>(resolver => resolver.Resolve<TimerService>());
             registrar.RegisterFactory<PlayerSessionService>(resolver =>
             {
                 resolver.TryResolve<LifecycleScopeRegistry>(out var scopes);
@@ -174,7 +175,7 @@ namespace HCGF.Runtime.Providers
                 resolver.TryResolve<ISaveService>(out var save);
                 return new LocalConsentService(model, save);
             });
-            registrar.RegisterFactory<IConsentService>(resolver => resolver.Resolve<LocalConsentService>());
+            registrar.RegisterFactory<IPrivacy>(resolver => resolver.Resolve<LocalConsentService>());
 
             registrar.RegisterFactory<IOperationTracer>(resolver =>
             {
@@ -223,10 +224,19 @@ namespace HCGF.Runtime.Providers
                 return new ShardedSaveService(store, session, models, migrators, bus, tracer, faults);
             });
 
+            registrar.RegisterFactory<IGameSave>(resolver =>
+            {
+                var save = resolver.Resolve<ISaveService>();
+                resolver.TryResolve<IEnumerable<ISaveableModel>>(out var models);
+                resolver.TryResolve<ILocalClaimLedger>(out var claims);
+                resolver.TryResolve<ISaveEconomyParticipant>(out var economy);
+                return new GameSaveService(save, models, claims, economy);
+            });
+
             registrar.RegisterFactory<StagedBootPipeline>(resolver =>
             {
                 resolver.TryResolve<IEnumerable<IBootStep>>(out var steps);
-                resolver.TryResolve<IConsentService>(out var consent);
+                resolver.TryResolve<IPrivacy>(out var consent);
                 resolver.TryResolve<IEventBus>(out var bus);
                 return new StagedBootPipeline(steps, consent, bus);
             });

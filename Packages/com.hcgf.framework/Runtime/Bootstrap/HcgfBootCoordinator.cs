@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Config;
+using HCGF.Contracts.Lifecycle;
+using HCGF.Contracts.Modules;
+using HCGF.Contracts.Platform;
+using HCGF.Contracts.Privacy;
+using HCGF.Contracts.Save;
+using HCGF.Kernel.Identity;
+using HCGF.Runtime.Lifecycle;
+
+namespace HCGF.Runtime.Bootstrap
+{
+    public sealed class HcgfBootMetadata
+    {
+        public string[] RegisteredModuleIds { get; set; } = Array.Empty<string>();
+        public string[] DeactivatedModuleIds { get; set; } = Array.Empty<string>();
+        public (Type Capability, string ModuleId)[] ProvidedCapabilities { get; set; } = Array.Empty<(Type, string)>();
+    }
+
+    public sealed class HcgfBootOptions
+    {
+        public string GameId { get; set; } = "com.studio.game";
+        public string PlatformKey { get; set; } = "app";
+        public string DefaultPlayerId { get; set; } = "local_player";
+        public bool AutoSignInDefaultPlayer { get; set; } = true;
+    }
+
+    /// <summary>
+    /// Standard three-stage game boot orchestrator eliminating 150+ lines of repetitive BootEntry
+    /// boilerplate per project while preserving readiness fencing, fail-closed consent, and recovery.
+    /// </summary>
+    public sealed class HcgfBootCoordinator
+    {
+        private readonly IPlayerSession _session;
+        private readonly ISaveService _save;
+        private readonly StagedBootPipeline _pipeline;
+        private readonly CapabilityReadinessService _readiness;
+        private readonly IPrivacy _consent;
+        private readonly IPlatform _platform;
+        private readonly IConfigService _config;
+
+        public bool FirstInteractiveReached { get; private set; }
+        public bool CommercialReadyReached => _pipeline != null && _pipeline.CommercialReadyReached;
+
+        public HcgfBootCoordinator(
+            IPlayerSession session,
+            ISaveService save,
+            StagedBootPipeline pipeline,
+            CapabilityReadinessService readiness = null,
+            IPrivacy consent = null,
+            IPlatform platform = null,
+            IConfigService config = null)
+        {
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+            _save = save ?? throw new ArgumentNullException(nameof(save));
+            _pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
+            _readiness = readiness;
+            _consent = consent;
+            _platform = platform;
+            _config = config;
+        }
+
+        public async UniTask RunAsync(
+            HcgfBootMetadata metadata,
+            HcgfBootOptions options,
+            Func<CancellationToken, UniTask> onFirstInteractive,
+            CancellationToken ct = default)
+        {
+            options = options ?? new HcgfBootOptions();
+            SeedReadiness(metadata);
+
+            if (_platform != null)
+                await _platform.InitializeAsync(ct);
+
+            if (_config != null)
+                await _config.LoadAllAsync(ct);
+
+            if (!_session.Current.IsReady && options.AutoSignInDefaultPlayer && _session is PlayerSessionService ps)
+            {
+                var scope = new PlatformScope(
+                    string.IsNullOrWhiteSpace(options.GameId) ? "com.studio.game" : options.GameId,
+                    string.IsNullOrWhiteSpace(options.PlatformKey) ? "app" : options.PlatformKey,
+                    PlayerId.Parse(string.IsNullOrWhiteSpace(options.DefaultPlayerId) ? "local_player" : options.DefaultPlayerId));
+                ps.SignIn(scope, isAuthenticated: true);
+            }
+
+            if (_session.Current.IsReady && !_save.IsLoaded)
+                _save.LoadForCurrentSession();
+
+            await _pipeline.RunStage0Async(_ => UniTask.CompletedTask, ct);
+            EnableStage(commercial: false);
+
+            if (onFirstInteractive != null)
+                await onFirstInteractive(ct);
+            FirstInteractiveReached = true;
+
+            await _pipeline.RunBackgroundAndCommercialStagesAsync(ct);
+            if (!ct.IsCancellationRequested && _pipeline.CommercialReadyReached)
+                EnableStage(commercial: true);
+        }
+
+        private void SeedReadiness(HcgfBootMetadata metadata)
+        {
+            if (_readiness == null || metadata == null) return;
+            _readiness.SeedFromBootstrap(metadata.RegisteredModuleIds, metadata.DeactivatedModuleIds);
+            Func<bool> adsAllowed = _consent != null ? (Func<bool>)(() => _consent.AllowsThirdPartySdks) : null;
+            if (metadata.ProvidedCapabilities == null) return;
+            for (var i = 0; i < metadata.ProvidedCapabilities.Length; i++)
+            {
+                var binding = metadata.ProvidedCapabilities[i];
+                _readiness.BindCapability(
+                    binding.Capability,
+                    binding.ModuleId,
+                    binding.ModuleId == "hcgf.monetization.ads" ? adsAllowed : null);
+            }
+        }
+
+        private void EnableStage(bool commercial)
+        {
+            if (_readiness == null) return;
+            var ids = _readiness.GetRegisteredModuleIds();
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var id = ids[i];
+                if (id.StartsWith("hcgf.monetization.", StringComparison.Ordinal) == commercial &&
+                    _readiness.GetModuleState(id) == ModuleLifecycleState.Registered)
+                {
+                    _readiness.SetModuleState(id, ModuleLifecycleState.Ready);
+                }
+            }
+            _readiness.MarkAllReadyEnabled();
+        }
+    }
+}

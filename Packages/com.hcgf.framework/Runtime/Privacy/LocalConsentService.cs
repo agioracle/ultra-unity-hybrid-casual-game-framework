@@ -64,11 +64,11 @@ namespace HCGF.Runtime.Privacy
     }
 
     /// <summary>
-    /// Standard production fail-closed IConsentService backed by ConsentPrefsModel.
+    /// Standard production fail-closed IPrivacy backed by ConsentPrefsModel.
     /// AllowsThirdPartySdks is true ONLY when explicitly GrantedPersonalized or GrantedNonPersonalized.
     /// Registered in CoreRuntimeModule so Boot, Analytics, Attribution, Ads, and IAP all share one compliance gate.
     /// </summary>
-    public sealed class LocalConsentService : IConsentService, IConsentChangeSource, IConsentPersistenceStatus
+    public sealed class LocalConsentService : IPrivacy, IConsentChangeSource, IConsentPersistenceStatus
     {
         private readonly ConsentPrefsModel _model;
         private readonly ISaveService _save;

@@ -65,7 +65,7 @@ namespace HCGF.Monetization.Core
 
             registrar.RegisterFactory<RevenueAttributionBridge>(r =>
             {
-                r.TryResolve<IConsentService>(out var consent);
+                r.TryResolve<IPrivacy>(out var consent);
                 r.TryResolve<IEnumerable<IAttributionProvider>>(out var providers);
                 return new RevenueAttributionBridge(consent, providers);
             });

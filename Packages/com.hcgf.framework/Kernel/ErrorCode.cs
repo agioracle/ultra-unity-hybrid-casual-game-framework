@@ -26,6 +26,7 @@ namespace HCGF.Kernel.Results
         public static readonly ErrorCode InsufficientBalance = new ErrorCode("insufficient_balance");
         public static readonly ErrorCode DuplicateOperation = new ErrorCode("duplicate_operation");
         public static readonly ErrorCode NotFound = new ErrorCode("not_found");
+        public static readonly ErrorCode ConditionNotMet = new ErrorCode("condition_not_met");
 
         public string Code { get; }
         public bool IsEmpty => string.IsNullOrEmpty(Code);

@@ -9,15 +9,15 @@ namespace HCGF.Monetization.Core.Revenue
 {
     /// <summary>
     /// Single fail-closed, consent-gated revenue attribution bridge shared by Ads (ILRD) and Purchases (IAP).
-    /// Zero attribution calls are dispatched unless IConsentService.AllowsThirdPartySdks is true.
+    /// Zero attribution calls are dispatched unless IPrivacy.AllowsThirdPartySdks is true.
     /// </summary>
     public sealed class RevenueAttributionBridge
     {
-        private readonly IConsentService _consent;
+        private readonly IPrivacy _consent;
         private readonly IReadOnlyList<IAttributionProvider> _providers;
 
         public RevenueAttributionBridge(
-            IConsentService consent = null,
+            IPrivacy consent = null,
             IEnumerable<IAttributionProvider> providers = null)
         {
             _consent = consent;

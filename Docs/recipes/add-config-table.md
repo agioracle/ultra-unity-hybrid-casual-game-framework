@@ -44,7 +44,7 @@
    - 首屏交互前等待 `IConfigService.LoadAllAsync(ct)`。样本在进入 Stage 0 前完成这一步。按地址或本地文件加载时，参考[加载入口与适用条件](../modules/resource-and-config.md#按数据来源选择加载入口)。
    - 重载前记录当前表。模拟缺失资源、无效数据和取消，核实旧表仍可读、语言未误切、活动租约归零。恢复有效资源，用新令牌重试。
 5. **在业务代码中使用强类型表与 `LocalizationKeys`**：
-   - 经 `IConfigService.Get<MyConfigTable>()` 读取；文案通过 `ILocalizationService.Get(LocalizationKeys.<key>)` 读取，严禁硬编码文案字符串。
+   - 经 `IConfigService.Get<MyConfigTable>()` 读取；文案通过 `ILocalization.Get(LocalizationKeys.<key>)` 读取，严禁硬编码文案字符串。
 
 ## 机器自检闭环（必须全绿）
 

@@ -70,6 +70,8 @@ namespace HCGF.Engine.Tests
             Run(nameof(RefreshPopupResetsScopeAndCanBeCanceled), RefreshPopupResetsScopeAndCanBeCanceled);
             Run(nameof(DisposeDuringPopupOpenRejectsLateCallback), DisposeDuringPopupOpenRejectsLateCallback);
             Run(nameof(Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute), Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute);
+            Run(nameof(V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade), V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade);
+            Run(nameof(V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments), V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments);
 
             Console.WriteLine($"HCGF Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -994,15 +996,20 @@ namespace HCGF.Engine.Tests
                 {
                     GameId = "com.studio.orbitmerge",
                     DisplayName = "Orbit Merge",
-                    Preset = GamePresetKind.Casual,
+                    Preset = GamePresetKind.Prototype,
                     ConfigSource = ConfigSourceKind.Json
                 };
                 var preview = GameScaffoldingEngine.PreviewCreateGame(tmp, req, Path.Combine(RepoRoot, "Tools/Templates/ConfigSource"));
-                Assert(preview.CanApply && preview.SelectedModules.Contains("hcgf.ui") && preview.SelectedModules.Contains("hcgf.config"), "Casual preset preview mismatch");
+                Assert(preview.CanApply &&
+                       preview.SelectedModules.Contains("hcgf.ui") &&
+                       preview.SelectedModules.Contains("hcgf.config") &&
+                       preview.SelectedModules.Contains("hcgf.economy"),
+                    "Prototype preset must include UI, Config, and Economy (IWallet)");
 
                 var tplRoot = Path.Combine(RepoRoot, "Tools/Templates/ConfigSource");
                 var created = GameScaffoldingEngine.ApplyCreateGame(tmp, req, tplRoot);
                 Assert(created.Succeeded && File.Exists(Path.Combine(tmp, "ProjectSettings/HCGF/game-profile.json")), "ApplyCreateGame failed");
+                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Bootstrap/GameScope.cs")), "Missing starter GameScope.cs");
                 Assert(File.Exists(Path.Combine(tmp, "Sources/ConfigSource/JSON/schema.json")), "JSON template not copied");
                 Assert(!Directory.Exists(Path.Combine(tmp, "Sources/ConfigSource/Luban")), "Must not copy both config sources");
 
@@ -1016,12 +1023,15 @@ namespace HCGF.Engine.Tests
                        File.Exists(Path.Combine(tmp, "Assets/Game/Features/Quest/QuestFeature.cs")),
                     "ImportFeatureTemplates failed to copy CheckIn/Quest templates");
 
-                var feat = GameScaffoldingEngine.CreateFeature(tmp, "DailyBonus", withUiWindow: true);
+                var feat = GameScaffoldingEngine.CreateFeature(tmp, "DailyBonus", withUiWindow: true, withSaveModel: true);
                 Assert(feat.Succeeded && feat.CreatedFiles.Count == 5,
-                    $"CreateFeature expected 5 files (UseCase, View, ViewBehaviour, Presenter, PlayTests), got {feat.CreatedFiles.Count}");
+                    $"CreateFeature expected 5 v2 files (Save, UseCase, View, Presenter, PlayTests), got {feat.CreatedFiles.Count}");
                 var pres = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusPresenter.cs"));
-                Assert(pres.Contains("[HcgfWindow(") && pres.Contains("ui/dailybonus"), "Generated presenter missing [HcgfWindow]");
-                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusViewBehaviour.cs")), "Missing generated ViewBehaviour");
+                Assert(pres.Contains("[HcgfWindow(") && pres.Contains("ui/dailybonus") && pres.Contains("WindowPresenter<DailyBonusView>"),
+                    "Generated v2 presenter missing [HcgfWindow] or WindowPresenter<DailyBonusView>");
+                var saveCode = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusSave.cs"));
+                Assert(saveCode.Contains("[HcgfSave(\"game.dailybonus\""), "Generated v2 save model missing [HcgfSave]");
+                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusView.cs")), "Missing generated v2 View");
                 Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Tests/PlayMode/DailyBonusPlayTests.cs")), "Missing generated PlayTests");
             }
             finally
@@ -1197,6 +1207,63 @@ namespace HCGF.Engine.Tests
         private sealed class FullscreenTestPresenter : WindowPresenterBase<FakeView, string>
         {
             public override bool Fullscreen => true;
+        }
+
+        private sealed class V2AutoPresenter : WindowPresenter<FakeView>
+        {
+            public int OpenCalls { get; private set; }
+            public int DisposedCount { get; private set; }
+            protected override UniTask OnOpenAsync(CancellationToken ct)
+            {
+                OpenCalls++;
+                BindDisposable(new ActionDisp(() => DisposedCount++));
+                return UniTask.CompletedTask;
+            }
+            private sealed class ActionDisp : IDisposable
+            {
+                private readonly Action _a;
+                public ActionDisp(Action a) => _a = a;
+                public void Dispose() => _a();
+            }
+        }
+
+        private static void V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade()
+        {
+            using var ui = new UIService();
+            IUI facade = ui;
+            var view = new FakeView();
+            ui.RegisterDescriptor(new RegisteredWindowDescriptor(typeof(V2AutoPresenter), UILayer.Overlay, cache: true, fullscreen: true, closeOnBack: true, address: "ui/v2auto"));
+            ui.RegisterFactory(typeof(V2AutoPresenter), () =>
+            {
+                var p = new V2AutoPresenter();
+                p.AttachView(view);
+                return p;
+            });
+
+            var p1 = facade.OpenAsync<V2AutoPresenter>().GetAwaiter().GetResult();
+            Assert(p1.Layer == UILayer.Overlay && p1.CacheOnClose && p1.Fullscreen && p1.OpenCalls == 1,
+                "Descriptor metadata was not automatically applied to WindowPresenter");
+            Assert(facade.RedDots != null && facade.Popups != null, "IUI facade missing RedDots/Popups");
+            facade.RedDots.SetCount("shop/daily", 2);
+            Assert(facade.RedDots.GetCount("shop") == 2, "IUI.RedDots aggregation failed");
+            Assert(facade.HandleBack() && !p1.IsOpen && p1.DisposedCount == 1 && view.Destroyed == 0,
+                "IUI.HandleBack should close cached presenter and dispose WindowScope bindings");
+            var p2 = facade.OpenAsync<V2AutoPresenter>().GetAwaiter().GetResult();
+            Assert(ReferenceEquals(p1, p2) && p2.OpenCalls == 2, "Cached WindowPresenter was not reused");
+        }
+
+        private static void V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments()
+        {
+            var tables = new ConfigService(new IConfigTableLoader[] { new StaticLoader(typeof(string), "demo_table") });
+            var remote = new FiveLayerRemoteConfigService();
+            remote.SetStaticDefault("max_lives", "5");
+            remote.SetEmergencySwitch("kill_event", true);
+            IConfig config = new ConfigFacade(tables, remote, remote);
+
+            config.LoadAllAsync().GetAwaiter().GetResult();
+            Assert(config.IsLoaded && config.Get<string>() == "demo_table", "IConfig static table lookup failed");
+            Assert(config.GetInt("max_lives") == 5 && config.IsEmergencyStopped("kill_event"), "IConfig remote/emergency lookup failed");
+            Assert(config.GetVariant("exp_shop", "control") == "control", "IConfig experiment fallback failed");
         }
 
         private sealed class TestClock : IClock

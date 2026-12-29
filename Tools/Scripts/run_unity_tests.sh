@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Runs Unity EditMode and PlayMode tests in an isolated copy under /tmp for BOTH:
 #   1. Host project (framework + starter Boot.unity tests)
-#   2. Standalone Sample project (Samples/OrbitMergeFlagship with real OrbitMergeFlagship.unity PlayMode tests)
+#   2. Standalone Sample project (Samples/Verification/OrbitMergeFlagship with real OrbitMergeFlagship.unity PlayMode tests)
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UNITY_BIN="${UNITY_BIN:-/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity}"
@@ -140,6 +140,10 @@ rsync -a \
   --exclude 'Samples/*/Temp/' \
   --exclude 'Samples/*/Logs/' \
   --exclude 'Samples/*/UserSettings/' \
+  --exclude 'Samples/*/*/Library/' \
+  --exclude 'Samples/*/*/Temp/' \
+  --exclude 'Samples/*/*/Logs/' \
+  --exclude 'Samples/*/*/UserSettings/' \
   --exclude 'Tools/DotNet/**/bin/' \
   --exclude 'Tools/DotNet/**/obj/' \
   "$REPO_ROOT/" "$ISO_DIR/"
@@ -162,13 +166,13 @@ if [[ "${HCGF_CLONE_PACKAGE_CACHE:-}" == 1 ]]; then
     cp -cR "$src" "$dst/PackageCache"
   }
   if [[ "$MODE" != sample ]]; then clone_package_cache .; fi
-  if [[ "$MODE" == sample || "$MODE" == all ]]; then clone_package_cache Samples/OrbitMergeFlagship; fi
+  if [[ "$MODE" == sample || "$MODE" == all ]]; then clone_package_cache Samples/Verification/OrbitMergeFlagship; fi
 fi
 
 # Optional local SDK validation. Never change the source project's manifest or package cache.
 if [[ -n "${HCGF_YOOASSET_SOURCE:-}" && ( "$MODE" == sample || "$MODE" == all ) ]]; then
   grep -Eq '"name"[[:space:]]*:[[:space:]]*"com.tuyoogame.yooasset"' "$HCGF_YOOASSET_SOURCE/package.json"
-  sdk_dir="$ISO_DIR/Samples/OrbitMergeFlagship/Packages/com.tuyoogame.yooasset"
+  sdk_dir="$ISO_DIR/Samples/Verification/OrbitMergeFlagship/Packages/com.tuyoogame.yooasset"
   mkdir "$sdk_dir"
   rsync -a "$HCGF_YOOASSET_SOURCE/" "$sdk_dir/"
 fi
@@ -203,7 +207,7 @@ if [[ "${HCGF_YOOASSET_OFFLINE:-}" == 1 || "${HCGF_YOOASSET_REMOTE:-}" == 1 ]]; 
   fi
   echo "=== Building Trail AssetBundles ==="
   if ! "$UNITY_BIN" -batchmode -nographics -job-worker-count 2 -quit \
-    -projectPath "$ISO_DIR/Samples/OrbitMergeFlagship" \
+    -projectPath "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" \
     -executeMethod Game.YooTrail.YooTrail.BuildOffline -logFile "$ISO_DIR/TrailBuild.log"; then
     grep -E 'error CS|error HCGF|Exception|[Ee]rror|[Ff]ailed' "$ISO_DIR/TrailBuild.log" | tail -25 || true
     exit 1
@@ -500,16 +504,16 @@ case "$MODE" in
     run_platform "$ISO_DIR" "Host" PlayMode
     ;;
   perf)
-    run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "Performance" PlayMode
+    run_platform "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" "Performance" PlayMode
     ;;
   sample)
-    run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "SampleFlagship" PlayMode
+    run_platform "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" "SampleFlagship" PlayMode
     ;;
   all)
     run_platform "$ISO_DIR" "Host" EditMode
     run_platform "$ISO_DIR" "Host" PlayMode
-    if [ -d "$ISO_DIR/Samples/OrbitMergeFlagship" ]; then
-      run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "SampleFlagship" PlayMode
+    if [ -d "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" ]; then
+      run_platform "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" "SampleFlagship" PlayMode
     fi
     ;;
   *)
@@ -520,14 +524,14 @@ esac
 
 if [[ -n "$bff_pid" ]]; then
   for phase in GrantStart GrantResume GrantDone; do
-    HCGF_TEST_RESUME_GRANT="$phase" run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "$phase" PlayMode
+    HCGF_TEST_RESUME_GRANT="$phase" run_platform "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" "$phase" PlayMode
   done
 fi
 
 if [[ "${HCGF_YOOASSET_REMOTE:-}" == 1 ]]; then
-  run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "TrailWarm" PlayMode
+  run_platform "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" "TrailWarm" PlayMode
   # Identify the disposable cache entry by content, independent of SDK hash layout.
-  cache_root="$ISO_DIR/Samples/OrbitMergeFlagship/Library/OrbitTrailBundles"
+  cache_root="$ISO_DIR/Samples/Verification/OrbitMergeFlagship/Library/OrbitTrailBundles"
   while IFS= read -r -d '' entry; do
     if cmp -s "$entry" "$ISO_DIR"/trail-origin/*orbittrailmarker_*.bundle; then
       mv "$(dirname "$entry")" "$ISO_DIR/removed-marker"
@@ -537,7 +541,7 @@ if [[ "${HCGF_YOOASSET_REMOTE:-}" == 1 ]]; then
   [[ -d "$ISO_DIR/removed-marker" ]] || { echo "[ERROR] Cached marker missing."; exit 1; }
   touch "$ISO_DIR/trail-origin/backup.offline"
   export HCGF_TRAIL_REPAIR=1
-  run_platform "$ISO_DIR/Samples/OrbitMergeFlagship" "TrailRepair" PlayMode
+  run_platform "$ISO_DIR/Samples/Verification/OrbitMergeFlagship" "TrailRepair" PlayMode
 fi
 record_orbit_inputs finish
 echo "=== ALL ISOLATED UNITY TESTS PASSED ==="

@@ -87,6 +87,8 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Commands_FailingListenersCannotChangeOutcome), Commands_FailingListenersCannotChangeOutcome);
             Run(nameof(Commands_Composite_HistoryTransactions_Queue_And_Buffer), Commands_Composite_HistoryTransactions_Queue_And_Buffer);
             Run(nameof(Commands_MixedExpiry), Commands_MixedExpiry);
+            Run(nameof(V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery), V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery);
+            Run(nameof(V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn), V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -1119,7 +1121,7 @@ namespace HCGF.Runtime.Tests
             public UniTask ExecuteAsync(CancellationToken ct) { _run(); return UniTask.CompletedTask; }
         }
 
-        private sealed class DeniedConsent : IConsentService
+        private sealed class DeniedConsent : IPrivacy
         {
             public ConsentState CurrentState { get; private set; } = ConsentState.Denied;
             public bool AllowsThirdPartySdks => CurrentState == ConsentState.GrantedPersonalized;
@@ -1596,6 +1598,151 @@ namespace HCGF.Runtime.Tests
             queue.Enqueue(_ => { ranAfterCancel = true; return Cysharp.Threading.Tasks.UniTask.CompletedTask; });
             queue.WaitIdleAsync().AsTask().Wait(2000);
             Assert(ranAfterCancel, "SerialAsyncQueue dropped item enqueued immediately after Cancel()!");
+        }
+
+        private sealed class V2DemoPrefs : ISaveableModel
+        {
+            public string SaveKey => "v2.prefs";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.Prefs;
+            public string Lang { get; set; } = "en";
+            public void ResetToDefault() => Lang = "en";
+            public void Serialize(IBufferWriter<byte> w) => SaveBinaryIO.WriteString(w, Lang);
+            public void Deserialize(ReadOnlySpan<byte> p, int v) { int o = 0; Lang = SaveBinaryIO.TryReadString(p, ref o, out var s) ? s : "en"; }
+        }
+
+        private sealed class V2DemoProgress : ISaveableModel
+        {
+            public string SaveKey => "v2.progress";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.HotProgress;
+            public int Level { get; set; }
+            public void ResetToDefault() => Level = 0;
+            public void Serialize(IBufferWriter<byte> w) => SaveBinaryIO.WriteInt32(w, Level);
+            public void Deserialize(ReadOnlySpan<byte> p, int v) { int o = 0; Level = SaveBinaryIO.TryReadInt32(p, ref o, out var n) ? n : 0; }
+        }
+
+        private sealed class V2FakeWalletModel : ISaveableModel, ISaveEconomyParticipant
+        {
+            public string SaveKey => "v2.wallet";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.HotProgress;
+            public long Coins { get; set; }
+            public void ResetToDefault() => Coins = 0;
+            public void Serialize(IBufferWriter<byte> w) => SaveBinaryIO.WriteInt64(w, Coins);
+            public void Deserialize(ReadOnlySpan<byte> p, int v) { int o = 0; Coins = SaveBinaryIO.TryReadInt64(p, ref o, out var n) ? n : 0; }
+
+            public bool TryPrepareGrant(ISaveBatch batch, RewardSpec reward, string source, OperationId opId)
+            {
+                batch.MarkDirty(this);
+                foreach (var item in reward.Items)
+                    if (item.ItemId == "coins") Coins += item.Amount;
+                return true;
+            }
+
+            public bool TryPrepareSpend(ISaveBatch batch, IReadOnlyList<ItemAmount> costs, SpendOrder order, string source, OperationId opId)
+            {
+                long total = 0;
+                foreach (var c in costs) if (c.ItemId == "coins") total += c.Amount;
+                if (Coins < total) return false;
+                batch.MarkDirty(this);
+                Coins -= total;
+                return true;
+            }
+        }
+
+        private static void V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery()
+        {
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.v2.test", "app", PlayerId.Parse("u1")), true);
+            var prefs = new V2DemoPrefs();
+            var progress = new V2DemoProgress();
+            var claims = new LocalClaimLedgerModel();
+            var wallet = new V2FakeWalletModel();
+            var models = new ISaveableModel[] { prefs, progress, claims, wallet };
+            var rawSave = new ShardedSaveService(store, session, models);
+            rawSave.LoadForCurrentSession();
+
+            IGameSave save = new GameSaveService(rawSave, models, claims, wallet);
+
+            // 1. Single-model Update auto-selects Prefs bucket
+            var upd = save.Update<V2DemoPrefs>(p => p.Lang = "zh-CN");
+            Assert(upd.Succeeded && save.Read<V2DemoPrefs>().Lang == "zh-CN", "Single Update failed");
+
+            // 2. Atomic Commit: edit progress + grant coins with idempotency key
+            var c1 = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 5;
+                tx.Grant("coins", 100, "stage_clear");
+            }, idempotencyKey: "stage:clear:5");
+            Assert(c1.Succeeded && progress.Level == 5 && wallet.Coins == 100, "Atomic Commit grant failed");
+
+            // 3. Replaying same idempotency key is a no-op (no double grant!)
+            var c2 = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 99;
+                tx.Grant("coins", 100, "stage_clear");
+            }, idempotencyKey: "stage:clear:5");
+            Assert(c2.Succeeded && progress.Level == 5 && wallet.Coins == 100, "Idempotent replay mutated state");
+
+            // 4. Failed spend inside Commit rolls back BOTH model edit AND wallet!
+            var c3 = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 10;
+                tx.Spend("coins", 500, SpendOrder.FreeFirst, "too_expensive");
+            }, idempotencyKey: "shop:buy:1");
+            Assert(!c3.Succeeded && c3.Reason == ErrorCode.InsufficientBalance, "Expected InsufficientBalance");
+            Assert(progress.Level == 5 && wallet.Coins == 100, "Failed Commit did not roll back model edit!");
+
+            // 5. Exception inside Commit rolls back cleanly!
+            var threw = false;
+            try
+            {
+                save.Commit(tx =>
+                {
+                    tx.Edit<V2DemoProgress>().Level = 77;
+                    tx.Grant("coins", 50, "boom");
+                    throw new InvalidOperationException("simulated crash");
+                });
+            }
+            catch (InvalidOperationException) { threw = true; }
+            Assert(threw && progress.Level == 5 && wallet.Coins == 100, "Exception inside Commit did not roll back!");
+
+            // 6. Auto-recovery from Indeterminate on next Commit
+            store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;
+            var indet = save.Update<V2DemoProgress>(p => p.Level = 6);
+            Assert(indet.Status == SaveCommitStatus.Indeterminate && save.NeedsRecovery, "Expected Indeterminate");
+            store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+            var afterRec = save.Update<V2DemoProgress>(p => p.Level = 7);
+            Assert(afterRec.Succeeded && !save.NeedsRecovery && progress.Level == 7, "Auto-recovery on next Update failed");
+        }
+
+        private static void V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn()
+        {
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            var save = new ShardedSaveService(store, session, null);
+            var pipeline = new StagedBootPipeline(null);
+            var readiness = new CapabilityReadinessService();
+            var coordinator = new HcgfBootCoordinator(session, save, pipeline, readiness);
+
+            var meta = new HcgfBootMetadata
+            {
+                RegisteredModuleIds = new[] { "hcgf.runtime.core", "hcgf.monetization.ads" }
+            };
+            var firstInteractiveInvoked = false;
+            coordinator.RunAsync(meta, new HcgfBootOptions { GameId = "com.v2.demo", DefaultPlayerId = "p99" }, _ =>
+            {
+                firstInteractiveInvoked = true;
+                Assert(session.Current.IsReady && save.IsLoaded, "Session and save must be ready at FirstInteractive");
+                Assert(readiness.IsModuleOperational("hcgf.runtime.core"), "Core module must be enabled at Stage 0");
+                return UniTask.CompletedTask;
+            }).GetAwaiter().GetResult();
+
+            Assert(firstInteractiveInvoked && coordinator.FirstInteractiveReached && coordinator.CommercialReadyReached,
+                "HcgfBootCoordinator did not complete all three stages");
+            Assert(readiness.IsModuleOperational("hcgf.monetization.ads"), "Commercial module must be enabled after Stage 2");
         }
 
         private static void Run(string name, Action test)

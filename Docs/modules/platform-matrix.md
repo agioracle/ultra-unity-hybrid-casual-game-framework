@@ -2,7 +2,7 @@
 
 ## 内存告警与主动回收
 
-收到内存告警先释放不再需要的租约、池和缓存。只在诊断或测量过的安全时点调用 `IPlatformService.TriggerGC()`，不要放入帧循环。[微信桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs#L109)调用 `WX.TriggerGC()`，[抖音桥](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs#L148)执行 `GC.Collect()`。两个适配器未注入委托时和默认实现都回退到托管回收。[D069、D070](../../Samples/OrbitMergeFlagship/DevelopmentCoverage.md#五项接入补充)验证委托路由和托管回收，不证明 SDK 或 GPU 内存已释放。参考 [Low Mem](../../Samples/OrbitMergeFlagship/README.md#low-mem-跨模块内存回收)核对实际引用数。
+收到内存告警先释放不再需要的租约、池和缓存。只在诊断或测量过的安全时点调用 `IPlatform.TriggerGC()`，不要放入帧循环。[微信桥](../../Packages/com.hcgf.adapter.wechat/Runtime/Bridge/WeChatSdkBridge.cs#L109)调用 `WX.TriggerGC()`，[抖音桥](../../Packages/com.hcgf.adapter.douyin/Runtime/Bridge/DouyinSdkBridge.cs#L148)执行 `GC.Collect()`。两个适配器未注入委托时和默认实现都回退到托管回收。[D069、D070](../../Samples/OrbitMergeFlagship/DevelopmentCoverage.md#五项接入补充)验证委托路由和托管回收，不证明 SDK 或 GPU 内存已释放。参考 [Low Mem](../../Samples/OrbitMergeFlagship/README.md#low-mem-跨模块内存回收)核对实际引用数。
 
 ## 1. 职责与边界（Scope & Non-Goals）
 
@@ -62,7 +62,7 @@ flowchart LR
 
 - ❌ 在小游戏 Profile 中将 `storageLimitMb > 10`、`maxMainPackageMb > 4` 或 `supportsJobsBurst: true` → ✅ `hcgf platform validate` 直接失败。
 - ❌ 在主工程直接覆盖安装互斥的微信/抖音原生 SDK → ✅ 保持主工程干净，原生 SDK 仅安装在对应 `TargetPlatforms/<slug>_<Platform>/` 隔离工程内。
-- ❌ 在 `Assets/Game/` 直接调用 `File.*` 同步 IO 或 `System.Threading.Thread` → ✅ 小游戏单线程 WebGL 直接异常，必须通过 `ISaveService` / `IPlatformService`。
+- ❌ 在 `Assets/Game/` 直接调用 `File.*` 同步 IO 或 `System.Threading.Thread` → ✅ 小游戏单线程 WebGL 直接异常，必须通过 `ISaveService` / `IPlatform`。
 
 ## 6. 排错速查
 
@@ -133,10 +133,10 @@ VContainer 的接口泛型调用和反射构造都要验证。没有直接调用
 
 ### 触感节流与样本观察
 
-[HapticsService](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) 在注入 IClock 时按单调时钟节流。距上次接受不足 50 ms 的调用被丢弃，刚好 50 ms 可再次接受。关闭反馈或请求 None 不计数。业务可将 IHapticsService 以 `as IHapticsDiagnostics` 读取可选的 PlayedCount，比较一组同步调用前后的差值。此值在调用驱动前递增，不代表平台 SDK 回调成功或真机马达响应。不要按该计数发奖或改变游戏判定。参见 [Prism 镜面光路](../../Samples/OrbitMergeFlagship/README.md#prism-镜面光路)。
+[HapticsService](../../Packages/com.hcgf.framework/Modules/Platform/DefaultPlatformServices.cs) 在注入 IClock 时按单调时钟节流。距上次接受不足 50 ms 的调用被丢弃，刚好 50 ms 可再次接受。关闭反馈或请求 None 不计数。业务可将 IHaptics 以 `as IHapticsDiagnostics` 读取可选的 PlayedCount，比较一组同步调用前后的差值。此值在调用驱动前递增，不代表平台 SDK 回调成功或真机马达响应。不要按该计数发奖或改变游戏判定。参见 [Prism 镜面光路](../../Samples/OrbitMergeFlagship/README.md#prism-镜面光路)。
 
 ### 初始化、登录与分享的取消边界
 
-在组合根解析 `IPlatformService`，将当前作用域的令牌传入初始化、登录和分享。令牌在进入微信或抖音桥之前已经取消时，初始化抛出 `OperationCanceledException`，登录和分享返回 `Cancelled`，均不调用宿主。抖音的录屏分享遵循同一规则。已经提交给 SDK 的请求无法靠取消令牌撤回宿主操作，业务应停止等待，避免用旧结果更新新界面。
+在组合根解析 `IPlatform`，将当前作用域的令牌传入初始化、登录和分享。令牌在进入微信或抖音桥之前已经取消时，初始化抛出 `OperationCanceledException`，登录和分享返回 `Cancelled`，均不调用宿主。抖音的录屏分享遵循同一规则。已经提交给 SDK 的请求无法靠取消令牌撤回宿主操作，业务应停止等待，避免用旧结果更新新界面。
 
 微信的 `wx_share_dispatched` 仅说明请求已经交给宿主。抖音分别处理成功、失败与取消。分享结果不能作为发奖依据。离线复验可运行 `dotnet run --project Tools/DotNet/Tests/HCGF.PlatformStudio.Tests -c Release`，查看 [PlatformRequests_PreCancelled 和 PlatformRequests_Recovery](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PlatformRequestTests.cs)。测试调用实际桥接代码，宿主 API 用替身记录请求与回调。

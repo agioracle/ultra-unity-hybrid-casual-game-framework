@@ -48,7 +48,7 @@ namespace HCGF.Contracts.Analytics
     }
 
     /// <summary>Contract-layer analytics service injectable into L1 Game.Features.</summary>
-    public interface IAnalyticsService
+    public interface IAnalytics
     {
         bool Track(string eventName, params AnalyticsProperty[] properties);
         bool Track<TEvent>(in TEvent typedEvent) where TEvent : struct, ITypedAnalyticsEvent;

@@ -7,7 +7,7 @@ namespace HCGF.Runtime.Time
     /// Generation-fenced, low-allocation runtime timer service supporting scaled and unscaled delta ticking,
     /// one-shot and repeating timers, pause/resume, and re-entrant callback safety.
     /// </summary>
-    public sealed class TimerService : ITimerService
+    public sealed class TimerService : ITimer
     {
         private struct TimerSlot
         {

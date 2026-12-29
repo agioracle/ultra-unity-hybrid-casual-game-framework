@@ -108,14 +108,14 @@ namespace HCGF.Audio
         }
     }
 
-    public sealed class AudioService : IAudioService, IMemoryPressureResponder, IDisposable
+    public sealed class AudioService : IAudio, IMemoryPressureResponder, IDisposable
     {
         private const long SfxThrottleMs = 50;
         private const int MaxUnitySfxPool = 8;
         private readonly AudioPrefsModel _prefs;
         private readonly ISaveService _save;
         private readonly IClock _clock;
-        private readonly IAssetService _assets;
+        private readonly IAssets _assets;
         private readonly AudioInterruptionGuard _guard = new AudioInterruptionGuard();
         private readonly Dictionary<string, long> _lastSfxMs = new Dictionary<string, long>(StringComparer.Ordinal);
         private readonly Dictionary<string, IDisposable> _sfxLeases = new Dictionary<string, IDisposable>(StringComparer.Ordinal);
@@ -197,7 +197,7 @@ namespace HCGF.Audio
             AudioPrefsModel prefs,
             ISaveService save = null,
             IClock clock = null,
-            IAssetService assets = null,
+            IAssets assets = null,
             IEventBus eventBus = null)
         {
             _prefs = prefs ?? new AudioPrefsModel();
@@ -576,7 +576,7 @@ namespace HCGF.Audio
     [HcgfModule(Id = "hcgf.audio", DisplayName = "HCGF Audio Service", Order = 60, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Runtime)]
     [HcgfModuleSave(AudioPrefsModel.Key, 1)]
-    [HcgfProvidesCapability(typeof(IAudioService))]
+    [HcgfProvidesCapability(typeof(IAudio))]
     internal sealed class AudioModuleInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -587,11 +587,11 @@ namespace HCGF.Audio
                 var prefs = r.Resolve<AudioPrefsModel>();
                 r.TryResolve<ISaveService>(out var save);
                 r.TryResolve<IClock>(out var clock);
-                r.TryResolve<IAssetService>(out var assets);
+                r.TryResolve<IAssets>(out var assets);
                 r.TryResolve<IEventBus>(out var bus);
                 return new AudioService(prefs, save, clock, assets, bus);
             });
-            registrar.RegisterFactory<IAudioService>(r => r.Resolve<AudioService>());
+            registrar.RegisterFactory<IAudio>(r => r.Resolve<AudioService>());
             registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<AudioService>());
         }
     }

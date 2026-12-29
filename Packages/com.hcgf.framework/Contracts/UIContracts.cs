@@ -61,6 +61,23 @@ namespace HCGF.Contracts.UI
         void CloseInternal();
     }
 
+    public interface IWindowDescriptorConfigurable
+    {
+        void ApplyDescriptor(RegisteredWindowDescriptor descriptor);
+    }
+
+    public sealed class WindowFactoryRegistration
+    {
+        public Type PresenterType { get; }
+        public Func<IWindowPresenter> Factory { get; }
+
+        public WindowFactoryRegistration(Type presenterType, Func<IWindowPresenter> factory)
+        {
+            PresenterType = presenterType ?? throw new ArgumentNullException(nameof(presenterType));
+            Factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        }
+    }
+
     public interface IUIService
     {
         int OpenCount { get; }
@@ -68,6 +85,16 @@ namespace HCGF.Contracts.UI
         UniTask<TPresenter> OpenAsync<TPresenter, TArgs>(TArgs args, CancellationToken ct = default) where TPresenter : class, IWindowPresenter;
         bool Close<TPresenter>() where TPresenter : class, IWindowPresenter;
         bool HandleBackPressed();
+    }
+
+    /// <summary>
+    /// L0 business-facing UI facade unifying window navigation, red dots, and popup queueing.
+    /// </summary>
+    public interface IUI : IUIService
+    {
+        IRedDotService RedDots { get; }
+        IPopupQueue Popups { get; }
+        bool HandleBack();
     }
 
     public interface IRedDotService

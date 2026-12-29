@@ -151,7 +151,7 @@ sequenceDiagram
 - **隐私门控（Fail-Closed）**：`ConsentPrefsModel`（`SaveBucket.Prefs`，Key `hcgf.privacy.consent`）默认 `ConsentState.Unknown`；仅当 `GrantedPersonalized` 或 `GrantedNonPersonalized` 时 `AllowsThirdPartySdks == true`。
 - **异步授权**。在游戏主线程调用 `EnsureConsentAsync(ct)`，将窗口生命周期令牌传入，提示桥应回到主线程。取消后即使桥返回允许，也会抛出 `OperationCanceledException`，且不保存。等待期间若调用过 `ApplyDecision`（包括显式重置为 Unknown），旧答复作废，返回当前决定。未提供桥且状态为 Unknown 时，门控保持关闭。独立样本采用[显式选择弹窗](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)，返回键不写入授权。
 - **授权持久化**。使用 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) 时，撤权立即限制当前会话。存储满、写入失败、忙或提交结果不确定时，`IConsentPersistenceStatus.HasUnsavedDecision` 为真。此时停止广告与埋点，提示玩家在恢复存储后重新选择。重试前会尝试确认本次未决写入。未确认的允许操作不会打开 SDK。若未能持久化就终止进程，下次启动可能读到上次保存值，不能提示“已保存”。[样本入口](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L1047)通过再次打开授权窗口重试。
-- **加载期间撤权**。微信和抖音的广告提供者工厂从组合根解析 `IConsentService`。每次加载和展示前复查授权，支持 `IConsentChangeSource` 时撤权立即结束等待中的加载，重新授权也不会复用旧请求。已经调用 Show 的广告仍接收关闭结果，避免吞掉已完成的奖励。微信失败回调此时不可再加载或重试。参见[延迟回调测试](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/AdBridgeTests.cs)，SDK 替身不代表真实广告验收。
+- **加载期间撤权**。微信和抖音的广告提供者工厂从组合根解析 `IPrivacy`。每次加载和展示前复查授权，支持 `IConsentChangeSource` 时撤权立即结束等待中的加载，重新授权也不会复用旧请求。已经调用 Show 的广告仍接收关闭结果，避免吞掉已完成的奖励。微信失败回调此时不可再加载或重试。参见[延迟回调测试](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/AdBridgeTests.cs)，SDK 替身不代表真实广告验收。
 - **展示时复查**：激励广告和插屏通过常规策略检查后，`AdPresentationCoordinator` 在中断音频前和调用渠道前都检查授权。同步监听器撤回授权时，恢复音频并返回 `ConsentRequired`，不调用展示接口。中断音频时切号则不展示，恢复音频时切号则拦截旧结果。两种切号都返回 `PendingRecovery(OwnerChanged)`，不向新玩家写入旧奖励或展示频次。业务仍通过 `IAdService` 走完整策略。
 - **默认 12 条插屏决策规则（按 `Order` 固定顺序输出 `AdDecisionTrace`）**：
   10 `EmergencySwitch(kill_ads)` → 20 `NetworkOnline` → 30 `PrivacyConsent` → 40 `NoAdsEntitlement` → 50 `TutorialCompleted` → 60 `MinLevel` → 70 `Reentrancy` → 80 `Cooldown` → 90 `PostRewardedCooldown` → 100 `SessionCap` → 110 `DailyCap` → 120 `ProviderReadiness`。
@@ -185,7 +185,7 @@ sequenceDiagram
 ## 5. 严禁事项（Anti-Patterns）
 
 - ❌ 在业务层 `using` Max/TopOn/WeChatWASM/TTSDK 或直接依赖 `HCGF.Monetization.*` 具体类 → ✅ 业务层仅注入 `HCGF.Contracts.Monetization` 中的 `IAdService`、`IPurchaseService`、`IEntitlementQuery`。
-- ❌ 在同意隐私前初始化广告/归因 SDK，或绕开 `IAdPolicyRule` 强弹插屏 → ✅ 始终先检查 `IConsentService`，插屏必走 `IAdService.Interstitial.TryShowAsync`。
+- ❌ 在同意隐私前初始化广告/归因 SDK，或绕开 `IAdPolicyRule` 强弹插屏 → ✅ 始终先检查 `IPrivacy`，插屏必走 `IAdService.Interstitial.TryShowAsync`。
 - ❌ 在一次存档事务中同时提交本地软货币与远端付费货币 → ✅ 统一走 `MonetizationFulfillmentService.FulfillRewardAsync` 两阶段收敛。
 - 非 Editor 且未定义 `DEVELOPMENT_BUILD` 时，Roslyn 对选中的模拟提供者报 `HCGF003`。自定义符号 `HCGF_DEV_TEST` 不能跳过检查。测试模拟渠道请使用 Editor 或 Development Build。
 - `doctor --release` 预检源码目录中的显式选择与可用候选。平台桥与模拟实现同时存在时，预检通过仍须核验目标平台的非开发编译、实际渠道配置及回调。
@@ -194,7 +194,7 @@ sequenceDiagram
 
 | 现象 / 报错 | 根因 | 确定性修复 |
 | :--- | :--- | :--- |
-| 广告始终 `Blocked`，Trace 显示 `PrivacyConsent` FAIL | 未授权或未调用 `IConsentService.ApplyDecision` | 完成合规弹窗授权后调用 `StagedBootPipeline.ResumeConsentGatedStepsAsync` |
+| 广告始终 `Blocked`，Trace 显示 `PrivacyConsent` FAIL | 未授权或未调用 `IPrivacy.ApplyDecision` | 完成合规弹窗授权后调用 `StagedBootPipeline.ResumeConsentGatedStepsAsync` |
 | 插屏被拦截并提示 `(default: no IAdContextProvider)` | 未在组合根注册 `IAdContextProvider` 且调用时未填等级/新手状态 | 在 `GameLifetimeScope` 注册 `IAdContextProvider` 实例 |
 | Release 构建报 `HCGF003` | 选中了 `DevelopmentSimulation` 提供者 | 使用 `hcgf modules switch-provider` 切换为对应平台的 `Production` 提供者 |
 | 支付成功但未发货，状态停在 `PendingRecovery` | 确认屏障未完成或 BFF 尚未收到平台 webhook | 切回前台/重进时触发 `Stage2_CommercialReady` 补单恢复流程 |

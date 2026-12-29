@@ -23,12 +23,12 @@ namespace HCGF.Runtime.Assets
     }
 
     /// <summary>
-    /// Lightweight zero-YooAsset IAssetService with logical address mapping,
+    /// Lightweight zero-YooAsset IAssets with logical address mapping,
     /// safe multi-await in-flight coalescing (isolated from caller-1 cancellation),
     /// bounded concurrency, group preloading, lease reference counting, owner-tag leak diagnostics,
     /// and low-memory eviction.
     /// </summary>
-    public sealed class LocalAssetService : IAssetService, IMemoryPressureResponder
+    public sealed class LocalAssetService : IAssets, IMemoryPressureResponder
     {
         private sealed class CacheEntry
         {

@@ -36,7 +36,7 @@ namespace HCGF.Contracts.Platform
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
-    public interface IPlatformService
+    public interface IPlatform
     {
         PlatformKind Kind { get; }
         bool IsMiniGame { get; }
@@ -61,7 +61,7 @@ namespace HCGF.Contracts.Platform
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
-    public interface IHapticsService
+    public interface IHaptics
     {
         bool Enabled { get; set; }
         HapticStrength Strength { get; set; }

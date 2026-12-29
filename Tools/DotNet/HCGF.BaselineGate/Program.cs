@@ -86,6 +86,7 @@ namespace HCGF.BaselineGate
         private static int Main(string[] args)
         {
             var freeze = args.Any(a => string.Equals(a, "--freeze", StringComparison.OrdinalIgnoreCase));
+            var freezeApiOnly = args.Any(a => string.Equals(a, "--freeze-api", StringComparison.OrdinalIgnoreCase));
             string apiDir = null;
             for (var i = 0; i < args.Length - 1; i++)
             {
@@ -97,7 +98,19 @@ namespace HCGF.BaselineGate
             Directory.CreateDirectory(baselinesDir);
 
             var guidBaselinePath = Path.Combine(baselinesDir, "meta-guids-v1.json");
-            var apiBaselinePath = Path.Combine(baselinesDir, "api-surface-v1.json");
+            var apiBaselinePath = Path.Combine(baselinesDir, "api-surface-v2.json");
+
+            if (freezeApiOnly)
+            {
+                if (string.IsNullOrWhiteSpace(apiDir))
+                {
+                    Console.WriteLine("[FAIL] --freeze-api requires --api-dir <dir>.");
+                    return 1;
+                }
+                FreezeApiBaseline(apiDir, apiBaselinePath);
+                Console.WriteLine("[FREEZE] Updated Docs/baselines/api-surface-v2.json.");
+                return 0;
+            }
 
             if (freeze)
             {
@@ -171,11 +184,12 @@ namespace HCGF.BaselineGate
             var samplesRoot = Path.Combine(RepoRoot, "Samples");
             if (Directory.Exists(samplesRoot))
             {
-                foreach (var sampleDir in Directory.GetDirectories(samplesRoot))
+                foreach (var asmPath in Directory.GetFiles(samplesRoot, "*.asmdef", SearchOption.AllDirectories))
                 {
-                    var sampleAssets = Path.Combine(sampleDir, "Assets");
-                    if (Directory.Exists(sampleAssets))
-                        asmdefs.AddRange(Directory.GetFiles(sampleAssets, "*.asmdef", SearchOption.AllDirectories));
+                    var norm = asmPath.Replace('\\', '/');
+                    if (norm.IndexOf("/Library/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (norm.IndexOf("/Assets/", StringComparison.OrdinalIgnoreCase) >= 0)
+                        asmdefs.Add(asmPath);
                 }
             }
 
@@ -296,7 +310,7 @@ namespace HCGF.BaselineGate
         private static void CheckInjectionRoots(List<string> errors)
         {
             var roots = ExpectedPackages.Select(p => Path.Combine(RepoRoot, "Packages", p))
-                .Concat(new[] { "Assets/Game", "Samples/OrbitMergeFlagship/Assets/Game", "Tools/Templates/Features" }
+                .Concat(new[] { "Assets/Game", "Samples/Verification/OrbitMergeFlagship/Assets/Game", "Tools/Templates/Features" }
                     .Select(p => Path.Combine(RepoRoot, p)));
             var registration = new Regex(@"\b(?:\w+\s*\.\s*(?:RegisterSingleton(?:AsSelfAnd)?|RegisterTransient|RegisterEntryPoint)|builder\s*\.\s*Register)\s*<\s*([A-Za-z_][\w.]*)\s*[,>]");
             var preserve = new Regex(@"\[(?:HCGF\.Contracts\.Modules\.)?Preserve\]\s*(?:public|internal)\s+(?:sealed\s+class\s+|class\s+)?(\w+)\s*(?:\(|:|\{)");

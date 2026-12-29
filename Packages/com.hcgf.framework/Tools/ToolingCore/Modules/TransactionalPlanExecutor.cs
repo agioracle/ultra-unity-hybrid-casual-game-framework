@@ -224,7 +224,7 @@ namespace HCGF.Tooling.Core.Modules
             void Select(string contract, string id)
                 => code.AppendLine($"[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.{contract}), \"{id}\", 0)]");
             Select("Save.ISaveBucketStore", "hcgf.save." + key);
-            Select("Platform.IPlatformService", "hcgf.platform." + key);
+            Select("Platform.IPlatform", "hcgf.platform." + key);
             Select("Platform.IHapticsDriver", "hcgf.haptics.driver." + key);
             if (platform == "Douyin")
             {

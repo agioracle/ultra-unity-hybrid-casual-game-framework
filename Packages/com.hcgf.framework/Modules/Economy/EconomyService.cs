@@ -15,10 +15,11 @@ using HCGF.Contracts.Debug;
 namespace HCGF.Economy
 {
     /// <summary>
-    /// High-level L1 transactional Economy facade implementing IEconomyQueryPort, IEconomyExchangePort,
-    /// and IEconomyClawbackPort over SaveService + LocalClaimLedger + DualLedgerInventoryModel.
+    /// High-level L1 transactional Economy facade implementing IWallet, ISaveEconomyParticipant,
+    /// IEconomyQueryPort, IEconomyExchangePort, and IEconomyClawbackPort over SaveService +
+    /// LocalClaimLedger + DualLedgerInventoryModel.
     /// </summary>
-    public sealed class EconomyService : IEconomyQueryPort, IEconomyExchangePort, IEconomyClawbackPort, IDisposable
+    public sealed class EconomyService : IWallet, ISaveEconomyParticipant, IEconomyExchangePort, IEconomyClawbackPort, IDisposable
     {
         private readonly ISaveService _save;
         private readonly DualLedgerInventoryModel _inventory;
@@ -44,6 +45,159 @@ namespace HCGF.Economy
 
         public DualBalance GetBalance(string itemId) => _inventory.GetBalance(itemId);
         public long GetTotal(string itemId) => _inventory.GetTotal(itemId);
+
+        public long Get(string itemId) => _inventory.GetTotal(itemId);
+        public DualBalance GetDual(string itemId) => _inventory.GetBalance(itemId);
+
+        public bool Has(string itemId, long amount, SpendOrder order = SpendOrder.FreeFirst)
+        {
+            if (string.IsNullOrWhiteSpace(itemId) || amount <= 0) return false;
+            var bal = _inventory.GetBalance(itemId);
+            switch (order)
+            {
+                case SpendOrder.FreeOnly: return bal.Free >= amount;
+                case SpendOrder.PaidOnly: return bal.Paid >= amount;
+                default: return bal.Total >= amount;
+            }
+        }
+
+        public OperationResult Grant(string itemId, long amount, string reason = null, string idempotencyKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(itemId) || amount <= 0)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!TryResolveOperationId(idempotencyKey, "wallet.grant", out var opId))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!TryEnsureRecovered(opId, out var recoveryFailure))
+                return recoveryFailure;
+            return GrantIdempotent(itemId, amount, isPaid: false, string.IsNullOrWhiteSpace(reason) ? "wallet.grant" : reason, opId);
+        }
+
+        public OperationResult Grant(RewardSpec reward, string reason = null, string idempotencyKey = null)
+        {
+            if (reward == null || reward.Items.Count == 0)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            for (var i = 0; i < reward.Items.Count; i++)
+                if (reward.Items[i].Authority != AssetAuthority.Local || reward.Items[i].Amount <= 0)
+                    return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!TryResolveOperationId(idempotencyKey, "wallet.grant", out var opId))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (_claims != null && _claims.HasClaimed(opId))
+                return OperationResult.Completed(opId.Value);
+            if (!TryEnsureRecovered(opId, out var recoveryFailure))
+                return recoveryFailure;
+
+            var src = string.IsNullOrWhiteSpace(reason) ? "wallet.grant" : reason;
+            var now = _clock?.UtcNowMilliseconds ?? 0L;
+            using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
+            {
+                if (_claims != null && !_claims.TryReserveOnce(batch, opId))
+                    return OperationResult.Completed(opId.Value);
+                for (var i = 0; i < reward.Items.Count; i++)
+                {
+                    var item = reward.Items[i];
+                    _inventory.Grant(batch, item.ItemId, item.Amount, item.Origin == CurrencyOrigin.Paid, src, opId, now);
+                }
+                return _save.Commit(batch).ToOperationResult(opId.Value);
+            }
+        }
+
+        public OperationResult Spend(string itemId, long amount, SpendOrder order = SpendOrder.FreeFirst, string reason = null, string idempotencyKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(itemId) || amount <= 0)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!TryResolveOperationId(idempotencyKey, "wallet.spend", out var opId))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!TryEnsureRecovered(opId, out var recoveryFailure))
+                return recoveryFailure;
+            return TrySpend(new[] { new ItemAmount(itemId, amount) }, order, string.IsNullOrWhiteSpace(reason) ? "wallet.spend" : reason, opId);
+        }
+
+        public OperationResult Exchange(
+            string costItemId,
+            long costAmount,
+            string rewardItemId,
+            long rewardAmount,
+            SpendOrder spendOrder = SpendOrder.FreeFirst,
+            string reason = null,
+            string idempotencyKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(costItemId) || costAmount <= 0 ||
+                string.IsNullOrWhiteSpace(rewardItemId) || rewardAmount <= 0)
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            return Exchange(
+                new[] { new ItemAmount(costItemId, costAmount) },
+                RewardSpec.Local(rewardItemId, rewardAmount),
+                spendOrder,
+                reason,
+                idempotencyKey);
+        }
+
+        public OperationResult Exchange(
+            IReadOnlyList<ItemAmount> costs,
+            RewardSpec reward,
+            SpendOrder spendOrder = SpendOrder.FreeFirst,
+            string reason = null,
+            string idempotencyKey = null)
+        {
+            if (!TryResolveOperationId(idempotencyKey, "wallet.exchange", out var opId))
+                return OperationResult.Rejected(ErrorCode.InvalidArgument);
+            if (!TryEnsureRecovered(opId, out var recoveryFailure))
+                return recoveryFailure;
+            return TryAtomicExchange(costs, spendOrder, reward, string.IsNullOrWhiteSpace(reason) ? "wallet.exchange" : reason, opId);
+        }
+
+        bool ISaveEconomyParticipant.TryPrepareGrant(ISaveBatch hotProgressBatch, RewardSpec reward, string source, OperationId operationId)
+        {
+            if (hotProgressBatch == null || hotProgressBatch.Bucket != SaveBucket.HotProgress ||
+                reward == null || reward.Items.Count == 0 || !operationId.IsValid)
+                return false;
+            for (var i = 0; i < reward.Items.Count; i++)
+                if (reward.Items[i].Authority != AssetAuthority.Local || reward.Items[i].Amount <= 0)
+                    return false;
+            var now = _clock?.UtcNowMilliseconds ?? 0L;
+            for (var i = 0; i < reward.Items.Count; i++)
+            {
+                var item = reward.Items[i];
+                _inventory.Grant(hotProgressBatch, item.ItemId, item.Amount, item.Origin == CurrencyOrigin.Paid, source, operationId, now);
+            }
+            return true;
+        }
+
+        bool ISaveEconomyParticipant.TryPrepareSpend(ISaveBatch hotProgressBatch, IReadOnlyList<ItemAmount> costs, SpendOrder order, string source, OperationId operationId)
+        {
+            if (hotProgressBatch == null || hotProgressBatch.Bucket != SaveBucket.HotProgress ||
+                costs == null || costs.Count == 0 || !operationId.IsValid)
+                return false;
+            for (var i = 0; i < costs.Count; i++)
+                if (costs[i].Authority != AssetAuthority.Local || costs[i].Amount <= 0)
+                    return false;
+            return _inventory.TrySpendBundle(hotProgressBatch, costs, order, source, operationId, _clock?.UtcNowMilliseconds ?? 0L);
+        }
+
+        private static bool TryResolveOperationId(string idempotencyKey, string prefix, out OperationId opId)
+        {
+            if (string.IsNullOrWhiteSpace(idempotencyKey))
+            {
+                opId = OperationId.Compose(prefix, Guid.NewGuid().ToString("N"));
+                return true;
+            }
+            return OperationId.TryParse(idempotencyKey, out opId);
+        }
+
+        private bool TryEnsureRecovered(OperationId opId, out OperationResult failure)
+        {
+            if (_save.RecoveryRequired)
+            {
+                var rec = _save.RetryPendingRecovery();
+                if (!rec.Succeeded)
+                {
+                    failure = rec.ToOperationResult(opId.Value);
+                    return false;
+                }
+            }
+            failure = default;
+            return true;
+        }
 
         public OperationResult GrantIdempotent(string itemId, long amount, bool isPaid, string source, OperationId opId)
         {
@@ -194,6 +348,8 @@ namespace HCGF.Economy
     [HcgfModuleCategory(ModuleCategory.Economy)]
     [HcgfModuleSave(DualLedgerInventoryModel.Key, 1)]
     [HcgfRequiresCapability(typeof(ISaveService))]
+    [HcgfProvidesCapability(typeof(IWallet))]
+    [HcgfProvidesCapability(typeof(ISaveEconomyParticipant))]
     [HcgfProvidesCapability(typeof(IRewardFulfillmentPort))]
     [HcgfProvidesCapability(typeof(IEconomyQueryPort))]
     [HcgfProvidesCapability(typeof(IEconomyExchangePort))]
@@ -227,6 +383,8 @@ namespace HCGF.Economy
                 r.TryResolve<IClock>(out var clock);
                 return new EconomyService(save, inv, claims, clock);
             });
+            registrar.RegisterFactory<IWallet>(r => r.Resolve<EconomyService>());
+            registrar.RegisterFactory<ISaveEconomyParticipant>(r => r.Resolve<EconomyService>());
             registrar.RegisterFactory<IEconomyQueryPort>(r => r.Resolve<EconomyService>());
             registrar.RegisterFactory<IEconomyExchangePort>(r => r.Resolve<EconomyService>());
             registrar.RegisterFactory<IEconomyClawbackPort>(r => r.Resolve<EconomyService>());

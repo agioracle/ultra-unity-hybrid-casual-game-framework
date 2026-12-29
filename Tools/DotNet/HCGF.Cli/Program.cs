@@ -48,6 +48,8 @@ namespace HCGF.Cli
                     return RunCreateGame(projectRoot, args, positional);
                 case "create-feature":
                     return RunCreateFeature(projectRoot, args, positional);
+                case "stage":
+                    return RunStageUpgrade(projectRoot, args, positional);
                 case "doctor":
                     return RunDoctor(projectRoot, args);
                 case "platform":
@@ -231,10 +233,13 @@ namespace HCGF.Cli
             switch (cmd)
             {
                 case "create-game":
-                    Console.WriteLine("Usage: hcgf create-game [gameId] [displayName] [--preset Minimal|Casual|Iaa|Hybrid|Custom] [--config None|Json|Luban] [--project <path>]");
+                    Console.WriteLine("Usage: hcgf create-game [gameId] [displayName] [--preset Minimal|Prototype|Casual|Iaa|Hybrid|Custom] [--config None|Json|Luban] [--project <path>]");
                     break;
                 case "create-feature":
-                    Console.WriteLine("Usage: hcgf create-feature <PascalFeatureName> [--with-ui] [--project <path>]");
+                    Console.WriteLine("Usage: hcgf create-feature <PascalFeatureName> [--with-ui] [--with-save] [--project <path>]");
+                    break;
+                case "stage":
+                    Console.WriteLine("Usage: hcgf stage <plan | apply> <Prototype|Iaa|Hybrid> [--apply-token <token>] [--project <path>]");
                     break;
                 case "modules":
                     Console.WriteLine("Usage: hcgf modules <list | install <id> | switch-provider <contract> <providerId> | deactivate <id> | remove <id> [--confirm-data-impact] | upgrade <id> <version> | recover> [--extra-root <dir>] [--apply-token <token>] [--project <path>]");
@@ -264,14 +269,41 @@ namespace HCGF.Cli
         {
             if (pos.Count < 2)
             {
-                Console.WriteLine("Usage: hcgf create-feature <PascalFeatureName> [--with-ui]");
+                Console.WriteLine("Usage: hcgf create-feature <PascalFeatureName> [--with-ui] [--with-save]");
                 return 2;
             }
             var withUi = Array.Exists(args, a => string.Equals(a, "--with-ui", StringComparison.OrdinalIgnoreCase));
-            var res = GameScaffoldingEngine.CreateFeature(root, pos[1], withUi);
+            var withSave = Array.Exists(args, a => string.Equals(a, "--with-save", StringComparison.OrdinalIgnoreCase));
+            var res = GameScaffoldingEngine.CreateFeature(root, pos[1], withUi, withSaveModel: withSave);
             foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
             if (!res.Succeeded) return 1;
             Console.WriteLine($"[OK] Created feature '{pos[1]}' ({res.CreatedFiles.Count} files).");
+            return 0;
+        }
+
+        private static int RunStageUpgrade(string root, string[] args, List<string> pos)
+        {
+            if (pos.Count < 3 || !Enum.TryParse<GamePresetKind>(pos[2], true, out var target))
+            {
+                Console.WriteLine("Usage: hcgf stage <plan | apply> <Prototype|Iaa|Hybrid> [--apply-token <token>]");
+                return 2;
+            }
+            var sub = pos[1].ToLowerInvariant();
+            var extraRoots = CollectOptionValues(args, "--extra-root");
+            var plan = StageUpgradeEngine.PlanUpgrade(root, target, extraRoots);
+            Console.WriteLine($"Stage Plan: {plan.CurrentStage} -> {plan.TargetStage} (canApply={plan.CanApply}, token={plan.PreviewToken})");
+            foreach (var m in plan.ModulesToEnable) Console.WriteLine("  + " + m);
+            foreach (var w in plan.Warnings) Console.WriteLine("  [WARN] " + w);
+            foreach (var b in plan.Blockers) Console.WriteLine("  [BLOCKER] " + b);
+            if (!plan.CanApply) return 1;
+            if (sub == "apply")
+            {
+                var token = GetOptionValue(args, "--apply-token") ?? plan.PreviewToken;
+                var res = StageUpgradeEngine.ApplyUpgrade(root, plan, token);
+                foreach (var e in res.Errors) Console.WriteLine("  [FAIL] " + e);
+                if (!res.Succeeded) return 1;
+                Console.WriteLine("[OK] " + res.Summary);
+            }
             return 0;
         }
 

@@ -6,7 +6,7 @@
 
 - **管什么**：
   - **双账本经济（`HCGF.Economy`，模块 `hcgf.economy`，`noEngineReferences: true`）**：`DualLedgerInventoryModel`（Key `hcgf.economy.inventory`，`SaveBucket.HotProgress`）、`CurrencyWalletStore`（区分 `Free` / `Paid` 余额）、`EconomyService`（实现 `IEconomyQueryPort`、`IRewardFulfillmentPort`、`IEconomyExchangePort`）、`OfflineRegenTracker`（基于 `IClock` 离线体力恢复）、`UniqueItemRegistry`（唯一物品防重发放）。
-  - **埋点管线（`HCGF.Analytics`，模块 `hcgf.analytics`）**：`AnalyticsPipelineService`（实现 `IAnalyticsService`），负责强类型/字符串事件 Schema 校验、Fail-Closed 隐私门控、过滤、PII 敏感词自动脱敏、有界离线环形缓冲（暂停/退出自动落盘）、1:N 故障隔离 Sink 扇出。
+  - **埋点管线（`HCGF.Analytics`，模块 `hcgf.analytics`）**：`AnalyticsPipelineService`（实现 `IAnalytics`），负责强类型/字符串事件 Schema 校验、Fail-Closed 隐私门控、过滤、PII 敏感词自动脱敏、有界离线环形缓冲（暂停/退出自动落盘）、1:N 故障隔离 Sink 扇出。
 - **不管什么**：`HCGF.Economy` 不处理商店支付协议或广告决策（归 `com.hcgf.monetization`）；`HCGF.Analytics` 不直接耦合具体三方埋点 SDK（由各 `IAnalyticsSink` 适配器接入）。
 
 ## 2. 埋点管线与双账本流转（Mermaid）
@@ -14,7 +14,7 @@
 ```mermaid
 flowchart LR
     Emit["Track(in TEvent) / Track(name, props)"] --> Schema["Schema 校验<br/>(合法事件名)"]
-    Schema --> Consent{"IConsentService<br/>AllowsThirdPartySdks?"}
+    Schema --> Consent{"IPrivacy<br/>AllowsThirdPartySdks?"}
     Consent -- "false / null" --> Drop["Fail-Closed 静默丢弃"]
     Consent -- "true" --> Filter["EventFilter 过滤"]
     Filter --> PII["子串 PII 脱敏<br/>(email/phone/token/idfa等)"]
@@ -43,7 +43,7 @@ flowchart LR
 ## 4. 生命周期与性能契约
 
 - **诊断与归因**。`OperationTracer` 按操作标识关联记录。Detail 会遮蔽常见邮箱、Bearer / Basic 头、receiptToken 与 access_token 等字段，保留普通阶段信息。业务不得依赖正则表达式过滤任意敏感文本，禁止把凭证放入操作标识、阶段名或原始日志。`RevenueAttributionBridge` 在调用每个广告或内购归因提供者前重新检查授权，防止前一个回调撤权后继续转发。
-- **撤权和分发**。每次调用接收方和逐条回放前重新检查授权。实现 `IConsentChangeSource` 的服务（含 LocalConsentService）通知撤权时，管线立即中止本轮分发，清空内存并尝试覆盖旧队列，包括尚未读取的旧队列。已交给接收方的批次无法撤回。只实现 `IConsentService` 的自定义服务没有主动清理通知，应补充变更源。接收方内部重入 Track 会返回 false，避免递归上报。
+- **撤权和分发**。每次调用接收方和逐条回放前重新检查授权。实现 `IConsentChangeSource` 的服务（含 LocalConsentService）通知撤权时，管线立即中止本轮分发，清空内存并尝试覆盖旧队列，包括尚未读取的旧队列。已交给接收方的批次无法撤回。只实现 `IPrivacy` 的自定义服务没有主动清理通知，应补充变更源。接收方内部重入 Track 会返回 false，避免递归上报。
 - **失败恢复**。加载旧事件时重新检查当前过滤条件、属性数量和脱敏规则。写入返回 Failed、Indeterminate 或抛出 IOException 时，`StorageWriteFailures` 递增，保留待写状态，下一次暂停、退出或释放时重试。连续写失败后强制杀进程仍可能丢失新事件或残留旧数据。需要跨进程保证撤权清除的产品应核实持久化成功再复用队列。事件投递不保证恰好一次。
 - **样本**。[Events 实验](../../Samples/OrbitMergeFlagship/README.md#events-埋点与撤权) 默认使用内存存储与两个本地观察器。开发包可点 Host / RAM，使用框架为当前平台注册的 `ISaveBucketStore`。实验仅写合成数据，单独使用 `sample.events.host.v1`，避免与游戏存档和正式埋点共用 ColdArchive 槽。Inspect 逐条比对脱敏后的预期格式。
 - **启动顺序**。构造埋点服务时不访问小游戏存储。授权后首次有效 Track 或在线 FlushBuffered 才读取旧队列。若平台尚未就绪而返回 IOException，本次操作拒绝接收或返回 0，StorageReadFailures 递增，下次重试。加载成功前不会用空队列覆盖旧数据。BufferedCount 只反映当前内存中的事件数。
@@ -62,13 +62,13 @@ Vault 使用手动毫秒值复现边界，Reload 只重载内存档。游戏实�
 
 - ❌ 在业务层直接拼接/修改余额而不经过 `ISaveBatch` + `ILocalClaimLedger` → ✅ 本地发奖必走 `BeginBatch(HotProgress)` + `TryReserveOnce` + `PrepareGrantLocal`。
 - ❌ 在业务代码里硬编码零散埋点字符串或上报用户明文 Token/手机号/Receipt → ✅ 统一定义强类型 `ITypedAnalyticsEvent` 结构体，并依赖管线 PII 脱敏。
-- ❌ 绕过 `IAnalyticsService` 直接调用三方 SDK 上报 → ✅ 会绕开 Fail-Closed 隐私门控导致合规审核被拒。
+- ❌ 绕过 `IAnalytics` 直接调用三方 SDK 上报 → ✅ 会绕开 Fail-Closed 隐私门控导致合规审核被拒。
 
 ## 6. 排错速查
 
 | 现象 / 报错 | 根因 | 确定性修复 |
 | :--- | :--- | :--- |
-| 埋点全部未送达 Sink，`DeliveredEventCount == 0` | `IConsentService` 未注册或 `AllowsThirdPartySdks == false` | 确认已通过合规授权流程（`ConsentState.Granted*`） |
+| 埋点全部未送达 Sink，`DeliveredEventCount == 0` | `IPrivacy` 未注册或 `AllowsThirdPartySdks == false` | 确认已通过合规授权流程（`ConsentState.Granted*`） |
 | `RejectedSchemaEvents > 0` | 事件名不符合规范（空串或非法字符） | 检查事件命名，改为小写蛇形强类型事件定义 |
 | `Paid` 余额在退款后需要扣回却误扣了免费币 | 发放时未正确标注 `CurrencyOrigin.Paid` | 检查 `RewardSpec` 与 `ItemAmount` 的 `CurrencyOrigin` 构造参数 |
 | `OfflineRegenTracker` 体力计算异常 | 未校时或错误注入了非受信任时钟 | 联网启动时经 `BffSessionClient` 同步 `IServerTimeSyncSink` |
@@ -81,7 +81,7 @@ LocalConsentService 以最近一次决策为准。存档成功事件内再次撤
 
 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) 在从未授权状态进入授权状态时，和授权决定一起提交新的 GrantEpoch。离线队列首行保存对应编号。加载时仅恢复当前授权期内的记录。先撤权再授权，即使期间没有创建 AnalyticsPipelineService，也不会恢复旧队列。这里保证的是拒绝回放，实际擦除仍依赖存储成功。授权保存失败时按 HasUnsavedDecision 处理，不能依赖重启后的内存限制。
 
-接入持久队列前先加载设备偏好。自定义授权服务应同时实现 IConsentPersistenceStatus 和 IConsentChangeSource。前者提供持久的授权期编号，后者负责实时清理。仅实现 IConsentService 无法识别首次创建管线之前的授权变化。设备偏好重置时须一并清理关联的队列，避免重用编号。开发期 hcgf.privacy.consent 桶记录升级到 schema 2，默认组合根将不含授权期的 v1 决定重置为 Unknown，重新征求授权。
+接入持久队列前先加载设备偏好。自定义授权服务应同时实现 IConsentPersistenceStatus 和 IConsentChangeSource。前者提供持久的授权期编号，后者负责实时清理。仅实现 IPrivacy 无法识别首次创建管线之前的授权变化。设备偏好重置时须一并清理关联的队列，避免重用编号。开发期 hcgf.privacy.consent 桶记录升级到 schema 2，默认组合根将不含授权期的 v1 决定重置为 Unknown，重新征求授权。
 
 Track 和 FlushBuffered 从过滤、恢复到分发期间都拒绝嵌套调用，分别返回 false 和 0。过滤器抛出取消异常时，保留磁盘源记录，重试时从头加载。回归见 [Analytics_LateResolveAfterWithdrawal 与 Analytics_NoRecursiveRestore](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/ConsentLifecycleTests.cs)。
 

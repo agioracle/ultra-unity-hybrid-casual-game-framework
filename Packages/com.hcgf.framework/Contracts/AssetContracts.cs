@@ -50,7 +50,7 @@ namespace HCGF.Contracts.Assets
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
-    public interface IAssetService
+    public interface IAssets
     {
         bool ContainsAddress(string address);
         UniTask<AssetLease<T>> LoadAsync<T>(string address, CancellationToken ct = default) where T : class;
@@ -59,7 +59,7 @@ namespace HCGF.Contracts.Assets
     }
 
     [HcgfCapability(ProviderCardinality.Single)]
-    public interface ISceneService
+    public interface IScenes
     {
         UniTask LoadSceneAsync(string location, SceneLoadMode mode = SceneLoadMode.Single, IProgress<float> progress = null, CancellationToken ct = default);
         UniTask UnloadSceneAsync(string location, CancellationToken ct = default);

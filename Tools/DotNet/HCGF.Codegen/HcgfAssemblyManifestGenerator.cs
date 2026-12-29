@@ -22,6 +22,9 @@ namespace HCGF.Codegen
         private const string RequiresAttr = "HCGF.Contracts.Modules.HcgfRequiresCapabilityAttribute";
         private const string ProvidesAttr = "HCGF.Contracts.Modules.HcgfProvidesCapabilityAttribute";
         private const string WindowAttr = "HCGF.Contracts.Modules.HcgfWindowAttribute";
+        private const string FeatureAttr = "HCGF.Contracts.Modules.HcgfFeatureAttribute";
+        private const string SaveAttr = "HCGF.Contracts.Save.HcgfSaveAttribute";
+        private const string WindowPresenterIface = "HCGF.Contracts.UI.IWindowPresenter";
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
@@ -139,7 +142,13 @@ namespace HCGF.Codegen
                     var cache = GetNamedBool(attr, "Cache", false);
                     var fullscreen = GetNamedBool(attr, "Fullscreen", false);
                     var closeOnBack = GetNamedBool(attr, "CloseOnBack", true);
-                    var address = GetNamedString(attr, "Address") ?? symbol.Name;
+                    var address = GetNamedString(attr, "Address");
+                    if (string.IsNullOrWhiteSpace(address))
+                        address = BuildDefaultWindowAddress(symbol.Name);
+
+                    var autoWireExpr = ImplementsInterface(symbol, WindowPresenterIface)
+                        ? BuildFactoryBody(symbol, fullType)
+                        : string.Empty;
 
                     builder.Add(new CandidateEntry(
                         kind: CandidateKind.Window,
@@ -147,7 +156,7 @@ namespace HCGF.Codegen
                         id: symbol.Name,
                         order: 0,
                         platforms: 63,
-                        contractType: string.Empty,
+                        contractType: autoWireExpr,
                         providerKind: 0,
                         requiredCapabilities: string.Empty,
                         providedCapabilities: string.Empty,
@@ -156,6 +165,55 @@ namespace HCGF.Codegen
                         windowFullscreen: fullscreen,
                         windowCloseOnBack: closeOnBack,
                         windowAddress: address));
+                }
+                else if (attrName == FeatureAttr)
+                {
+                    var asType = GetNamedType(attr, "As") ?? string.Empty;
+                    var lifetime = GetNamedInt(attr, "Lifetime", 0); // 0 = Singleton, 1 = Transient
+                    var factoryBody = BuildFactoryBody(symbol, fullType);
+                    if (!string.IsNullOrEmpty(factoryBody))
+                    {
+                        builder.Add(new CandidateEntry(
+                            kind: CandidateKind.Feature,
+                            typeName: fullType,
+                            id: fullType,
+                            order: lifetime,
+                            platforms: 63,
+                            contractType: asType,
+                            providerKind: 0,
+                            requiredCapabilities: factoryBody,
+                            providedCapabilities: string.Empty,
+                            windowLayer: 0,
+                            windowCache: false,
+                            windowFullscreen: false,
+                            windowCloseOnBack: false,
+                            windowAddress: string.Empty));
+                    }
+                }
+                else if (attrName == SaveAttr)
+                {
+                    var hasDefaultCtor = symbol.InstanceConstructors.Any(c =>
+                        c.Parameters.Length == 0 &&
+                        c.DeclaredAccessibility != Accessibility.Private &&
+                        c.DeclaredAccessibility != Accessibility.Protected);
+                    if (hasDefaultCtor)
+                    {
+                        builder.Add(new CandidateEntry(
+                            kind: CandidateKind.SaveModel,
+                            typeName: fullType,
+                            id: fullType,
+                            order: 0,
+                            platforms: 63,
+                            contractType: string.Empty,
+                            providerKind: 0,
+                            requiredCapabilities: string.Empty,
+                            providedCapabilities: string.Empty,
+                            windowLayer: 0,
+                            windowCache: false,
+                            windowFullscreen: false,
+                            windowCloseOnBack: false,
+                            windowAddress: string.Empty));
+                    }
                 }
             }
 
@@ -176,6 +234,13 @@ namespace HCGF.Codegen
             var windows = DeduplicateByKey(
                 items.Where(i => i.Kind == CandidateKind.Window).OrderBy(i => i.TypeName, StringComparer.Ordinal),
                 i => i.TypeName);
+            var features = DeduplicateByKey(
+                items.Where(i => i.Kind == CandidateKind.Feature).OrderBy(i => i.TypeName, StringComparer.Ordinal),
+                i => i.TypeName);
+            var saveModels = DeduplicateByKey(
+                items.Where(i => i.Kind == CandidateKind.SaveModel).OrderBy(i => i.TypeName, StringComparer.Ordinal),
+                i => i.TypeName);
+            var autoWiredWindows = windows.Where(w => !string.IsNullOrEmpty(w.ContractType)).ToArray();
 
             var sb = new StringBuilder(2048);
             sb.AppendLine("// <auto-generated />");
@@ -271,6 +336,31 @@ namespace HCGF.Codegen
             }
             sb.AppendLine("        };");
 
+            if (saveModels.Length > 0 || features.Length > 0 || autoWiredWindows.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("        public static void RegisterAutoWired(IServiceRegistrar registrar)");
+                sb.AppendLine("        {");
+                foreach (var s in saveModels)
+                {
+                    sb.AppendLine($"            registrar.RegisterFactory<{s.TypeName}>(_ => new {s.TypeName}(), true);");
+                    sb.AppendLine($"            registrar.RegisterFactory<global::HCGF.Contracts.Save.ISaveableModel>(r => r.Resolve<{s.TypeName}>(), true);");
+                }
+                foreach (var f in features)
+                {
+                    var isSingleton = f.Order == 0 ? "true" : "false";
+                    sb.AppendLine($"            registrar.RegisterFactory<{f.TypeName}>(r => {f.RequiredCapabilities}, {isSingleton});");
+                    if (!string.IsNullOrEmpty(f.ContractType))
+                        sb.AppendLine($"            registrar.RegisterFactory<{f.ContractType}>(r => r.Resolve<{f.TypeName}>(), {isSingleton});");
+                }
+                foreach (var w in autoWiredWindows)
+                {
+                    sb.AppendLine($"            registrar.RegisterFactory<{w.TypeName}>(r => {w.ContractType}, false);");
+                    sb.AppendLine($"            registrar.RegisterFactory<global::HCGF.Contracts.UI.WindowFactoryRegistration>(r => new global::HCGF.Contracts.UI.WindowFactoryRegistration(typeof({w.TypeName}), () => r.Resolve<{w.TypeName}>()), true);");
+                }
+                sb.AppendLine("        }");
+            }
+
             sb.AppendLine("    }");
             sb.AppendLine("}");
 
@@ -334,7 +424,81 @@ namespace HCGF.Codegen
 
         private static string Escape(string s) => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
 
-        private enum CandidateKind : byte { Module = 0, Provider = 1, Window = 2 }
+        private static string BuildDefaultWindowAddress(string presenterName)
+        {
+            var baseName = presenterName ?? string.Empty;
+            if (baseName.EndsWith("Presenter", StringComparison.Ordinal) && baseName.Length > "Presenter".Length)
+                baseName = baseName.Substring(0, baseName.Length - "Presenter".Length);
+            return "ui/" + baseName.ToLowerInvariant();
+        }
+
+        private static bool ImplementsInterface(INamedTypeSymbol symbol, string fullInterfaceName)
+        {
+            foreach (var iface in symbol.AllInterfaces)
+                if (iface.ToDisplayString() == fullInterfaceName)
+                    return true;
+            return false;
+        }
+
+        private static string BuildFactoryBody(INamedTypeSymbol symbol, string fullTypeName)
+        {
+            var ctors = symbol.InstanceConstructors
+                .Where(c =>
+                    !c.IsImplicitlyDeclared &&
+                    c.DeclaredAccessibility != Accessibility.Private &&
+                    c.DeclaredAccessibility != Accessibility.Protected &&
+                    c.Parameters.All(p => p.RefKind == RefKind.None))
+                .OrderByDescending(c => c.DeclaredAccessibility == Accessibility.Public ? 1 : 0)
+                .ThenByDescending(c => c.Parameters.Length)
+                .ToList();
+
+            var ctor = ctors.FirstOrDefault();
+            if (ctor == null)
+            {
+                var implicitDefault = symbol.InstanceConstructors.FirstOrDefault(c =>
+                    c.Parameters.Length == 0 &&
+                    c.DeclaredAccessibility != Accessibility.Private &&
+                    c.DeclaredAccessibility != Accessibility.Protected);
+                return implicitDefault != null ? $"new {fullTypeName}()" : string.Empty;
+            }
+
+            if (ctor.Parameters.Length == 0)
+                return $"new {fullTypeName}()";
+
+            var args = new List<string>(ctor.Parameters.Length);
+            for (var i = 0; i < ctor.Parameters.Length; i++)
+            {
+                var p = ctor.Parameters[i];
+                var pType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                if (p.HasExplicitDefaultValue)
+                {
+                    var defExpr = FormatDefaultLiteral(p.ExplicitDefaultValue, pType);
+                    args.Add($"(r.TryResolve<{pType}>(out var __p{i}) ? __p{i} : {defExpr})");
+                }
+                else
+                {
+                    args.Add($"r.Resolve<{pType}>()");
+                }
+            }
+            return $"new {fullTypeName}({string.Join(", ", args)})";
+        }
+
+        private static string FormatDefaultLiteral(object value, string fullTypeName)
+        {
+            if (value == null) return $"default({fullTypeName})";
+            if (value is bool b) return b ? "true" : "false";
+            if (value is string s) return $"\"{Escape(s)}\"";
+            if (value is char ch) return $"'\\u{((int)ch):X4}'";
+            if (value is float f) return f.ToString(System.Globalization.CultureInfo.InvariantCulture) + "f";
+            if (value is double d) return d.ToString(System.Globalization.CultureInfo.InvariantCulture) + "d";
+            if (value is long l) return l.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L";
+            if (value is ulong ul) return ul.ToString(System.Globalization.CultureInfo.InvariantCulture) + "UL";
+            if (value is uint u) return u.ToString(System.Globalization.CultureInfo.InvariantCulture) + "U";
+            if (value is IFormattable fmt) return $"({fullTypeName}){fmt.ToString(null, System.Globalization.CultureInfo.InvariantCulture)}";
+            return $"default({fullTypeName})";
+        }
+
+        private enum CandidateKind : byte { Module = 0, Provider = 1, Window = 2, Feature = 3, SaveModel = 4 }
 
         private readonly struct CandidateEntry : IEquatable<CandidateEntry>
         {
