@@ -1,5 +1,28 @@
 # Samples 性能与回归记录
 
+## P2 回归 81f3c2f
+
+2026-12-29，Unity 2022.3.62f3。[实测摘要和构建指纹](ValidationEvidence/DevelopmentIntegration/SamplesP2.txt) · [复测命令](../../Docs/runbooks/verification-and-ci.md#性能复测)
+
+[探针](../../Tools/Verification/OrbitPerformance.cs)的 Labs 依次显示[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L151)成功创建的实验对象数、[宿主用例](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L439)已访问的入口数、订单实验交互会话的活动标志。范围限定为九个实验入口。启动补单需要 Order Lab 服务对象，但不会开启交互会话。
+
+隔离 PlayMode 启动、收件箱连用和 1000 次玩法切换后均为 1/0/0。进入 Rail 后前两项为 2 和 1。重复 20 次，每次退出都结束 Rail 会话。订单联调另测交互标志从 0 变 1，返回 Merge 后恢复 0。
+
+全量回归与开发包构建有时间重叠。场景到 HUD 为 311 ms，HUD 阶段 1 ms。Inbox 每次平均 13.5 个主线程分配事件，与上一轮优化后相同，低于 20 次上限。同步回调 P95/P99 为 0.015/0.039 ms。空闲计时器 1000 次未产生分配事件，Inbox 没有引起棋盘重绘。20 轮 Trail 后引用计数和回收后的托管差值均为 0。启动与尾延迟只记录本轮观测，未证明稳定提速。
+
+共享环境 HotProgress P95 为 5.10 ms，4 KiB 对照为 5.15 ms。本轮没有执行独立严格门禁，实测值仍高于 5 ms。存档写入、持久化与回读路径保持原样。
+
+两端均使用 ORBIT_PERF=1。微信主目录 1,248,123 B，抖音 854,621 B，分别排除两个分包。两端代码包和资源包均匹配 Player。对应测试副本 OrbitP2WX 和 OrbitP2TT 分别核对了 65 和 12 个非项目配置文件及测试 AppID。微信测试副本显式开启域名校验。微信导出早于订单测试补充断言，已逐文件核对两端本轮改动涉及的运行时代码和注入探针。
+
+下表为本次开发者工具控制台和浮层实测。运行后再次核对导出指纹和测试副本。微信 CLI 服务端口已恢复关闭并复核。
+
+| 工程与工具 | Inbox | Host | Labs | HUD | Unity 就绪 | 宿主提交 P95 / P99 |
+| --- | --- | --- | --- | --- | --- | --- |
+| OrbitP2WX · 微信 2.02.2612020 Stable | 100/100 | 105/105 | 1/0/0 | 53 ms | 2.43 s | 3 / 4 ms |
+| OrbitP2TT · 抖音 4.5.6 | 100/100 | 105/105 | 1/0/0 | 49 ms | 2.48 s | 3 / 3 ms |
+
+Host 先预热 5 次再测 100 次，重新加载后核对 105 条记录。两端 P95 均低于小账本 15 ms 目标。Inbox 直接调用用例，未覆盖触摸命中。宿主数据仅代表本轮模拟器上的独立小账本，不能替代磁盘、真机或生产服务验收。
+
 ## 独立工程优化 · 2026-12-29
 
 从合并后的 main `028235f` 重新采样。样本与回归代码为 `fde5e5d`，双端可选探针为 `6a38b49`。[实测摘要与构建哈希](ValidationEvidence/DevelopmentIntegration/SamplesPerf.txt) · [生命周期与存档检查点](README.md#启动与-hud-分配)

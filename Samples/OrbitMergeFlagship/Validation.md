@@ -6,6 +6,23 @@
 
 路径相对 `Assets/Game`，框架路径相对仓库根目录。E 表示 Unity Editor 隔离 PlayMode，W 和 T 表示微信、抖音开发者工具，G 表示本地 Go BFF。标记「模拟」的结果只覆盖客户端流程。未记录通过的平台均待验证。旧构建的实测只作为排查证据，切换 SDK 提供者后须重新验收。
 
+## 订阅清理与按需加载复验 81f3c2f
+
+2026-12-29，[接入指南](SampleGuide.md#三种不同的清理时机) · [用例索引](Verification/PlayMode.md#订阅和实验生命周期回归) · [性能与双端记录](Performance.md#p2-回归-81f3c2f) · [读数摘要](ValidationEvidence/DevelopmentIntegration/SamplesP2.txt)
+
+| 用例 | 本轮验证结果 |
+| --- | --- |
+| HudConstruction_ReleasesSubscriptionsAfterEveryFailure | E 通过。参数不合法时不订阅，四个订阅位置和首次快照分别抛错后均无残留订阅，原异常继续传递 |
+| SamplesMenu_CachedPopup_AllRoutes_AndPausedRound | E 通过。返回或关闭后调用缓存页签，重开时分类保持不变。五类 33 个入口的导航断言保留 |
+| Performance_HudIdleAndInbox | E 通过。分开检查工厂创建、宿主访问、订单会话，验证切换和重复进入 Rail 不增加额外热存档提交 |
+| LocalGoBff_OrderLab_ReceiptBinding_AndLostAck | E + G 通过。进入订单实验时创建会话，退出时结束，启动恢复和交互会话分别检查 |
+
+首次隔离副本在执行 Samples 用例前停在 Unity 原生场景初始化的资源回收阶段，结束该副本后换用最新夹具重跑。最终主工程 EditMode 14/14、PlayMode 2/2，Samples 66/66，均无跳过。三次独立启动完成发奖恢复，数据库为一次发奖、七颗宝石、两个会话。Pulse 独立消费工程通过失败、重试、胜利和进入第二关。
+
+离线门禁通过 .NET 270 项、Node 51 项、Go 竞态检查 46 个顶层用例（缓存）。主工程 Release Doctor 通过，Samples 按预期拒绝模拟广告和内购。5 ms 严格磁盘门禁独立跟踪。未重跑真机和生产渠道。
+
+W 和 T 的性能探针实测均通过。Inbox 100/100、Host 105/105、Labs 1/0/0。宿主提交 P95/P99 分别为微信 3/4 ms 和抖音 3/3 ms。仅在 E + G 复验本地在线业务。小游戏本轮未重跑联网、首触或全玩法。
+
 ## 目录与代码规范复验 eff2390
 
 2026-12-29，基线 da5d33e。[目录和示例职责](SampleGuide.md#示例代码放在哪里) · [场景测试清单](Verification/PlayMode.md#目录调整后核对)

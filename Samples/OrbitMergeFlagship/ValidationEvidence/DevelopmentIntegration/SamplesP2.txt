@@ -1,0 +1,87 @@
+2026-12-29 CST | Unity 2022.3.62f3 | Samples 81f3c2f (HUD 788ba35, lab probes 84823e6)
+Full offline gates with HCGF_CHECK_PACKAGED_ANALYZER=1
+HCGF Ultra Roslyn 4.3 Codegen Verification: 29 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 33 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 84 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 30 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 51 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 16 passed, 0 failed.
+=== HCGF Ultra Zero-Waiver Baseline & Anti-Drift Gate ===
+HCGF Ultra Baseline & Anti-Drift Gate: PASSED (0 violations, 0 waivers).
+ok  	github.com/hcgf/hcgf-bff/cmd/hcgf-bff	(cached)
+ok  	github.com/hcgf/hcgf-bff/cmd/trail-assets	(cached)
+ok  	github.com/hcgf/hcgf-bff/internal/httpapi	(cached)
+ok  	github.com/hcgf/hcgf-bff/internal/store	(cached)
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+Node pass 51 | Go race top-level pass 46 (cached)
+Release Doctor: host 0 errors, sample rejected exactly ads.sim and iap.channel.sim
+Pulse PASS: loss -> retry -> win -> stage 2, feedback calls = 4
+Unity isolated all | initial obsolete run stopped during Editor scene initialization before Samples tests. Fresh run below.
+Host/EditMode Passed total=14 passed=14 failed=0
+Host/PlayMode Passed total=2 passed=2 failed=0
+SampleFlagship/PlayMode Passed total=66 passed=66 failed=0
+  Confirmed LocalGoBff_MigrationPreservesConflictingOrders
+  Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+  Confirmed LocalGoBff_SessionStorageOutage_RetainsTokenAndSave
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+GrantStart/PlayMode Passed total=1 passed=1 failed=0
+  GrantStart grant operations|gems|sessions = 1|7|1
+GrantResume/PlayMode Passed total=1 passed=1 failed=0
+  GrantResume grant operations|gems|sessions = 1|7|2
+GrantDone/PlayMode Passed total=1 passed=1 failed=0
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+Passed HudConstruction_ReleasesSubscriptionsAfterEveryFailure
+Passed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+Passed Performance_HudIdleAndInbox
+Passed SamplesMenu_CachedPopup_AllRoutes_AndPausedRound
+[Samples] startupCreated=1 startupAccessed=0 orderRun=0 switches=1000 railVisits=20 extraHotCommits=0 inboxBoardRedraws=0
+Sample XML sha256 18d38ea08ca01ea23ab7e1b00e99a7212ab66f494ccc0bc7f70237bc0d7f6045
+Probe sha256 51628a7de267f62dbe58d14dbcab3bece301592356d8305fba584256f52f1392
+orbit-perf.cjs | shared disk gate only. Dedicated <5 ms target remains open.
+[PERF] FileBucketStore 4KiB control p95=5.15 p99=6.98 ms
+[BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=5.10 ms, P99=6.89 ms
+[PERF] HotProgress P95 missed the 5 ms target
+[PERF] sceneToHudMs=311.00 bootHudMs=1 idleTickAllocations=0 calibration=1 editorAllocationsPerFrame=2.00 inboxAllocations=13.50 inboxP95ms=0.015 inboxP99ms=0.039
+[PERF] Minimal registrationAllocations=83.00 registrationP95ms=0.0095
+[PERF] IAA registrationAllocations=177.00 registrationP95ms=0.0202
+[PERF] Hybrid registrationAllocations=336.00 registrationP95ms=0.0377
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=40783 refs=0
+WeChat development mainFolderBytes=1248123
+wasmcode 7724978 bytes, player matches
+data-package 8033177 bytes, player matches
+Douyin development mainFolderBytes=854621
+wasmcode 64809091 bytes, player matches
+data-package 7956070 bytes, player matches
+Export inventory SHA256 (orbit-baseline inventory of BuildWX/minigame or BuildTT/tt-minigame)
+  platform: WeChat
+  output: a0f5ceaed347a0f020d6afea46519168e5a12b597f8ad944ed35426bb7cb1e81
+  matchedFilesExcludingProjectConfig: 65
+  testAppIdMatched: true
+  platform: Douyin
+  output: c844fec1bf44ae5d642f8b20d93025c16ad0a39ffa86be2a52924ae2842178f3
+  matchedFilesExcludingProjectConfig: 12
+  testAppIdMatched: true
+
+OrbitP2WX WeChat 2.02.2612020 Stable | simulator console and overlay, 2026-12-29 CST
+[PERF] Inbox 100/100   Host 105/105
+Labs 1/0/0
+HUD 53ms   Unity 2.43s
+P95 3.00ms   P99 4.00ms
+Post-run matched files excluding project config: 65; test AppID matched.
+Window screenshot SHA256 (retained locally): 72ab21d958f0930f744f34ceddc54de77fa62f069f9896eefa233a07ce3f3d12
+
+OrbitP2TT Douyin 4.5.6 | simulator console and overlay, 2026-12-29 CST
+[PERF] Inbox 100/100   Host 105/105
+Labs 1/0/0
+HUD 49ms   Unity 2.48s
+P95 3.00ms   P99 3.00ms
+Post-run matched files excluding project config: 12; test AppID matched.
+Window screenshot SHA256 (retained locally): b70693a1329a16b3455e0f44e422602953511559354636476bfafe48f83b18c2
+WeChat runtime copy urlCheck=true. CLI Service Port restored to disabled (checkbox 0, CLI exit 246 IDE service port disabled).
