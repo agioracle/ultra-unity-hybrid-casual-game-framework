@@ -375,6 +375,11 @@ namespace Game.Features.OrbitMerge
         private static readonly string[] CargoTiles = { ".", "P", "B", "D", "#" };
         private static readonly string[] MergeTiles = { ".", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12" };
 
+        private OrbitMergeHudState _lastRender;
+        private string _mergeStats;
+        public System.Collections.Generic.IReadOnlyList<int> RenderedCells => _lastRender.Cells;
+        public int BoardRenderCount { get; private set; }
+
         public void Render(in OrbitMergeHudState state)
         {
             _vibrationLabel.text = state.Vibrate ? "Buzz: On" : "Buzz: Off";
@@ -478,18 +483,31 @@ namespace Game.Features.OrbitMerge
             _cloudSyncButton.gameObject.SetActive(orderLab || eventLab || debugLab || _trailActive || merge || live || saveLab);
             if (_statusLabel != null)
                 _statusLabel.text = state.Status ?? string.Empty;
+            var previous = _lastRender;
+            _lastRender = state;
             if (state.Mode == BoardMode.Duel || state.StageNumber > 0) return;
             if (_headerLabel != null)
                 _headerLabel.text = rail ? "Rail Yard   /   Tap top then track or Ship" : _sessionLab ? "Sessions   /   Local accounts" : eventLab ? "Events   /   Local observers only" : summit ? "Summit   /   Reach 15   /   Practice gear" : orderLab ? "Order Lab   /   Test store only" : adLab ? "Ad Lab   /   Simulation only" : device ? "Device   /   Number Rush" : trail ? "Trail   /   Load or Slide" : vault ? "Vault   /   Simulated fuel   /   Spend 2" : forge ? "Forge Duel   /   Plan three skills" : debugLab ? "Debug Lab   /   Simulated time" : saveLab ? "Save Lab   /   Slots + Cloud Race" : beacon ? "Beacon   /   Chase the signal" : config ? "Config Lab   /   Meteor" : sound ? "Sound Lab   /   Local assets" : live ? "Live Ops   /   Local demo" : snake ? "Snake   /   Step by step" : meteor ? "Meteor Defense" : cargo ? "Cargo   /   Push the box" :
                     $"{state.Title} [{state.Language}]   /   Home {state.Unread}";
             if (_statsLabel != null)
-                _statsLabel.text = !merge ? state.RoundStats : $"Score: {state.Score}/{state.TargetScore} | Coins: {state.Coins} | PaidGems: {state.PaidGems} | NoAds: {state.HasNoAds} | Consent: {state.ConsentGranted}";
+            {
+                if (merge && (_mergeStats == null || previous.Mode != state.Mode ||
+                    previous.Score != state.Score || previous.TargetScore != state.TargetScore ||
+                    previous.Coins != state.Coins || previous.PaidGems != state.PaidGems ||
+                    previous.HasNoAds != state.HasNoAds || previous.ConsentGranted != state.ConsentGranted))
+                    _mergeStats = $"Score: {state.Score}/{state.TargetScore} | Coins: {state.Coins} | PaidGems: {state.PaidGems} | NoAds: {state.HasNoAds} | Consent: {state.ConsentGranted}";
+                _statsLabel.text = merge ? _mergeStats : state.RoundStats;
+            }
             if (_undoButton != null)
                 _undoButton.interactable = beacon ? !state.Finished : saveLab || live || config || state.CanUndo;
 
             if (_cellLabels != null && state.Cells != null)
             {
-                var n = Math.Min(_cellLabels.Length, state.Cells.Length);
+                if (previous.Mode == state.Mode && previous.Finished == state.Finished &&
+                    previous.BeaconPaused == state.BeaconPaused && ReferenceEquals(previous.Cells, state.Cells))
+                    return;
+                BoardRenderCount++;
+                var n = Math.Min(_cellLabels.Length, state.Cells.Count);
                 for (var i = 0; i < n; i++)
                 {
                     var cell = state.Cells[i];

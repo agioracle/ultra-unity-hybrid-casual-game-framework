@@ -19,8 +19,7 @@ using HCGF.Monetization.Core.Fulfillment;
 using HCGF.Economy;
 using HCGF.Contracts.Time;
 using HCGF.Contracts.Network;
-using HCGF.Runtime.Pooling;
-using HCGF.Runtime.Commands;
+using Game.Bootstrap.Gameplay;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -55,6 +54,7 @@ using VContainer.Unity;
 
 namespace Game.Bootstrap
 {
+
     // Inspect only synthetic samples. This sink stores counts, never property values.
     internal sealed class LocalEventMonitor : IAnalyticsBatchSink
     {
@@ -146,6 +146,15 @@ namespace Game.Bootstrap
         [SerializeField] private TextAsset _levels;
         [SerializeField] private TextAsset _products;
         [SerializeField] private TextAsset[] _languages;
+
+        // Count successful singleton factories, including consumers outside the HUD.
+        public int CreatedLabCount { get; private set; }
+
+        private T CreatedLab<T>(T instance) where T : class
+        {
+            CreatedLabCount++;
+            return instance;
+        }
 
         private static SummitPanel.Expedition CreateExpedition(HCGF.Contracts.Modules.IServiceResolver resolver, bool dev)
         {
@@ -398,21 +407,21 @@ namespace Game.Bootstrap
                 r.Resolve<IRewardFulfillmentPort>(), r.Resolve<IEconomyExchangePort>(), r.Resolve<IEconomyQueryPort>()));
             registrar.RegisterSingletonAsSelfAnd<OrbitMergeSaveModel, ISaveableModel>();
             // Keep fault injection outside the game session and never resolve the platform store here.
-            registrar.RegisterFactory<IVaultLab>(r => new VaultLab(items =>
+            registrar.RegisterFactory<IVaultLab>(r => CreatedLab(new VaultLab(items =>
             {
                 var owner = new PlayerSessionService();
                 return (owner, new ShardedSaveService(new InMemoryBucketStore(), owner, new ISaveableModel[] { items }));
-            }));
-            registrar.RegisterFactory<IRailLab>(_ => new RailLab(
-                () => new PlayerSessionService(), () => new SerialAsyncQueue(), new HCGF.Runtime.Events.StructEventBus()));
-            registrar.RegisterFactory<ISessionLab>(_ => new SessionLab(() =>
+            })));
+            registrar.RegisterFactory<IRailLab>(_ => CreatedLab(new RailLab(
+                () => new PlayerSessionService(), () => new SerialAsyncQueue(), new HCGF.Runtime.Events.StructEventBus())));
+            registrar.RegisterFactory<ISessionLab>(_ => CreatedLab(new SessionLab(() =>
             {
                 var scopes = new LifecycleScopeRegistry();
                 var session = new PlayerSessionService(scopes);
                 var store = new InMemoryBucketStore();
                 return new SessionLab.Run(scopes, session, new HCGF.Runtime.Lifecycle.WindowScope(),
                     record => new ShardedSaveService(store, session, new ISaveableModel[] { record }));
-            }));
+            })));
             registrar.RegisterFactory<ISaveLab>(r =>
             {
                 var labSession = new PlayerSessionService();
@@ -442,54 +451,54 @@ namespace Game.Bootstrap
                             new ShardedSaveService(host, owner, new ISaveableModel[] { model }));
                     };
                 }
-                return new SaveLab(labSession, new PlayerSessionService(), () => new InMemoryBucketStore(),
+                return CreatedLab(new SaveLab(labSession, new PlayerSessionService(), () => new InMemoryBucketStore(),
                     (store, models, migrations) => new ShardedSaveService(store, labSession, models, migrations),
                     (destination, store, save) => new HCGF.Online.CloudSave.GuestAccountMigrationService(
                         transport, destination, store, save),
                     ctx.IsDevelopmentBuild ? transport : null,
-                    transport is HCGF.Online.CloudSave.HttpCloudSaveTransport ? "BFF" : "Sim", race, checkHost);
+                    transport is HCGF.Online.CloudSave.HttpCloudSaveTransport ? "BFF" : "Sim", race, checkHost));
             });
-            registrar.RegisterFactory<IEventLab>(r => new EventLab(ctx.IsDevelopmentBuild ? r.Resolve<ISaveBucketStore>() : null,
+            registrar.RegisterFactory<IEventLab>(r => CreatedLab(new EventLab(ctx.IsDevelopmentBuild ? r.Resolve<ISaveBucketStore>() : null,
                 () => new LocalConsentService(new ConsentPrefsModel()),
                 new HCGF.Runtime.Diagnostics.OperationTracer(new HCGF.Kernel.Time.ManualClock(1700000000000L), 8),
                 lab => new HCGF.Monetization.Core.Revenue.RevenueAttributionBridge(lab.Consent,
                     new IAttributionProvider[] { new EventLab.Attribution(lab, true), new EventLab.Attribution(lab, false) }),
                 lab => new AnalyticsPipelineService(new IAnalyticsSink[] { new EventLab.First(lab), new EventLab.Second(lab) },
                     lab.Consent, offlineBufferCapacity: 8, eventFilter: name => name != "retired",
-                    optionalPersistStore: lab.Store, persistScopeId: lab.Scope, eventBus: lab.Bus)));
-            registrar.RegisterFactory<SummitPanel>(r => new SummitPanel(() => CreateExpedition(r, ctx.IsDevelopmentBuild)));
+                    optionalPersistStore: lab.Store, persistScopeId: lab.Scope, eventBus: lab.Bus))));
+            registrar.RegisterFactory<SummitPanel>(r => CreatedLab(new SummitPanel(() => CreateExpedition(r, ctx.IsDevelopmentBuild))));
             registrar.RegisterFactory<IOrderLab>(r =>
             {
                 var port = _developmentBffPort;
                 if (port == 0 && Application.isEditor &&
                     ushort.TryParse(Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT"), out var testPort)) port = testPort;
-                if (!ctx.IsDevelopmentBuild || port <= 0 || port > ushort.MaxValue) return new OrderLab(null);
+                if (!ctx.IsDevelopmentBuild || port <= 0 || port > ushort.MaxValue) return CreatedLab(new OrderLab(null));
                 // The automated restart test must never consume a previous manual save.
                 ISaveBucketStore host = Application.isEditor && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HCGF_TEST_REFUND_MARKER"))
                     ? new FileBucketStore(System.IO.Path.Combine(Application.dataPath, "..", "Library", "OrbitGrantLab"))
                     : r.Resolve<ISaveBucketStore>();
                 var origin = _developmentBffPort == 0 ? DevelopmentBff.EditorOrigin(port) : DevelopmentBff.Origin(port, _developmentBffHttps);
                 var key = "resume_" + r.Resolve<IPlatformService>().Kind + (origin.StartsWith("https://", StringComparison.Ordinal) ? "_tls_" : "_") + port;
-                return new OrderLab(() => CreateOrderRun(origin), (boot, ct) => ResumeGrantAsync(origin, host, key, boot, ct));
+                return CreatedLab(new OrderLab(() => CreateOrderRun(origin), (boot, ct) => ResumeGrantAsync(origin, host, key, boot, ct)));
             });
             registrar.RegisterFactory<IAdLab>(r =>
             {
                 Func<HCGF.Contracts.Debug.ISimulationFaultSource, IAdMediationProvider> factory = null;
                 if (ctx.IsDevelopmentBuild) r.TryResolve(out factory);
-                return factory == null ? new AdLab(null) : new AdLab(() => CreateAdRun(factory));
+                return CreatedLab(factory == null ? new AdLab(null) : new AdLab(() => CreateAdRun(factory)));
             });
             registrar.RegisterFactory<BootTimings>(r => new BootTimings(r.Resolve<HCGF.Kernel.Time.IClock>()));
             registrar.RegisterFactory<IDebugLab>(r =>
             {
-                if (!ctx.IsDevelopmentBuild) return new DebugLab(null, null, null);
+                if (!ctx.IsDevelopmentBuild) return CreatedLab(new DebugLab(null, null, null));
                 if (!r.TryResolve<HCGF.Debug.DebugCommandRegistry>(out var commands))
-                    return new DebugLab(null, null, null, modules: r.Resolve<IModuleReadinessRegistry>(), boot: r.Resolve<BootTimings>());
+                    return CreatedLab(new DebugLab(null, null, null, modules: r.Resolve<IModuleReadinessRegistry>(), boot: r.Resolve<BootTimings>()));
                 var gameClock = r.Resolve<ITrustedClock>();
                 var bff = DevelopmentClient(r);
-                return new DebugLab(commands, new HCGF.Debug.RuntimeSimulationFaultSource(),
+                return CreatedLab(new DebugLab(commands, new HCGF.Debug.RuntimeSimulationFaultSource(),
                     (wall, faults) => new HCGF.Runtime.Time.TrustedClockService(wall, faultSource: faults),
                     bff, gameClock, r.Resolve<IModuleReadinessRegistry>(), r.Resolve<BootTimings>(),
-                    new InputWindowLab(settings, ctx.ActivePlatform));
+                    new InputWindowLab(settings, ctx.ActivePlatform)));
             });
             registrar.RegisterFactory<OrbitMergeUseCase>(r =>
             {
@@ -515,7 +524,7 @@ namespace Game.Bootstrap
                     new MoveHistory(),
                     new SnakeBody(),
                     () => r.Resolve<ISaveLab>(),
-                    r.Resolve<IVaultLab>(),
+                    new Lazy<IVaultLab>(() => r.Resolve<IVaultLab>(), false),
                     new DevicePanel(r.Resolve<IPlatformService>(), r.Resolve<IGameRecorderService>(), r.Resolve<ISidebarService>()),
                     r.Resolve<TrailStage>(), r.Resolve<IMemoryPressureService>(),
                     () => new ForgeTurn(),
@@ -528,7 +537,13 @@ namespace Game.Bootstrap
                     offline => pipeline.IsOnline = !offline,
                     () => monitor.Redacted,
                     msg => Debug.Log($"[Toast] {msg}"),
-                    r.Resolve<IDebugLab>(), r.Resolve<IAdLab>(), r.Resolve<IOrderLab>(), r.Resolve<SummitPanel>(), r.Resolve<IEventLab>(), r.Resolve<ISessionLab>(), r.Resolve<IRailLab>(),
+                    new Lazy<IDebugLab>(() => r.Resolve<IDebugLab>(), false),
+                    new Lazy<IAdLab>(() => r.Resolve<IAdLab>(), false),
+                    new Lazy<IOrderLab>(() => r.Resolve<IOrderLab>(), false),
+                    new Lazy<SummitPanel>(() => r.Resolve<SummitPanel>(), false),
+                    new Lazy<IEventLab>(() => r.Resolve<IEventLab>(), false),
+                    new Lazy<ISessionLab>(() => r.Resolve<ISessionLab>(), false),
+                    new Lazy<IRailLab>(() => r.Resolve<IRailLab>(), false),
                     () => new DuelUseCase(),
                     mode => mode switch
                     {
@@ -565,6 +580,7 @@ namespace Game.Bootstrap
         private readonly ExpeditionUseCase _expedition;
         private readonly OrbitMergeUseCase _useCase;
         private readonly IOrderLab _orders;
+        public bool OrderRunActive => _orders.HasActiveRun;
         public bool GrantCheckFinished { get; private set; }
         private readonly OrbitMergeHudPresenter _hudPresenter;
         private readonly StagedBootPipeline _pipeline;
@@ -649,41 +665,7 @@ namespace Game.Bootstrap
                     if (safeArea != null) safeArea.Bind(_platform);
                     _hudPresenter.AttachView(_hudView);
                 }
-                _ui.RegisterFactory(() => _hudPresenter);
-                _ui.RegisterFactory(() =>
-                {
-                    var expedition = new ExpeditionPresenter(_expedition, _useCase.WatchRewardedDoubleCoinsAsync,
-                        _useCase.RefreshWallet, () =>
-                    {
-                        if (_ui.Close<ExpeditionPresenter>()) _ui.OpenAsync<SampleMenuPresenter>(ct).Forget();
-                    });
-                    if (_uiRoot != null) expedition.AttachView(new ExpeditionView(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return expedition;
-                });
-                _ui.RegisterFactory(() =>
-                {
-                    var menu = new SampleMenuPresenter(_ui, _useCase.NavigateToSample, () =>
-                    {
-                        if (_ui.Close<SampleMenuPresenter>()) _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
-                    });
-                    if (_uiRoot != null) menu.AttachView(new SampleMenuView(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return menu;
-                });
-                _ui.RegisterFactory(() =>
-                {
-                    var guide = new GuidePresenter(_ui);
-                    if (_hudView != null && _uiRoot != null)
-                        guide.AttachView(_hudView.CreateGuide(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return guide;
-                });
-
-                _ui.RegisterFactory(() =>
-                {
-                    var privacy = new PrivacyChoicePresenter(_ui, _useCase);
-                    if (_hudView != null && _uiRoot != null)
-                        privacy.AttachView(_hudView.CreatePrivacyChoice(_uiRoot.GetLayerRoot(UILayer.Popup)));
-                    return privacy;
-                });
+                RegisterWindows(ct);
 
                 _useCase.HydrateFromSave();
                 await _ui.OpenAsync<OrbitMergeHudPresenter>(ct);
@@ -706,6 +688,45 @@ namespace Game.Bootstrap
             }
         }
 
+        private void RegisterWindows(CancellationToken ct)
+        {
+            _ui.RegisterFactory(() => _hudPresenter);
+            _ui.RegisterFactory(() =>
+            {
+                var expedition = new ExpeditionPresenter(_expedition, _useCase.WatchRewardedDoubleCoinsAsync,
+                    _useCase.RefreshWallet, () =>
+                {
+                    if (_ui.Close<ExpeditionPresenter>()) _ui.OpenAsync<SampleMenuPresenter>(ct).Forget();
+                });
+                if (_uiRoot != null) expedition.AttachView(new ExpeditionView(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return expedition;
+            });
+            _ui.RegisterFactory(() =>
+            {
+                var menu = new SampleMenuPresenter(_ui, _useCase.NavigateToSample, () =>
+                {
+                    _ui.OpenAsync<ExpeditionPresenter>(ct).Forget();
+                });
+                if (_uiRoot != null) menu.AttachView(new SampleMenuView(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return menu;
+            });
+            _ui.RegisterFactory(() =>
+            {
+                var guide = new GuidePresenter(_ui);
+                if (_hudView != null && _uiRoot != null)
+                    guide.AttachView(_hudView.CreateGuide(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return guide;
+            });
+
+            _ui.RegisterFactory(() =>
+            {
+                var privacy = new PrivacyChoicePresenter(_ui, _useCase);
+                if (_hudView != null && _uiRoot != null)
+                    privacy.AttachView(_hudView.CreatePrivacyChoice(_uiRoot.GetLayerRoot(UILayer.Popup)));
+                return privacy;
+            });
+        }
+
         private void EnableStage(bool commercial)
         {
             foreach (var id in _readiness.GetRegisteredModuleIds())
@@ -721,59 +742,6 @@ namespace Game.Bootstrap
         {
             _cts.Cancel();
             _cts.Dispose();
-        }
-    }
-    internal sealed class SnakeBody : Game.Core.ISnakeBody
-    {
-        private sealed class Segment { public int Cell; }
-        private readonly BoundedObjectPool<Segment> _pool = new BoundedObjectPool<Segment>(
-            7, () => new Segment(), onReturn: segment => segment.Cell = -1);
-        private readonly PoolHandle<Segment>[] _segments = new PoolHandle<Segment>[16];
-        private int _tail;
-        public int Length => _pool.ActiveCount;
-        public int Reused { get; private set; }
-        public int this[int index] => _segments[(_tail + index) % 16].Item.Cell;
-
-        public void Append(int cell)
-        {
-            int next = (_tail + Length) % 16;
-            if (_pool.IdleCount > 0) Reused++;
-            var segment = _pool.Rent();
-            segment.Item.Cell = cell;
-            _segments[next] = segment;
-        }
-
-        public void DropTail()
-        {
-            if (!_pool.Return(_segments[_tail])) throw new InvalidOperationException("Stale snake segment");
-            _segments[_tail] = default;
-            _tail = (_tail + 1) % 16;
-        }
-
-        public void Clear()
-        {
-            while (Length > 0) DropTail();
-            _pool.TrimIdle(2);
-            Reused = 0;
-        }
-    }
-
-    internal sealed class MoveHistory : Game.Core.IMoveHistory
-    {
-        private readonly CommandHistory _commands = new CommandHistory(64);
-        public bool CanUndo => _commands.CanUndo;
-        public bool CanRedo => _commands.CanRedo;
-        public void Record(Action apply, Action revert) => _commands.Execute(new Move(apply, revert));
-        public bool Undo() => _commands.Undo();
-        public bool Redo() => _commands.Redo();
-        public void Clear() => _commands.Clear();
-
-        private sealed class Move : IUndoableCommand
-        {
-            private readonly Action _apply, _revert;
-            public Move(Action apply, Action revert) { _apply = apply; _revert = revert; }
-            public void Execute() => _apply();
-            public void Undo() => _revert();
         }
     }
 }

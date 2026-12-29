@@ -1,6 +1,6 @@
 # UI 与 Passive MVP 契约（`Modules/UI` · `HCGF.UI`）
 
-从[样本工厂](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L641)对照两种挂接方式。HUD 复用场景中的视图，Expedition 在 Popup 层创建视图。两者都显式调用 `AttachView`。窗口元数据负责描述策略，不能替代视图绑定。见[新增 UI 切片](../recipes/add-ui-feature.md)。
+从[样本工厂](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L666)对照两种挂接方式。HUD 复用场景中的视图，Expedition 在 Popup 层创建视图。两者都显式调用 `AttachView`。窗口元数据负责描述策略，不能替代视图绑定。见[新增 UI 切片](../recipes/add-ui-feature.md)。
 
 ## 1. 职责与边界（Scope & Non-Goals）
 
@@ -25,20 +25,20 @@ sequenceDiagram
     UI->>Pres: OpenInternalAsync(args, openCt)
     Pres->>View: SetVisible(true)
     Pres->>Pres: OnOpenAsync(args, Scope.OpenToken)
-    Note over Pres: R3 Subscribe 与 View 事件绑定全部注册进 BindDisposable(bag)
+    Note over Pres: 普通事件在关闭前解绑，响应式订阅跟随窗口作用域
     alt Fullscreen == true
         UI-->>UI: 自动对下层已开窗口调用 SetFullscreenCulled(true) 降低 Overdraw
     end
     Caller->>UI: Close<TPresenter>() 或 HandleBackPressed()
     UI->>Pres: BeginClose() -> OnBeforeClose()
     UI->>Pres: CloseInternal() -> Scope.CloseAndReset()
-    Note over Pres: 自动取消 WindowScope Token 并 Dispose 全部 R3/事件订阅（0 泄漏）
+    Note over Pres: 取消本次打开的令牌，释放登记到 Scope 的句柄
     Pres->>View: SetVisible(false)（若 CacheOnClose==false 则 DestroyView()）
 ```
 
 ## 3. 黄金样板指针与核心契约
 
-- **活代码样板**（新增界面直接照抄此三件套）：
+- **响应式 HUD 示例**：
   1. Presenter：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs`
   2. Passive View：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs`
   3. 组合根绑定：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`（`_ui.BindUnityHost(_uiRoot)` + `_ui.RegisterFactory(...)` + `HcgfGeneratedBootstrap.GetRegisteredWindows()`）
@@ -53,14 +53,16 @@ sequenceDiagram
 
 ## 4. 生命周期与性能契约
 
-- **关闭即清理**：在 `OnOpenAsync` 中创建的所有 `IDisposable`（R3 订阅、事件退订、红点订阅、临时 `AssetLease<T>`）必须调用 `BindDisposable(...)`，由 `WindowScope.CloseAndReset()` 确定性释放。
+- **关闭即清理**。打开窗口时建立的绑定只属于本次打开。刷新已打开窗口也会结束旧绑定。关闭时仍可能缓存视图，不能等到 Destroy 才清理。
+  - 普通 [WindowPresenterBase](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs) 在 OnOpenAsync 用具名委托订阅 View 事件，在 OnBeforeClose 用同一个委托解除。返回 IDisposable 的资源可交给 Scope.Track。参考[示例大厅](../../Samples/OrbitMergeFlagship/Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs)。
+  - [ReactivePresenterBase](../../Packages/com.hcgf.framework/Modules/UI/ReactivePresenterBase.cs) 可通过 BindDisposable 管理退订句柄、红点订阅和临时租约。启用 R3 后还可用 Bind 或 OpenDisposables。参考[旗舰 HUD](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs)。两种基类都由窗口作用域在关闭时清理已登记的资源。
 - **稳态零 GC**：View 的 `Render(in TState state)` 接收 `readonly struct`（`in` 传参），且避免在 `Update()` 中轮询状态；动效优先复用 `FadeScaleTransition` 或条件编译 `HCGF_HAS_PRIMETWEEN` 下的 `PrimeTweenViewTransition`。
 - **文本规范**：一律使用 `TMP_Text`（TextMeshPro）与 `LocalizedTextView`，严禁在 Features 使用 `OnGUI()`（`HCGF.BaselineGate` 直接阻断）。
 
 ## 5. 严禁事项（Anti-Patterns）
 
 - ❌ 在 `MonoBehaviour`（View）里直接调 `ISaveService`、`IAdService`、`IPurchaseService` 或写业务分支 → ✅ View 只做 `event Action` 转发和 `Render(in state)`。
-- ❌ 在 `OnOpenAsync` 中订阅 R3 / 事件却不调用 `BindDisposable` → ✅ 多次开关缓存窗口必然导致重复回调与内存泄漏。
+- ❌ 缓存窗口重新打开时重复订阅，或用新建的匿名委托退订 → ✅ 使用同一委托成对解绑，或把退订句柄登记到本次窗口作用域。
 - ❌ 在 `Game.Core` 或核心战斗 Update 循环使用 R3 → ✅ 触发编译期 `HCGF014` Error。
 - ❌ 手动 `Instantiate` UI Prefab 绕过 `UIService` 管理层级与返回键 → ✅ 统一通过 `IUIService.OpenAsync` 打开。
 
@@ -69,7 +71,7 @@ sequenceDiagram
 | 现象 / 报错 | 根因 | 确定性修复 |
 | :--- | :--- | :--- |
 | 打开窗口报找不到 Factory 或 View 为 null | 未在 `Bootstrap` 注册 `_ui.RegisterFactory(...)` 或未绑定 View/Prefab 地址 | 参考 `OrbitMergeBootEntry` 注册 Factory 并确保 `[HcgfWindow(Address = ...)]` 与资产地址一致 |
-| 窗口关闭后再打开，按钮点击触发两次 | `OnOpenAsync` 中绑定的 View 事件未在 `BindDisposable` 中解绑 | 将 `View.XxxClicked -= handler` 包装进 `BindDisposable` |
+| 窗口关闭后再打开，按钮点击触发两次 | 旧窗口事件未解绑 | 检查 OnBeforeClose 的成对退订或窗口作用域中的清理句柄 |
 | 编译报 `HCGF014` | 在非 UI/Features 程序集引用了 `R3` | 将 R3 移出纯核程序集，仅保留在 UI Presenter/UseCase 投影层 |
 | `BaselineGate` 报 `OnGUI() is forbidden` | 在 `Assets/Game/Features/` 中写了 `void OnGUI()` | 改用 uGUI + `TMP_Text` Passive MVP；调试指令统一注册到 `IDebugCommandRegistry` |
 

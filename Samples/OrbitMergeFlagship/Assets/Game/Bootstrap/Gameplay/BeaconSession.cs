@@ -3,7 +3,7 @@ using Game.Core;
 using HCGF.Contracts.Time;
 using HCGF.Runtime.StateMachine;
 
-namespace Game.Bootstrap
+namespace Game.Bootstrap.Gameplay
 {
     internal sealed class BeaconSession : IBeaconSession
     {

@@ -1,0 +1,124 @@
+2026-12-28/29 CST | main 028235f -> Samples fde5e5d + opt-in probe 6a38b49
+Unity isolated perf before
+[PERF] sceneToHudMs=254.23 bootHudMs=21 idleTickAllocations=0 calibration=1 editorAllocationsPerFrame=2.00 inboxAllocations=33.50 inboxP95ms=0.015 inboxP99ms=0.023
+[PERF] Minimal registrationAllocations=83.00 registrationP95ms=0.0103
+[PERF] IAA registrationAllocations=177.00 registrationP95ms=0.0206
+[PERF] Hybrid registrationAllocations=336.00 registrationP95ms=0.0469
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=-3130 refs=0
+=== ALL ISOLATED UNITY TESTS PASSED ===
+Unity isolated perf after
+[PERF] sceneToHudMs=250.96 bootHudMs=20 idleTickAllocations=0 calibration=1 editorAllocationsPerFrame=2.00 inboxAllocations=13.50 inboxP95ms=0.010 inboxP99ms=0.011
+[PERF] Minimal registrationAllocations=83.00 registrationP95ms=0.0112
+[PERF] IAA registrationAllocations=177.00 registrationP95ms=0.0245
+[PERF] Hybrid registrationAllocations=336.00 registrationP95ms=0.0582
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=4351 refs=0
+=== ALL ISOLATED UNITY TESTS PASSED ===
+verify_all (packaged analyzer check enabled)
+HCGF Ultra Roslyn 4.3 Codegen Verification: 29 passed, 0 failed.
+HCGF Engine & Pipeline Verification: 33 passed, 0 failed.
+HCGF Fitness, Consumers & Hardening Verification: 15 passed, 0 failed.
+HCGF Ultra L1 Kernel & Contracts Verification: 12 passed, 0 failed.
+HCGF Monetization, Online, Economy, Privacy & Analytics Verification: 84 passed, 0 failed.
+HCGF Multi-Platform, Simulation, Doctor & Upgrade Verification: 30 passed, 0 failed.
+HCGF Ultra Runtime L2/L3/L6 Verification: 51 passed, 0 failed.
+HCGF Ultra ToolingCore Verification: 16 passed, 0 failed.
+HCGF Ultra Baseline & Anti-Drift Gate: PASSED (0 violations, 0 waivers).
+ok  	github.com/hcgf/hcgf-bff/cmd/hcgf-bff	(cached)
+ok  	github.com/hcgf/hcgf-bff/cmd/trail-assets	(cached)
+ok  	github.com/hcgf/hcgf-bff/internal/httpapi	(cached)
+ok  	github.com/hcgf/hcgf-bff/internal/store	(cached)
+=== ALL HCGF ULTRA VERIFICATION GATES PASSED ===
+Node pass 51 Go top-level pass 46
+  [Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IAdMediationProvider' lacks a verified Production provider for Android (missing or ambiguous), iOS (missing or ambiguous), WeChatMiniGame (missing or ambiguous), DouyinMiniGame (missing or ambiguous). DevelopmentSimulation provider 'hcgf.monetization.ads.sim' cannot ship.
+  [Error  ] [CommercialReadiness] ../../Packages/com.hcgf.monetization/Runtime/Simulation/MonetizationSimulationProviders.cs: Required capability 'IPurchaseChannel' lacks a verified Production provider for Android (missing or ambiguous), iOS (missing or ambiguous), WeChatMiniGame (missing or ambiguous), DouyinMiniGame (missing or ambiguous). DevelopmentSimulation provider 'hcgf.monetization.iap.channel.sim' cannot ship.
+Unity all ORBIT_SOAK=1 (concurrent development exports)
+  Result (Host/EditMode) count="14" result="Passed" total="14" passed="14" failed="0" inconclusive="0" skipped="0"
+  Result (Host/PlayMode) count="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0"
+  Result (SampleFlagship/PlayMode) count="63" result="Passed" total="63" passed="63" failed="0" inconclusive="0" skipped="0"
+  Confirmed LocalGoBff_MigrationPreservesConflictingOrders
+  Confirmed LocalGoBff_RetiredGuest_CannotResumeCommerce
+  Confirmed LocalGoBff_SessionStorageOutage_RetainsTokenAndSave
+  Confirmed LocalGoBff_Session_Time_Save_Conflict_And_AccountIsolation
+  Confirmed LocalGoBff_OrderLab_ReceiptBinding_AndLostAck
+  Confirmed LocalGoBff_ConfigLab_Failure_Retry_Freeze_And_Play
+  Confirmed LocalGoBff_ArchiveRace_Conflict_Union_And_Replay
+  SampleFlagship grant operations|gems|sessions = 0|0|0
+  Result (GrantStart/PlayMode) count="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+  GrantStart grant operations|gems|sessions = 1|7|1
+  Result (GrantResume/PlayMode) count="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+  GrantResume grant operations|gems|sessions = 1|7|2
+  Result (GrantDone/PlayMode) count="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0"
+  GrantDone grant operations|gems|sessions = 1|7|2
+=== ALL ISOLATED UNITY TESTS PASSED ===
+[Samples] idleLabs=0 switches=1000 railVisits=20 extraHotCommits=0 inboxBoardRedraws=0
+[BENCH] 1,001-file warm incremental Stage-A Roslyn step: 5.90 ms (budget < 150 ms)
+[PERF] HCGF.Runtime IL=124928 compileMs=171.23
+[PERF] HCGF.Network IL=14848 compileMs=73.32
+[PERF] HCGF.Economy IL=24576 compileMs=76.00
+[PERF] HCGF.Online IL=48128 compileMs=81.73
+[PERF] HCGF.Monetization.Core IL=31232 compileMs=103.75
+[PERF] HCGF.Monetization.Ads IL=45056 compileMs=78.11
+[PERF] HCGF.Monetization.Purchases IL=73216 compileMs=133.47
+[PERF] HCGF.Monetization.Opportunities IL=13824 compileMs=47.66
+[PERF] Minimal IL=228864 stageAMs=171.23 sharedIL=103936
+[PERF] IAA IL=305152 stageAMs=353.08 sharedIL=103936
+[PERF] Hybrid IL=479744 stageAMs=765.27 sharedIL=103936
+[BENCH] UtilityAI 1,000 steady-state ticks allocated: 0 bytes
+[BENCH] RewindBuffer 1,000 record/undo cycles allocated: 0 bytes
+[PERF] FileBucketStore 4KiB control p95=8.07 p99=15.10 ms
+[BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=7.83 ms, P99=15.79 ms
+[PERF] HotProgress P95 missed the 5 ms target
+[PERF] delegate initial=0 bytes=14180 p95=0.018 p99=0.019 ms
+[PERF] delegate initial=1024 bytes=192907 p95=0.172 p99=0.366 ms
+[PERF] delegate initial=4096 bytes=717198 p95=0.995 p99=1.060 ms
+[PERF] commercial day=30 pinned=300 payload=5408
+[PERF] commercial day=90 pinned=900 payload=16208
+[PERF] commercial day=365 pinned=3650 payload=65708
+[PERF] sceneToHudMs=169.38 bootHudMs=1 idleTickAllocations=0 calibration=1 editorAllocationsPerFrame=2.00 inboxAllocations=13.50 inboxP95ms=0.017 inboxP99ms=0.077
+[PERF] Minimal registrationAllocations=83.00 registrationP95ms=0.0127
+[PERF] IAA registrationAllocations=177.00 registrationP95ms=0.0256
+[PERF] Hybrid registrationAllocations=336.00 registrationP95ms=0.0383
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=-293572 refs=0
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=-2916 refs=0
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=-36412 refs=0
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=-258468 refs=0
+[PERF] Trail cycles=20 managedDelta=0 editorAllocatedDelta=38996 refs=0
+WeChat development mainFolderBytes=1248123
+wasmcode 7740780 bytes, player matches
+data-package 8030798 bytes, player matches
+Douyin development mainFolderBytes=854621
+wasmcode 64797595 bytes, player matches
+data-package 7953426 bytes, player matches
+FitnessAndConsumers Release HCGF_STRICT_PERF=1 after exports
+[PERF] FileBucketStore 4KiB control p95=7.09 p99=8.81 ms
+    [BENCH] REAL On-Disk FileBucketStore (fsync+atomic swap) HotProgress Commit: P95=6.97 ms, P99=8.16 ms
+  [FAIL] Performance_ShardedSaveP95P99_RealDiskFileBucketStore: HotProgress P95 6.97ms exceeds runner budget
+HCGF Fitness, Consumers & Hardening Verification: 14 passed, 1 failed.
+Import copies compared with exporter outputs, excluding project.config.json (WX 65 files, TT 12 files)
+6223ec97f375a715c1da37b085ae72a61737462450b609ef1a7902f740df9e0f  OrbitSampleTT/game.js
+86279ff42afb673a75cba31a145070ce3141c1b9e1e302f94bd874da252d054e  OrbitSampleWX/game.js
+7af579d4ba2269d0d7b441b28a1d85170614064ab2660cd5c772bb08a95771eb  OrbitSampleTT/wasmcode/0088a5ee071f3122.webgl.wasm.code.unityweb.wasm
+8eab7594cf8da0818db99dae98bee1cb247b6d509a14670bdf6c7b85ba5c7e02  OrbitSampleWX/wasmcode/37af393853c29406.webgl.wasm.code.unityweb.wasm.br
+Douyin DevTools 4.5.6 console (transcribed)
+[PERF] Inbox 100/100   Host 105/105
+HUD 41ms   Unity 2.55s
+P95 4.00ms   P99 5.00ms
+
+2026-12-29 CST | WeChat follow-up on eab9381 | Samples fde5e5d, probe 6a38b49
+OrbitSampleWX | development import copy, urlCheck=true
+game.js and compressed Wasm SHA-256 matched the OrbitSampleWX entries above.
+65/65 exporter files identical excluding project.config.json. Injected OrbitPerformance.cs matched source.
+WeChat/check-export.cjs recheck
+wasmcode 7740780 bytes, player matches
+data-package 8030798 bytes, player matches
+Main folder excluding subpackages: 1248123 bytes
+Operator confirmed OrbitSampleWX opened in WeChat DevTools. Excluded the earlier OrbitWeChat window.
+After import, 65/65 payload files still matched. Both project and private settings had urlCheck=true.
+Official CLI open reported "IDE service port disabled" before and after import.
+WeChat DevTools | OrbitSampleWX | operator-transcribed in-game overlay, not CLI output
+Inbox 100/100   Host 105/105
+HUD 53ms   Unity 2.44s
+P95 4ms   P99 4ms
+PASS: Inbox status changes, same board snapshot, no extra board render, lab activation or HotProgress sequence advance.
+PASS: isolated host ledger reloaded with 105 entries. Host commit latency uses 5 warmups then 100 timed samples.
+CLI service port remained disabled. No first-touch, device or BFF claim from this probe.

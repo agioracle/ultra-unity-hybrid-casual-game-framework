@@ -10,7 +10,7 @@
 | :---: | :--- | :--- |
 | **[1/5]** | 使用 Unity 2022.3 内置 Roslyn 4.3.1 `csc.dll` 重建 `HCGF.Codegen.dll`（`-warnaserror`） | 防止源码与分析器二进制漂移 |
 | **[2/5]** | 挂载 `HCGF.Codegen.dll` 逐个编译 `Kernel` / `Contracts` / `Runtime` / `ToolingCore` / 8 模块 / 5 商业化程序集 / `Online` / `Algorithms` / `Templates` / 4 适配器 + `Tools/DotNet/HCGF.BridgeCompileStubs/BridgeCompileStubs.cs` 桥接（`-warnaserror`） | 验证 `netstandard2.1` 兼容、触发 `HCGF001–HCGF014`、防 `#if HCGF_HAS_*` 桥接腐烂 |
-| **[3/5]** | 运行 `Tools/DotNet/Tests/*` 全部纯 `.NET` 套件（`Kernel` / `Codegen` / `Runtime` / `Engine` / `Monetization` / `PlatformStudio` / `FitnessAndConsumers` / `Tooling`） | L1–L4 业务逻辑、事务存档、商业状态机、工具链与适配度函数 |
+| **[3/5]** | 运行 `Tools/DotNet/Tests/*` 全部纯 `.NET` 套件及 [Pulse 独立消费工程](../../Samples/OrbitMergeFlagship/Verification/Pulse/README.md) | L1–L4 业务逻辑、事务存档、商业状态机、工具链与适配度函数。与 CI 同步验证 Pulse 脱离 Unity 后的编译、重试、胜负和触感请求 |
 | **[4/5]** | 运行 `HCGF.BaselineGate`（含 `--api-dir`）+ `HCGF.Cli`（`ownership` / `lock --verify` / `doctor` / `platform validate`） | 8 包拓扑、`.asmdef` 边界、反 Stub、GUID 冻结、公开 API 兼容、RTM 完整性、10 维体检 |
 | **[5/5]** | `cd Server/hcgf-bff && go test -race -v ./...` | Go + Gin + SQLite BFF 鉴权、CAS、游客迁移、双协议 IAP 与并发竞态检测 |
 
@@ -109,4 +109,5 @@ node Tools/Verification/orbit-perf.cjs "$out/verify.log" "$out/unity.log" "$out/
 
 - 日常定位可单跑 `./Tools/Scripts/run_unity_tests.sh perf`。检查校准、空闲 Tick、收件箱、注册和 20 轮 Trail。该命令只运行三个测试。
 - 专用磁盘环境使用 `HCGF_STRICT_PERF=1 ./Tools/Scripts/verify_all.sh`，HotProgress P95 必须小于 5 ms。共享执行机低于 25 ms 才通过，达到 5 ms 时仍输出超标提示。对比同盘 4 KiB 强制落盘写入，不能从两个分位数相减推导业务耗时。
-- 汇总器校验测试完成标志、指标存在性、主目录大小和两份分包匹配记录。还须在两个开发者工具中分别导入导出工程，确认平台、HUD 和 `Host 105/105`，保存 P95/P99 与异常日志。探针仅写独立随机账号并在结束时请求删除，普通导出不注入。正式平台包体、真机峰值内存和冷启动另验。
+- 微信复验时先核对导入目录、项目名和构建哈希。工具可能自动恢复上次打开的工程。已有游戏画面不能证明本轮探针执行。可直接导入带探针的独立副本，无需打开 CLI 服务端口。记录项目名、采集方式和完整浮层读数。若显示 `Probe failed`，保留具体错误。
+- 汇总器校验测试完成标志、指标存在性、主目录大小和两份分包匹配记录。还须在两个开发者工具中分别导入导出工程，确认平台、HUD、`Inbox 100/100`、`Host 105/105` 和 `Labs 1/0/0`，保存 P95/P99 与异常日志。Labs 依次显示组合根成功创建的实验对象数、宿主用例访问过的入口数、订单实验会话是否活动（1 表示活动）。启动补单需要 Order Lab 对象。探针先调用 100 次消息命令并检查提示变化、棋盘复用、实验对象和 HotProgress 序号。运行期间不要操作界面。宿主存档探针写独立随机账号并在结束时请求删除，普通导出不注入。正式平台包体、真机峰值内存和冷启动另验。

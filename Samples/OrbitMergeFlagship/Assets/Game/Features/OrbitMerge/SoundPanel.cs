@@ -28,6 +28,7 @@ namespace Game.Features.OrbitMerge
         private readonly ISoundDiagnostics _diagnostics;
         private AssetLease<object> _held;
         private bool _busy;
+        private int _visit;
         private bool _disposed;
 
         public SoundPanel(IAssetService assets, IAudioService audio, ISoundDiagnostics diagnostics)
@@ -45,6 +46,7 @@ namespace Game.Features.OrbitMerge
         {
             if (_busy || _disposed) return "Sound panel unavailable";
             _busy = true;
+            var visit = _visit;
             try
             {
                 ct.ThrowIfCancellationRequested();
@@ -59,6 +61,7 @@ namespace Game.Features.OrbitMerge
                     case 2:
                         if (!_audio.SfxEnabled) return "SFX muted";
                         await _audio.PreloadSfxAsync(Effect, ct);
+                        if (visit != _visit || ct.IsCancellationRequested) return "Cancelled";
                         _audio.PlaySfx(Effect);
                         return "Pop requested";
                     case 3: _audio.StopMusic(0f); return "Loop stopped";
@@ -69,7 +72,7 @@ namespace Game.Features.OrbitMerge
                     case 8:
                         if (_held.IsValid) return "Already holding Pop";
                         var lease = await _assets.LoadAsync<object>(Effect, ct);
-                        if (_disposed || ct.IsCancellationRequested) { lease.Dispose(); return "Cancelled"; }
+                        if (_disposed || visit != _visit || ct.IsCancellationRequested) { lease.Dispose(); return "Cancelled"; }
                         _held = lease;
                         return "Holding Pop. Trim keeps leased assets.";
                     case 9: _held.Dispose(); return "Manual lease released";
@@ -82,6 +85,7 @@ namespace Game.Features.OrbitMerge
                         return "Stopped and released";
                     case 12:
                         await _assets.UnloadUnusedAsync(ct);
+                        if (visit != _visit || ct.IsCancellationRequested) return "Cancelled";
                         _diagnostics.FailNextProbe();
                         try { using var failed = await _assets.LoadAsync<object>(Probe, ct); }
                         catch (InvalidOperationException e) when (e.Message == Probe) { return "Injected load failure. Tap Retry."; }
@@ -103,10 +107,17 @@ namespace Game.Features.OrbitMerge
             finally { _busy = false; }
         }
 
+        public void Close()
+        {
+            _visit++;
+            _held.Dispose();
+            _held = default;
+        }
+
         public void Dispose()
         {
             _disposed = true;
-            _held.Dispose();
+            Close();
         }
     }
 }

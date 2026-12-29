@@ -5,7 +5,7 @@ using Game.Core;
 using Game.Features.OrbitMerge;
 using HCGF.Runtime.Commands;
 
-namespace Game.Bootstrap
+namespace Game.Bootstrap.Gameplay
 {
     internal sealed class ForgeTurn : IForgeTurn
     {

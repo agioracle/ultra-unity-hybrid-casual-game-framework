@@ -7,8 +7,8 @@
 | [终态写满](../../Validation.md#终态写入失败-031adcb4) | 031adcb4 | gems_500 PAID | 1 | 0 | gems 500 | 0 |
 | [未付款取消](../../Validation.md#未付款取消-a572c4d9) | a572c4d9 | gems_500 CANCELLED | 1 | 1 | 无记录 | 0 |
 | [轮询重试](../../Validation.md#轮询错误恢复-f2a5e42b) | f2a5e42b | gems_500 PAID | 1 | 0 | gems 500 | 0 |
-| [迟到推送](../a46e4962/Cancel.txt) | de2f2c3e | gems_500 CANCELLED | 1 | 1 | 无记录 | 0 |
-| [恢复原单](../f52aaf45/Refund.txt) | de2f2c3e | starter_pack REFUNDED | 2 | 1 | coins 0、gems 0 | 0 |
+| [迟到推送](../../Validation.md#取消订单与迟到推送-a46e4962) | de2f2c3e | gems_500 CANCELLED | 1 | 1 | 无记录 | 0 |
+| [恢复原单](../../Validation.md#撤销与原单失联-f52aaf45) | de2f2c3e | starter_pack REFUNDED | 2 | 1 | coins 0、gems 0 | 0 |
 
 ## 复验步骤和判据
 

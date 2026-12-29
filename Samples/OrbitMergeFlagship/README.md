@@ -1,5 +1,7 @@
 # OrbitMergeFlagship — HCGF Ultra 权威黄金样板工程
 
+[第一次打开](#第一次打开) · [按示例读代码](SampleGuide.md) · [目录与职责](SampleGuide.md#示例代码放在哪里) · [独立运行 Pulse](Verification/Pulse/README.md) · [按职责查测试](Verification/PlayMode.md) · [玩法与功能](#samples-示例大厅) · [小游戏复验](PlatformVerification.md)
+
 [性能复测与限制](Performance.md) · [137 项开发用法与实测](DevelopmentCoverage.md) · [验收报告](Acceptance.md) · [生产发布待办](ReleaseGates.md) · [能力矩阵](Validation.md)
 
 > 本工程是 `ultra-unity-hybrid-casual-game-framework` 的**独立可运行旗舰样本与权威活代码样板（Canonical Reference Implementation）**。
@@ -10,12 +12,12 @@
 ## 第一次打开
 
 1. 保留仓库目录结构，在 Unity Hub 添加 `Samples/OrbitMergeFlagship`。打开 [OrbitMergeFlagship.unity](Assets/Game/Scenes/OrbitMergeFlagship.unity) 后点 Play。根工程 [Boot.unity](../../Assets/Game/Scenes/Boot.unity) 用来验证宿主启动。样本还启用了 [OrbitTrail.unity](Assets/Game/Scenes/OrbitTrail.unity)，由玩法切换进入。
-2. 点 **Samples**。[大厅](#samples-示例大厅)按五个标签列出 33 行入口，多行可指向同一页面。先试 Merge Pair → Undo → Merge Pair，再用 [Forge Expedition](#forge-expedition-综合示例)走通一局、体力消耗、结算、成长和视频奖励。默认无需架设服务。
+2. 点 **Samples**。[大厅](#samples-示例大厅)按五个标签列出 33 行入口，多行可指向同一页面。选 Puzzles → Orbit Merge，先试 Merge Pair → Undo → Merge Pair，再用 [Forge Expedition](#forge-expedition-综合示例)走通一局、体力消耗、结算、成长和视频奖励。默认无需架设服务。
 3. 对照[能力导航](DevelopmentCoverage.md#按任务查找)查接入代码、失败恢复和实际运行环境。需要真实本机通信时再按[本机 Go 联调](#本机-go-联调)运行。游戏内模拟成功与真实渠道验收分开记录。
 
 | 想学习的内容 | 先看实现 | 再看验证或限制 |
 |---|---|---|
-| 组合根与配置 | [场景绑定](Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245) → [表注册](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L331) → [启动](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L620) | [内置资源、按地址加载与文件读取](../../Docs/modules/resource-and-config.md#按数据来源选择加载入口) |
+| 组合根与配置 | [场景绑定](Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245) → [表注册](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L344) → [启动](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L636) | [内置资源、按地址加载与文件读取](../../Docs/modules/resource-and-config.md#按数据来源选择加载入口) |
 | 新玩法与界面 | [纯逻辑](Assets/Game/Core/ForgeRound.cs) → [用例](Assets/Game/Features/Expedition/ExpeditionUseCase.cs) → [Presenter](Assets/Game/Features/Expedition/ExpeditionPresenter.cs) → [视图](Assets/Game/Features/Expedition/ExpeditionView.cs) | [新增功能](#在样本副本增加功能)和[窗口接线](../../Docs/recipes/add-ui-feature.md) |
 | 资源回收 | Systems → Trail → Load → Unload，观察 [TrailStage](Assets/Game/Bootstrap/TrailStage.cs) | [YooAsset 可选模式](#trail-切换到-yooasset)和[退出问题复验](ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt) |
 | 商业化与恢复 | Store → Ads 或 IAP，Online → Cloud | [广告](#ad-lab-广告与奖励)、[订单](#order-lab-验单与补单)、[云档冲突](#race-双客户端存档冲突) |
@@ -103,15 +105,15 @@ Video 复用主界面的激励入口和同意状态，拒绝时不增加金币�
 
 运行 OrbitMergeFlagship 场景，点标题左边的 **Samples**。先选分类，再点一行进入对应页面。每行第二行是相对 `Assets/Game` 的源码位置。在同一页面重新选择当前玩法会保留棋局，选择其他玩法会离开当前局。Back 或系统返回键只关闭大厅。Beacon 会暂停，回到原局后点 Resume。进入独立 Slide 场景后，先点 Merge 返回主场景。
 
-| 分类 | 可以直接打开的内容 | 建议先试 |
+| 分类 | 按大厅顺序查看操作说明 | 建议先试 |
 | --- | --- | --- |
-| Puzzles | 合成、三连棋、记忆配对、关灯、推箱、光路、连锁引爆 | Line Duel 点 1、2、3 获胜，再打开大厅切到 Store → Live Ops 查看进度 |
-| Arcade | Meteor、Snake、Beacon、Forge Duel、Rail Yard、Summit、Number Rush | Beacon 途中打开大厅，关闭后检查计时仍暂停 |
-| Systems | 模块就绪、弹窗、音频、资源与附加场景、单场景切换、配置、触感 | Runtime and debug → Modules 看模块状态，Boot 看选中的提供者。Slide 行打开 Trail 后还需点 Slide |
-| Store | 运营活动、双账本、模拟广告、测试订单、混合履约、机会选择 | Ads → Deny，再看激励拒绝结果。Order Lab 的 Mixed 用于测试两阶段履约 |
-| Online | 云档、切号、埋点、本机校时、远程配置、存档故障 | 先看构建配置。Accounts 和 Analytics 是本地演示，服务端请求见[本机联调](#连接本机-go-bff) |
+| Puzzles | [合成](#从一局游戏走到奖励结算)、[三连棋](#三连棋与-utility-ai)、[记忆配对](#记忆配对和关灯解谜)、[关灯](#记忆配对和关灯解谜)、[推箱](#cargo-推箱子与命令历史)、[光路](#prism-镜面光路)、[连锁引爆](#pulse-连锁引爆) | Line Duel 点 1、2、3 获胜，再打开大厅切到 Store → Live Ops 查看进度 |
+| Arcade | [Meteor](#meteor-陨石防线)、[Snake](#snake-贪吃蛇与对象池)、[Beacon](#beacon-限时追踪与暂停)、[Forge Duel](#forge-duel-三步连招)、[Rail Yard](#rail-yard-装货调度)、[Summit](#summit-登山与机会选择)、[Number Rush](#device-与-number-rush) | Beacon 途中打开大厅，关闭后检查计时仍暂停 |
+| Systems | [模块就绪](#查看模块与广告能力)、[弹窗](#popup-tour-弹窗队列)、[音频](#sound-lab-资源租约与音频)、[Trail](#trail-一笔走遍附加场景)、[Slide](#slide-数字滑块与单场景替换)、[配置](#config-lab-五层配置与陨石防线)、[触感](#prism-镜面光路) | Runtime and debug → Modules 看模块状态，Boot 看选中的提供者。Slide 行打开 Trail 后还需点 Slide |
+| Store | [运营活动](#live-ops-运营与经济)、[双账本](#vault-双账本与离线恢复)、[模拟广告](#ad-lab-广告与奖励)、[测试订单](#order-lab-验单与补单)、[混合履约](#order-lab-验单与补单)、[机会选择](#summit-登山与机会选择) | Ads → Deny，再看激励拒绝结果。Order Lab 的 Mixed 用于测试两阶段履约 |
+| Online | [云档](#race-双客户端存档冲突)、[切号](#sessions-切号与延迟写入)、[埋点](#events-埋点与撤权)、[本机校时](#用本机-go-服务校时)、[远程配置](#config-lab-本机-go-配置分发)、[存档故障](#save-lab-存档恢复) | 先看构建配置。Accounts 和 Analytics 是本地演示，服务端请求见[本机联调](#连接本机-go-bff) |
 
-[入口目录](Assets/Game/Features/SampleMenu/SampleCatalog.cs) 只描述目标页面、操作提示与源码路径。[视图](Assets/Game/Features/SampleMenu/SampleMenuView.cs) 发送选择事件，[Presenter](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs) 在关闭弹窗后交给[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入的导航回调。由 [NavigateToSample](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 复用既有退出清理流程。大厅不会代点购买、领奖、授权或分享。具体提供者的模拟范围、外部依赖和实测版本见[能力矩阵](Validation.md#模块与提供者源码索引)。
+[入口目录](Assets/Game/Features/SampleMenu/SampleCatalog.cs) 按分类归组提示、目标页面与源码路径。重新打开缓存的大厅时保留上次分类。[视图](Assets/Game/Features/SampleMenu/SampleMenuView.cs) 发送选择事件，[Presenter](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs) 在关闭弹窗后交给[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)注入的导航回调。由 [NavigateToSample](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 复用既有退出清理流程。大厅不会代点购买、领奖、授权或分享。具体提供者的模拟范围、外部依赖和实测版本见[能力矩阵](Validation.md#模块与提供者源码索引)。
 
 ## 从一局游戏走到奖励结算
 
@@ -189,7 +191,7 @@ Device 不提供授权和分享按钮。需要接入时，按组合根示例注�
 | **Passive MVP + R3 (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs` | `[HcgfWindow]` 元数据、`ReactivePresenterBase`、`WindowScope` 内全量 `BindDisposable` 防泄漏 |
 | **Passive View (`Game.Features`)** | `Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs` | uGUI、`TMP_Text`、布局、输入转发与状态渲染 |
 | **场景生成 (`Game.Editor`)** | `Assets/Game/Editor/OrbitMergeSceneBuilder.cs` | 以脚本化方式构建 `Assets/Game/Scenes/OrbitMergeFlagship.unity`（避免手改复杂 `.unity` YAML） |
-| **Unity PlayMode 测试** | `Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs` | 真实场景启动与端到端交互 PlayMode 验证 |
+| **Unity PlayMode 测试** | [按职责查找测试](Verification/PlayMode.md) | 真实场景启动与端到端交互 PlayMode 验证 |
 
 ## 运行与验证方式
 
@@ -210,7 +212,7 @@ Device 不提供授权和分享按钮。需要接入时，按组合根示例注�
 
 从仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`，需要 Unity、Go、rsync、curl 和 sqlite3。脚本启动临时 SQLite 实例和只监听 127.0.0.1 的开发服务。PlayMode 用 UnityWebRequest 验证鉴权、校时、版本冲突、账号隔离，并在合成、撤回和重放后通过 Cloud Sync 按钮提交棋盘、分数与合成次数，随后读取服务端数据并核对。重放相同进度只发一次金币。重载场景会检查本地隐私、钱包和去广告权益。
 
-脚本还会执行 [LocalGoBff 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)，用 HttpPurchaseVerificationGateway 在临时库中对 wechat_midas 和 douyin_pay 预创建 gems_500 订单，重复相同请求须返回同一订单。轮询 PENDING 不得给出可发放奖励，切换账号查询他人订单和提交空收据都应被拒。此测试不拉起支付，不向外部渠道发请求。
+脚本还会执行 [LocalGoBff 用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs)，用 HttpPurchaseVerificationGateway 在临时库中对 wechat_midas 和 douyin_pay 预创建 gems_500 订单，重复相同请求须返回同一订单。轮询 PENDING 不得给出可发放奖励，切换账号查询他人订单和提交空收据都应被拒。此测试不拉起支付，不向外部渠道发请求。
 
 直接按 Play 仍使用开发模拟服务。Test Runner 未设置脚本提供的端口时跳过独立 Go 用例。广告与购买使用模拟渠道。开发模拟云档只在当前进程有效。详见[验证范围](../../Docs/AI/UnityProjectContext.md)。
 
@@ -223,7 +225,7 @@ Device 不提供授权和分享按钮。需要接入时，按组合根示例注�
 1. 在 Merge 点 Merge Pair，再点 Cloud Sync CAS，记录版本号。用空的本地存档、同一测试账号和同一个 BFF 进入 Live Ops → Save Lab → Restore Board。隔离脚本会为第二台模拟设备创建独立文件目录，无须清空现有存档。若只想在模拟服务试用，从初始棋盘合成一次、同步、Undo 回初始棋盘，再点 Restore Board。
 2. 恢复成功后点 Back to Merge，首次合成后第一行应为 T1、T2、T1、T2，分数 30。Undo 历史不会跨设备迁移。恢复不发金币，不改付费资产、权益、隐私或其他玩法。继续合成至 60 分，再次恢复旧版时应提示 Local board differs。此后上传会返回 restore_required，防止误覆盖。若两端完全一致，Restore Board 只确认版本，允许后续 CAS 上传。
 3. [OrbitBoardCheckpoint 与 RestoreBoardAsync](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 使用 76 字节的 v1 快照。头四字节为十六进制 4F 4D 01 00，随后按小端写入 18 个 Int32，依次为分数、合成次数与按行排列的 16 格。按当前规则回放校验，最多 8192 次合成以限制单次校验耗时。超限、旧版统计摘要或布局不一致时拒绝恢复。更改合成规则须升级格式并提供迁移。
-4. [PlayMode 端到端用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 验证第二个本地目录、重载、继续游戏、拒绝覆盖和畸形远端数据。示例使用固定开发身份，正式项目需要接入真实鉴权与冲突选择。它只恢复合成棋盘，其他玩法与跨设备经济对账另行处理。
+4. [PlayMode 端到端用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.EndToEnd.cs) 验证第二个本地目录、重载、继续游戏、拒绝覆盖和畸形远端数据。示例使用固定开发身份，正式项目需要接入真实鉴权与冲突选择。它只恢复合成棋盘，其他玩法与跨设备经济对账另行处理。
 
 ### 三连棋与 Utility AI
 
@@ -242,187 +244,11 @@ Device 不提供授权和分享按钮。需要接入时，按组合根示例注�
 
 ### 小游戏非开发脚本预检
 
-在已安装对应平台 SDK、已设置渠道宏的独立 Orbit 工程副本中执行。关闭该副本的 Unity，保留原导出工程和实测数据。按[契约表](Validation.md#发布组合根复验)逐项用 [CLI 切换提供者](../../Docs/recipes/manage-modules-and-platforms.md#在独立小游戏工程切换平台桥)，每次核对预览中的 `WHEN` 与平台一致。不要在主工程执行。
-
-从仓库根目录运行以下命令。将 `UNITY_BIN` 设为装有 WebGL 支持的 Unity 2022.3.62f3 可执行文件，将 `PROJECT` 设为隔离副本中含 Assets 的工程绝对路径。微信使用 WeChat，抖音改为 Douyin。
-
-```bash
-set -e
-test -d "$PROJECT/Assets" && test ! -e "$PROJECT/Temp/UnityLockfile" || exit 1
-mkdir -p "$PROJECT/Assets/Editor"
-cp Tools/Verification/WebGL/OrbitPlayerPreflight.cs "$PROJECT/Assets/Editor/"
-log=$(mktemp /tmp/orbit-player-log.XXXXXXXX)
-echo "$log"
-ORBIT_MINIGAME=WeChat "$UNITY_BIN" -batchmode -nographics -quit \
-  -buildTarget WebGL -projectPath "$PROJECT" -logFile "$log" \
-  -executeMethod OrbitPlayerPreflight.Run
-grep -F '[OrbitPlayer]' "$log"
-```
-
-[预检脚本](../../Tools/Verification/WebGL/OrbitPlayerPreflight.cs)使用 Unity 的非开发脚本编译选项，在全新临时目录核对业务程序集和本端 Bridge。缺少必需程序集、含另一端 Bridge、含在线或商业模拟程序集均失败。未选渠道时检查 HCGF004，旧选择导致 Editor 编译失败时检查 HCGF005。若仅见无输出程序集，请在日志中向前查找编译错误。此检查不生成 IL2CPP 包，不校验场景中的测试身份、凭据、服务地址或真实渠道回调。
-
-### 非开发 IL2CPP 本地验收
-
-使用独立的 SDK 工程副本，按上一节先验证脚本。以下流程用于核对非开发分支、包体和离线降级。测试 AppID 和占位地址不能用于上架。
-
-1. 从源工程复制原始 OrbitMergeFlagship 场景，确认开发 BFF 端口为 0。保留上一步生成的选择。不要再次执行 ConfigureDevelopmentPlayer。
-2. 在**隔离副本的测试驱动**中把 OrbitTT.Export 的 isDevBuild 设为 false、buildOptions 设为 BuildOptions.None，或把 OrbitWX.Export 的 DevelopBuild 设为 false、CDN 改为隔离测试地址。仅验本地分包时可用 `https://orbit.invalid`，不依赖远端下载。分别通过 DOUYIN_APP_ID、WECHAT_APP_ID 提供目标测试身份。保持 SDK 本身不变。
-3. 执行上一节的 Unity 命令，入口换成 `OrbitTT.Export` 或 `OrbitWX.Export`。使用空输出目录。检查 Build Finished 与进程退出码、Player 的 Game.Bootstrap.rsp 编译宏以及 Library/Bee/artifacts/WebGL/ManagedStripped 下实际保留的程序集。
-4. 原始 BuildTT 或 BuildWX 完整保留，复制整个目录做导入准备。核实运行时没有引用外置符号表，单独归档[实测文件](Validation.md#非开发-il2cpp-导出与无地址降级)，导入副本开启域名校验。若渠道要求运行时读取符号，请先调整导出策略并重新构建。
-5. 在仓库根对导入副本运行下列命令。将 PLATFORM 设置为 Douyin 或 WeChat，导出对应的测试 AppID 环境变量。RAW_EXPORT 和 EXPORT_COPY 分别指向含 webgl 子目录的 BuildTT 或 BuildWX 原件和副本。SYMBOL_ARCHIVE 是独立的归档目录，保留 SDK 的原始文件名。三个目录不能重合或嵌套。检查通过后再复制其中的 tt-minigame 或 minigame 到独立目录导入开发者工具。
-
-```bash
-set -e
-node Tools/Verification/WebGL/texture-depth.cjs "$PLATFORM" "$EXPORT_COPY"
-node Tools/Verification/orbit-release.cjs "$PLATFORM" "$RAW_EXPORT" "$EXPORT_COPY" "$SYMBOL_ARCHIVE"
-```
-
-[只读检查](../../Tools/Verification/orbit-release.cjs)会调用对应平台的 check-export.cjs。若报告 Import copy drift，请重新从原件复制，检查漏移的符号表、私有配置及额外改动。若出现运行时符号引用，暂停移出，核对加载方式。静态检查仅识别直接文件名引用，动态拼接仍需实测。微信要求 urlCheck 为 true。抖音如未声明该字段，报告为 null，仍须核对工具设置。
-
-在未配置服务的包中冷启动，点 Cloud Sync CAS、Merge Pair，再次同步并重载。同步应明确报告不可用，不能清空本地进度或产生未处理异常。再用配置了本地服务的开发包验证正常同步和冲突处理。离线降级通过不能证明生产身份、真实支付或正式域名可用。
-
-### 同一输入基线验收
-
-设置 `ORBIT_EVIDENCE_DIR` 后，三端脚本在构建前后检查样本 URP 全局设置。若报告资产缺失、引用不符或 GUID 重建，先检查 `Assets/UniversalRenderPipelineGlobalSettings.asset`、同名 `.meta` 与 `ProjectSettings/GraphicsSettings.asset`。保留本地改动，在干净副本中恢复三者并重新验证。不要把主工程的图形设置直接复制给独立样本。
-
-在仓库根目录运行。先完成 verify_all，再固定工作区，期间不要重新生成分析器或修改包、配置和脚本。准备两个平台的测试 AppID、SDK、Unity 与 Node.js。下例把小游戏指向本地 HTTPS 开发服务，Editor 会另起临时 HTTP 服务。不要把临时身份、证书或调试设置带入正式环境。
-
-```bash
-set -e
-node --test Tools/Verification/orbit-baseline.test.cjs Tools/Verification/orbit-runtime.test.cjs
-export ORBIT_EVIDENCE_DIR="$(mktemp -d /tmp/orbit-baseline.XXXXXXXX)"
-echo "$ORBIT_EVIDENCE_DIR"
-./Tools/Scripts/run_unity_tests.sh all
-export ORBIT_AD_MODE=sim ORBIT_BFF_PORT=49690 ORBIT_BFF_HTTPS=1
-./Tools/Scripts/export_sample_wechat.sh /path/to/minigame.unitypackage
-./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk
-node Tools/Verification/orbit-baseline.cjs compare
-```
-
-[比对脚本](../../Tools/Verification/orbit-baseline.cjs) 在 Unity 启动前检查隔离副本。每端写入独立的 `*-inputs.json`，包括八个包、样本 Assets、Packages、ProjectSettings、Sources、Go 源码与迁移、验证脚本的文件哈希，另列对应 SDK 指纹。完成后写入 `Editor.json`、`WeChat.json` 或 `Douyin.json`，记录文件差异、实际依赖锁和测试结果或导出文件的哈希。小游戏另列场景端口、HTTPS、广告模式和生成的提供者。每次使用空目录，失败记录不会被覆盖。
-
-比较通过后仍需审查 changes。微信输入覆盖、开发场景参数、适配器引用、编译宏和平台 SDK 属于预期差异。必须另核对实际 SDK 版本、运行时身份、用户操作、服务端结果和包体。清单不保存凭证、原始日志或测试 XML，只凭哈希无法证明功能通过。验收时把运行步骤及结果记入 [Validation.md](Validation.md)。
-
-### 核对开发者工具运行副本
-
-保留原始导出目录，把小游戏目录完整复制到独立测试目录，再用开发者工具打开副本。先执行上面的 compare。将预期的测试 AppID 放在当前进程的 `WECHAT_APP_ID` 和 `DOUYIN_APP_ID` 环境变量中。下面四个路径变量分别指向原始导出和开发者工具实际打开的目录，根目录都应直接包含 `game.js`。在重载前和实测后各运行一次。
-
-```bash
-node Tools/Verification/orbit-runtime.cjs "$ORBIT_EVIDENCE_DIR" WeChat "$WX_EXPORT" "$WX_IDE"
-node Tools/Verification/orbit-runtime.cjs "$ORBIT_EVIDENCE_DIR" Douyin "$TT_EXPORT" "$TT_IDE"
-```
-
-[只读检查](../../Tools/Verification/orbit-runtime.cjs) 会先对照导出清单，再比对副本。缺文件、额外脚本、分包被替换、AppID 错误或私有配置覆盖成其他 AppID 都会中止。忽略 .DS_Store 和微信新增的 .plugincache/codesplit/log/latest.log。开发者工具会改写项目配置，因此单列变化字段、私有设置键和 urlCheck。null 表示未显式设置。需人工复核打包规则、基础库和网络校验状态。检查通过只能确认磁盘副本，仍应在工具内重新编译并检查运行日志，避免命中旧缓存。报告不写入 AppID 值。
-
-### 导出开发包
-
-在仓库根执行，使用本机已有的官方 SDK。脚本生成临时独立工程，保留工程供开发者工具导入和排错。需先安装相应 Unity WebGLSupport，两端分包校验还需要 Node.js。
-
-```bash
-./Tools/Scripts/export_sample_wechat.sh /path/to/minigame.202603160259.unitypackage
-./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk
-```
-
-微信开发包导出脚本在启动 Unity 前先运行 Node.js 校验器测试（需支持 node --test）。已有导出物可用 `node Tools/Verification/WeChat/check-export.cjs /绝对路径/BuildWX` 复核。脚本比对 game.js、project.config.json 与环境变量中的测试 AppID，检查未压缩数据包的 DATA_FILE_SIZE、旧文件残留及 Unity 二进制内容。若磁盘校验通过而微信仍报 mismatch data size，请对照控制台 fileSize、defaultSize 与本次导出的 data-package 字节数，仅清理编译缓存后重编译。保留存档，以便验证升级。首屏响应问题见[微信首触对照](Validation.md)。
-
-可分别通过 WECHAT_APP_ID、DOUYIN_APP_ID 指定测试项目。未提供时微信默认游客配置，不能加载需要授权的 UnityPlugin。抖音开发脚本优先读取 DOUYIN_APP_ID，其次读取仓库根目录下已忽略的 `.local/orbit/douyin-appid` 单行文本，均未指定时可在导入时选择测试号。指定后核对项目配置与启动脚本中的测试身份。脚本只构建本地开发包，默认模拟广告和购买。未验证渠道服务的构建不可用于发布。
-
-抖音脚本在启动 Unity 前运行[导出检查测试](../../Tools/Verification/Douyin/check-export.test.cjs)。已有导出物可在仓库根设置预期的 `DOUYIN_APP_ID`，执行 `node Tools/Verification/Douyin/check-export.cjs /绝对路径/BuildTT`。使用同一次构建的完整 BuildTT，包含 tt-minigame 和 webgl/Build。不要把新分包单独覆盖到旧工程上。
-
-TTSDK 6.9.4 在首次导入时若出现 `ttsdk_tools.dll` 的 AssemblyUpdater Error 131，并提示缺少 Newtonsoft.Json 13，可只在抖音临时工程给 Editor 提供已验证的 DLL。使用 Unity 官方 `com.unity.nuget.newtonsoft-json@3.2.1` 的 Runtime 目录，勿用 AOT 版本。若项目已经通过 UPM 或其他插件提供该程序集，则不设置此变量。
-
-```bash
-ORBIT_TT_EDITOR_JSON_DLL=/path/to/com.unity.nuget.newtonsoft-json@3.2.1/Runtime/Newtonsoft.Json.dll \
-  ./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk
-```
-
-脚本校验 DLL 的 SHA-256 并仅写入副本的 Assets/Editor。未知版本、目标文件已存在或 UPM 已锁定同包时停止。Configure 应出现 `[OrbitTT] Newtonsoft.Json verified for Editor, excluded from WebGL.`。未设置变量时保留原导出行为。见[导入与桥接复验](ValidationEvidence/DevelopmentIntegration/Bridge.txt)。此选项未做完整 IL2CPP 包体复测。
-
-- 报 APPID 时核对测试环境变量、project.config.json 和 game.js。不要改正式配置。
-- 报 wasmcode 或 data-package 时对照 game.js 的 CODE_FILE_MD5 和 DATA_FILE_MD5 与相应文件名前缀，核对 GAME_NAME、分包加载开关和 DATA_FILE_SIZE。若提示 Stale or incomplete player，说明分包内容与 Unity Player 不匹配。请从同一次构建重新复制完整目录再检查。
-- [校验器](../../Tools/Verification/Douyin/check-export.cjs)只读取当前 TTSDK 样板中的静态字段，不执行 game.js。更换 SDK 后若字段格式变化，先复核新模板和加载行为。导入工具后仍需核对实际请求、启动和存档。
+见[脚本预检](PlatformVerification.md#小游戏非开发脚本预检)、[IL2CPP 本地验收](PlatformVerification.md#非开发-il2cpp-本地验收)和[导出开发包](PlatformVerification.md#导出开发包)。
 
 ### 平台广告开发包
 
-在上面的导出命令前设置 `ORBIT_AD_MODE`。仅对隔离的小游戏开发包生效，支付渠道和收据验证仍为模拟。通过 [Editor 配置](Assets/Game/Editor/OrbitMergeSceneBuilder.cs) 创建本平台设置，由 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在安装模块前注册。不要提交临时工程和测试广告位。
-
-| 模式 | 配置与验收 |
-| --- | --- |
-| `sim` 或未指定 | 主界面和 Ad Lab 使用开发模拟。适合练习故障注入和发奖幂等 |
-| `probe` | 选择平台广告提供者，忽略广告位环境变量。检查 Boot 的 IAdMediationProvider 显示 Prod hcgf.ads.wechat 或 hcgf.ads.douyin。主界面同意后点 Watch Rewarded Ad 应返回不可用，金币不变，禁止自动回退到模拟。Ad Lab 应提示需要模拟提供者 |
-| `platform` | 微信需同时设置 `ORBIT_WECHAT_REWARDED_UNIT` 和 `ORBIT_WECHAT_INTERSTITIAL_UNIT`，抖音使用 `ORBIT_DOUYIN_REWARDED_UNIT` 和 `ORBIT_DOUYIN_INTERSTITIAL_UNIT`。只使用当前测试 AppID 的测试广告位，缺值时停止导出。测试授权、中断、完整播放和重复回调，见[渠道复验](Validation.md#渠道与真机复验) |
-
-例如 `ORBIT_AD_MODE=probe ./Tools/Scripts/export_sample_douyin.sh /path/to/com.bytedance.starksdk`。两种平台模式均应走主界面广告按钮。Boot 中的 Prod 只说明选择了平台实现。测试前记录已有金币、隐私授权及免广告权益，避免把权益拦截或频控误判成广告位异常。
-
-### 短屏与宿主菜单
-
-打开微信模拟器 Nexus 5（360 × 640），等待 Loaded。检查右上角菜单及「更多游戏」展开时，Flush 和 Live Ops 均完整可见。点 Live Ops → Merge，检查页面能往返。再切回 iPhone 12/13 (Pro)，检查底栏 Buzz、Inbox、News 和顶部按钮。首触失败时先记录当时的机型和入口，再做下方诊断。
-
-[HUD 的 FitControls](Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs) 使用 SafeAreaFitter 子节点的当前尺寸。按 1080 参考宽度计算，最外排中心距中线 862，按钮半高 44。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 初始化平台后调用 SafeAreaFitter.Bind，使用平台返回的安全区。顶部再为宿主菜单留出可用高度的八分之一，底边留出随 HUD 缩放的 48 个设计单位。可用高度充足时保持居中，空间不足时下移或等比缩小。更改行距或按钮高度时同步复核 [Hud_ReservesMenuClearance_WhenSafeAreaChanges](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。这些数值属于样本排版，其他项目应按自身布局和目标设备实测。
-
-### 微信首触与弹窗诊断
-
-**P1，待人工和真机确认。** 以下步骤保留用于对照复现。原生 Canvas 也出现过丢事件和偏移，根因未定。普通开发集成无需反复执行首触专项。不要给框架加入自动点击、固定偏移或强制切后台逻辑。发布前按[人工复验要求](ReleaseGates.md#微信输入与图形复核)对照设备与事件。
-
-[微信隔离导出](../../Tools/Verification/WeChat/OrbitWX.cs) 默认通过 SDK 关闭「优化建议」弹窗，保留性能监测和控制台报告。缓存上限设为 8 MiB，清理时额外释放 1 MiB。要对照弹窗行为，在启动导出脚本及后续校验或复制命令时均指定 `ORBIT_WX_SUGGEST_MODAL=1`。默认校验器会拒绝仍启用弹窗、停用监测或缓存超限的旧导出物。正式工程和 SDK 源文件不变。
-
-完整重载后，先记录首次直点 Live Ops 的结果。若首次点击引起整个模拟器和窗口顶栏一起移动，重新读取按钮位置。另做一次仅聚焦工具标题栏、等待 Loaded 后首次直点的对照。记录是否切后台、是否出现原生事件。拖动或再次点击成功只算恢复。见[窗口对照](Validation.md#微信重载与三端玩法对照)。
-
-遇到 Loaded 后第一次点击无响应，或开发者工具弹出「优化建议」后点击失效时，先用可逆的 Live Ops 和 Back to Merge 对照。不要重复点购买或领奖。将指针移到模拟器外并点击工程的空白区域，再回画布点 Live Ops。若仍无效，使用模拟器 Actions → Home → 1001 返回游戏。此操作会引发真实前后台事件，限时玩法应检查是否需要手动 Resume。
-
-要判断是否触发微信原生回调，在仓库根目录执行以下命令，路径为上一步导出的 BuildWX。
-
-```sh
-node --test Tools/Verification/WeChat/check-export.test.cjs
-node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX
-```
-
-1. [副本工具](../../Tools/Verification/WeChat/input-copy.cjs) 先校验原始包，再复制到临时目录。将终端最后输出的目录导入微信开发者工具。仅供本地调试，禁止上传。工具不修改 Unity 工程和原始包，不复制开发者工具私有配置或插件缓存。
-2. 在 Console 过滤 `OrbitInput`。从最近一条 ready 开始计数。等 Loaded 再点 Live Ops，期望 down 和 up 各加一，界面切换。等控制台出现检测报告再重复。若显式启用优化建议弹窗，先关闭弹窗。前 3 分钟每 5 秒输出一次 tick，便于区分事件未送达和日志停更。[计数脚本](../../Tools/Verification/WeChat/input-trace.js) 不读取触点位置、身份或事件参数，仅在本机控制台输出。
-3. 若 tick 持续、触摸计数未变，先排查模拟器焦点与输入投递。计数增加但界面未变，再检查 SDK 输入绑定、EventSystem 焦点及遮挡。用 Home → 1001 验证 hide 和 show 计数分别加一。结束后切回原始工程并重编译，清除日志筛选。导出校验器拒绝带有诊断标记的 game.js。
-
-如果需要排除 Unity 的影响，可单独生成微信原生对照工程。
-
-```sh
-node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --native
-```
-
-导入输出的 OrbitNativeInput 临时目录，核对同一 AppID、基础库、机型和缩放。此工程只包含 project.config.json、竖屏 game.json 和[原生画布脚本](../../Tools/Verification/WeChat/native-input.js)。不要上传。必须看到 Native canvas、Down 0、Up 0、Hide 0、Show 1，若仍显示 Unity 则重载项目后重新确认。首次点击画布，预期背景变绿，Down 和 Up 均为 1，Hide 保持 0。单独记录 Home 返回后的结果，不计入首触。若原生对照也失败，保留人工鼠标及真机复验项，不在游戏中补发触摸。
-
-#### 微信原生触点校准
-
-若计数增加却点错按钮，单独执行下列命令。在微信开发者工具导入输出的 OrbitCalibration 目录，只做本地测试。不要上传或复制到游戏包中。
-
-```sh
-node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --calibrate
-```
-
-[校准页](../../Tools/Verification/WeChat/calibration.js)显示窗口与画布尺寸、按下 D、抬起 U、取消 C、隐藏 H、显示 S。仅在本页内存中保留最近触点，隐藏或取消时清除。先点右上青色方块，再点左下。橙色加号应始终落在方块内。以 390×844 窗口为例，两点逻辑中心分别为 (312,169)、(78,675)，与工具显示缩放无关。
-
-- 初始 H0 S1，首点应为 D1 U1 C0。若一直 D0 U0，先检查宿主是否投递事件。分别记录鼠标、自动化和真机结果。
-- 若加号偏离，在两种缩放下分别记录可见位置与 client 值，再单独验证切后台恢复。不要根据单个窗口硬编码输入补偿。未确认命中前避免操作同意、支付和领取按钮。参见[原生对照数据](Validation.md#微信原生坐标对照)。
-
-#### 微信与抖音开发者工具同时打开时的触摸排查
-
-在本机自动化测试中，抖音工具执行 Compile 后，已经打开的微信窗口可能不再投递触摸。只切换窗口未稳定复现。建议先完成抖音编译，再在微信选择 Project → Reload This Project，等 Loaded 后首点可逆入口。两端之间切换时先保持两份构建不变。普通编译与完整重载的结果需分别记录。
-
-1. 用上面的原生画布，首点确认 1/1。仅切到抖音窗口再返回，点同一位置，应为 2/2。
-2. 在抖音点 Compile，无需触摸抖音画布。回微信点同一位置并记录计数。计数不增时，先按原状态记失败，再分别试普通编译、完整重载、Actions → Home → 1001。后两种操作会改变游戏状态，不能算首触通过。
-3. 换带计数的 Unity 副本，保留相同机型、缩放和基础库。确认 tick 正常，再比对 start/end、hide/show 与实际按钮结果。最后切回干净导出包重新验证。详见[同版对照记录](Validation.md#微信切窗与原生触摸对照)。
-
-这项对照只能定位本机丢事件的环节，人工鼠标与真机需单独采证。不要在业务层自动重放触摸，避免重复购买和重复领奖。
-
-### 微信 worker 异常对照
-
-在仓库根目录用相同的 BuildWX 生成独立对照。导入输出目录，选择无云服务，保持测试 AppID、基础库和模拟器版本一致，仅供本地排查。
-
-```sh
-node Tools/Verification/WeChat/input-copy.cjs /绝对路径/BuildWX --native-worker
-```
-
-1. 确认 [原生画布](../../Tools/Verification/WeChat/native-worker.js) 显示 Tap to start worker，控制台出现 `[OrbitWorker] ready`。此时尚未调用 createWorker，记下错误数量。
-2. 点一次画布。应依次出现 start、pong，背景变绿。没有 start 先查触摸投递，有 start 没有 pong 则消息链路未通过。不要只看错误数量。
-3. 若有未处理的 Promise 异常，点堆栈首个链接，在 Sources 中记录 sourceURL、行列、基础库版本，和同机 Unity 包比对。不要屏蔽错误。复现记录见 [Worker-1](Validation.md#worker-1-微信开发者工具对照)。真机仍须单独验证资源读写、冷启动和错误回调。
+见[广告开发包接入](PlatformVerification.md#平台广告开发包)。[小游戏复验手册](PlatformVerification.md)另列短屏、微信输入和 worker 诊断步骤。
 
 ### 连接本机 Go BFF
 
@@ -471,7 +297,7 @@ dbdir=$(mktemp -d)
 
 ### 记忆配对和关灯解谜
 
-从 Samples 大厅或棋盘上方进入。接入时先看 [纯核规则](Assets/Game/Core/PuzzleRounds.cs)，再看 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 如何给每个 OrbitMergeUseCase 分配独立的 [MemoryUseCase](Assets/Game/Features/Stages/MemoryUseCase.cs) 和 [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs)。两者都实现 [IStageGame](Assets/Game/Features/Stages/Contracts/StageContracts.cs)。宿主用 StartRound 开局，只对 Tap 返回 true 的操作刷新状态并检查胜利。由宿主记录每局首次胜利，[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 把格值转成标签、颜色和按钮状态。
+从 Samples 大厅或棋盘上方进入。接入时先看 [纯核规则](Assets/Game/Core/PuzzleRounds.cs)，再看 [组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 如何给每个 OrbitMergeUseCase 分配独立的 [MemoryUseCase](Assets/Game/Features/Stages/MemoryUseCase.cs) 和 [LightsUseCase](Assets/Game/Features/Stages/LightsUseCase.cs)。两者都实现 [IStageGame](Assets/Game/Features/Stages/Contracts/IStageGame.cs)。宿主用 StartRound 开局，只对 Tap 返回 true 的操作刷新状态并检查胜利。由宿主记录每局首次胜利，[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 把格值转成标签、颜色和按钮状态。
 
 切换检查可按以下步骤操作。在 Lights Out 过关后直接退出，重进仍在原关。只有 Next Level 才推进关卡。进入第二关后切到 Memory，翻牌再切回，第二关步数应归零。再次打开 Memory 应看到 16 张盖牌，按相同顺序翻开时牌序已更新。局号和关卡只在当前实例内保留。
 
@@ -583,7 +409,7 @@ dbdir=$(mktemp -d)
 
 - [SlideRound](Assets/Game/Core/SlideRound.cs) 由目标盘面逆向移动生成关卡，记录每步空位以供撤销。[SlideView](Assets/Game/Features/OrbitMerge/SlideView.cs) 只接受相邻滑块的点击。
 - [TrailStage.SlideAsync](Assets/Game/Bootstrap/TrailStage.cs) 先准备资源，再用 ISceneService 的 Single 模式加载 OrbitTrail。原 HUD 销毁会取消请求令牌，已经派发的替换仍会完成。[TrailMap](Assets/Game/Bootstrap/TrailMap.cs) 仅在单场景入口创建独立界面。返回时使用本地场景服务重新装配 Merge。
-- [PlayMode 回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 检查旧场景令牌取消、步数用尽、撤销、三关通关、重玩、单一输入系统和返回后再次加载附加场景。入口随 Trail 切换 Editor 的 YooAsset 提供者，小游戏默认使用本地场景。
+- [PlayMode 回归](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Resources.cs) 检查旧场景令牌取消、步数用尽、撤销、三关通关、重玩、单一输入系统和返回后再次加载附加场景。入口随 Trail 切换 Editor 的 YooAsset 提供者，小游戏默认使用本地场景。
 
 #### Trail 路径标记与预制体池
 
@@ -598,7 +424,7 @@ dbdir=$(mktemp -d)
 | 走完 14 格，点 Restart | 终点用 YOU 表示，所以通关时为 13/0。重开后空闲上限 6，显示 0/6 |
 | 走一步后点 Unload | 清理活动和空闲对象，释放租约，Scenes 0、Pool 0/0、Refs 0。再次 Load 重新预热 |
 
-[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) 负责地址注册、持有 AssetLease、预热、按格子租用和回收。[TrailStage](Assets/Game/Bootstrap/TrailStage.cs) 在附加场景打开后初始化失败和正常退出时共用 ReleaseStageAsync。先归还标记、销毁池并释放租约，再等待 UnloadSceneAsync 完成，最后调用 UnloadUnusedAsync。提前清理时场景仍在使用资源包。退出后应等 Busy 归零，再核对场景、池、租约及内存中的两个包。磁盘缓存保留供下次加载。[OrbitTrailMarker.prefab](Assets/Game/Resources/OrbitTrailMarker.prefab) 由 Unity Editor 生成，两个 Image 均关闭射线命中。并发请求与取消示例见 [Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。
+[TrailMarkers](Assets/Game/Bootstrap/TrailMarkers.cs) 负责地址注册、持有 AssetLease、预热、按格子租用和回收。[TrailStage](Assets/Game/Bootstrap/TrailStage.cs) 在附加场景打开后初始化失败和正常退出时共用 ReleaseStageAsync。先归还标记、销毁池并释放租约，再等待 UnloadSceneAsync 完成，最后调用 UnloadUnusedAsync。提前清理时场景仍在使用资源包。退出后应等 Busy 归零，再核对场景、池、租约及内存中的两个包。磁盘缓存保留供下次加载。[OrbitTrailMarker.prefab](Assets/Game/Resources/OrbitTrailMarker.prefab) 由 Unity Editor 生成，两个 Image 均关闭射线命中。并发请求与取消示例见 [Assets_ConcurrentPrefabLoad_CancelFirst_KeepSecond_AndEvict](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Resources.cs)。
 
 ### Vault 双账本与离线恢复
 
@@ -630,7 +456,7 @@ dbdir=$(mktemp -d)
 | Reset AB → Paid only → Paid only → Paid 1st → Reload → Audit | 第一次耗尽付费燃料。第二次拒绝，仍为 Free 3、Paid 0、Seq 2。改用优先付费后可扣免费燃料，剩 Free 1、Paid 0、Seq 3。流水为 Free −2、Paid 0 |
 | Key → Key → +30s → Prune → +30s → Reload → Prune | 同一编号只能添加一次。30 秒保留，60 秒到期移除 |
 
-[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 装配隔离存储，[VaultLab](Assets/Game/Bootstrap/VaultLab.cs) 展示 DualLedgerInventoryModel 的批次操作和提交结果，[PlayMode](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 通过 UI 射线点击复测。这里的 Paid 和 Recall 都是本地演示。涉及真实付费资产时，按[商业履约说明](../../Docs/modules/monetization-sdk.md) 接入服务端确认与幂等补偿。
+[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 装配隔离存储，[VaultLab](Assets/Game/Bootstrap/VaultLab.cs) 展示 DualLedgerInventoryModel 的批次操作和提交结果，[PlayMode](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 通过 UI 射线点击复测。这里的 Paid 和 Recall 都是本地演示。涉及真实付费资产时，按[商业履约说明](../../Docs/modules/monetization-sdk.md) 接入服务端确认与幂等补偿。
 
 ### Debug Lab 平台覆盖与输入缓冲
 
@@ -731,11 +557,11 @@ Events 使用独立的 RAM 与 Host 模拟授权服务。Inspect 检查授权期
 - [CreateExpedition](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 组装策略、资格规则、双账本、存档和领取记录。
 - [SummitPanel](Assets/Game/Features/OrbitMerge/SummitPanel.cs) 通过契约一次评估三项，提交前重新检查。每段的三个选项共用一个领取键，换选不扣费。
 - [SummitRoutes](Assets/Game/Core/PuzzleRounds.cs) 计算各候选项的后续最大高度。排序属于本玩法，框架负责返回每个候选项的资格和拒绝原因。
-- [Summit_Routes_Exclusion_Fog_Budget_AndRetry](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 从真实场景逐格点击，覆盖失败、重开、提示、通关和退出后的诊断回调。
+- [Summit_Routes_Exclusion_Fog_Budget_AndRetry](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs) 从真实场景逐格点击，覆盖失败、重开、提示、通关和退出后的诊断回调。
 
 #### Order Lab 验单与补单
 
-[Order Lab](Assets/Game/Bootstrap/OrderLab.cs) 在 Reserve Pack、WX 和 TT 成功时一起保留服务端订单号、商品和渠道。RememberPush 在独立实验账本登记 StorePending。Poll 调用 [RecoverPendingAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs) 恢复当前账号的所有待处理订单，再显示最近登记订单的状态。每笔推送订单由 [PurchaseOrderProcessor](../../Packages/com.hcgf.monetization/Runtime/Purchases/Pipeline/PurchaseOrderProcessor.cs) 将三者与当前账号传给 HTTP 网关。错商品或错渠道时必须保留待恢复状态，不能发奖或把当前订单标记为已退款。对应的 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 在本机 Go BFF 创建订单后先用错误商品和渠道查同一订单，再按正确绑定查单。接入小游戏直付前请按[商品配方](../../Docs/recipes/add-iap-product.md)显式配置数量映射。
+[Order Lab](Assets/Game/Bootstrap/OrderLab.cs) 在 Reserve Pack、WX 和 TT 成功时一起保留服务端订单号、商品和渠道。RememberPush 在独立实验账本登记 StorePending。Poll 调用 [RecoverPendingAsync](../../Packages/com.hcgf.monetization/Runtime/Purchases/Services/PurchaseService.cs) 恢复当前账号的所有待处理订单，再显示最近登记订单的状态。每笔推送订单由 [PurchaseOrderProcessor](../../Packages/com.hcgf.monetization/Runtime/Purchases/Pipeline/PurchaseOrderProcessor.cs) 将三者与当前账号传给 HTTP 网关。错商品或错渠道时必须保留待恢复状态，不能发奖或把当前订单标记为已退款。对应的 [PlayMode 测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs) 在本机 Go BFF 创建订单后先用错误商品和渠道查同一订单，再按正确绑定查单。接入小游戏直付前请按[商品配方](../../Docs/recipes/add-iap-product.md)显式配置数量映射。
 
 从 **Live Ops → Debug Lab → Order Lab** 进入。按上文启动开发用 Go BFF，使用默认商品表。启动 Unity Editor 前在同一终端设置 `HCGF_TEST_BFF_PORT=18766`，小游戏导出使用 `ORBIT_BFF_PORT=18766`。也可从仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh sample`，脚本分配临时端口并运行场景点击用例。未设端口时入口显示 Local BFF required。
 
@@ -846,7 +672,7 @@ Lost 使用和微信、抖音桥接相同的 [AdCallback](../../Packages/com.hcg
 
 两种玩法共用 16 格和关卡按钮。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 按模式创建 [PrismUseCase](Assets/Game/Features/Stages/PrismUseCase.cs) 或 [PulseUseCase](Assets/Game/Features/Stages/PulseUseCase.cs)，并注入同一个 IHapticsService。每次进入创建新实例，先调用 StartRound 初始化，再接收 Tap。重试和下一关沿用当前实例。切换玩法时释放引用，重新进入从第一关开始。
 
-[关卡契约](Assets/Game/Features/Stages/Contracts/StageContracts.cs) 将操作和展示分开。宿主通过 IStageGame 处理输入，首次胜利时给 Live Ops 记一次进度。界面只读取已发布的状态。[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 根据通关状态决定操作文字、格子和可点击范围，经 IStageView 更新共享视图。复验时先打通 Pulse 第一关，切到 Prism 确认 Fire 和 Retry，再切回 Pulse 检查 16 个引信与两次机会。
+[玩法契约](Assets/Game/Features/Stages/Contracts/IStageGame.cs) 与 [Unity 视图契约](Assets/Game/Features/Stages/Contracts/StageContracts.cs) 分开定义。宿主通过 IStageGame 处理输入，首次胜利时给 Live Ops 记一次进度。界面只读取已发布的状态。[StagePresenter](Assets/Game/Features/Stages/StagePresenter.cs) 根据通关状态决定操作文字、格子和可点击范围，经 IStageView 更新共享视图。复验时先打通 Pulse 第一关，切到 Prism 确认 Fire 和 Retry，再切回 Pulse 检查 16 个引信与两次机会。
 
 ### Prism 镜面光路
 
@@ -896,7 +722,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 | 故障隔离 | 首关 1 移到 4，点 Fault，装 1 | 监听器和通知任务各失败一次，Sent 1、Listeners 1、Errors 2、Pending 5，后续仍可装 B |
 | 切号清理 | 尚有订单时点 Switch，连续切换 | 每次只有一个发货监听器。取消一个等待任务，旧排队任务随玩家作用域释放。新玩家从第一关开始，Pending 7 |
 
-[纯核规则](Assets/Game/Core/RailYard.cs) 管理箱栈、顺序和剩余步数。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 给 [RailLab](Assets/Game/Bootstrap/RailLab.cs) 提供私有会话、事件总线和队列工厂。每个订单有等待装货和发送通知两个步骤，Pending 不含正在等待的步骤。Switch 使用本地模拟身份，取消与订阅释放走框架实际实现。玩法不改主游戏账户或经济。参见[按钮回归](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。
+[纯核规则](Assets/Game/Core/RailYard.cs) 管理箱栈、顺序和剩余步数。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 给 [RailLab](Assets/Game/Bootstrap/RailLab.cs) 提供私有会话、事件总线和队列工厂。每个订单有等待装货和发送通知两个步骤，Pending 不含正在等待的步骤。Switch 使用本地模拟身份，取消与订阅释放走框架实际实现。玩法不改主游戏账户或经济。参见[按钮回归](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Gameplay.cs)。
 
 ### Sessions 切号与延迟写入
 
@@ -949,7 +775,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 ### 确认丢失后的磁盘检查
 
-运行 `./Tools/Scripts/run_unity_tests.sh sample`，查看 [SaveLab_ClaimRecovery_AfterDiskWriteAndLostAcknowledgement](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。测试用独立临时目录写入真实 FileBucketStore，在返回时模拟确认丢失和空间不足，每次用新存档实例读回。第一次撤销后应无领取记录。重领后即使剩余空间为零也能确认原帧，不再写盘。第二笔撤销失败时必须保持锁定，恢复可写后再次撤销，只保留第一笔。详见[存档恢复规则](../../Docs/modules/save-and-data.md)。此用例不会占满开发机或小游戏存储。
+运行 `./Tools/Scripts/run_unity_tests.sh sample`，查看 [SaveLab_ClaimRecovery_AfterDiskWriteAndLostAcknowledgement](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Persistence.cs)。测试用独立临时目录写入真实 FileBucketStore，在返回时模拟确认丢失和空间不足，每次用新存档实例读回。第一次撤销后应无领取记录。重领后即使剩余空间为零也能确认原帧，不再写盘。第二笔撤销失败时必须保持锁定，恢复可写后再次撤销，只保留第一笔。详见[存档恢复规则](../../Docs/modules/save-and-data.md)。此用例不会占满开发机或小游戏存储。
 
 ### Save Lab 存档恢复
 
@@ -972,8 +798,8 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 - **Move A to B** 只在内存执行。Seed → Device → Archive → Ledger → Move A to B。B 应读到 v2、10 分、1 星，设备、归档、账本各 1。再次执行不加分。切回 User A，设备仍为 1，进度、归档和账本为 0。
 - **目标保护**。Seed → Upgrade → +10 → User B → +10 → Move A to B。B 仍为 10 分。Seed → Damage → Move A to B 应显示 Kept A。Seed → Ledger → User B → Ledger 两次 → Move A to B 也应保留 A。两份冲突的账本不自动合并。
 - **Cloud Move** 在开发包使用独立云端测试账号对，首次点击写入固定测试载荷，再执行两次同编号迁移，用旧游客身份按版本 0 尝试写回，然后读回双方数据。成功显示 guest v0、member v1、replay OK 和 stale blocked。旧版服务缺少双方身份回执时，先升级服务端，再按相同编号重试。Sim 使用开发模拟，BFF 使用隔离本机服务。重复点击沿用同一编号，关闭重开样本会新建账号对。Seed 仅重置本地内存，不会清理云账号。云迁移不传送面板上的本地计数。
-- **迁移前有同号订单**。在仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`。用例 [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 用两个实验账号分别以相同幂等键预下单，确认两笔订单不同。迁移应返回 Rejected / VerificationFailed，双方仍可查到原单。另用空白测试账号证明失败未占用编号，随后重放仍只有一笔迁移。这里更换目标只用于隔离实验。正式玩家需要对账，不要把资产转给其他人。另运行 [双进程脚本](../../Tools/Verification/orbit-bff.test.cjs) 检查两笔已支付订单冲突，重启后核对原档、权益与钱包，再退款核实归属。Cloud Move 默认不创建订单。
-- **迁移后旧设备的交易**。Cloud Move 面板只检查存档。运行 `./Tools/Scripts/run_unity_tests.sh sample` 查看 [LocalGoBff_RetiredGuest_CannotResumeCommerce](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs)。测试使用本机开发服务，在游客预下单后迁移，保持旧会话。旧端发起新订单应被拒绝，旧单轮询、验单及权威奖励应提示 owner_changed，目标账号仍可查询迁移前的待支付订单。没有调用支付 SDK。详见[交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复)。
+- **迁移前有同号订单**。在仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`。用例 [LocalGoBff_MigrationPreservesConflictingOrders](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs) 用两个实验账号分别以相同幂等键预下单，确认两笔订单不同。迁移应返回 Rejected / VerificationFailed，双方仍可查到原单。另用空白测试账号证明失败未占用编号，随后重放仍只有一笔迁移。这里更换目标只用于隔离实验。正式玩家需要对账，不要把资产转给其他人。另运行 [双进程脚本](../../Tools/Verification/orbit-bff.test.cjs) 检查两笔已支付订单冲突，重启后核对原档、权益与钱包，再退款核实归属。Cloud Move 默认不创建订单。
+- **迁移后旧设备的交易**。Cloud Move 面板只检查存档。运行 `./Tools/Scripts/run_unity_tests.sh sample` 查看 [LocalGoBff_RetiredGuest_CannotResumeCommerce](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Online.cs)。测试使用本机开发服务，在游客预下单后迁移，保持旧会话。旧端发起新订单应被拒绝，旧单轮询、验单及权威奖励应提示 owner_changed，目标账号仍可查询迁移前的待支付订单。没有调用支付 SDK。详见[交易恢复](../../Docs/modules/monetization-sdk.md#游客迁移后的交易恢复)。
 - [SaveLab.cs](Assets/Game/Bootstrap/SaveLab.cs) 展示作用域、操作编号和读回检查，[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 注入迁移服务工厂和传输。真实项目须持久化未完成操作的编号和来源、目标，使用真实身份凭据。
 
 ### Forge Duel 三步连招
@@ -994,7 +820,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 第三行失败后点 Back，再选 Shield。点 Fight，在任意一招施放时点 Stop。取消后直接点 Fight，计划应能重新执行一次。完成后 Boss 8、You 8、Energy 0、Block 0、Hit 7，三个槽清空。此时选 Cut、Shield、Shield 再点 Fight，失败应恢复到本回合起点，不能重置整场战斗。
 
-点 Clear，执行 Charge、Charge、Fire 击败首领。重复点 Fight，再回 Live Ops 核对 Quest 和 Event 各增加 1，XP 增加 50。参见[回合编排](Assets/Game/Bootstrap/ForgeTurn.cs)、[战斗快照](Assets/Game/Core/ForgeRound.cs)与[异步组合命令](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)。单招只在校验成功后提交状态，组合命令按相反顺序撤销已完成的招式。队列在故障时停止，并在退出回合时移除未执行的反击。
+点 Clear，执行 Charge、Charge、Fire 击败首领。重复点 Fight，再回 Live Ops 核对 Quest 和 Event 各增加 1，XP 增加 50。参见[回合编排](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs)、[战斗快照](Assets/Game/Core/ForgeRound.cs)与[异步组合命令](../../Packages/com.hcgf.framework/Runtime/Commands/CompositeCommand.cs)。单招只在校验成功后提交状态，组合命令按相反顺序撤销已完成的招式。队列在故障时停止，并在退出回合时移除未执行的反击。
 
 | 首领 | 第 1 回合 | 第 2 回合 | 第 3 回合 |
 | --- | --- | --- | --- |
@@ -1004,7 +830,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 第三关结束后可从第一关再玩。点 Live Ops 返回。活动开放时三场胜利合计增加 3 次任务进度、150 XP 和 3 点活动分。战斗状态仅在当前对局有效。
 
-[ForgeRound](Assets/Game/Core/ForgeRound.cs) 计算伤害与能量。[ForgeTurn](Assets/Game/Bootstrap/ForgeTurn.cs) 用 AsyncCompositeCommand 执行三招，再由 CommandQueue 调用有条件的反击。[OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 通过 IForgeTurn 调用，退出后忽略旧回合结果。
+[ForgeRound](Assets/Game/Core/ForgeRound.cs) 计算伤害与能量。[ForgeTurn](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) 用 AsyncCompositeCommand 执行三招，再由 CommandQueue 调用有条件的反击。[OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 通过 IForgeTurn 调用，退出后忽略旧回合结果。
 
 ### Beacon 限时追踪与暂停
 
@@ -1015,7 +841,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 - 测试平台回调时点 New Round，立即点开发者工具模拟器右上角胶囊的圆圈。微信选择场景 1001 返回，抖音观察控制台 onHide 和 onShow。回到关卡后等 5 秒，预期显示 Paused、Lives 3。点击 GO 应无效。点 Resume 再点 GO，命中数变为 1。
 - 点 New Round 重置，或点 Live Ops 切出。切出后等 4 秒，原局超时不应覆盖当前提示。
 
-[BeaconRound](Assets/Game/Core/BeaconRound.cs) 负责命中、扣命和终局判定。[BeaconSession](Assets/Game/Bootstrap/BeaconSession.cs) 把 StateMachine 与 ITimerService 接到玩法契约上，[OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 处理暂停事件与胜利记录。[计时与暂停接入说明](../../Docs/architecture/lifecycle.md) 解释了为什么整个场景只需一个计时驱动。
+[BeaconRound](Assets/Game/Core/BeaconRound.cs) 负责命中、扣命和终局判定。[BeaconSession](Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) 把 StateMachine 与 ITimerService 接到玩法契约上，[OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 处理暂停事件与胜利记录。[计时与暂停接入说明](../../Docs/architecture/lifecycle.md) 解释了为什么整个场景只需一个计时驱动。
 
 ### Snake 贪吃蛇与对象池
 
@@ -1023,7 +849,7 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 按从左到右、从上到下的 0–15 编号，先点 2、1 撞身，再点 New Round。观察 Reused 为 2。再点 2、3、7、6、5、9、8、12、13、14，吃满五颗后长度为 7，同一局只记一次通关。Reused 是本局复用次数，包含重开时拿到的旧节段。
 
-[SnakeRound](Assets/Game/Core/PuzzleRounds.cs) 只通过 ISnakeBody 访问身体。[组合根中的 SnakeBody](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 持有 BoundedObjectPool 和环形句柄数组。移动先归还尾节，再租用头节。归还时清空格号，离场时归还全部并仅保留两个空闲对象。这是纯数据对象池示例，预制体实例需另用 GameObjectPool。
+[SnakeRound](Assets/Game/Core/PuzzleRounds.cs) 只通过 ISnakeBody 访问身体。[SnakeBody](Assets/Game/Bootstrap/Gameplay/SnakeBody.cs) 持有 BoundedObjectPool 和环形句柄数组。移动先归还尾节，再租用头节。归还时清空格号，离场时归还全部并仅保留两个空闲对象。这是纯数据对象池示例，预制体实例需另用 GameObjectPool。
 
 ### Config Lab 跨表引用与取消恢复
 
@@ -1078,14 +904,14 @@ Buzz 分子是服务接受的请求数，不能代表宿主回调或真机振感
 
 点击 Cargo，点玩家 P 的相邻格移动，把箱子 B 推到码头 D。# 表示墙。行优先从 0 开始编号，第一关点 5、6，第二关点 9、13、14、10、6。点 Restart 重试，通关后点 Next Level，第二关结束后循环。点 Merge 回到原合成盘。
 
-在第一关点 5、Undo、Redo 可以还原推箱动作。再点 Undo、0，旧路线失效。`Core/PuzzleRounds.cs` 负责验证移动和生成正反操作，组合根的 `MoveHistory` 用框架 `CommandHistory` 保存最近 64 步。换关或离开即清空记录，命令不会操作合成盘和钱包。
+在第一关点 5、Undo、Redo 可以还原推箱动作。再点 Undo、0，旧路线失效。`Core/PuzzleRounds.cs` 负责验证移动和生成正反操作，[MoveHistory](Assets/Game/Bootstrap/Gameplay/MoveHistory.cs) 用框架 `CommandHistory` 保存最近 64 步。换关或离开即清空记录，命令不会操作合成盘和钱包。
 
 ### 设备偏好、红点与隐私
 
 - 点击 Buzz 切换振动，点强度按钮依次切换 Normal、Strong、Weak。开启时点击强度会请求一次 Medium 触感。开发者工具只能检验调用和回调，触感需真机确认。
 - Inbox 和 News 表示两个本地演示计数，初值为 2 和 1。每次点击阅读一条，归零后再点新增一条。标题 Home 显示红点树汇总，重新进入场景后重新初始化。
 - EN / 中文 将选择写入设备 Prefs 桶，演示 `OrbitPreferences` 与隐私、触觉偏好共存。只在提交成功后切换语言。
-- 若撤回时出现 `Off now. Save failed: retry Decline`，本次运行已停用广告和分析。等存档空闲或释放空间后，重新打开 Privacy，点 Decline 确认保存。若未保存就退出，下次启动可能读到原授权。见[状态处理](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L915)和[存档占用测试](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs#L3159)。
+- 若撤回时出现 `Off now. Save failed: retry Decline`，本次运行已停用广告和分析。等存档空闲或释放空间后，重新打开 Privacy，点 Decline 确认保存。若未保存就退出，下次启动可能读到原授权。见[状态处理](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L1047)和[存档占用测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.EndToEnd.cs#L283)。
 - 点 Privacy 打开[隐私选择页](Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)。仅打开、按返回或点 Decline 都不会启用广告或分析。点 Allow 后授予非个性化授权，主页按钮变为 Withdraw Consent。撤回只需一次点击，再点激励广告应被拒且没有发奖。测试包默认使用模拟服务。上线前需按实际提供者、用途及平台要求设计告知和授权流程，不能直接复用示例文案。
 
 ### 本地化字体
@@ -1109,8 +935,13 @@ hb-subset 'NotoSansSC[wght].ttf' --instance=wght=500 --unicodes=20-7E --text+=�
 
 Merge 和 Expedition 遇到 `Indeterminate` 时通过 `ISaveService.RetryPendingRecovery()` 核实并补写原帧。若仍显示 Save pending，恢复存储后再点击操作。该次点击只处理原帧，看到 Save recovered 后再继续游戏。不要手动重发奖励。棋盘恢复以确认后的模型为准，余额读取同桶钱包。Merge 的补子不增加合成数，云检查点允许确定性重放后的一次合法补子，撤销重玩按深度防重。
 
-Trail 加载和卸载期间暂停 Restart。场景消失后，资源清理仍可能跨帧，须等待卸载完成。可在 [PlayMode 用例](Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs) 运行 `MergeAndExpedition_RecoverOriginalFrameBeforeAnotherAction`、`EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas` 和 `Trail_RestartCannotRaceDelayedTrim`。后者用可控的本地异步清理替身验证时序。
+Trail 加载和卸载期间暂停 Restart。场景消失后，资源清理仍可能跨帧，须等待卸载完成。可在 [PlayMode 用例](Verification/PlayMode.md) 运行 `MergeAndExpedition_RecoverOriginalFrameBeforeAnotherAction`、`EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas` 和 `Trail_RestartCannotRaceDelayedTrim`。后者用可控的本地异步清理替身验证时序。
 
 ## 启动与 HUD 分配
 
-组合根传入 `Func<ISaveLab>`，首次访问 Save Lab 时由容器解析单例并管理释放。普通玩法启动无需创建实验账号或预写实验存档。HUD 只缓存最近一次标题、强度与消息计数文本，以及固定格子标签。切换面板后仍重新赋值，避免其他面板留下旧文本。棋盘快照继续独立持有数据，订阅方可以安全保留旧状态。
+普通启动保留存档恢复、商业恢复和隐私检查。[组合根](Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 在启动时解析 Order Lab 以恢复未结订单，进入订单实验时才创建交互会话。其余七个 Lazy 入口与 Save Lab 工厂按需解析。见[性能记录](Performance.md)。新业务优先参考 Expedition 和 Duel。实验室仅用于示范，避免直接复制 QA 沙箱服务。
+
+- **生命周期**　[ExitCurrentMode](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 集中处理模式切换与销毁，按当前模式结束运行、释放订阅或发起卸载。容器保留可复用的面板实例。Vault 与 Save Lab 保留跨访问的实验状态。Sound Lab 离开即释放手动 Hold，重新进入点 Status 应显示 No manual lease。全局音乐和音效缓存仍由音频服务管理。
+- **表现层**　红点订阅负责更新三个计数，随 UseCase 释放。构造 HUD 状态仍逐格比较小棋盘，有变化才发布新的只读快照。模式、结束状态或暂停状态变化时即使格子内容相同也刷新。Duel 和关卡继续由独立 Presenter 绘制。Merge 统计文本只缓存最近值。
+- **存档检查点**　面板切换、消息计数和可重建的临时回合不写 HotProgress。Merge 成功操作把棋盘、领奖标识和本地奖励放入同一批次，撤销只恢复棋盘，远端棋盘应用也须确认写入。结果不确定时先恢复再接受下一次操作。语言设置走 Prefs 单独提交。订单、授权和发奖保持原持久化时机。不要用固定间隔延迟关键写入。
+- **复测**　仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh perf`。加 `ORBIT_SOAK=1` 将本地 Trail 场景往返扩展为五组各 20 次。详见[性能记录](Performance.md)。

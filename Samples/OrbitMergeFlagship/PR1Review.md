@@ -74,4 +74,4 @@
 [platform]: ../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/StorageAndSimulationTests.cs
 [tool]: ../../Tools/DotNet/Tests/HCGF.Tooling.Tests/Program.cs
 [workflow]: ../../Tools/DotNet/Tests/HCGF.Tooling.Tests/ProjectWorkflowTests.cs
-[unity]: Assets/Game/Tests/PlayMode/OrbitMergePlayModeTests.cs
+[unity]: Verification/PlayMode.md

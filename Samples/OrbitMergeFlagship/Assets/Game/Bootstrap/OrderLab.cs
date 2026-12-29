@@ -28,6 +28,7 @@ namespace Game.Bootstrap
     {
         private readonly Func<Run> _factory;
         private Run _run;
+        public bool HasActiveRun => _run != null;
         private readonly Func<bool, CancellationToken, UniTask<string>> _resume;
         private bool _resuming;
         public OrderLab(Func<Run> factory, Func<bool, CancellationToken, UniTask<string>> resume = null)

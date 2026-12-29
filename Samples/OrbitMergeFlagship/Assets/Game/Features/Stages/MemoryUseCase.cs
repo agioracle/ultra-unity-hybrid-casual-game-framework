@@ -1,3 +1,4 @@
+using System;
 using Game.Core;
 using Game.Features.Stages.Contracts;
 using HCGF.Contracts.Platform;
@@ -10,7 +11,10 @@ namespace Game.Features.Stages
         private MemoryPairs _board;
         private ulong _deal;
 
-        public MemoryUseCase(IHapticsService haptics) => _haptics = haptics;
+        public MemoryUseCase(IHapticsService haptics)
+        {
+            _haptics = haptics ?? throw new ArgumentNullException(nameof(haptics));
+        }
 
         public int this[int index] => _board[index];
         public int Stage => 1;
@@ -27,6 +31,7 @@ namespace Game.Features.Stages
 
         public bool Tap(int index)
         {
+            if (_board == null) return false;
             if (!_board.Flip(index)) return false;
             Status = Won ? "All pairs found!" : "Match two letters.";
             _haptics.Play(Won ? HapticIntensity.Success : HapticIntensity.Light);

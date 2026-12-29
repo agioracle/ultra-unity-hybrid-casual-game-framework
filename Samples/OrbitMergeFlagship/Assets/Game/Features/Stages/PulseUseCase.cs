@@ -1,3 +1,4 @@
+using System;
 using Game.Core;
 using Game.Features.Stages.Contracts;
 using HCGF.Contracts.Platform;
@@ -8,7 +9,11 @@ namespace Game.Features.Stages
     {
         private readonly IHapticsService _haptics;
         private PulseRound _board;
-        public PulseUseCase(IHapticsService haptics) => _haptics = haptics;
+
+        public PulseUseCase(IHapticsService haptics)
+        {
+            _haptics = haptics ?? throw new ArgumentNullException(nameof(haptics));
+        }
 
         public int this[int index] => _board[index];
         public int Stage => _board.Stage;
@@ -25,6 +30,7 @@ namespace Game.Features.Stages
 
         public bool Tap(int index)
         {
+            if (_board == null) return false;
             if (!_board.Tap(index)) return false;
             Status = Won ? "Cleared!" : Finished ? "Out of shots!" : "Chain " + _board.Chain;
             if (_board.RecentCount > 0)
