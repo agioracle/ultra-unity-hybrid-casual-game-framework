@@ -56,8 +56,10 @@ namespace HCGF.Cli
                     return RunPlatform(projectRoot, args, positional);
                 case "upgrade":
                     return RunUpgrade(projectRoot, args, positional);
+                case "save":
+                    return RunSave(positional);
                 default:
-                    Console.WriteLine("Usage: hcgf <lock | ownership | scan | modules | config | create-game | create-feature | doctor | platform | upgrade> [--project <path>]");
+                    Console.WriteLine("Usage: hcgf <lock | ownership | scan | modules | config | create-game | create-feature | stage | doctor | platform | upgrade | save> [--project <path>]");
                     return 0;
             }
         }
@@ -361,6 +363,37 @@ namespace HCGF.Cli
             Console.WriteLine($"Upgrade Plan: {plan.FromVersion} -> {plan.TargetVersion} (canApply={plan.CanApply})");
             foreach (var c in plan.BusinessConflicts) Console.WriteLine("  [CONFLICT] " + c);
             return plan.CanApply ? 0 : 1;
+        }
+
+        private static int RunSave(List<string> pos)
+        {
+            var sub = pos.Count > 1 ? pos[1].ToLowerInvariant() : "inspect";
+            var target = pos.Count > 2 ? pos[2] : string.Empty;
+            if (sub != "inspect" || string.IsNullOrWhiteSpace(target))
+            {
+                Console.WriteLine("Usage: hcgf save inspect <save-dir-or-.hcgf-file>");
+                return 1;
+            }
+
+            var frames = File.Exists(target)
+                ? new List<InspectedSaveFrame> { SaveBucketInspector.InspectFile(target) }
+                : SaveBucketInspector.ScanSaveDirectory(target);
+
+            Console.WriteLine($"Inspected {frames.Count} save frame(s) under '{target}':");
+            var anyInvalid = false;
+            foreach (var f in frames)
+            {
+                if (!f.IsValid)
+                {
+                    anyInvalid = true;
+                    Console.WriteLine($"  [CORRUPT] {f.RelativePath}: {f.Error}");
+                    continue;
+                }
+                Console.WriteLine($"  [OK] {f.RelativePath} | bucket={f.BucketName} seq={f.Sequence} crc32=0x{f.StoredCrc32:X8} records={f.Records.Count}");
+                foreach (var r in f.Records)
+                    Console.WriteLine($"       - {r.SaveKey} (v{r.SchemaVersion}, {r.Payload.Length}B) {SaveBucketInspector.FormatHexPreview(r.Payload, 16)}");
+            }
+            return anyInvalid ? 1 : 0;
         }
 
         private static readonly HashSet<string> ValueFlags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

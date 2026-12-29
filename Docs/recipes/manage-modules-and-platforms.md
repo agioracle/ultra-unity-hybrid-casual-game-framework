@@ -39,15 +39,15 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 
 ### 区分资源提供者和场景提供者
 
-上面的 `IAssets` 命令只选择资源提供者。若场景也由 YooAsset 管理，还要安装兼容 SDK、启用桥程序集并单独选择 `IScenes` 的 `hcgf.scenes.yooasset`。每个操作使用各自最新的预览令牌。先在副本按 [Trail 示例](../../Samples/OrbitMergeFlagship/README.md#trail-切换到-yooasset)区分本地默认、Editor 开关与双提供者装配。不要将 Editor 专项补丁当成 Player 配置。
+上面的 `IAssets` 命令只选择资源提供者。若场景也由 YooAsset 管理，还要安装兼容 SDK、启用桥程序集并单独选择 `IScenes` 的 `hcgf.scenes.yooasset`。每个操作使用各自最新的预览令牌。先在副本按 [Trail 示例](../../Samples/Verification/OrbitMergeFlagship/README.md#trail-切换到-yooasset)区分本地默认、Editor 开关与双提供者装配。不要将 Editor 专项补丁当成 Player 配置。
 
 ### 在独立小游戏工程切换平台桥
 
-先在各自隔离副本中安装平台 SDK，启用对应 Bridge，确认 WebGL 目标和渠道宏。用上面的预览与应用流程逐项切换[样本所列契约](../../Samples/OrbitMergeFlagship/Validation.md#发布组合根复验)。例如微信使用 `modules switch-provider IPlatform hcgf.platform.wechat`。
+先在各自隔离副本中安装平台 SDK，启用对应 Bridge，确认 WebGL 目标和渠道宏。用上面的预览与应用流程逐项切换[样本所列契约](../../Samples/Verification/OrbitMergeFlagship/Validation.md#发布组合根复验)。例如微信使用 `modules switch-provider IPlatform hcgf.platform.wechat`。
 
 当提供者声明 `Platforms = HcgfPlatforms.WeChatMiniGame` 或 `HcgfPlatforms.DouyinMiniGame` 时，预览的 `WHEN` 行应包含 `!UNITY_EDITOR` 和对应小游戏宏。这个条件也参与预览令牌计算。Unity 在编译 Editor 时可能同时定义小游戏宏，无条件选择会触发 HCGF005。旧工程请用新版 CLI 对每个旧选择重新预览并应用。重复选择同一契约会替换先前的工具选择。组合掩码或其他写法不在本规则覆盖范围内。
 
-切换后重新运行 `doctor --release` 和[非开发 Player 脚本预检](../../Samples/OrbitMergeFlagship/README.md#小游戏非开发脚本预检)。CLI 与 Studio 的静态 Doctor 按 `game-platforms.json` 各目标分别检查商业提供者。仅切换平台服务或引用桥程序集不能证明 SDK 可编译。缺少目标上的生产实现、存在歧义、选择条件无法解析或桥有未确认的 defineConstraints 时，普通 Doctor 警告，Release Doctor 报错。当前 Unity 工程的构建预处理会针对活动目标读取 Player 中 Game.Bootstrap 的实际程序集引用。WebGL 必须能从编译符号区分微信与抖音，否则回退到静态检查。请保留静态未确认项并逐端核对 Player 编译和运行结果，不要手改生成文件或放宽编译诊断。
+切换后重新运行 `doctor --release` 和[非开发 Player 脚本预检](../../Samples/Verification/OrbitMergeFlagship/README.md#小游戏非开发脚本预检)。CLI 与 Studio 的静态 Doctor 按 `game-platforms.json` 各目标分别检查商业提供者。仅切换平台服务或引用桥程序集不能证明 SDK 可编译。缺少目标上的生产实现、存在歧义、选择条件无法解析或桥有未确认的 defineConstraints 时，普通 Doctor 警告，Release Doctor 报错。当前 Unity 工程的构建预处理会针对活动目标读取 Player 中 Game.Bootstrap 的实际程序集引用。WebGL 必须能从编译符号区分微信与抖音，否则回退到静态检查。请保留静态未确认项并逐端核对 Player 编译和运行结果，不要手改生成文件或放宽编译诊断。
 
 锁中的 `selectedProviders` 按声明顺序保存 `契约 = 提供者 @ 优先级 条件`，包含同一契约的所有分支。例如切换微信存储后，Editor、原生的文件存储与微信的条件选择同时出现。列表只记录 CompositionSelection.g.cs 中的显式声明，不推导自动装配结果。实际生效项以各目标 Roslyn 生成的 `GetSelectedProviders()` 为准。Studio 的 Manage Modules 同样列出条件和优先级。对照核实锁差异后再提交，条件和优先级变更可由 `lock --verify` 检出。
 
@@ -75,7 +75,7 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release --
 
 CLI 建项与 Studio 向导的预览及应用都会在写入前检查 manifest 中本地框架包的目录与 package.json 包名，包括当前预设未使用的可选适配器。遇到缺包时，修复相对于 Packages 目录的 `file:` 引用后原地重试即可。现有工程仍须使用升级流程。
 
-[建项引擎](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding/GameScaffoldingEngine.cs)初始化游戏目录、程序集、模块选择、配置源和锁。它不会安装 Unity、复制八个框架包或创建可玩的场景。目标应为已准备好包引用与四份平台配置的新工程。参考 [Samples 的依赖](../../Samples/OrbitMergeFlagship/Packages/manifest.json)和[平台配置](../../Samples/OrbitMergeFlagship/Assets/Settings/Platforms)，按目标目录调整依赖相对路径。裸目录可用于查看脚手架输出，缺少平台配置时 Doctor 会报告四项错误。准备好平台配置后若仍看到 DI 警告，需在 Bootstrap 接入 VContainer LifetimeScope。参见[样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)。
+[建项引擎](../../Packages/com.hcgf.framework/Tools/ToolingCore/Scaffolding/GameScaffoldingEngine.cs)初始化游戏目录、程序集、模块选择、配置源和锁。它不会安装 Unity、复制八个框架包或创建可玩的场景。目标应为已准备好包引用与四份平台配置的新工程。参考 [Samples 的依赖](../../Samples/Verification/OrbitMergeFlagship/Packages/manifest.json)和[平台配置](../../Samples/Verification/OrbitMergeFlagship/Assets/Settings/Platforms)，按目标目录调整依赖相对路径。裸目录可用于查看脚手架输出，缺少平台配置时 Doctor 会报告四项错误。准备好平台配置后若仍看到 DI 警告，需在 Bootstrap 接入 VContainer LifetimeScope。参见[样本组合根](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)。
 
 CLI 先找目标内的 `Tools/Templates/ConfigSource`，该目录不存在时使用 CLI 所属框架仓库的模板。Unity 向导使用工程内的模板。选择 JSON 需有 JSON/schema.json，Luban 需有 Luban/luban.conf。已有游戏清单、组合选择或配置数据时，建项会在写入前停止。使用现有工程时请按需求执行 create-feature、模块管理或升级。导入多个功能模板时，任一模板缺失或目标文件重名都会阻止整批复制。保留现有文件，先在独立目录比较差异。
 

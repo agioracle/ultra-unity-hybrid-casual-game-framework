@@ -5,6 +5,7 @@ using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Assets;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Network;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Contracts.Time;
@@ -39,6 +40,91 @@ namespace HCGF.Runtime.Providers
                 return System.Diagnostics.Stopwatch.GetTimestamp() * 1000L / System.Diagnostics.Stopwatch.Frequency;
 #endif
             }
+        }
+    }
+
+    [HCGF.Contracts.Modules.Preserve]
+    public sealed class RuntimeNetworkStatusService : INetworkStatus
+    {
+        private readonly ISimulationFaultSource _faults;
+        private NetworkReachabilityKind? _overrideReachability;
+        private NetworkReachabilityKind _unityReachability = NetworkReachabilityKind.Unknown;
+        private bool _lastObservedOnline = true;
+
+        public event Action<bool> OnlineChanged;
+
+        public RuntimeNetworkStatusService(ISimulationFaultSource faults = null)
+        {
+            _faults = faults;
+            _unityReachability = ReadUnityReachability();
+            _lastObservedOnline = ComputeIsOnline();
+        }
+
+        public NetworkReachabilityKind Reachability
+        {
+            get
+            {
+                if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                    return NetworkReachabilityKind.Offline;
+                if (_overrideReachability.HasValue)
+                    return _overrideReachability.Value;
+                return ReadUnityReachability();
+            }
+        }
+
+        public bool IsOnline => ComputeIsOnline();
+
+        public void SetReachability(NetworkReachabilityKind? reachability)
+        {
+            _overrideReachability = reachability;
+            NotifyIfChanged();
+        }
+
+        public void Poll()
+        {
+            _unityReachability = ReadUnityReachability();
+            NotifyIfChanged();
+        }
+
+        private bool ComputeIsOnline()
+        {
+            if (_faults != null && _faults.IsActive && _faults.Current.SimulateOffline)
+                return false;
+            var r = _overrideReachability ?? ReadUnityReachability();
+            return r != NetworkReachabilityKind.Offline;
+        }
+
+        private void NotifyIfChanged()
+        {
+            var current = ComputeIsOnline();
+            if (current == _lastObservedOnline) return;
+            _lastObservedOnline = current;
+            var handler = OnlineChanged;
+            if (handler == null) return;
+            foreach (var d in handler.GetInvocationList())
+            {
+                try { ((Action<bool>)d)(current); }
+                catch { /* isolate observer exceptions */ }
+            }
+        }
+
+        private NetworkReachabilityKind ReadUnityReachability()
+        {
+#if UNITY_5_3_OR_NEWER
+            switch (UnityEngine.Application.internetReachability)
+            {
+                case UnityEngine.NetworkReachability.NotReachable:
+                    return NetworkReachabilityKind.Offline;
+                case UnityEngine.NetworkReachability.ReachableViaCarrierDataNetwork:
+                    return NetworkReachabilityKind.Cellular;
+                case UnityEngine.NetworkReachability.ReachableViaLocalAreaNetwork:
+                    return NetworkReachabilityKind.Wifi;
+                default:
+                    return NetworkReachabilityKind.Unknown;
+            }
+#else
+            return _unityReachability;
+#endif
         }
     }
 
@@ -118,6 +204,7 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(IEventBus))]
     [HcgfProvidesCapability(typeof(IPlayerSession))]
     [HcgfProvidesCapability(typeof(ISaveService))]
+    [HcgfProvidesCapability(typeof(ICoalescedSaveService))]
     [HcgfProvidesCapability(typeof(IGameSave))]
     [HcgfProvidesCapability(typeof(ILocalClaimLedger))]
     [HcgfProvidesCapability(typeof(IPrivacy))]
@@ -128,6 +215,7 @@ namespace HCGF.Runtime.Providers
     [HcgfProvidesCapability(typeof(ITimer))]
     [HcgfProvidesCapability(typeof(IShutdownCoordinator))]
     [HcgfProvidesCapability(typeof(LifecycleScopeRegistry))]
+    [HcgfProvidesCapability(typeof(INetworkStatus))]
     internal sealed class CoreRuntimeModule : IHcgfModuleInstaller
     {
         // A decision without a grant epoch cannot authorize SDKs. Reset only
@@ -155,6 +243,12 @@ namespace HCGF.Runtime.Providers
                 return new TrustedClockService(baseClock, null, faults);
             });
             registrar.RegisterSingleton<LifecycleScopeRegistry>();
+            registrar.RegisterFactory<RuntimeNetworkStatusService>(resolver =>
+            {
+                resolver.TryResolve<ISimulationFaultSource>(out var faults);
+                return new RuntimeNetworkStatusService(faults);
+            });
+            registrar.RegisterFactory<INetworkStatus>(resolver => resolver.Resolve<RuntimeNetworkStatusService>());
             registrar.RegisterSingletonAsSelfAnd<StructEventBus, IEventBus>();
             registrar.RegisterSingletonAsSelfAnd<ShutdownCoordinator, IShutdownCoordinator>();
             registrar.RegisterFactory<TimerService>(_ => new TimerService());
@@ -212,7 +306,7 @@ namespace HCGF.Runtime.Providers
                 return new MemoryPressureService(responders);
             });
 
-            registrar.RegisterFactory<ISaveService>(resolver =>
+            registrar.RegisterFactory<ShardedSaveService>(resolver =>
             {
                 var store = resolver.Resolve<ISaveBucketStore>();
                 var session = resolver.Resolve<IPlayerSession>();
@@ -221,8 +315,32 @@ namespace HCGF.Runtime.Providers
                 resolver.TryResolve<IEventBus>(out var bus);
                 resolver.TryResolve<IOperationTracer>(out var tracer);
                 resolver.TryResolve<ISimulationFaultSource>(out var faults);
-                return new ShardedSaveService(store, session, models, migrators, bus, tracer, faults);
+                var svc = new ShardedSaveService(store, session, models, migrators, bus, tracer, faults);
+                if (resolver.TryResolve<IShutdownCoordinator>(out var shutdown))
+                    shutdown.Register(10, "hcgf.save.flush", svc.OnShutdownAsync);
+                if (resolver.TryResolve<ITimer>(out var timer) && resolver.TryResolve<LifecycleScopeRegistry>(out var scopes))
+                {
+                    var flushHandle = timer.ScheduleRepeating(3.0f, () =>
+                    {
+                        if (svc.IsLoaded && svc.HasPendingFlush)
+                            svc.FlushPending();
+                    }, unscaled: true);
+                    scopes.ApplicationScope.Track(new TimerHandleLease(timer, flushHandle));
+                }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                Func<IReadOnlyList<string>> saveQuery = svc.GetDiagnosticsSummary;
+                HcgfLiveDiagnosticsBridge.QuerySaveBuckets = saveQuery;
+                if (resolver.TryResolve<LifecycleScopeRegistry>(out var diagScopes))
+                    diagScopes.ApplicationScope.Track(new DiagnosticsHookDetach(() =>
+                    {
+                        if (ReferenceEquals(HcgfLiveDiagnosticsBridge.QuerySaveBuckets, saveQuery))
+                            HcgfLiveDiagnosticsBridge.QuerySaveBuckets = null;
+                    }));
+#endif
+                return svc;
             });
+            registrar.RegisterFactory<ISaveService>(resolver => resolver.Resolve<ShardedSaveService>());
+            registrar.RegisterFactory<ICoalescedSaveService>(resolver => resolver.Resolve<ShardedSaveService>());
 
             registrar.RegisterFactory<IGameSave>(resolver =>
             {
@@ -240,6 +358,26 @@ namespace HCGF.Runtime.Providers
                 resolver.TryResolve<IEventBus>(out var bus);
                 return new StagedBootPipeline(steps, consent, bus);
             });
+        }
+    }
+
+    internal sealed class TimerHandleLease : IDisposable
+    {
+        private ITimer _timer;
+        private TimerHandle _handle;
+
+        public TimerHandleLease(ITimer timer, TimerHandle handle)
+        {
+            _timer = timer;
+            _handle = handle;
+        }
+
+        public void Dispose()
+        {
+            if (_timer != null && _handle.IsValid)
+                _timer.Cancel(_handle);
+            _timer = null;
+            _handle = default;
         }
     }
 

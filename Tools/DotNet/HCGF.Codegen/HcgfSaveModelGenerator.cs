@@ -221,19 +221,22 @@ namespace HCGF.Codegen
                         loc,
                         member.Name,
                         symbol.ToDisplayString(),
-                        $"Unsupported type '{memberType.ToDisplayString()}'. Supported: primitives, string, enum, T[], List<T>, or [HcgfSaveStruct]."));
+                        $"Unsupported type '{memberType.ToDisplayString()}'. Supported: primitives, string, enum, T[], List<T>, HashSet<T>, Dictionary<K, V>, or [HcgfSaveStruct]."));
                     hasFatal = true;
                     continue;
                 }
 
-                if (!canSet && codec.Kind != FieldCodecKind.List)
+                var isMutableCollection = codec.Kind == FieldCodecKind.List ||
+                    codec.Kind == FieldCodecKind.HashSet ||
+                    codec.Kind == FieldCodecKind.Dictionary;
+                if (!canSet && !isMutableCollection)
                 {
                     diags.Add(Diagnostic.Create(
                         DiagnosticDescriptors.InvalidSaveFieldDefinition,
                         loc,
                         member.Name,
                         symbol.ToDisplayString(),
-                        "Member must be writable (only List<T> may be getter-only)."));
+                        "Member must be writable (only List<T>, HashSet<T>, and Dictionary<K, V> may be getter-only)."));
                     hasFatal = true;
                     continue;
                 }
@@ -341,14 +344,39 @@ namespace HCGF.Codegen
                 return null;
             }
 
-            if (allowCollection && type is INamedTypeSymbol named && named.IsGenericType &&
-                named.ConstructedFrom.ToDisplayString() == "System.Collections.Generic.List<T>" &&
-                named.TypeArguments.Length == 1)
+            if (allowCollection && type is INamedTypeSymbol named && named.IsGenericType)
             {
-                var elem = ClassifyType(named.TypeArguments[0], allowCollection: false);
-                if (elem != null)
-                    return FieldCodec.List(named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), elem);
-                return null;
+                var genericName = named.ConstructedFrom.ToDisplayString();
+                if (genericName == "System.Collections.Generic.List<T>" && named.TypeArguments.Length == 1)
+                {
+                    var elem = ClassifyType(named.TypeArguments[0], allowCollection: false);
+                    if (elem != null)
+                        return FieldCodec.List(named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), elem);
+                    return null;
+                }
+                if (genericName == "System.Collections.Generic.HashSet<T>" && named.TypeArguments.Length == 1)
+                {
+                    var elem = ClassifyType(named.TypeArguments[0], allowCollection: false);
+                    if (elem != null)
+                        return FieldCodec.HashSet(named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), elem);
+                    return null;
+                }
+                if (genericName == "System.Collections.Generic.Dictionary<TKey, TValue>" && named.TypeArguments.Length == 2)
+                {
+                    var keyCodec = ClassifyType(named.TypeArguments[0], allowCollection: false);
+                    var valCodec = ClassifyType(named.TypeArguments[1], allowCollection: false);
+                    var validKey = keyCodec != null &&
+                        (keyCodec.Kind == FieldCodecKind.Primitive || keyCodec.Kind == FieldCodecKind.String || keyCodec.Kind == FieldCodecKind.Enum);
+                    if (validKey && valCodec != null)
+                    {
+                        return FieldCodec.Dictionary(
+                            named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                            keyCodec,
+                            named.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                            valCodec);
+                    }
+                    return null;
+                }
             }
 
             if (type is INamedTypeSymbol nested &&
@@ -459,6 +487,28 @@ namespace HCGF.Codegen
                             sb.AppendLine($"{inner}if (this.{f.Name} != null) this.{f.Name}.Clear(); else this.{f.Name} = new List<{f.Codec.ElementTypeName}>();");
                         else
                             sb.AppendLine($"{inner}this.{f.Name}?.Clear();");
+                        break;
+                    case FieldCodecKind.HashSet:
+                        if (f.CanSet)
+                        {
+                            var setCtorArgs = f.Codec.Element.Kind == FieldCodecKind.String ? "StringComparer.Ordinal" : string.Empty;
+                            sb.AppendLine($"{inner}if (this.{f.Name} != null) this.{f.Name}.Clear(); else this.{f.Name} = new HashSet<{f.Codec.ElementTypeName}>({setCtorArgs});");
+                        }
+                        else
+                        {
+                            sb.AppendLine($"{inner}this.{f.Name}?.Clear();");
+                        }
+                        break;
+                    case FieldCodecKind.Dictionary:
+                        if (f.CanSet)
+                        {
+                            var dictCtorArgs = f.Codec.Key.Kind == FieldCodecKind.String ? "StringComparer.Ordinal" : string.Empty;
+                            sb.AppendLine($"{inner}if (this.{f.Name} != null) this.{f.Name}.Clear(); else this.{f.Name} = new Dictionary<{f.Codec.KeyTypeName}, {f.Codec.ElementTypeName}>({dictCtorArgs});");
+                        }
+                        else
+                        {
+                            sb.AppendLine($"{inner}this.{f.Name}?.Clear();");
+                        }
                         break;
                     case FieldCodecKind.Nested when !f.Codec.IsValueType:
                         sb.AppendLine($"{inner}this.{f.Name} = null;");
@@ -587,6 +637,31 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}    }}");
                     sb.AppendLine($"{ind}}}");
                     break;
+                case FieldCodecKind.HashSet:
+                    sb.AppendLine($"{ind}var __hs{idx} = {expr};");
+                    sb.AppendLine($"{ind}if (__hs{idx} == null) SaveBinaryIO.WriteInt32(writer, -1);");
+                    sb.AppendLine($"{ind}else");
+                    sb.AppendLine($"{ind}{{");
+                    sb.AppendLine($"{ind}    SaveBinaryIO.WriteInt32(writer, __hs{idx}.Count);");
+                    sb.AppendLine($"{ind}    foreach (var __el{idx} in __hs{idx})");
+                    sb.AppendLine($"{ind}    {{");
+                    EmitWriteField(sb, ind + "        ", $"__el{idx}", codec.Element, idx * 100 + 1);
+                    sb.AppendLine($"{ind}    }}");
+                    sb.AppendLine($"{ind}}}");
+                    break;
+                case FieldCodecKind.Dictionary:
+                    sb.AppendLine($"{ind}var __d{idx} = {expr};");
+                    sb.AppendLine($"{ind}if (__d{idx} == null) SaveBinaryIO.WriteInt32(writer, -1);");
+                    sb.AppendLine($"{ind}else");
+                    sb.AppendLine($"{ind}{{");
+                    sb.AppendLine($"{ind}    SaveBinaryIO.WriteInt32(writer, __d{idx}.Count);");
+                    sb.AppendLine($"{ind}    foreach (var __kv{idx} in __d{idx})");
+                    sb.AppendLine($"{ind}    {{");
+                    EmitWriteField(sb, ind + "        ", $"__kv{idx}.Key", codec.Key, idx * 100 + 1);
+                    EmitWriteField(sb, ind + "        ", $"__kv{idx}.Value", codec.Element, idx * 100 + 2);
+                    sb.AppendLine($"{ind}    }}");
+                    sb.AppendLine($"{ind}}}");
+                    break;
             }
         }
 
@@ -669,6 +744,76 @@ namespace HCGF.Codegen
                         sb.AppendLine($"{ind}    {targetExpr} = __list{idx};");
                     sb.AppendLine($"{ind}}}");
                     break;
+                case FieldCodecKind.HashSet:
+                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > 65536) {failStmt}");
+                    sb.AppendLine($"{ind}if (__len{idx} < 0)");
+                    sb.AppendLine($"{ind}{{");
+                    if (canSet)
+                        sb.AppendLine($"{ind}    {targetExpr} = null;");
+                    else
+                        sb.AppendLine($"{ind}    {targetExpr}?.Clear();");
+                    sb.AppendLine($"{ind}}}");
+                    sb.AppendLine($"{ind}else");
+                    sb.AppendLine($"{ind}{{");
+                    if (canSet)
+                    {
+                        var setCtorArgs = codec.Element.Kind == FieldCodecKind.String ? "StringComparer.Ordinal" : string.Empty;
+                        sb.AppendLine($"{ind}    var __set{idx} = {targetExpr} ?? new HashSet<{codec.ElementTypeName}>({setCtorArgs});");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"{ind}    var __set{idx} = {targetExpr};");
+                    }
+                    sb.AppendLine($"{ind}    if (__set{idx} != null)");
+                    sb.AppendLine($"{ind}    {{");
+                    sb.AppendLine($"{ind}        __set{idx}.Clear();");
+                    sb.AppendLine($"{ind}        for (var __i{idx} = 0; __i{idx} < __len{idx}; __i{idx}++)");
+                    sb.AppendLine($"{ind}        {{");
+                    sb.AppendLine($"{ind}            {codec.ElementTypeName} __el{idx} = default;");
+                    EmitReadField(sb, ind + "            ", $"__el{idx}", true, codec.Element, idx * 100 + 1, throwOnFail);
+                    sb.AppendLine($"{ind}            __set{idx}.Add(__el{idx});");
+                    sb.AppendLine($"{ind}        }}");
+                    sb.AppendLine($"{ind}    }}");
+                    if (canSet)
+                        sb.AppendLine($"{ind}    {targetExpr} = __set{idx};");
+                    sb.AppendLine($"{ind}}}");
+                    break;
+                case FieldCodecKind.Dictionary:
+                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > 65536) {failStmt}");
+                    sb.AppendLine($"{ind}if (__len{idx} < 0)");
+                    sb.AppendLine($"{ind}{{");
+                    if (canSet)
+                        sb.AppendLine($"{ind}    {targetExpr} = null;");
+                    else
+                        sb.AppendLine($"{ind}    {targetExpr}?.Clear();");
+                    sb.AppendLine($"{ind}}}");
+                    sb.AppendLine($"{ind}else");
+                    sb.AppendLine($"{ind}{{");
+                    if (canSet)
+                    {
+                        var dictCtorArgs = codec.Key.Kind == FieldCodecKind.String ? $"__len{idx}, StringComparer.Ordinal" : $"__len{idx}";
+                        sb.AppendLine($"{ind}    var __dict{idx} = {targetExpr} ?? new Dictionary<{codec.KeyTypeName}, {codec.ElementTypeName}>({dictCtorArgs});");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"{ind}    var __dict{idx} = {targetExpr};");
+                    }
+                    sb.AppendLine($"{ind}    if (__dict{idx} != null)");
+                    sb.AppendLine($"{ind}    {{");
+                    sb.AppendLine($"{ind}        __dict{idx}.Clear();");
+                    sb.AppendLine($"{ind}        for (var __i{idx} = 0; __i{idx} < __len{idx}; __i{idx}++)");
+                    sb.AppendLine($"{ind}        {{");
+                    sb.AppendLine($"{ind}            {codec.KeyTypeName} __k{idx} = default;");
+                    EmitReadField(sb, ind + "            ", $"__k{idx}", true, codec.Key, idx * 100 + 1, throwOnFail);
+                    sb.AppendLine($"{ind}            {codec.ElementTypeName} __val{idx} = default;");
+                    EmitReadField(sb, ind + "            ", $"__val{idx}", true, codec.Element, idx * 100 + 2, throwOnFail);
+                    sb.AppendLine($"{ind}            __dict{idx}[__k{idx}] = __val{idx};");
+                    sb.AppendLine($"{ind}        }}");
+                    sb.AppendLine($"{ind}    }}");
+                    if (canSet)
+                        sb.AppendLine($"{ind}    {targetExpr} = __dict{idx};");
+                    sb.AppendLine($"{ind}}}");
+                    break;
             }
         }
 
@@ -695,7 +840,7 @@ namespace HCGF.Codegen
 
         private static string Escape(string s) => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
 
-        private enum FieldCodecKind { Primitive, String, Enum, Nested, Array, List }
+        private enum FieldCodecKind { Primitive, String, Enum, Nested, Array, List, HashSet, Dictionary }
 
         private sealed class FieldCodec
         {
@@ -705,12 +850,15 @@ namespace HCGF.Codegen
             public string EnumTypeName { get; }
             public string NestedTypeName { get; }
             public bool IsValueType { get; }
+            public string KeyTypeName { get; }
+            public FieldCodec Key { get; }
             public string ElementTypeName { get; }
             public FieldCodec Element { get; }
 
             private FieldCodec(FieldCodecKind kind, string ioSuffix = null, string csType = null,
                 string enumType = null, string nestedType = null, bool isValueType = false,
-                string elemTypeName = null, FieldCodec elem = null)
+                string elemTypeName = null, FieldCodec elem = null,
+                string keyTypeName = null, FieldCodec key = null)
             {
                 Kind = kind;
                 IoSuffix = ioSuffix;
@@ -718,6 +866,8 @@ namespace HCGF.Codegen
                 EnumTypeName = enumType;
                 NestedTypeName = nestedType;
                 IsValueType = isValueType;
+                KeyTypeName = keyTypeName;
+                Key = key;
                 ElementTypeName = elemTypeName;
                 Element = elem;
             }
@@ -728,6 +878,9 @@ namespace HCGF.Codegen
             public static FieldCodec Nested(string nestedType, bool isValueType) => new FieldCodec(FieldCodecKind.Nested, nestedType: nestedType, isValueType: isValueType);
             public static FieldCodec Array(string elemTypeName, FieldCodec elem) => new FieldCodec(FieldCodecKind.Array, elemTypeName: elemTypeName, elem: elem);
             public static FieldCodec List(string elemTypeName, FieldCodec elem) => new FieldCodec(FieldCodecKind.List, elemTypeName: elemTypeName, elem: elem);
+            public static FieldCodec HashSet(string elemTypeName, FieldCodec elem) => new FieldCodec(FieldCodecKind.HashSet, elemTypeName: elemTypeName, elem: elem);
+            public static FieldCodec Dictionary(string keyTypeName, FieldCodec key, string valTypeName, FieldCodec val)
+                => new FieldCodec(FieldCodecKind.Dictionary, elemTypeName: valTypeName, elem: val, keyTypeName: keyTypeName, key: key);
         }
 
         private sealed class SaveFieldModel

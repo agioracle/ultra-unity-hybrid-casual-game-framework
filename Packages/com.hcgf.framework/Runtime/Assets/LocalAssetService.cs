@@ -101,7 +101,30 @@ namespace HCGF.Runtime.Assets
                         await UniTask.Yield();
                     }
                     if (req?.asset is T resAsset)
-                        return new AssetLease<T>(address, resAsset, null);
+                    {
+                        var resTag = string.IsNullOrWhiteSpace(ownerTag) ? "unspecified" : ownerTag.Trim();
+                        if (!_cache.TryGetValue(address, out var resEntry))
+                        {
+                            resEntry = new CacheEntry
+                            {
+                                Asset = resAsset,
+                                RefCount = 0,
+                                Unloader = obj =>
+                                {
+                                    if (obj is UnityEngine.Object uo && !(uo is UnityEngine.GameObject) && !(uo is UnityEngine.Component))
+                                        UnityEngine.Resources.UnloadAsset(uo);
+                                }
+                            };
+                            _cache[address] = resEntry;
+                        }
+                        resEntry.RefCount++;
+                        resEntry.Owners.Add(resTag);
+                        return new AssetLease<T>(address, resAsset, () =>
+                        {
+                            if (resEntry.RefCount > 0) resEntry.RefCount--;
+                            resEntry.Owners.Remove(resTag);
+                        });
+                    }
                 }
 #endif
                 throw new KeyNotFoundException($"Logical asset address not found: '{address}'.");

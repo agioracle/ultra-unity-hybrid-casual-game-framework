@@ -16,6 +16,12 @@ namespace HCGF.Contracts.Save
         CommercialLedger = 3
     }
 
+    public enum SaveFlushMode : byte
+    {
+        Immediate = 0,
+        Coalesced = 1
+    }
+
     public enum SaveCommitStatus : byte
     {
         Committed = 0,
@@ -115,6 +121,19 @@ namespace HCGF.Contracts.Save
         SaveCommitResult Commit(ISaveBatch batch);
         SaveCommitResult RetryPendingRecovery();
         SaveCommitResult ResetProgress(bool preserveCommercialLedger = true);
+    }
+
+    /// <summary>
+    /// Optional additive contract implemented by save engines supporting write-coalescing
+    /// (in-memory transactional commit with deferred storage flush on timer, AppPause, AppQuit, or explicit flush).
+    /// CommercialLedger always commits immediately regardless of flush mode.
+    /// </summary>
+    public interface ICoalescedSaveService
+    {
+        bool HasPendingFlush { get; }
+        bool HasPendingFlushFor(SaveBucket bucket);
+        SaveCommitResult CommitCoalesced(ISaveBatch batch);
+        SaveCommitResult FlushPending(SaveBucket? bucket = null);
     }
 
     public interface ILocalClaimLedger

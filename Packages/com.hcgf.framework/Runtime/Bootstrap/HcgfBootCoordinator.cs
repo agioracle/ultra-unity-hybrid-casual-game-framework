@@ -23,9 +23,12 @@ namespace HCGF.Runtime.Bootstrap
     public sealed class HcgfBootOptions
     {
         public string GameId { get; set; } = "com.studio.game";
-        public string PlatformKey { get; set; } = "app";
+        /// <summary>Optional platform storage key override; when blank, derived automatically from IPlatform.Kind.</summary>
+        public string PlatformKey { get; set; } = string.Empty;
         public string DefaultPlayerId { get; set; } = "local_player";
         public bool AutoSignInDefaultPlayer { get; set; } = true;
+        /// <summary>Whether the auto-signed-in local player starts authenticated (false = honest guest session).</summary>
+        public bool AutoSignInAuthenticated { get; set; } = false;
     }
 
     /// <summary>
@@ -80,11 +83,12 @@ namespace HCGF.Runtime.Bootstrap
 
             if (!_session.Current.IsReady && options.AutoSignInDefaultPlayer && _session is PlayerSessionService ps)
             {
+                var platformKey = ResolvePlatformKey(options.PlatformKey, _platform);
                 var scope = new PlatformScope(
                     string.IsNullOrWhiteSpace(options.GameId) ? "com.studio.game" : options.GameId,
-                    string.IsNullOrWhiteSpace(options.PlatformKey) ? "app" : options.PlatformKey,
+                    platformKey,
                     PlayerId.Parse(string.IsNullOrWhiteSpace(options.DefaultPlayerId) ? "local_player" : options.DefaultPlayerId));
-                ps.SignIn(scope, isAuthenticated: true);
+                ps.SignIn(scope, isAuthenticated: options.AutoSignInAuthenticated);
             }
 
             if (_session.Current.IsReady && !_save.IsLoaded)
@@ -132,6 +136,23 @@ namespace HCGF.Runtime.Bootstrap
                 }
             }
             _readiness.MarkAllReadyEnabled();
+        }
+
+        private static string ResolvePlatformKey(string explicitKey, IPlatform platform)
+        {
+            if (!string.IsNullOrWhiteSpace(explicitKey))
+                return explicitKey.Trim();
+            if (platform == null)
+                return "app";
+            switch (platform.Kind)
+            {
+                case PlatformKind.WeChatMiniGame: return "wx";
+                case PlatformKind.DouyinMiniGame: return "dy";
+                case PlatformKind.Ios: return "ios";
+                case PlatformKind.Android: return "android";
+                case PlatformKind.WebGl: return "webgl";
+                default: return "app";
+            }
         }
     }
 }

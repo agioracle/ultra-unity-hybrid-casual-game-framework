@@ -8,7 +8,7 @@ using HCGF.Contracts.Modules;
 namespace HCGF.Debug
 {
     [HCGF.Contracts.Modules.Preserve]
-    public sealed class DebugCommandRegistry : IDebugCommandRegistry
+    public sealed class DebugCommandRegistry : IParameterizedDebugCommandRegistry
     {
         private readonly List<DebugCommandEntry> _commands = new List<DebugCommandEntry>();
         private readonly List<Registration> _owners = new List<Registration>();
@@ -26,6 +26,17 @@ namespace HCGF.Debug
         {
             if (string.IsNullOrWhiteSpace(label) || callback == null) return EmptyDisposable.Instance;
             var entry = new DebugCommandEntry(group, label.Trim(), callback);
+            Unregister(entry.Group, entry.Label);
+            _commands.Add(entry);
+            var owner = new Registration(this);
+            _owners.Add(owner);
+            return owner;
+        }
+
+        public IDisposable Register(string group, string label, Action<string> callback, string defaultArgument = "")
+        {
+            if (string.IsNullOrWhiteSpace(label) || callback == null) return EmptyDisposable.Instance;
+            var entry = new DebugCommandEntry(group, label.Trim(), callback, defaultArgument);
             Unregister(entry.Group, entry.Label);
             _commands.Add(entry);
             var owner = new Registration(this);
@@ -51,18 +62,26 @@ namespace HCGF.Debug
                     RemoveAt(i);
         }
 
-        public bool TryInvoke(string label) => Invoke(null, label);
+        public bool TryInvoke(string label) => Invoke(null, label, hasExplicitArg: false, arg: null);
 
         public bool TryInvoke(string group, string label)
-            => Invoke(string.IsNullOrWhiteSpace(group) ? "General" : group.Trim(), label?.Trim());
+            => Invoke(string.IsNullOrWhiteSpace(group) ? "General" : group.Trim(), label?.Trim(), hasExplicitArg: false, arg: null);
 
-        private bool Invoke(string group, string label)
+        public bool TryInvokeWithArg(string label, string argument) => Invoke(null, label, hasExplicitArg: true, arg: argument);
+
+        public bool TryInvoke(string group, string label, string argument)
+            => Invoke(string.IsNullOrWhiteSpace(group) ? "General" : group.Trim(), label?.Trim(), hasExplicitArg: true, arg: argument);
+
+        private bool Invoke(string group, string label, bool hasExplicitArg, string arg)
         {
             for (var i = 0; i < _commands.Count; i++)
             {
                 if ((group == null || _commands[i].Group == group) && string.Equals(_commands[i].Label, label, StringComparison.Ordinal))
                 {
-                    _commands[i].Callback();
+                    if (_commands[i].HasArgument)
+                        _commands[i].ParameterizedCallback(hasExplicitArg ? (arg ?? string.Empty) : _commands[i].DefaultArgument);
+                    else
+                        _commands[i].Callback();
                     return true;
                 }
             }
@@ -89,7 +108,7 @@ namespace HCGF.Debug
 
     /// <summary>Zero-overhead Release no-op registry so business code needs zero #if guards.</summary>
     [HCGF.Contracts.Modules.Preserve]
-    public sealed class NullDebugCommandRegistry : IDebugCommandRegistry
+    public sealed class NullDebugCommandRegistry : IParameterizedDebugCommandRegistry
     {
         private sealed class NoOpDisposable : IDisposable
         {
@@ -98,6 +117,7 @@ namespace HCGF.Debug
         }
 
         public IDisposable Register(string group, string label, Action callback) => NoOpDisposable.Instance;
+        public IDisposable Register(string group, string label, Action<string> callback, string defaultArgument = "") => NoOpDisposable.Instance;
     }
 
     [HcgfModule(Id = "hcgf.debug", DisplayName = "HCGF Debug & Simulation Center", Order = 200, Platforms = HcgfPlatforms.All)]
@@ -110,7 +130,7 @@ namespace HCGF.Debug
         {
             if (context.IsDevelopmentBuild)
             {
-                registrar.RegisterSingletonAsSelfAnd<DebugCommandRegistry, IDebugCommandRegistry>();
+                registrar.RegisterSingletonAsSelfAnd<DebugCommandRegistry, IDebugCommandRegistry, IParameterizedDebugCommandRegistry>();
                 // RegisterInstance does not transfer ownership to VContainer.
                 registrar.RegisterFactory<RuntimeSimulationFaultSource>(_ =>
                 {

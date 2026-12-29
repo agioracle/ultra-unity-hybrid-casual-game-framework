@@ -32,6 +32,7 @@ namespace HCGF.Tooling.Tests
             Run(nameof(SwitchProvider_ScopesMiniGameBridgesToPlayer), SwitchProvider_ScopesMiniGameBridgesToPlayer);
             Run(nameof(Wave4_ToolingFixes_UpgradeSyncDoctorAndCustomPreset), Wave4_ToolingFixes_UpgradeSyncDoctorAndCustomPreset);
             Run(nameof(V2_StageUpgradeEngine_Prototype_To_Iaa_To_Hybrid), V2_StageUpgradeEngine_Prototype_To_Iaa_To_Hybrid);
+            Run(nameof(V2_SaveBucketInspector_DecodeEditCrcJsonAndBackup), V2_SaveBucketInspector_DecodeEditCrcJsonAndBackup);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -489,6 +490,55 @@ namespace HCGF.Tooling.Tests
                     "Custom preset must preserve auto-pulled dependency hcgf.monetization.core: [" + string.Join(",", preview.SelectedModules) + "]");
             }
             finally { Directory.Delete(customRoot, true); }
+        }
+
+        private static void V2_SaveBucketInspector_DecodeEditCrcJsonAndBackup()
+        {
+            var root = Directory.CreateTempSubdirectory("hcgf-save-inspect-").FullName;
+            var backup = Directory.CreateTempSubdirectory("hcgf-save-backup-").FullName;
+            try
+            {
+                var slotPath = Path.Combine(root, "scope_a", "hotprogress_0.hcgf");
+                var records = new List<InspectedSaveRecord>
+                {
+                    new InspectedSaveRecord { SaveKey = "game.tapforge", SchemaVersion = 1, Payload = new byte[] { 7, 0, 0, 0, 1, 2 } },
+                    new InspectedSaveRecord { SaveKey = "hcgf.economy.inventory", SchemaVersion = 1, Payload = new byte[] { 0x41, 0x42, 0x43 } }
+                };
+
+                // 1. Encode -> Scan -> Decode with CRC32 validation
+                SaveBucketInspector.WriteEditedFrame(slotPath, bucket: 1, sequence: 5, records: records);
+                var scanned = SaveBucketInspector.ScanSaveDirectory(root);
+                Assert(scanned.Count == 1 && scanned[0].IsValid && scanned[0].BucketName == "HotProgress" && scanned[0].Sequence == 5,
+                    "SaveBucketInspector scan/decode failed");
+                Assert(scanned[0].Records.Count == 2 && scanned[0].Records[0].SaveKey == "game.tapforge" && scanned[0].Records[0].Payload.Length == 6,
+                    "SaveBucketInspector record mismatch");
+                Assert(SaveBucketInspector.FormatAsciiPreview(scanned[0].Records[1].Payload) == "ABC", "ASCII preview mismatch");
+
+                // 2. JSON snapshot export & import round-trip + schema version edit
+                var json = SaveBucketInspector.ExportJsonSnapshot(scanned[0]);
+                var imported = SaveBucketInspector.ImportJsonSnapshot(json);
+                Assert(imported.Bucket == 1 && imported.Sequence == 5 && imported.Records.Count == 2, "JSON snapshot round-trip failed");
+                imported.Records[0].SchemaVersion = 2;
+                SaveBucketInspector.WriteEditedFrame(slotPath, imported.Bucket, imported.Sequence + 1, imported.Records);
+                var edited = SaveBucketInspector.InspectFile(slotPath, root);
+                Assert(edited.IsValid && edited.Sequence == 6 && edited.Records[0].SchemaVersion == 2, "Edited frame CRC32/version verification failed");
+
+                // 3. Backup directory copies .hcgf files
+                var copied = SaveBucketInspector.BackupSaveDirectory(root, backup);
+                Assert(copied == 1 && SaveBucketInspector.ScanSaveDirectory(backup).Count == 1, "BackupSaveDirectory failed");
+
+                // 4. Bit flip corruption detected via CRC32 mismatch
+                var bytes = File.ReadAllBytes(slotPath);
+                bytes[bytes.Length - 6] ^= 0xFF;
+                var corrupt = SaveBucketInspector.DecodeFrame(bytes);
+                Assert(!corrupt.IsValid && corrupt.Error.Contains("CRC32 mismatch", StringComparison.Ordinal),
+                    "Corrupted frame must be flagged with CRC32 mismatch");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+                Directory.Delete(backup, true);
+            }
         }
 
         private static void CopyFile(string srcRoot, string dstRoot, string rel)

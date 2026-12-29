@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using HCGF.Contracts.Economy;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
@@ -10,17 +11,21 @@ namespace HCGF.Runtime.Save
     /// <summary>
     /// L0 business-facing save facade built directly over ISaveService, ILocalClaimLedger,
     /// and an optional ISaveEconomyParticipant. Guarantees single-bucket atomicity, automatic
-    /// rollback on failure, idempotency via LocalClaimLedger, and transparent recovery retry.
+    /// rollback on failure, idempotency via LocalClaimLedger, transparent recovery retry,
+    /// and optional write-coalescing for high-frequency hybrid-casual interactions.
     /// </summary>
     public sealed class GameSaveService : IGameSave
     {
         private readonly ISaveService _save;
+        private readonly ICoalescedSaveService _coalesced;
         private readonly ILocalClaimLedger _claims;
         private readonly ISaveEconomyParticipant _economy;
         private readonly Dictionary<Type, ISaveableModel> _modelsByType = new Dictionary<Type, ISaveableModel>();
+        private long _txCounter;
 
         public bool IsLoaded => _save.IsLoaded;
         public bool NeedsRecovery => _save.RecoveryRequired;
+        public bool HasPendingFlush => _coalesced != null && _coalesced.HasPendingFlush;
 
         public GameSaveService(
             ISaveService save,
@@ -29,6 +34,7 @@ namespace HCGF.Runtime.Save
             ISaveEconomyParticipant economy = null)
         {
             _save = save ?? throw new ArgumentNullException(nameof(save));
+            _coalesced = save as ICoalescedSaveService;
             _claims = claims;
             _economy = economy;
 
@@ -58,6 +64,9 @@ namespace HCGF.Runtime.Save
         }
 
         public SaveCommitResult Update<T>(Action<T> edit) where T : class, ISaveableModel
+            => Update(edit, SaveFlushMode.Immediate);
+
+        public SaveCommitResult Update<T>(Action<T> edit, SaveFlushMode flushMode) where T : class, ISaveableModel
         {
             if (edit == null) throw new ArgumentNullException(nameof(edit));
             if (!_save.IsLoaded)
@@ -75,12 +84,19 @@ namespace HCGF.Runtime.Save
             {
                 batch.MarkDirty(model);
                 edit(model);
-                return _save.Commit(batch);
+                return CommitBatch(batch, flushMode);
             }
         }
 
         public OperationResult Commit(
             Action<ISaveTransaction> edit,
+            string idempotencyKey = null,
+            SaveBucket bucket = SaveBucket.HotProgress)
+            => Commit(edit, SaveFlushMode.Immediate, idempotencyKey, bucket);
+
+        public OperationResult Commit(
+            Action<ISaveTransaction> edit,
+            SaveFlushMode flushMode,
             string idempotencyKey = null,
             SaveBucket bucket = SaveBucket.HotProgress)
         {
@@ -113,25 +129,42 @@ namespace HCGF.Runtime.Save
                         return OperationResult.Completed(opId.Value);
                 }
 
-                var txOpId = hasKey ? opId : OperationId.Compose("save_tx", Guid.NewGuid().ToString("N"));
+                var txOpId = hasKey
+                    ? opId
+                    : OperationId.Compose("save_tx", Interlocked.Increment(ref _txCounter).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 var tx = new SaveTransaction(this, batch, _economy, txOpId);
                 edit(tx);
 
                 if (tx.Failed)
                     return OperationResult.Rejected(tx.FailureReason, hasKey ? opId.Value : null);
 
-                return _save.Commit(batch).ToOperationResult(hasKey ? opId.Value : null);
+                return CommitBatch(batch, flushMode).ToOperationResult(hasKey ? opId.Value : null);
             }
+        }
+
+        public SaveCommitResult FlushPending(SaveBucket? bucket = null)
+        {
+            if (_coalesced == null)
+                return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None);
+            return _coalesced.FlushPending(bucket);
         }
 
         public SaveCommitResult ResetProgress(bool preserveCommercialLedger = true)
             => _save.ResetProgress(preserveCommercialLedger);
+
+        private SaveCommitResult CommitBatch(ISaveBatch batch, SaveFlushMode flushMode)
+        {
+            if (flushMode == SaveFlushMode.Coalesced && _coalesced != null)
+                return _coalesced.CommitCoalesced(batch);
+            return _save.Commit(batch);
+        }
 
         private sealed class SaveTransaction : ISaveTransaction
         {
             private readonly GameSaveService _owner;
             private readonly ISaveEconomyParticipant _economy;
             private readonly OperationId _opId;
+            private ItemAmount[] _singleCostScratch;
 
             public SaveBucket Bucket => RawBatch.Bucket;
             public ISaveBatch RawBatch { get; }
@@ -179,7 +212,9 @@ namespace HCGF.Runtime.Save
             {
                 if (string.IsNullOrWhiteSpace(itemId) || amount <= 0)
                     return Fail(ErrorCode.InvalidArgument);
-                return Spend(new[] { new ItemAmount(itemId, amount) }, order, reason);
+                if (_singleCostScratch == null) _singleCostScratch = new ItemAmount[1];
+                _singleCostScratch[0] = new ItemAmount(itemId, amount);
+                return Spend(_singleCostScratch, order, reason);
             }
 
             public bool Spend(IReadOnlyList<ItemAmount> costs, SpendOrder order = SpendOrder.FreeFirst, string reason = null)

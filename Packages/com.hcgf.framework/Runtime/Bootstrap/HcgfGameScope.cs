@@ -8,8 +8,10 @@ using HCGF.Contracts.Modules;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
+using HCGF.Contracts.Time;
 using HCGF.Runtime.DI;
 using HCGF.Runtime.Lifecycle;
+using HCGF.Runtime.Providers;
 using HCGF.Runtime.Settings;
 using UnityEngine;
 using VContainer;
@@ -20,6 +22,8 @@ namespace HCGF.Runtime.Bootstrap
     /// <summary>
     /// Standard v2 VContainer composition root eliminating repetitive LifetimeScope and BootEntry boilerplate.
     /// Games subclass HcgfGameScope (~15 lines), wire HcgfGeneratedBootstrap.InstallAll, and override OnFirstInteractiveAsync.
+    /// Automatically applies AppRuntimeSettings, binds ApplicationLifecycleBridge (Pause/Quit/Timer/Network),
+    /// and activates IMemoryPressureService so low-memory trimming is always wired.
     /// </summary>
     public abstract class HcgfGameScope : LifetimeScope
     {
@@ -29,6 +33,8 @@ namespace HCGF.Runtime.Bootstrap
 
         protected virtual string GameId => string.IsNullOrWhiteSpace(_gameId) ? "com.studio.game" : _gameId;
         protected virtual string DefaultPlayerId => string.IsNullOrWhiteSpace(_defaultPlayerId) ? "local_player" : _defaultPlayerId;
+        protected virtual string PlatformKeyOverride => string.Empty;
+        protected virtual bool AutoSignInAuthenticated => false;
 
         protected abstract void InstallBootstrap(IServiceRegistrar registrar, IModuleInstallContext context);
 
@@ -59,6 +65,8 @@ namespace HCGF.Runtime.Bootstrap
             ConfigureGame(registrar, ctx);
 
             builder.RegisterInstance<HcgfGameScope>(this);
+            // Subscribe Application.lowMemory immediately on container build before any pressure warning arrives.
+            builder.RegisterBuildCallback(r => { r.TryResolve<IMemoryPressureService>(out _); });
             builder.Register(r =>
             {
                 r.TryResolve<CapabilityReadinessService>(out var readiness);
@@ -80,10 +88,18 @@ namespace HCGF.Runtime.Bootstrap
 
         internal UniTask BootEntryAsync(IObjectResolver resolver, HcgfBootCoordinator coordinator, CancellationToken ct)
         {
+            if (Application.isPlaying)
+            {
+                ApplyRuntimeSettings(resolver);
+                EnsureApplicationLifecycleBridge(resolver);
+            }
+
             var opts = new HcgfBootOptions
             {
-                GameId = GameId,
-                DefaultPlayerId = DefaultPlayerId
+                GameId = ResolveGameId(resolver),
+                PlatformKey = PlatformKeyOverride,
+                DefaultPlayerId = DefaultPlayerId,
+                AutoSignInAuthenticated = AutoSignInAuthenticated
             };
             return coordinator.RunAsync(
                 GetBootMetadata(),
@@ -94,6 +110,47 @@ namespace HCGF.Runtime.Bootstrap
                     return OnFirstInteractiveAsync(resolver, token);
                 },
                 ct);
+        }
+
+        private string ResolveGameId(IObjectResolver resolver)
+        {
+            if (!string.IsNullOrWhiteSpace(_gameId) && !string.Equals(_gameId, "com.studio.game", StringComparison.Ordinal))
+                return GameId;
+            if (resolver.TryResolve<AppRuntimeSettings>(out var appSettings) &&
+                appSettings != null &&
+                !string.IsNullOrWhiteSpace(appSettings.GameId))
+            {
+                return appSettings.GameId;
+            }
+            return GameId;
+        }
+
+        private static void ApplyRuntimeSettings(IObjectResolver resolver)
+        {
+            if (!resolver.TryResolve<AppRuntimeSettings>(out var appSettings) || appSettings == null)
+                return;
+            var fps = appSettings.ClampTargetFrameRate();
+            if (fps > 0) Application.targetFrameRate = fps;
+            Screen.sleepTimeout = appSettings.KeepScreenOn
+                ? SleepTimeout.NeverSleep
+                : SleepTimeout.SystemSetting;
+        }
+
+        private static void EnsureApplicationLifecycleBridge(IObjectResolver resolver)
+        {
+            resolver.TryResolve<IEventBus>(out var eventBus);
+            resolver.TryResolve<IShutdownCoordinator>(out var shutdown);
+            resolver.TryResolve<ITimer>(out var timers);
+            resolver.TryResolve<RuntimeNetworkStatusService>(out var networkStatus);
+
+            var existing = UnityEngine.Object.FindObjectOfType<ApplicationLifecycleBridge>();
+            if (existing == null)
+            {
+                var go = new GameObject("[HCGF.ApplicationLifecycleBridge]");
+                UnityEngine.Object.DontDestroyOnLoad(go);
+                existing = go.AddComponent<ApplicationLifecycleBridge>();
+            }
+            existing.Bind(eventBus, shutdown, timers, networkStatus != null ? (Action)networkStatus.Poll : null);
         }
 
         [HCGF.Contracts.Modules.Preserve]

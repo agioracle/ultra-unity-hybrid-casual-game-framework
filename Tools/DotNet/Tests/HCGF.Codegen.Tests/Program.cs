@@ -52,6 +52,7 @@ namespace HCGF.Codegen.Tests
             Run(nameof(ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses), ProviderRequiresCapability_MissingTriggersHCGF006_And_SatisfiedPasses);
             Run(nameof(Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014), Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014);
             Run(nameof(V2_HcgfSaveModelGenerator_RoundTrip_AdditiveEvolution_And_Migrate), V2_HcgfSaveModelGenerator_RoundTrip_AdditiveEvolution_And_Migrate);
+            Run(nameof(V2_HcgfSaveModelGenerator_Dictionary_And_HashSet_RoundTrip), V2_HcgfSaveModelGenerator_Dictionary_And_HashSet_RoundTrip);
             Run(nameof(V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017), V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017);
             Run(nameof(V2_ZeroTouchAutoWiring_Save_Feature_Window_In_Bootstrap), V2_ZeroTouchAutoWiring_Save_Feature_Window_In_Bootstrap);
 
@@ -1005,6 +1006,93 @@ namespace Demo.Saves
             restored.Deserialize(v1Writer.WrittenSpan, 1);
             Assert((int)heroType.GetProperty("Level").GetValue(restored) == 40, "OnMigrate Level mismatch");
             Assert((string)heroType.GetProperty("Name").GetValue(restored) == "Migrated", "OnMigrate Name mismatch");
+        }
+
+        private static void V2_HcgfSaveModelGenerator_Dictionary_And_HashSet_RoundTrip()
+        {
+            const string src = @"
+using System;
+using System.Collections.Generic;
+using HCGF.Contracts.Save;
+
+namespace Demo.Collections
+{
+    [HcgfSaveStruct]
+    public partial struct ItemMeta
+    {
+        [SaveField(0)] public int Level;
+        [SaveField(1)] public bool Equipped;
+    }
+
+    [HcgfSave(""demo.inventory"", Version = 1)]
+    public sealed partial class InventorySave
+    {
+        [SaveField(0)] public Dictionary<string, int> Counts { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
+        [SaveField(1)] public HashSet<string> UnlockedSkins { get; } = new HashSet<string>(StringComparer.Ordinal);
+        [SaveField(2)] public Dictionary<int, ItemMeta> Items { get; set; } = new Dictionary<int, ItemMeta>();
+        [SaveField(3)] public HashSet<int> ClearedStages { get; set; } = new HashSet<int>();
+    }
+}";
+            var parseOpts = new CSharpParseOptions(LanguageVersion.CSharp9);
+            var tree = CSharpSyntaxTree.ParseText(src, parseOpts);
+            var comp = CSharpCompilation.Create("Demo.Collections", new[] { tree }, BaseRefs(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var driver = CSharpGeneratorDriver.Create(new[] { new HcgfSaveModelGenerator().AsSourceGenerator() }, parseOptions: parseOpts);
+            driver.RunGeneratorsAndUpdateCompilation(comp, out var outComp, out var genDiags);
+            AssertNoErrors(genDiags);
+
+            using var ms = new MemoryStream();
+            var emit = outComp.Emit(ms);
+            Assert(emit.Success, "Collection save emit failed:\n" + string.Join("\n", emit.Diagnostics));
+
+            var asm = Assembly.Load(ms.ToArray());
+            var invType = asm.GetType("Demo.Collections.InventorySave");
+            var metaType = asm.GetType("Demo.Collections.ItemMeta");
+            var model = (HCGF.Contracts.Save.ISaveableModel)Activator.CreateInstance(invType);
+
+            var counts = (Dictionary<string, int>)invType.GetProperty("Counts").GetValue(model);
+            counts["sword"] = 3;
+            counts["potion"] = 12;
+            var skins = (HashSet<string>)invType.GetProperty("UnlockedSkins").GetValue(model);
+            skins.Add("gold");
+            skins.Add("cyber");
+            var items = invType.GetProperty("Items").GetValue(model);
+            var m1 = Activator.CreateInstance(metaType);
+            metaType.GetField("Level").SetValue(m1, 9);
+            metaType.GetField("Equipped").SetValue(m1, true);
+            items.GetType().GetMethod("Add").Invoke(items, new object[] { 101, m1 });
+            var stages = (HashSet<int>)invType.GetProperty("ClearedStages").GetValue(model);
+            stages.Add(1);
+            stages.Add(5);
+
+            var writer = new HCGF.Contracts.Save.SaveByteBufferWriter(256);
+            model.Serialize(writer);
+
+            var restored = (HCGF.Contracts.Save.ISaveableModel)Activator.CreateInstance(invType);
+            restored.Deserialize(writer.WrittenSpan, 1);
+
+            var rCounts = (Dictionary<string, int>)invType.GetProperty("Counts").GetValue(restored);
+            var rSkins = (HashSet<string>)invType.GetProperty("UnlockedSkins").GetValue(restored);
+            var rStages = (HashSet<int>)invType.GetProperty("ClearedStages").GetValue(restored);
+            var rItems = invType.GetProperty("Items").GetValue(restored);
+            Assert(rCounts.Count == 2 && rCounts["sword"] == 3 && rCounts["potion"] == 12, "Dictionary<string,int> mismatch");
+            Assert(rSkins.Count == 2 && rSkins.Contains("gold") && rSkins.Contains("cyber"), "HashSet<string> mismatch");
+            Assert(rStages.Count == 2 && rStages.Contains(1) && rStages.Contains(5), "HashSet<int> mismatch");
+            Assert((int)rItems.GetType().GetProperty("Count").GetValue(rItems) == 1, "Dictionary<int,struct> count mismatch");
+            var getItemArgs = new object[] { 101, null };
+            var found = (bool)rItems.GetType().GetMethod("TryGetValue").Invoke(rItems, getItemArgs);
+            Assert(found && (int)metaType.GetField("Level").GetValue(getItemArgs[1]) == 9 && (bool)metaType.GetField("Equipped").GetValue(getItemArgs[1]),
+                "Dictionary<int,struct> value mismatch");
+
+            // Invalid Dictionary key (List<int> key) must trigger HCGF015
+            var badTree = CSharpSyntaxTree.ParseText(@"
+using System.Collections.Generic;
+using HCGF.Contracts.Save;
+namespace Bad { [HcgfSave(""bad.dict"")] public sealed partial class BadDict { [SaveField(0)] public Dictionary<List<int>, int> M { get; set; } } }
+", parseOpts);
+            var badComp = CSharpCompilation.Create("Bad.Dict", new[] { badTree }, BaseRefs(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            driver.RunGeneratorsAndUpdateCompilation(badComp, out _, out var badDiags);
+            AssertHasDiag(badDiags, "HCGF015");
         }
 
         private static void V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017()

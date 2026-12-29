@@ -71,6 +71,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Checkout_EntitlementSwitch), Checkout_EntitlementSwitch);
             Run(nameof(Checkout_WalletOverflow), Checkout_WalletOverflow);
             Run(nameof(V2_L0_Facades_Wallet_Ads_Store_And_GameSave_Integration), V2_L0_Facades_Wallet_Ads_Store_And_GameSave_Integration);
+            Run(nameof(V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose), V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose);
             Run("RefundSync_FirstAfterRepurchase", () => CheckRefundSync(bundle: true, retained: true));
             Run(nameof(RefundSync_PaidBundle), RefundSync_PaidBundle);
             Run(nameof(RefundSync_PendingGrant), RefundSync_PendingGrant);
@@ -3044,6 +3045,129 @@ namespace HCGF.Monetization.Tests
 
             var blockedInter = ads.TryShowInterstitialAsync("level_complete").GetAwaiter().GetResult();
             Assert(!blockedInter.Succeeded, "Interstitial must be automatically blocked once IStore grants no_ads");
+        }
+
+        private sealed class FakeNetworkStatus : INetworkStatus
+        {
+            private bool _online = true;
+            public bool IsOnline => _online;
+            public NetworkReachabilityKind Reachability => _online ? NetworkReachabilityKind.Wifi : NetworkReachabilityKind.Offline;
+            public event Action<bool> OnlineChanged;
+            public void SetOnline(bool online)
+            {
+                if (_online == online) return;
+                _online = online;
+                OnlineChanged?.Invoke(online);
+            }
+        }
+
+        private sealed class V2NetRecordingSink : IAnalyticsSink
+        {
+            public readonly List<string> Events = new List<string>();
+            public void Track(in AnalyticsEvent evt) => Events.Add(evt.Name);
+        }
+
+        private sealed class DelayedAdProvider : IAdMediationProvider
+        {
+            public UniTaskCompletionSource<OperationResult> Gate;
+            public bool ObservedCancelled;
+#pragma warning disable CS0067
+            public event Action<AdRevenueInfo> RevenueObserved;
+#pragma warning restore CS0067
+            public CapabilityReadiness CheckReadiness(string operation = null) => CapabilityReadiness.Ready();
+            public UniTask<OperationResult> ShowInterstitialAsync(string placement, CancellationToken ct = default)
+                => UniTask.FromResult(OperationResult.Completed());
+            public async UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, CancellationToken ct = default)
+            {
+                using (ct.Register(() => ObservedCancelled = true))
+                    return await Gate.Task;
+            }
+        }
+
+        private static void V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose()
+        {
+            var net = new FakeNetworkStatus();
+            var store = new InMemoryBucketStore();
+            var clock = new FakeClock();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.v2.net", "app", PlayerId.Parse("p1")), true);
+            var inv = new DualLedgerInventoryModel();
+            var claims = new LocalClaimLedgerModel();
+            var prefs = new ConsentPrefsModel();
+            var quotes = new FrozenQuoteLedgerModel();
+            var adState = new AdPolicyStateModel();
+            var pending = new PendingFulfillmentLedgerModel();
+            var entModel = new EntitlementLedgerModel();
+            var models = new ISaveableModel[] { inv, claims, prefs, quotes, adState, pending, entModel };
+            var rawSave = new ShardedSaveService(store, session, models);
+            rawSave.LoadForCurrentSession();
+
+            var consent = new LocalConsentService(prefs, rawSave);
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+
+            // 1. AnalyticsPipelineService respects INetworkStatus and auto-flushes when back online
+            var sink = new V2NetRecordingSink();
+            using var analytics = new AnalyticsPipelineService(new IAnalyticsSink[] { sink }, consent, networkStatus: net);
+            net.SetOnline(false);
+            Assert(analytics.Track("level_start") && sink.Events.Count == 0 && analytics.BufferedCount == 1,
+                "Analytics should buffer while INetworkStatus reports offline");
+            net.SetOnline(true);
+            Assert(sink.Events.Count == 1 && analytics.BufferedCount == 0,
+                "Analytics should auto-flush when INetworkStatus transitions back online");
+
+            // 2. AdPolicyPipeline NetworkOnlineRule blocks interstitial when INetworkStatus reports offline (no simulation faults!)
+            var adProv = new DelayedAdProvider();
+            var pres = new AdPresentationCoordinator(adProv, consent);
+            var fulfillPort = new EconomyFulfillmentPort(inv, clock);
+            var fulfill = new MonetizationFulfillmentService(rawSave, pending, claims, fulfillPort);
+            var freq = new AdFrequencyTracker(rawSave, adState, clock, session);
+            var policySettings = new AdPolicySettings { MinLevelForInterstitial = 1, RequireTutorialCompleted = false, InterstitialCooldownSeconds = 0, PostRewardedCooldownSeconds = 0 };
+            var rules = AdPolicyPipeline.CreateDefaultInterstitialRules(policySettings, freq, adProv, entModel, consent, null, faults: null, networkStatus: net);
+            var policy = new AdPolicyPipeline(policySettings, rules, null, clock);
+
+            net.SetOnline(false);
+            var offTrace = policy.Evaluate(new AdPlacementContext("opp", "inter_1"), isShowingAd: false);
+            Assert(!offTrace.Allowed && offTrace.Steps.Any(s => s.RuleName == "NetworkOnline" && !s.Passed && s.Detail == "device_offline"),
+                "NetworkOnlineRule must block when INetworkStatus is offline");
+            net.SetOnline(true);
+            var onTrace = policy.Evaluate(new AdPlacementContext("opp", "inter_1"), isShowingAd: false);
+            Assert(onTrace.Allowed, "NetworkOnlineRule should allow when INetworkStatus is back online");
+
+            // 3. AdServiceFacade with LifecycleScopeRegistry isolates rewarded ad fulfillment from WindowScope close!
+            using var scopes = new LifecycleScopeRegistry();
+            using var winScope = new WindowScope();
+            IAds ads = new AdServiceFacade(
+                new InterstitialAdService(policy, pres, freq),
+                new RewardedAdService(pres, rawSave, claims, quotes, fulfill, freq, policySettings),
+                new BannerAdService(pres, entModel, policySettings),
+                scopes);
+
+            adProv.Gate = new UniTaskCompletionSource<OperationResult>();
+            var uiTask = ads.ShowRewardedAsync("bonus", Reward.Of("coins", 150), winScope.OpenToken);
+            // User closes the UI window mid-ad -> UI task cancels, but underlying ad transaction stays alive!
+            winScope.CloseAndReset();
+            var uiCancelled = false;
+            try { uiTask.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { uiCancelled = true; }
+            Assert(uiCancelled && !adProv.ObservedCancelled,
+                "Closing WindowScope must cancel UI waiter WITHOUT cancelling underlying ad transaction");
+
+            // Ad SDK finishes rewarding after window closed -> player STILL receives coins!
+            adProv.Gate.TrySetResult(OperationResult.Completed());
+            var waitUntil = Environment.TickCount64 + 2000;
+            while (inv.GetTotal("coins") != 150 && Environment.TickCount64 < waitUntil)
+                Thread.Sleep(5);
+            Assert(inv.GetTotal("coins") == 150,
+                $"Rewarded ad should still credit 150 coins after UI window closed, got {inv.GetTotal("coins")}");
+
+            // 4. Parameterized DebugCommandRegistry
+            var cmdReg = new DebugCommandRegistry();
+            string receivedArg = null;
+            using (cmdReg.Register("Eco", "add_coins", arg => receivedArg = arg, defaultArgument: "500"))
+            {
+                Assert(cmdReg.TryInvoke("Eco", "add_coins") && receivedArg == "500", "Default parameterized arg failed");
+                Assert(cmdReg.TryInvoke("Eco", "add_coins", "9999") && receivedArg == "9999", "Explicit parameterized arg failed");
+            }
         }
 
         private static void Run(string name, Action test)

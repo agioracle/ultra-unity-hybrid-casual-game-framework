@@ -8,12 +8,26 @@ namespace HCGF.Contracts.Debug
         public string Group { get; }
         public string Label { get; }
         public Action Callback { get; }
+        public Action<string> ParameterizedCallback { get; }
+        public string DefaultArgument { get; }
+        public bool HasArgument => ParameterizedCallback != null;
 
         public DebugCommandEntry(string group, string label, Action callback)
         {
             Group = string.IsNullOrWhiteSpace(group) ? "General" : group.Trim();
             Label = label ?? string.Empty;
             Callback = callback;
+            ParameterizedCallback = null;
+            DefaultArgument = string.Empty;
+        }
+
+        public DebugCommandEntry(string group, string label, Action<string> callback, string defaultArgument = "")
+        {
+            Group = string.IsNullOrWhiteSpace(group) ? "General" : group.Trim();
+            Label = label ?? string.Empty;
+            Callback = callback == null ? (Action)null : () => callback(defaultArgument ?? string.Empty);
+            ParameterizedCallback = callback;
+            DefaultArgument = defaultArgument ?? string.Empty;
         }
     }
 
@@ -24,6 +38,29 @@ namespace HCGF.Contracts.Debug
     public interface IDebugCommandRegistry
     {
         IDisposable Register(string group, string label, Action callback);
+    }
+
+    /// <summary>
+    /// Optional additive GM command registry supporting parameterized commands (e.g. "coins 1000").
+    /// </summary>
+    public interface IParameterizedDebugCommandRegistry : IDebugCommandRegistry
+    {
+        IDisposable Register(string group, string label, Action<string> callback, string defaultArgument = "");
+    }
+
+    public static class DebugCommandRegistryExtensions
+    {
+        public static IDisposable Register(
+            this IDebugCommandRegistry registry,
+            string group,
+            string label,
+            Action<string> callback,
+            string defaultArgument = "")
+        {
+            if (registry is IParameterizedDebugCommandRegistry parameterized)
+                return parameterized.Register(group, label, callback, defaultArgument);
+            return registry?.Register(group, label, callback == null ? (Action)null : () => callback(defaultArgument ?? string.Empty));
+        }
     }
 
     public enum SimulatedIdentityMode : byte { Normal = 0, Guest = 1, AccountA = 2, AccountB = 3 }
@@ -144,6 +181,7 @@ namespace HCGF.Contracts.Debug
         public static Func<IReadOnlyList<string>> QueryEconomyLedger;
         public static Func<IReadOnlyList<string>> QueryAdDecisionTrace;
         public static Func<IReadOnlyList<string>> QueryAssetLeases;
+        public static Func<IReadOnlyList<string>> QuerySaveBuckets;
 
         public static void Reset()
         {
@@ -154,6 +192,7 @@ namespace HCGF.Contracts.Debug
             QueryEconomyLedger = null;
             QueryAdDecisionTrace = null;
             QueryAssetLeases = null;
+            QuerySaveBuckets = null;
         }
     }
 #endif

@@ -103,10 +103,14 @@ namespace HCGF.Contracts.Save
     {
         bool IsLoaded { get; }
         bool NeedsRecovery { get; }
+        bool HasPendingFlush { get; }
         T Read<T>() where T : class, ISaveableModel;
         SaveCommitResult TryRecover();
         SaveCommitResult Update<T>(Action<T> edit) where T : class, ISaveableModel;
+        SaveCommitResult Update<T>(Action<T> edit, SaveFlushMode flushMode) where T : class, ISaveableModel;
         OperationResult Commit(Action<ISaveTransaction> edit, string idempotencyKey = null, SaveBucket bucket = SaveBucket.HotProgress);
+        OperationResult Commit(Action<ISaveTransaction> edit, SaveFlushMode flushMode, string idempotencyKey = null, SaveBucket bucket = SaveBucket.HotProgress);
+        SaveCommitResult FlushPending(SaveBucket? bucket = null);
         SaveCommitResult ResetProgress(bool preserveCommercialLedger = true);
     }
 }

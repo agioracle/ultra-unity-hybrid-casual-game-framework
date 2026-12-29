@@ -71,6 +71,7 @@ namespace HCGF.Engine.Tests
             Run(nameof(DisposeDuringPopupOpenRejectsLateCallback), DisposeDuringPopupOpenRejectsLateCallback);
             Run(nameof(Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute), Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute);
             Run(nameof(V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade), V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade);
+            Run(nameof(V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay), V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay);
             Run(nameof(V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments), V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments);
 
             Console.WriteLine($"HCGF Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
@@ -1250,6 +1251,74 @@ namespace HCGF.Engine.Tests
                 "IUI.HandleBack should close cached presenter and dispose WindowScope bindings");
             var p2 = facade.OpenAsync<V2AutoPresenter>().GetAwaiter().GetResult();
             Assert(ReferenceEquals(p1, p2) && p2.OpenCalls == 2, "Cached WindowPresenter was not reused");
+        }
+
+        private sealed class PerButtonPresenter : WindowPresenter<FakeView>
+        {
+            public int CallbackWhileOpenCount;
+            public UniTask TriggerKeyedAsync(object key, Func<CancellationToken, UniTask> work)
+                => RunBusyAsync(key, work, Scope.OpenToken);
+            public UniTask TriggerCommercialAsync<T>(object key, Func<UniTask<T>> work, Action<T> onDone)
+                => RunCommercialBusyAsync(key, work, r => { CallbackWhileOpenCount++; onDone?.Invoke(r); });
+            public bool CheckKeyBusy(object key) => IsKeyBusy(key);
+        }
+
+        private static void V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay()
+        {
+            // 1. IUI.CloseAsync closes cleanly & prevents double-close
+            using var ui = new UIService();
+            IUI facade = ui;
+            var p = new PerButtonPresenter();
+            p.AttachView(new FakeView());
+            ui.RegisterFactory(() => p);
+
+            facade.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult();
+            Assert(p.IsOpen && ui.OpenCount == 1, "Presenter failed to open");
+
+            // 2. Per-button busy keys do not block sibling buttons
+            var gateA = new UniTaskCompletionSource();
+            var bRan = false;
+            var taskA = p.TriggerKeyedAsync("btnA", async ct => await gateA.Task);
+            Assert(p.CheckKeyBusy("btnA") && !p.CheckKeyBusy("btnB"), "Busy key A should not block key B");
+            p.TriggerKeyedAsync("btnB", _ => { bRan = true; return UniTask.CompletedTask; }).GetAwaiter().GetResult();
+            Assert(bRan, "Sibling button B should execute while button A is busy");
+            gateA.TrySetResult();
+            taskA.GetAwaiter().GetResult();
+
+            // 3. Commercial click outlives window close while suppressing stale UI callback
+            var txGate = new UniTaskCompletionSource<int>();
+            var txCompleted = false;
+            var commTask = p.TriggerCommercialAsync("buyBtn", async () =>
+            {
+                var v = await txGate.Task;
+                txCompleted = true;
+                return v;
+            }, _ => { });
+
+            Assert(facade.CloseAsync<PerButtonPresenter>().GetAwaiter().GetResult(), "IUI.CloseAsync should return true");
+            Assert(!p.IsOpen && ui.OpenCount == 0, "Window should be closed after CloseAsync");
+            Assert(!facade.CloseAsync<PerButtonPresenter>().GetAwaiter().GetResult(), "Closing already-closed window must return false");
+
+            txGate.TrySetResult(77);
+            commTask.GetAwaiter().GetResult();
+            Assert(txCompleted && p.CallbackWhileOpenCount == 0,
+                "Commercial work must finish after close without invoking UI callback on closed presenter");
+
+            // 4. AudioService first-play lazy load plays SFX instead of silently dropping + configurable settings
+            var assets = new LocalAssetService();
+            assets.RegisterLogicalAddress("sfx/click", _ => UniTask.FromResult<object>("clip_obj"));
+            var clock = new TestClock { MonoMs = 100 };
+            var settings = new AudioRuntimeSettings { MaxSfxPoolSize = 4, SfxThrottleMs = 20, PlayAfterLazyLoad = true };
+            using var audio = new AudioService(new AudioPrefsModel(), clock: clock, assets: assets, settings: settings);
+            audio.PlaySfx("sfx/click");
+            Assert(audio.CachedSfxCount == 1 && audio.SfxPlayedCount == 1,
+                $"Expected lazy first-play to cache & play SFX, cached={audio.CachedSfxCount}, played={audio.SfxPlayedCount}");
+            clock.MonoMs = 110; // within 20ms throttle
+            audio.PlaySfx("sfx/click");
+            Assert(audio.SfxPlayedCount == 1, "Throttle should block repeat within 20ms");
+            clock.MonoMs = 125; // past 20ms throttle
+            audio.PlaySfx("sfx/click");
+            Assert(audio.SfxPlayedCount == 2, "SFX should play after custom 20ms throttle");
         }
 
         private static void V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments()

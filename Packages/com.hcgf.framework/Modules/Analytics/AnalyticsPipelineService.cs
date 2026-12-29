@@ -4,6 +4,7 @@ using System.Text;
 using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
+using HCGF.Contracts.Network;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Collections;
@@ -30,6 +31,7 @@ namespace HCGF.Analytics
         private const int OfflinePersistBatchThreshold = 16;
         private readonly IReadOnlyList<IAnalyticsSink> _sinks;
         private readonly IPrivacy _consent;
+        private readonly INetworkStatus _networkStatus;
         private readonly BoundedRingBuffer<AnalyticsEvent> _offlineBuffer;
         private readonly Action<IAnalyticsSink, Exception> _sinkErrorHandler;
         private readonly Func<string, bool> _eventFilter;
@@ -54,6 +56,7 @@ namespace HCGF.Analytics
         public long FilteredOutEvents { get; private set; }
         public long DeliveredEventCount { get; private set; }
         public bool IsOnline { get; set; } = true;
+        private bool EffectiveOnline => IsOnline && (_networkStatus == null || _networkStatus.IsOnline);
 
         public AnalyticsPipelineService(
             IEnumerable<IAnalyticsSink> sinks = null,
@@ -63,30 +66,39 @@ namespace HCGF.Analytics
             Func<string, bool> eventFilter = null,
             ISaveBucketStore optionalPersistStore = null,
             string persistScopeId = "__hcgf_analytics__",
-            IEventBus eventBus = null)
+            IEventBus eventBus = null,
+            INetworkStatus networkStatus = null)
         {
             _sinks = sinks == null ? Array.Empty<IAnalyticsSink>() : new List<IAnalyticsSink>(sinks);
             _consent = consent;
+            _networkStatus = networkStatus;
             _offlineBuffer = new BoundedRingBuffer<AnalyticsEvent>(Math.Max(8, offlineBufferCapacity));
             _sinkErrorHandler = sinkErrorHandler;
             _eventFilter = eventFilter;
             _optionalPersistStore = optionalPersistStore;
             _persistScopeId = persistScopeId;
             if (_consent is IConsentChangeSource changes) changes.ConsentChanged += OnConsentChanged;
+            if (_networkStatus != null) _networkStatus.OnlineChanged += OnNetworkOnlineChanged;
             if (eventBus != null)
             {
                 _pauseSub = eventBus.Subscribe<AppPauseEvent>(e =>
                 {
                     if (!e.IsPaused) return;
-                    if (IsOnline) FlushBuffered();
+                    if (EffectiveOnline) FlushBuffered();
                     if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
                 });
                 _quitSub = eventBus.Subscribe<AppQuitEvent>(_ =>
                 {
-                    if (IsOnline) FlushBuffered();
+                    if (EffectiveOnline) FlushBuffered();
                     if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
                 });
             }
+        }
+
+        private void OnNetworkOnlineChanged(bool online)
+        {
+            if (online && EffectiveOnline && CanReport)
+                FlushBuffered();
         }
 
         private void OnConsentChanged()
@@ -105,6 +117,7 @@ namespace HCGF.Analytics
             if (_disposed) return;
             _disposed = true;
             if (_consent is IConsentChangeSource changes) changes.ConsentChanged -= OnConsentChanged;
+            if (_networkStatus != null) _networkStatus.OnlineChanged -= OnNetworkOnlineChanged;
             if (_unpersistedOfflineCount > 0) FlushBufferToDisk();
             _pauseSub?.Dispose();
             _quitSub?.Dispose();
@@ -143,7 +156,7 @@ namespace HCGF.Analytics
             var sanitized = SanitizeProperties(properties);
             var evt = new AnalyticsEvent(trimmed, sanitized);
 
-            if (!IsOnline)
+            if (!EffectiveOnline)
             {
                 _offlineBuffer.Push(in evt);
                 _unpersistedOfflineCount++;
@@ -177,7 +190,7 @@ namespace HCGF.Analytics
 
         public int FlushBuffered()
         {
-            if (_processing || !IsOnline || !CanReport) return 0;
+            if (_processing || !EffectiveOnline || !CanReport) return 0;
             _processing = true;
             try { return FlushBufferedCore(); }
             finally { _processing = false; }
@@ -186,7 +199,7 @@ namespace HCGF.Analytics
         private int FlushBufferedCore()
         {
             var version = _consentVersion;
-            if (!EnsureBufferLoaded() || !CanReport || version != _consentVersion || !IsOnline) return 0;
+            if (!EnsureBufferLoaded() || !CanReport || version != _consentVersion || !EffectiveOnline) return 0;
             var count = _offlineBuffer.Count;
             if (count == 0)
             {
@@ -414,7 +427,8 @@ namespace HCGF.Analytics
                 r.TryResolve<IPrivacy>(out var consent);
                 r.TryResolve<ISaveBucketStore>(out var store);
                 r.TryResolve<IEventBus>(out var bus);
-                return new AnalyticsPipelineService(sinks, consent, optionalPersistStore: store, eventBus: bus);
+                r.TryResolve<INetworkStatus>(out var netStatus);
+                return new AnalyticsPipelineService(sinks, consent, optionalPersistStore: store, eventBus: bus, networkStatus: netStatus);
             });
             registrar.RegisterFactory<IAnalytics>(r => r.Resolve<AnalyticsPipelineService>());
         }

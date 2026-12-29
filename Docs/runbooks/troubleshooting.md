@@ -47,9 +47,9 @@
 
 | 观察结果 | 先查什么 | 复核方法 |
 |---|---|---|
-| 宿主能运行却看不到大厅 | 确认 Unity 打开的项目根目录和场景 | 在独立工程打开 [OrbitMergeFlagship](../../Samples/OrbitMergeFlagship/README.md#第一次打开)，点 Samples |
+| 宿主能运行却看不到大厅 | 确认 Unity 打开的项目根目录和场景 | 在独立工程打开 [OrbitMergeFlagship](../../Samples/Verification/OrbitMergeFlagship/README.md#第一次打开)，点 Samples |
 | 独立样本 `doctor --release` 返回 1 | 查看 CommercialReadiness 是否只列 `hcgf.monetization.ads.sim` 和 `hcgf.monetization.iap.channel.sim` | 默认开发配置预期被拒绝。其他错误逐项处理，发行工程切换真实提供者后须返回 0 |
 | Editor 有表，导出后缺表或语言 | 检查场景内 TextAsset 绑定和语言列表，确认导表命令指向正确工程 | 按[配置配方](../recipes/add-config-table.md)重新导入并切换语言。不要假定 Player 保留 Assets 物理路径 |
-| 云档按钮成功但数据库没变化 | 核对构建是否选择 HTTP 提供者、回环端口和协议，检查请求是否到达服务 | 对照[联调步骤](../../Samples/OrbitMergeFlagship/README.md#连接本机-go-bff)，同时核对账号、版本和读回内容。抖音 21100 需看具体协议或域名提示 |
-| Trail 远程 PlayMode 断言通过后进程退出 134 | 分开检查测试 XML、退出码和原生日志 | [复验记录](../../Samples/OrbitMergeFlagship/ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt)区分场景资源释放和 Unity 终结线程时序。不要把测试进程的回收措施移入游戏循环 |
-| 微信首次触摸无响应或偏移 | 记录工具版本、机型和首点结果。原生 Canvas 也曾复现 | 按 [P1 复验步骤](../../Samples/OrbitMergeFlagship/ReleaseGates.md#微信输入与图形复核)做人工和真机对照，保留原始事件 |
+| 云档按钮成功但数据库没变化 | 核对构建是否选择 HTTP 提供者、回环端口和协议，检查请求是否到达服务 | 对照[联调步骤](../../Samples/Verification/OrbitMergeFlagship/README.md#连接本机-go-bff)，同时核对账号、版本和读回内容。抖音 21100 需看具体协议或域名提示 |
+| Trail 远程 PlayMode 断言通过后进程退出 134 | 分开检查测试 XML、退出码和原生日志 | [复验记录](../../Samples/Verification/OrbitMergeFlagship/ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt)区分场景资源释放和 Unity 终结线程时序。不要把测试进程的回收措施移入游戏循环 |
+| 微信首次触摸无响应或偏移 | 记录工具版本、机型和首点结果。原生 Canvas 也曾复现 | 按 [P1 复验步骤](../../Samples/Verification/OrbitMergeFlagship/ReleaseGates.md#微信输入与图形复核)做人工和真机对照，保留原始事件 |

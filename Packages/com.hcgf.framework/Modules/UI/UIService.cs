@@ -6,6 +6,8 @@ using HCGF.Contracts.Analytics;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.UI;
 using HCGF.Kernel.Identity;
+using HCGF.Runtime.Assets;
+using HCGF.Runtime.Diagnostics;
 using HCGF.Runtime.Lifecycle;
 
 [assembly: HcgfModuleAssembly]
@@ -156,6 +158,7 @@ namespace HCGF.UI
         private readonly Dictionary<Type, IWindowPresenter> _cache = new Dictionary<Type, IWindowPresenter>();
         private readonly List<IWindowPresenter> _openStack = new List<IWindowPresenter>();
         private readonly HashSet<Type> _openingTypes = new HashSet<Type>();
+        private readonly HashSet<Type> _closingTypes = new HashSet<Type>();
         private readonly Dictionary<Type, CancellationTokenSource> _openingCts = new Dictionary<Type, CancellationTokenSource>();
         private readonly HashSet<Type> _pendingCancelOpen = new HashSet<Type>();
         private readonly Dictionary<Type, RegisteredWindowDescriptor> _descriptors = new Dictionary<Type, RegisteredWindowDescriptor>();
@@ -299,48 +302,71 @@ namespace HCGF.UI
 #if UNITY_5_3_OR_NEWER
                     if (_assets != null && _unityRoot != null &&
                         _descriptors.TryGetValue(type, out var desc) &&
-                        !string.IsNullOrEmpty(desc.Address) &&
-                        _assets.ContainsAddress(desc.Address))
+                        !string.IsNullOrEmpty(desc.Address))
                     {
-                        var lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, effCt);
-                        if (_disposed || _pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                        var canTryLoad = _assets.ContainsAddress(desc.Address) || _assets is LocalAssetService;
+                        if (canTryLoad)
                         {
-                            lease.Dispose();
-                            throw new OperationCanceledException(effCt);
-                        }
-                        if (lease.Asset != null && _unityRoot != null)
-                        {
-                            UnityEngine.GameObject spawned = null;
+                            HCGF.Contracts.Assets.AssetLease<UnityEngine.GameObject> lease = default;
+                            var loadedOk = false;
                             try
                             {
-                                var parent = _unityRoot.GetLayerRoot(desc.Layer);
-                                spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
-                                _spawnedWindowObjects[presenter] = spawned;
-                                _windowAssetLeases[presenter] = lease;
+                                lease = await _assets.LoadAsync<UnityEngine.GameObject>(desc.Address, effCt);
+                                loadedOk = true;
                             }
-                            catch
+                            catch (KeyNotFoundException)
                             {
-                                if (spawned != null)
-                                {
-                                    if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(spawned);
-                                    else UnityEngine.Object.DestroyImmediate(spawned);
-                                }
-                                _spawnedWindowObjects.Remove(presenter);
-                                _windowAssetLeases.Remove(presenter);
-                                lease.Dispose();
-                                throw;
+                                HcgfLog.Warning("UI", $"Window '{type.Name}' prefab address '{desc.Address}' not found in registered assets or Resources.");
                             }
 
-                            if (presenter is IViewAttachablePresenter attachable)
+                            if (loadedOk)
                             {
-                                var viewComp = spawned.GetComponent<IWindowView>() ?? spawned.GetComponentInChildren<IWindowView>(true);
-                                if (viewComp != null)
-                                    attachable.TryAttachView(viewComp);
+                                if (_disposed || _pendingCancelOpen.Contains(type) || effCt.IsCancellationRequested)
+                                {
+                                    lease.Dispose();
+                                    throw new OperationCanceledException(effCt);
+                                }
+                                if (lease.Asset != null && _unityRoot != null)
+                                {
+                                    UnityEngine.GameObject spawned = null;
+                                    try
+                                    {
+                                        var parent = _unityRoot.GetLayerRoot(desc.Layer);
+                                        spawned = UnityEngine.Object.Instantiate(lease.Asset, parent, false);
+                                        _spawnedWindowObjects[presenter] = spawned;
+                                        _windowAssetLeases[presenter] = lease;
+                                    }
+                                    catch
+                                    {
+                                        if (spawned != null)
+                                        {
+                                            if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(spawned);
+                                            else UnityEngine.Object.DestroyImmediate(spawned);
+                                        }
+                                        _spawnedWindowObjects.Remove(presenter);
+                                        _windowAssetLeases.Remove(presenter);
+                                        lease.Dispose();
+                                        throw;
+                                    }
+
+                                    if (presenter is IViewAttachablePresenter attachable)
+                                    {
+                                        var viewComp = spawned.GetComponent<IWindowView>() ?? spawned.GetComponentInChildren<IWindowView>(true);
+                                        if (viewComp != null)
+                                            attachable.TryAttachView(viewComp);
+                                        else
+                                            HcgfLog.Warning("UI", $"Prefab at '{desc.Address}' for '{type.Name}' contains no IWindowView component.");
+                                    }
+                                }
+                                else
+                                {
+                                    lease.Dispose();
+                                }
                             }
                         }
                         else
                         {
-                            lease.Dispose();
+                            HcgfLog.Warning("UI", $"Window '{type.Name}' prefab address '{desc.Address}' is not registered in IAssets.");
                         }
                     }
 #endif
@@ -415,6 +441,57 @@ namespace HCGF.UI
                 }
             }
             return false;
+        }
+
+        public async UniTask<bool> CloseAsync<TPresenter>(CancellationToken ct = default) where TPresenter : class, IWindowPresenter
+        {
+            if (_disposed) return false;
+            var type = typeof(TPresenter);
+
+            if (CancelOpening(type)) return true;
+            if (!_closingTypes.Add(type)) return false;
+
+            var acquired = false;
+            try
+            {
+                IWindowPresenter target = null;
+                for (var i = _openStack.Count - 1; i >= 0; i--)
+                {
+                    if (_openStack[i].GetType() == type)
+                    {
+                        target = _openStack[i];
+                        break;
+                    }
+                }
+                if (target == null) return false;
+
+                _acquireInputBlock?.Invoke();
+                acquired = true;
+#if UNITY_5_3_OR_NEWER
+                if (_spawnedWindowObjects.TryGetValue(target, out var openGo) && openGo != null &&
+                    UnityEngine.Application.isPlaying && _transition != null)
+                {
+                    try { await _transition.HideAsync(openGo, ct); }
+                    catch (OperationCanceledException) { }
+                }
+#else
+                await UniTask.CompletedTask;
+#endif
+                if (_disposed) return true;
+                var idx = _openStack.IndexOf(target);
+                if (idx >= 0)
+                {
+                    _openStack.RemoveAt(idx);
+                    ClosePresenterInstance(target);
+                    RefreshFullscreenCulling();
+                }
+                return true;
+            }
+            finally
+            {
+                _closingTypes.Remove(type);
+                if (acquired) _releaseInputBlock?.Invoke();
+            }
         }
 
         private bool CancelOpening(Type type)

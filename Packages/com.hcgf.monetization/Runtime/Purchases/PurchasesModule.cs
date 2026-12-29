@@ -117,7 +117,8 @@ namespace HCGF.Monetization.Purchases
             registrar.RegisterFactory<IStore>(r =>
             {
                 r.TryResolve<IEntitlementQuery>(out var ent);
-                return new StoreFacade(r.Resolve<IPurchaseService>(), r.Resolve<IProductCatalog>(), ent);
+                r.TryResolve<HCGF.Runtime.Lifecycle.LifecycleScopeRegistry>(out var scopes);
+                return new StoreFacade(r.Resolve<IPurchaseService>(), r.Resolve<IProductCatalog>(), ent, scopes);
             });
 
             registrar.RegisterFactory<IOpportunityExecutionStrategy>(r =>

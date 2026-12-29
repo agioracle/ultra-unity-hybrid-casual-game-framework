@@ -95,6 +95,7 @@ namespace HCGF.Contracts.UI
         IRedDotService RedDots { get; }
         IPopupQueue Popups { get; }
         bool HandleBack();
+        UniTask<bool> CloseAsync<TPresenter>(CancellationToken ct = default) where TPresenter : class, IWindowPresenter;
     }
 
     public interface IRedDotService

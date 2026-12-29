@@ -88,7 +88,9 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Commands_Composite_HistoryTransactions_Queue_And_Buffer), Commands_Composite_HistoryTransactions_Queue_And_Buffer);
             Run(nameof(Commands_MixedExpiry), Commands_MixedExpiry);
             Run(nameof(V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery), V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery);
+            Run(nameof(V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial), V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial);
             Run(nameof(V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn), V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn);
+            Run(nameof(V2_RuntimeNetworkStatus_TracksReachabilityAndFaults), V2_RuntimeNetworkStatus_TracksReachabilityAndFaults);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -1743,6 +1745,106 @@ namespace HCGF.Runtime.Tests
             Assert(firstInteractiveInvoked && coordinator.FirstInteractiveReached && coordinator.CommercialReadyReached,
                 "HcgfBootCoordinator did not complete all three stages");
             Assert(readiness.IsModuleOperational("hcgf.monetization.ads"), "Commercial module must be enabled after Stage 2");
+            Assert(!session.Current.IsAuthenticated && session.Current.Scope.PlatformKey == "app",
+                "Default local auto sign-in should be an unauthenticated guest with app platform key");
+        }
+
+        private sealed class CountingBucketStore : ISaveBucketStore
+        {
+            private readonly InMemoryBucketStore _inner = new InMemoryBucketStore();
+            public int WriteCount;
+            public byte[] ReadSlotBytes(string scopeId, SaveBucket bucket, int slotIndex) => _inner.ReadSlotBytes(scopeId, bucket, slotIndex);
+            public BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data)
+            {
+                WriteCount++;
+                return _inner.WriteSlotBytes(scopeId, bucket, slotIndex, data);
+            }
+            public void DeleteScope(string scopeId) => _inner.DeleteScope(scopeId);
+            public long? GetRemainingCapacityBytes() => _inner.GetRemainingCapacityBytes();
+        }
+
+        private sealed class V2CommercialDummy : ISaveableModel
+        {
+            public int Value;
+            public string SaveKey => "v2.commercial.dummy";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.CommercialLedger;
+            public void ResetToDefault() => Value = 0;
+            public void Serialize(IBufferWriter<byte> writer) => SaveBinaryIO.WriteInt32(writer, Value);
+            public void Deserialize(ReadOnlySpan<byte> payload, int schemaVersion)
+            {
+                ResetToDefault();
+                var off = 0;
+                if (SaveBinaryIO.TryReadInt32(payload, ref off, out var v)) Value = v;
+            }
+        }
+
+        private static void V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial()
+        {
+            var store = new CountingBucketStore();
+            var bus = new StructEventBus();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.v2.coalesce", "wx", PlayerId.Parse("p1")), false);
+
+            var progress = new V2DemoProgress();
+            var commercial = new V2CommercialDummy();
+            var claims = new LocalClaimLedgerModel();
+            var wallet = new V2FakeWalletModel();
+            var models = new ISaveableModel[] { progress, commercial, claims, wallet };
+            using var rawSave = new ShardedSaveService(store, session, models, bus: bus);
+            rawSave.LoadForCurrentSession();
+
+            IGameSave save = new GameSaveService(rawSave, models, claims, wallet);
+
+            // 1. 10 rapid coalesced updates produce ZERO storage writes until flushed!
+            for (var i = 1; i <= 10; i++)
+            {
+                var r = save.Update<V2DemoProgress>(p => p.Level = i, SaveFlushMode.Coalesced);
+                Assert(r.Succeeded, "Coalesced update failed");
+            }
+            Assert(progress.Level == 10 && save.HasPendingFlush && store.WriteCount == 0,
+                $"Expected 0 disk writes while coalesced, got {store.WriteCount}");
+
+            // 2. Failed coalesced Commit rolls back cleanly to last coalesced snapshot (Level=10)
+            var bad = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 999;
+                tx.Spend("coins", 999, SpendOrder.FreeFirst, "fail");
+            }, SaveFlushMode.Coalesced);
+            Assert(!bad.Succeeded && progress.Level == 10 && store.WriteCount == 0, "Failed coalesced commit did not roll back");
+
+            // 3. AppPauseEvent(true) auto-flushes in a SINGLE storage write!
+            bus.Publish(new AppPauseEvent(true));
+            Assert(!save.HasPendingFlush && store.WriteCount == 1 && rawSave.GetSequence(SaveBucket.HotProgress) == 1,
+                $"AppPause should flush once, writes={store.WriteCount}");
+
+            // 4. Reload from disk proves coalesced edits persisted durably
+            progress.ResetToDefault();
+            rawSave.LoadForCurrentSession();
+            Assert(progress.Level == 10, $"Reloaded Level mismatch: {progress.Level}");
+
+            // 5. CommercialLedger NEVER defers even if SaveFlushMode.Coalesced is requested
+            var commRes = save.Update<V2CommercialDummy>(c => c.Value = 42, SaveFlushMode.Coalesced);
+            Assert(commRes.Succeeded && !rawSave.HasPendingFlushFor(SaveBucket.CommercialLedger) && store.WriteCount == 2,
+                "CommercialLedger must never defer disk commit");
+
+            // 6. Explicit FlushPending + AppQuit auto-flush
+            save.Update<V2DemoProgress>(p => p.Level = 11, SaveFlushMode.Coalesced);
+            Assert(save.HasPendingFlush && store.WriteCount == 2, "Expected pending flush before quit");
+            bus.Publish(new AppQuitEvent());
+            Assert(!save.HasPendingFlush && store.WriteCount == 3, "AppQuit must auto-flush pending writes");
+        }
+
+        private static void V2_RuntimeNetworkStatus_TracksReachabilityAndFaults()
+        {
+            var net = new HCGF.Runtime.Providers.RuntimeNetworkStatusService();
+            var events = new List<bool>();
+            net.OnlineChanged += online => events.Add(online);
+            Assert(net.IsOnline, "Default RuntimeNetworkStatusService should be online");
+            net.SetReachability(HCGF.Contracts.Network.NetworkReachabilityKind.Offline);
+            Assert(!net.IsOnline && events.Count == 1 && !events[0], "Expected offline transition event");
+            net.SetReachability(HCGF.Contracts.Network.NetworkReachabilityKind.Wifi);
+            Assert(net.IsOnline && events.Count == 2 && events[1], "Expected online transition event");
         }
 
         private static void Run(string name, Action test)

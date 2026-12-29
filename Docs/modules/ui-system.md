@@ -1,6 +1,6 @@
 # UI 与 Passive MVP 契约（`Modules/UI` · `HCGF.UI`）
 
-从[样本工厂](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L666)对照两种挂接方式。HUD 复用场景中的视图，Expedition 在 Popup 层创建视图。两者都显式调用 `AttachView`。窗口元数据负责描述策略，不能替代视图绑定。见[新增 UI 切片](../recipes/add-ui-feature.md)。
+从[样本工厂](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L666)对照两种挂接方式。HUD 复用场景中的视图，Expedition 在 Popup 层创建视图。两者都显式调用 `AttachView`。窗口元数据负责描述策略，不能替代视图绑定。见[新增 UI 切片](../recipes/add-ui-feature.md)。
 
 ## 1. 职责与边界（Scope & Non-Goals）
 
@@ -12,7 +12,7 @@
 
 - 同一 Presenter 正在加载、执行 OnOpenAsync 或播放入场动效时，再次 OpenAsync 会抛出 InvalidOperationException。应先等待原请求结束。刷新已完成打开的窗口会沿用实例，WindowPresenterBase 先执行 OnBeforeClose、清理旧作用域、执行 OnClosed，再绑定新参数。
 - Close<T> 或对已入栈且允许返回的窗口调用 HandleBackPressed 会取消对应的打开任务。调用方应等待任务退出后再重开。协作式异步操作应传入 windowCt。无法中断的加载返回后，服务会再次检查取消状态，清理未成功打开的对象并释放输入阻塞。
-- 首次打开成功前，CacheOnClose 不保证保留实例。首次打开失败会销毁视图，已缓存窗口重开失败则关闭并保留缓存。UIService.Dispose 取消在途任务并释放活动视图和缓存。参考 [Cancel UI 实验](../../Samples/OrbitMergeFlagship/README.md#cancel-ui-取消打开中的弹窗)。
+- 首次打开成功前，CacheOnClose 不保证保留实例。首次打开失败会销毁视图，已缓存窗口重开失败则关闭并保留缓存。UIService.Dispose 取消在途任务并释放活动视图和缓存。参考 [Cancel UI 实验](../../Samples/Verification/OrbitMergeFlagship/README.md#cancel-ui-取消打开中的弹窗)。
 
 ```mermaid
 sequenceDiagram
@@ -39,9 +39,9 @@ sequenceDiagram
 ## 3. 黄金样板指针与核心契约
 
 - **响应式 HUD 示例**：
-  1. Presenter：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs`
-  2. Passive View：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs`
-  3. 组合根绑定：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`（`_ui.BindUnityHost(_uiRoot)` + `_ui.RegisterFactory(...)` + `HcgfGeneratedBootstrap.GetRegisteredWindows()`）
+  1. Presenter：`Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs`
+  2. Passive View：`Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudViewBehaviour.cs`
+  3. 组合根绑定：`Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`（`_ui.BindUnityHost(_uiRoot)` + `_ui.RegisterFactory(...)` + `HcgfGeneratedBootstrap.GetRegisteredWindows()`）
 - **窗口元数据声明（唯一真相源）**：
   在 Presenter 类上标注 `[HcgfWindow(Layer = ..., Cache = ..., Fullscreen = ..., CloseOnBack = ..., Address = "...")]`，由 Roslyn Stage B 静态汇入 `HcgfGeneratedBootstrap.GetRegisteredWindows()`，并由 `ProjectDoctorEngine` 第 9 维（`UIRegistration`）校验。
 - **R3 严格限域（`HCGF014`）与自动条件助手**：
@@ -54,8 +54,8 @@ sequenceDiagram
 ## 4. 生命周期与性能契约
 
 - **关闭即清理**。打开窗口时建立的绑定只属于本次打开。刷新已打开窗口也会结束旧绑定。关闭时仍可能缓存视图，不能等到 Destroy 才清理。
-  - 普通 [WindowPresenterBase](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs) 在 OnOpenAsync 用具名委托订阅 View 事件，在 OnBeforeClose 用同一个委托解除。返回 IDisposable 的资源可交给 Scope.Track。参考[示例大厅](../../Samples/OrbitMergeFlagship/Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs)。
-  - [ReactivePresenterBase](../../Packages/com.hcgf.framework/Modules/UI/ReactivePresenterBase.cs) 可通过 BindDisposable 管理退订句柄、红点订阅和临时租约。启用 R3 后还可用 Bind 或 OpenDisposables。参考[旗舰 HUD](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs)。两种基类都由窗口作用域在关闭时清理已登记的资源。
+  - 普通 [WindowPresenterBase](../../Packages/com.hcgf.framework/Modules/UI/UIService.cs) 在 OnOpenAsync 用具名委托订阅 View 事件，在 OnBeforeClose 用同一个委托解除。返回 IDisposable 的资源可交给 Scope.Track。参考[示例大厅](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs)。
+  - [ReactivePresenterBase](../../Packages/com.hcgf.framework/Modules/UI/ReactivePresenterBase.cs) 可通过 BindDisposable 管理退订句柄、红点订阅和临时租约。启用 R3 后还可用 Bind 或 OpenDisposables。参考[旗舰 HUD](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeHudPresenter.cs)。两种基类都由窗口作用域在关闭时清理已登记的资源。
 - **稳态零 GC**：View 的 `Render(in TState state)` 接收 `readonly struct`（`in` 传参），且避免在 `Update()` 中轮询状态；动效优先复用 `FadeScaleTransition` 或条件编译 `HCGF_HAS_PRIMETWEEN` 下的 `PrimeTweenViewTransition`。
 - **文本规范**：一律使用 `TMP_Text`（TextMeshPro）与 `LocalizedTextView`，严禁在 Features 使用 `OnGUI()`（`HCGF.BaselineGate` 直接阻断）。
 
@@ -81,7 +81,7 @@ sequenceDiagram
 
 ### 弹窗批次与清空
 
-参见 [GuideTour](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/GuideView.cs)。在独占调度时先 Pause，集中 Enqueue 后在 finally 中 Resume。优先级大的先显示，同级按入队顺序显示。展示委托需要一直等待窗口关闭，返回 OpenAsync 只意味着打开完成。每张卡片出队前重新检查 canShow，所以跳过一组提示无需清空其他业务的消息。
+参见 [GuideTour](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/GuideView.cs)。在独占调度时先 Pause，集中 Enqueue 后在 finally 中 Resume。优先级大的先显示，同级按入队顺序显示。展示委托需要一直等待窗口关闭，返回 OpenAsync 只意味着打开完成。每张卡片出队前重新检查 canShow，所以跳过一组提示无需清空其他业务的消息。
 
 Clear 会丢弃待展示项，并请求取消执行中的委托。委托必须响应取消并释放窗口。清空后立即加入的新项使用新的取消令牌，等旧委托退出后才开始。回归用例见 HCGF.Engine.Tests 的 UI_PassiveMvp_WindowScope_RedDotTrie_And_PopupQueue。
 
@@ -91,6 +91,6 @@ Clear 会丢弃待展示项，并请求取消执行中的委托。委托必须�
 
 `HCGF.UI` 通过程序集名引用 `PrimeTween.Runtime`，包版本定义控制适配器编译。无需在核心包清单加入 PrimeTween。仅有版本定义而缺少程序集引用会导致安装后出现 CS0246，离线桩编译无法发现该问题。
 
-在两个隔离 Samples 副本中分别不安装、安装 `com.kyrylokuzyk.primetween@1.5.3`，用 PlayMode Test Runner 运行 [IntegrationCoverageTests](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs)。核对日志分别为 FadeScaleViewTransition、PrimeTweenViewTransition，暂停时仍可完成隐藏、取消和再次显示。另测外置 Profile、实际 View 挂接和错误类型拒绝、红点改绑、语言刷新及安全区回退。面板加载用内存替身，屏幕安全区取自 Editor。
+在两个隔离 Samples 副本中分别不安装、安装 `com.kyrylokuzyk.primetween@1.5.3`，用 PlayMode Test Runner 运行 [IntegrationCoverageTests](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs)。核对日志分别为 FadeScaleViewTransition、PrimeTweenViewTransition，暂停时仍可完成隐藏、取消和再次显示。另测外置 Profile、实际 View 挂接和错误类型拒绝、红点改绑、语言刷新及安全区回退。面板加载用内存替身，屏幕安全区取自 Editor。
 
 缓存窗口重新打开时，旧作用域令牌的回调可同步调用 Close。此时当前刷新取消，旧视图隐藏并移出栈，下一次打开仍复用缓存视图。调用方应处理 OperationCanceledException。见 [UI_CancelDuringScopeReset](../../Tools/DotNet/Tests/HCGF.Engine.Tests/InterleavingTests.cs)。

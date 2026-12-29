@@ -1,6 +1,6 @@
 # 商业化与隐私合规契约（`com.hcgf.monetization` + `Runtime/Privacy`）
 
-先区分三条路径。样本主游戏使用开发模拟广告和内购。Order Lab 可单独连接[本地 Go BFF](../../Server/hcgf-bff/internal/httpapi/router.go)验证订单和奖励恢复。实际商店、广告位及服务端凭据需按[生产发布待办](../../Samples/OrbitMergeFlagship/ReleaseGates.md)验证。用例入口见[新增广告位](../recipes/add-ad-placement.md)和[新增商品](../recipes/add-iap-product.md)。
+先区分三条路径。样本主游戏使用开发模拟广告和内购。Order Lab 可单独连接[本地 Go BFF](../../Server/hcgf-bff/internal/httpapi/router.go)验证订单和奖励恢复。实际商店、广告位及服务端凭据需按[生产发布待办](../../Samples/Verification/OrbitMergeFlagship/ReleaseGates.md)验证。用例入口见[新增广告位](../recipes/add-ad-placement.md)和[新增商品](../recipes/add-iap-product.md)。
 
 ## 1. 职责与边界（Scope & Non-Goals）
 
@@ -17,7 +17,7 @@
 
 使用 [NativeReceiptPullPurchaseChannel](../../Packages/com.hcgf.adapter.native/Runtime/NativePlatformAdapters.cs) 的项目升级时须同时提供 `storeBridge` 和 `ackBridge`。缺任一委托时支付能力为 Disabled，直接结账返回 NotReady。仅提供购买委托的旧接入须补齐商店确认或消耗逻辑后再启用购买。商品查询委托独立可用。
 
-商店确认失败时保留已履约订单，恢复时用原交易令牌重试确认。即使暂停新购也可保留确认委托处理存量订单。只有商店确认成功或已核实该交易已确认时才能返回成功。参见[委托回归用例](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs)及[验收步骤](../../Samples/OrbitMergeFlagship/Validation.md#渠道与真机复验)。正式发布仍须在对应商店沙箱核验。
+商店确认失败时保留已履约订单，恢复时用原交易令牌重试确认。即使暂停新购也可保留确认委托处理存量订单。只有商店确认成功或已核实该交易已确认时才能返回成功。参见[委托回归用例](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/PaymentBridgeTests.cs)及[验收步骤](../../Samples/Verification/OrbitMergeFlagship/Validation.md#渠道与真机复验)。正式发布仍须在对应商店沙箱核验。
 
 ### 2.1 双协议 IAP + Confirm-Only 重试屏障（`PurchaseOrderProcessor`）
 
@@ -36,7 +36,7 @@ stateDiagram-v2
 
 #### 非消耗品购买入口
 
-[Orbit Merge 示例](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 下单前查询 no_ads，已有权益返回 already_owned。进入其他页面或关闭窗口不会中断已开始的结算。退款同步清除权益后可再次购买。商品与权益的对应关系由业务指定。客户端检查只能防止本机重复发起，跨设备的购买资格仍需由商店和权威后端核对。历史多笔有效订单需要分别处理，不能丢弃已支付的订单。
+[Orbit Merge 示例](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) 下单前查询 no_ads，已有权益返回 already_owned。进入其他页面或关闭窗口不会中断已开始的结算。退款同步清除权益后可再次购买。商品与权益的对应关系由业务指定。客户端检查只能防止本机重复发起，跨设备的购买资格仍需由商店和权威后端核对。历史多笔有效订单需要分别处理，不能丢弃已支付的订单。
 
 #### Family B 跨渠道预下单
 
@@ -46,7 +46,7 @@ stateDiagram-v2
 
 已向推送渠道派发后，桥接失败只表示结果待确认。继续保留订单并通过 RecoverPendingAsync 查单，直到服务端确认成交或取消。收据渠道恢复时，只有未派发的 IntentPersisted 且没有凭据才可自动关闭。已派发但缺少凭据的订单返回 receipt_required，需要向商店找回收据，迁移仍会被阻止。
 
-收到 order_pending 后先查原单。网络超时、关窗或设备离线不能证明支付失败。待支付记录不会自动过期，需在服务端核实渠道终态后通过可信回调确认或取消。取消未付款订单不扣款，撤销最后一笔已付款权益后才允许新购。没有渠道对账或取消回调时可能长期阻塞新购，发布前须接入。演示见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+收到 order_pending 后先查原单。网络超时、关窗或设备离线不能证明支付失败。待支付记录不会自动过期，需在服务端核实渠道终态后通过可信回调确认或取消。取消未付款订单不扣款，撤销最后一笔已付款权益后才允许新购。没有渠道对账或取消回调时可能长期阻塞新购，发布前须接入。演示见 [Order Lab](../../Samples/Verification/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 #### 订单入账边界
 
@@ -67,7 +67,7 @@ PurchaseService 把原会话快照和实时会话交给订单处理器。权益�
 - `CANCELLED` 只使用推送订单的服务端编号。客户端通过 `EntitlementRevocationContext.UnpaidCancellation` 处理。已核实未付款的订单结束等待，保留权益与钱包，跳过退款回调。历史客户端误记为 Refunded 的未验单推送记录可在同步时更正。缺失的本地订单不补造。
 - `REFUNDED` 继续按成交快照和撤销编号处理。没有本地扣回明细也可能是已付款退款，不能从金额、权益或空列表推断订单状态。
 - 如果取消事件携带客户订单号、权益或扣回明细，或本地已有验单与履约证据，停止本次同步并核对原单。未知终态也拒绝处理。已成功处理的前序事件可安全重放。
-- 标准 PurchaseService 在同步请求期间发生购买或恢复时，拒绝使用旧快照，返回 PendingRecovery(Busy)，调用方应重新拉取。自定义购买服务需自行串行化同步与购买。客户端要求返回 orderStatus 和同事务的 entitlements 数组。缺失、类型不符或状态未知时停止同步。退款后已复购同名权益时，保留当前权益，旧订单仍按原编号扣回本地付费项并记防重。示例见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+- 标准 PurchaseService 在同步请求期间发生购买或恢复时，拒绝使用旧快照，返回 PendingRecovery(Busy)，调用方应重新拉取。自定义购买服务需自行串行化同步与购买。客户端要求返回 orderStatus 和同事务的 entitlements 数组。缺失、类型不符或状态未知时停止同步。退款后已复购同名权益时，保留当前权益，旧订单仍按原编号扣回本地付费项并记防重。示例见 [Order Lab](../../Samples/Verification/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 只有 PENDING 可以取消，只有 PAID 可以扣回。遇到未知状态或原单已有撤销却恢复为 PAID 时，退款请求返回 503。撤销同步按订单首条事件核对同账号原单和终态，缺单、错账号、终态冲突或撤销权益不符时，权益与商业状态接口都返回 storage_unavailable。客户端保留本地账本，修复后重试。[迁移 0008](../../Server/hcgf-bff/migrations/0008_order_scope.sql) 增加账号范围索引。同步还会从订单反查撤销事件，避免撤销记录全部丢失时返回空列表。订单查询、同键预下单、回执重试和支付推送都在读取订单时核对状态与撤销记录。若取消后订单异常回退到 PENDING，迟到推送返回 503，不发奖。恢复取消状态及原始事件后重放应仍为 CANCELLED。对照检查仍有必要，订单与事件同时丢失或同时被改成另一组合理值时只能依靠外部流水发现。
 
@@ -101,7 +101,7 @@ Go BFF 在同一个 SQLite 读事务中加载权益和撤销记录。查询、�
 
 #### 退款同步
 
-[Order Lab 的 Sync Refunds](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单) 使用 `BffRevocationSyncService`。服务端从鉴权范围返回 `scopeId` 和 `revocations`。客户端校验响应范围，收据订单优先用 `clientOrderId` 对齐本地订单，推送订单使用 `orderId`。订单和权益随 CommercialLedger 一起提交，之后调用 `IEntitlementRevocationHandler`。处理失败时保留故障状态，切号时停止后续通知和剩余记录。回调执行前若进程退出，已提交的事件不会自动重发，必要状态应从持久化账本复原。
+[Order Lab 的 Sync Refunds](../../Samples/Verification/OrbitMergeFlagship/README.md#order-lab-验单与补单) 使用 `BffRevocationSyncService`。服务端从鉴权范围返回 `scopeId` 和 `revocations`。客户端校验响应范围，收据订单优先用 `clientOrderId` 对齐本地订单，推送订单使用 `orderId`。订单和权益随 CommercialLedger 一起提交，之后调用 `IEntitlementRevocationHandler`。处理失败时保留故障状态，切号时停止后续通知和剩余记录。回调执行前若进程退出，已提交的事件不会自动重发，必要状态应从持久化账本复原。
 
 #### 订单与撤销编号兼容性
 
@@ -132,7 +132,7 @@ Go 针对同一订单仅同步第一条撤销事件，其他有效付费订单�
 
 多个 Go 进程共用同一 SQLite 文件时，同一笔奖励的并发请求可能都进入验奖回调。验奖方也要按操作号防重。写事务以 operation_id 为唯一键，只有成功插入的一方修改钱包。另一方重新核对已提交的账户、来源和有序奖励，一致时返回原记录及 newlyGranted=false，冲突时返回 409。参见[双进程回环测试](../../Tools/Verification/orbit-bff.test.cjs)。此保证仅针对同一数据库内的权威奖励，不涵盖独立数据库或第三方副作用。
 
-调用方须持久保存操作号和原始奖励以便断点重试。Go BFF 对同一操作号校验账户、来源与规范化后的有序权威奖励列表，冲突返回 409。远端确认与本地暂存之间仍有中断窗口，本地账本无法独自恢复未暂存的内容。广告仅剩未确认报价时不能据此推断平台已验奖。[Order Lab 的 Resume Grant](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrderLab.cs) 在首次远程请求前持久化单笔操作的 v1 奖励，再用相同操作号和原始明细补发。生产项目应按账户隔离每笔记录，保留来源、奖励版本及验证所需凭据，并在重登后从未完成记录恢复。对照 [Order Lab 的 Mixed](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+调用方须持久保存操作号和原始奖励以便断点重试。Go BFF 对同一操作号校验账户、来源与规范化后的有序权威奖励列表，冲突返回 409。远端确认与本地暂存之间仍有中断窗口，本地账本无法独自恢复未暂存的内容。广告仅剩未确认报价时不能据此推断平台已验奖。[Order Lab 的 Resume Grant](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/OrderLab.cs) 在首次远程请求前持久化单笔操作的 v1 奖励，再用相同操作号和原始明细补发。生产项目应按账户隔离每笔记录，保留来源、奖励版本及验证所需凭据，并在重登后从未完成记录恢复。对照 [Order Lab 的 Mixed](../../Samples/Verification/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
 
 ```mermaid
 sequenceDiagram
@@ -147,10 +147,10 @@ sequenceDiagram
 
 ## 3. 黄金样板指针与关键契约
 
-- **活代码调用样板**：见 `Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`（`GrantPrivacyConsent`、`WatchRewardedDoubleCoinsAsync`、`TryInterstitialAsync`、`BuyNoAdsPackAsync`）与 `OrbitMergeLifetimeScope.cs`（`IAdContextProvider` + `IProductCatalogSource` 注册）。
+- **活代码调用样板**：见 `Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`（`GrantPrivacyConsent`、`WatchRewardedDoubleCoinsAsync`、`TryInterstitialAsync`、`BuyNoAdsPackAsync`）与 `OrbitMergeLifetimeScope.cs`（`IAdContextProvider` + `IProductCatalogSource` 注册）。
 - **隐私门控（Fail-Closed）**：`ConsentPrefsModel`（`SaveBucket.Prefs`，Key `hcgf.privacy.consent`）默认 `ConsentState.Unknown`；仅当 `GrantedPersonalized` 或 `GrantedNonPersonalized` 时 `AllowsThirdPartySdks == true`。
-- **异步授权**。在游戏主线程调用 `EnsureConsentAsync(ct)`，将窗口生命周期令牌传入，提示桥应回到主线程。取消后即使桥返回允许，也会抛出 `OperationCanceledException`，且不保存。等待期间若调用过 `ApplyDecision`（包括显式重置为 Unknown），旧答复作废，返回当前决定。未提供桥且状态为 Unknown 时，门控保持关闭。独立样本采用[显式选择弹窗](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)，返回键不写入授权。
-- **授权持久化**。使用 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) 时，撤权立即限制当前会话。存储满、写入失败、忙或提交结果不确定时，`IConsentPersistenceStatus.HasUnsavedDecision` 为真。此时停止广告与埋点，提示玩家在恢复存储后重新选择。重试前会尝试确认本次未决写入。未确认的允许操作不会打开 SDK。若未能持久化就终止进程，下次启动可能读到上次保存值，不能提示“已保存”。[样本入口](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L1047)通过再次打开授权窗口重试。
+- **异步授权**。在游戏主线程调用 `EnsureConsentAsync(ct)`，将窗口生命周期令牌传入，提示桥应回到主线程。取消后即使桥返回允许，也会抛出 `OperationCanceledException`，且不保存。等待期间若调用过 `ApplyDecision`（包括显式重置为 Unknown），旧答复作废，返回当前决定。未提供桥且状态为 Unknown 时，门控保持关闭。独立样本采用[显式选择弹窗](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/PrivacyChoice.cs)，返回键不写入授权。
+- **授权持久化**。使用 [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) 时，撤权立即限制当前会话。存储满、写入失败、忙或提交结果不确定时，`IConsentPersistenceStatus.HasUnsavedDecision` 为真。此时停止广告与埋点，提示玩家在恢复存储后重新选择。重试前会尝试确认本次未决写入。未确认的允许操作不会打开 SDK。若未能持久化就终止进程，下次启动可能读到上次保存值，不能提示“已保存”。[样本入口](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L1047)通过再次打开授权窗口重试。
 - **加载期间撤权**。微信和抖音的广告提供者工厂从组合根解析 `IPrivacy`。每次加载和展示前复查授权，支持 `IConsentChangeSource` 时撤权立即结束等待中的加载，重新授权也不会复用旧请求。已经调用 Show 的广告仍接收关闭结果，避免吞掉已完成的奖励。微信失败回调此时不可再加载或重试。参见[延迟回调测试](../../Tools/DotNet/Tests/HCGF.PlatformStudio.Tests/AdBridgeTests.cs)，SDK 替身不代表真实广告验收。
 - **展示时复查**：激励广告和插屏通过常规策略检查后，`AdPresentationCoordinator` 在中断音频前和调用渠道前都检查授权。同步监听器撤回授权时，恢复音频并返回 `ConsentRequired`，不调用展示接口。中断音频时切号则不展示，恢复音频时切号则拦截旧结果。两种切号都返回 `PendingRecovery(OwnerChanged)`，不向新玩家写入旧奖励或展示频次。业务仍通过 `IAdService` 走完整策略。
 - **默认 12 条插屏决策规则（按 `Order` 固定顺序输出 `AdDecisionTrace`）**：
@@ -162,7 +162,7 @@ sequenceDiagram
 
 `IMonetizationOpportunityService.Evaluate` 按输入顺序返回资格和原因。余额规则区分 FreeOnly 与 PaidOnly，自定义规则可继续拒绝已通过基础检查的候选项。排序与互斥由业务定义。执行前再次评估所选候选项，避免使用已失效的展示结果。直接调用 ExecuteAsync 只分派策略，不会自动执行资格规则。
 
-[Summit](../../Samples/OrbitMergeFlagship/README.md#summit-登山与机会选择) 每段使用相同领取键，先检查是否已领，再由免费策略或货币交换策略在 HotProgress 内提交。每次 Retry 创建新的隔离账本。持久化业务应将赛季或对局标识纳入领取键。
+[Summit](../../Samples/Verification/OrbitMergeFlagship/README.md#summit-登山与机会选择) 每段使用相同领取键，先检查是否已领，再由免费策略或货币交换策略在 HotProgress 内提交。每次 Retry 创建新的隔离账本。持久化业务应将赛季或对局标识纳入领取键。
 
 补给区复用同一机会服务。免费与激励视频以补给领取键发奖。内购按订单 ID 发放付费宝石，成功后再以补给领取键执行 PaidOnly 兑换。两步独立提交，不能把订单 ID 当作所有选项共享的领取键。等待恢复期间锁住其他选项。此处仅演示内存模拟，线上须持久化订单与补给意图的对应关系并在重启后对账。
 
@@ -174,7 +174,7 @@ sequenceDiagram
 - **会话围栏与交易隔离**：`RewardedAdService` 与 `PurchaseService` 在进入交易后自动切换至 `MonetizationTransactionGuard.TransactionToken`（脱离调用方 UI `CancellationToken`），关闭弹窗不断单；`PurchaseOrderProcessor` 每步校验 `IsOwnerStillCurrent(ownerSnapshot)`，切号后立即返回 `PendingRecovery(ErrorCode.OwnerChanged)`，严禁错发给新账号。此外，远程配置开启 `kill_iap` 急停时仅阻断新购，仍允许 `RecoverPendingAsync` 补单。
 - **双协议族差异**：
   - **Family A (`ReceiptPull`)**：Apple / Google Play — 客户端拿 `StoreToken` 调 `/v1/iap/verify-receipt`，成功后 `AcknowledgeOrConsumeAsync`。
-    - **收据重试**。首次请求前持久化 `clientOrderId`，超时后沿用原值。Go BFF 为同一商店收据绑定首次账号、商品和客户端订单号。更换或清空已绑定的订单号返回 HTTP 409，避免同一笔支付生成第二个本地履约键。旧版空订单号只允许继续以空值重试。验单和查单响应不返回 `receiptToken`。参见 [Order Lab](../../Samples/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
+    - **收据重试**。首次请求前持久化 `clientOrderId`，超时后沿用原值。Go BFF 为同一商店收据绑定首次账号、商品和客户端订单号。更换或清空已绑定的订单号返回 HTTP 409，避免同一笔支付生成第二个本地履约键。旧版空订单号只允许继续以空值重试。验单和查单响应不返回 `receiptToken`。参见 [Order Lab](../../Samples/Verification/OrbitMergeFlagship/README.md#order-lab-验单与补单)。
   - [HTTP 验单](../../Packages/com.hcgf.monetization/Runtime/Purchases/Gateways/HttpPurchaseVerificationGateway.cs)要求响应显式返回非空字符串 scopeId、productId、storeId、protocolFamily、orderId、status。预下单仅接受匹配本次请求的 PENDING。验收据要匹配 clientOrderId，轮询要匹配服务端 orderId。履约及 Order Lab 使用携带商品、渠道的查单重载。旧的三参数查询缺少预期商品和渠道，只适合独立状态查询。即便响应是退款或取消也先校验绑定，错单保留待恢复状态。
   - PAID 至少需要有效权益或奖励。grants 每项都要有字符串 itemId、正整数 amount、明确的 Paid/Free 及 Local/Authoritative。整包校验失败时不发放任何项，不回退到单项字段。旧版单项 grantItemId 和 grantAmount 只在没有 grants 字段时生效。升级前先检查服务端字段与 [OrderRecord](../../Server/hcgf-bff/api/openapi.yaml) 一致。MiniJsonReader 拒绝重复字段、尾随内容、非法转义与非法数字，避免歧义。
   - 本地 Go BFF 的同账号预下单重试必须保持渠道和商品一致。同渠道同账号的收据重放也必须保持商品一致。参数不一致返回 HTTP 403，客户端不得据此发奖。
@@ -209,4 +209,4 @@ sequenceDiagram
 
 展示前调用 `IAdService.Banner.TryShow`。提供者缺少 IBannerAdProvider 时返回 false。销毁服务或获得免广告权益时收起已显示的横幅。LocalConsentService 实现可选接口 IConsentChangeSource，ApplyDecision 改变当前授权后通知横幅服务。撤回立即收起，重新允许后仍需主动调用 TryShow。自定义授权服务可实现相同接口，或在撤回时显式 Hide。IsVisible 只反映提供者返回的状态，实际曝光仍需渠道确认。
 
-[Ad Lab 操作表](../../Samples/OrbitMergeFlagship/README.md#ad-lab-广告与奖励) 使用开发模拟提供者注册的独立工厂运行，故障源与主游戏隔离。生产提供者无需注册此工厂。
+[Ad Lab 操作表](../../Samples/Verification/OrbitMergeFlagship/README.md#ad-lab-广告与奖励) 使用开发模拟提供者注册的独立工厂运行，故障源与主游戏隔离。生产提供者无需注册此工厂。
