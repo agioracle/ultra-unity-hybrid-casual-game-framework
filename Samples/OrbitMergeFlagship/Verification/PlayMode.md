@@ -16,7 +16,7 @@
 
 2026-12-29，Unity 2022.3.62f3。按两次 TestResults-SampleFlagship-PlayMode.xml 的 test-case 全名和结果逐项比对。bb5bb15 为 63/63，da00e03 为 64/64。原有 63 项全部保留且 XML 中的相对顺序一致。下表按职责重排，容量保护和关卡启动检查分别标明引入轮次。运行时不依赖用例顺序。
 
-[共享夹具](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.cs)保留 SetUp、TearDown、隔离存档、服务注入和点击命中检查。十个主题文件通过 partial 共用同一类型，当前 60 个方法都使用 `Game.Tests.PlayMode.OrbitMergePlayModeTests.方法名`。另有五项 IntegrationCoverageTests 和一项 Generated.GeneratedModuleChecksTests，均位于 Game.Tests.PlayMode 命名空间。
+[共享夹具](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.cs)保留 SetUp、TearDown、隔离存档、服务注入和点击命中检查。十个主题文件通过 partial 共用同一类型，当前 62 个方法都使用 `Game.Tests.PlayMode.OrbitMergePlayModeTests.方法名`。另有五项 IntegrationCoverageTests 和一项 Generated.GeneratedModuleChecksTests，均位于 Game.Tests.PlayMode 命名空间。
 
 同一脚本在两版均完成 GrantStart、GrantResume、GrantDone。筛选器仍定位 LocalGoBff_GrantIntent_SurvivesPlayerRestart。最终数据库记录为一次发奖、七颗宝石、两个会话。这三轮不重复计入用例数。
 
@@ -90,7 +90,7 @@
 - [Vault_Rollback_Recall_DualSpend_AndExpiry](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L359)
 - [Vault_SwitchPlayers_RestoresLedgerKeysAndRegenAnchor](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L307)
 
-## 设备、调试、事件、配置、窗口构造与隐私（8）
+## 设备、调试、事件、配置、窗口构造与隐私（10）
 
 - [ConfigLab_RealInputs_Freeze_Stop_Rollback_AndStickyExposure](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L348)
 - [DebugLab_CommandOwnership_AnchoredTime_AndIsolation](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L140)
@@ -99,6 +99,8 @@
 - [EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L245)
 - [EventLab_Privacy_Retry_Reload_AndBatch](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L71)
 - [HudConstruction_ReleasesSubscriptionsAfterEveryFailure](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L485)
+- [LabCleanupFailure_StillReleasesHudSubscriptions](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L556)
+- [LabFactoryFailure_RestoresMergeAndAllowsNavigation](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L516)
 - [Privacy_LateNativeReply_CannotOverrideDenialOrCancellation](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L419)
 
 ## 分配与性能（2）

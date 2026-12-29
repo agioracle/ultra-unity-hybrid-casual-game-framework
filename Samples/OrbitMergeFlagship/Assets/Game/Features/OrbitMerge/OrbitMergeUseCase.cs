@@ -529,8 +529,29 @@ namespace Game.Features.OrbitMerge
             }
             ExitCurrentMode();
             _mode = mode == _mode ? BoardMode.Merge : mode;
-            if (_mode == BoardMode.Merge) PublishState("Back to Orbit Merge");
-            else StartRound();
+            if (_mode == BoardMode.Merge)
+            {
+                PublishState("Back to Orbit Merge");
+                return;
+            }
+
+            try { StartRound(); }
+            catch
+            {
+                // A failed factory has no run to close. A failed Open may already own one.
+                try { ExitCurrentMode(); }
+                finally
+                {
+                    _mode = BoardMode.Merge;
+                    PublishState("Could not open sample. Back to Orbit Merge");
+                }
+                throw;
+            }
+        }
+
+        private static void CloseIfCreated<T>(Lazy<T> lab) where T : IDisposable
+        {
+            if (lab.IsValueCreated) lab.Value.Dispose();
         }
 
         // The container owns the lab shells. End only the active run, without resolving inactive labs.
@@ -543,13 +564,13 @@ namespace Game.Features.OrbitMerge
                 case BoardMode.Device: _device.Close(); break;
                 case BoardMode.Sound: _sound.Close(); break;
                 case BoardMode.Config: _tuning.CancelFetch(); break;
-                case BoardMode.DebugLab: _debugLab.Value.Dispose(); break;
-                case BoardMode.Rail: _rail.Value.Dispose(); break;
-                case BoardMode.SessionLab: _sessions.Value.Dispose(); break;
-                case BoardMode.EventLab: _eventsLab.Value.Dispose(); break;
-                case BoardMode.Summit: _summit.Value.Dispose(); break;
-                case BoardMode.OrderLab: _orderLab.Value.Dispose(); break;
-                case BoardMode.AdLab: _adLab.Value.Dispose(); break;
+                case BoardMode.DebugLab: CloseIfCreated(_debugLab); break;
+                case BoardMode.Rail: CloseIfCreated(_rail); break;
+                case BoardMode.SessionLab: CloseIfCreated(_sessions); break;
+                case BoardMode.EventLab: CloseIfCreated(_eventsLab); break;
+                case BoardMode.Summit: CloseIfCreated(_summit); break;
+                case BoardMode.OrderLab: CloseIfCreated(_orderLab); break;
+                case BoardMode.AdLab: CloseIfCreated(_adLab); break;
             }
             StopForge();
             _beacon.Stop();
@@ -1285,11 +1306,14 @@ namespace Game.Features.OrbitMerge
         {
             if (_disposed) return;
             _disposed = true;
-            ExitCurrentMode();
-            ReleaseSubscriptions();
-            _sound.Dispose();
-            if (_vault.IsValueCreated) _vault.Value.Dispose();
-            _hudState.Dispose();
+            try { ExitCurrentMode(); }
+            finally
+            {
+                ReleaseSubscriptions();
+                _hudState.Dispose();
+                _sound.Dispose();
+                CloseIfCreated(_vault);
+            }
         }
     }
 }

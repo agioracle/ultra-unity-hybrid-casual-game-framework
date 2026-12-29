@@ -22,7 +22,7 @@
 - [BeaconSession](Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) 使用注入的计时服务。暂停保留剩余时间，Stop 取消计时并断开渲染回调。宿主不释放共享计时服务。
 - [ForgeTurn](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) 每局持有独立命令队列。能量不足和取消分别返回提示，finally 清空待执行命令。宿主的 StopForge 在退出或重开时释放这一局的队列。
 
-这四个实现由 [ExitCurrentMode](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L537) 统一结束当前玩法。新增资源时同时检查重开、切换、异步返回和宿主销毁四条路径。
+这四个实现由 [ExitCurrentMode](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L558) 统一结束当前玩法。新增资源时同时检查重开、切换、异步返回和宿主销毁四条路径。首次进入失败时，宿主只关闭已创建的实验，恢复 Merge 并继续抛出异常。Lazy 会缓存工厂异常，同一容器内再次访问该入口仍会失败，其他入口可继续使用。
 
 ### 三种不同的清理时机
 

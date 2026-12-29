@@ -511,5 +511,67 @@ namespace Game.Tests.PlayMode
                 Assert.AreEqual(0, probe.Active, "Leaked subscription at step " + step);
             }
         }
+
+        [UnityTest]
+        public IEnumerator LabFactoryFailure_RestoresMergeAndAllowsNavigation()
+        {
+            var calls = 0;
+            using var install = VContainer.Unity.LifetimeScope.Enqueue(builder =>
+                builder.Register<IRailLab>(_ =>
+                {
+                    calls++;
+                    throw new System.InvalidOperationException("rail factory");
+                }, Lifetime.Transient));
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var game = services.Resolve<OrbitMergeUseCase>();
+            var view = Object.FindObjectOfType<OrbitMergeHudViewBehaviour>();
+            var merge = view.RenderedStatsText;
+            Assert.AreEqual(0, calls);
+            for (var i = 0; i < 2; i++)
+            {
+                game.SelectMode(Game.Core.BoardMode.Snake);
+                var error = Assert.Throws<System.InvalidOperationException>(() => game.SelectMode(Game.Core.BoardMode.Rail));
+                Assert.AreEqual("rail factory", error.Message);
+                Assert.AreEqual(Game.Core.BoardMode.Merge, game.CurrentMode);
+                Assert.AreEqual(merge, view.RenderedStatsText);
+                Assert.AreEqual(0, game.AccessedLabCount);
+            }
+            Assert.AreEqual(1, calls, "Lazy caches factory failures");
+            Assert.DoesNotThrow(game.Dispose);
+        }
+
+        private sealed class FailingSessionLab : ISessionLab
+        {
+            public string Stats => "test";
+            public string Open() => "open";
+            public string Tap(int index) => "tap";
+            public void Dispose() => throw new System.InvalidOperationException("session cleanup");
+        }
+
+        [UnityTest]
+        public IEnumerator LabCleanupFailure_StillReleasesHudSubscriptions()
+        {
+            var dots = new StartupProbe();
+            using var install = VContainer.Unity.LifetimeScope.Enqueue(builder =>
+            {
+                builder.RegisterInstance<IRedDotService>(dots);
+                builder.RegisterInstance<ISessionLab>(new FailingSessionLab());
+            });
+            yield return SceneManager.LoadSceneAsync("OrbitMergeFlagship", LoadSceneMode.Single);
+            var services = Object.FindObjectOfType<OrbitMergeLifetimeScope>().Container;
+            var boot = services.Resolve<OrbitMergeBootEntry>();
+            for (int i = 0; i < 120 && !boot.CommercialReadyReached; i++) yield return null;
+            Assert.IsTrue(boot.CommercialReadyReached);
+            var game = services.Resolve<OrbitMergeUseCase>();
+            game.SelectMode(Game.Core.BoardMode.SessionLab);
+            Assert.AreEqual(3, dots.Active);
+            Assert.AreEqual("session cleanup", Assert.Throws<System.InvalidOperationException>(game.Dispose).Message);
+            Assert.AreEqual(0, dots.Active);
+            Assert.DoesNotThrow(game.Dispose);
+        }
     }
 }
