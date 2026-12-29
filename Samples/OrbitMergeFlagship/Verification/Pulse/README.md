@@ -6,7 +6,7 @@
 dotnet run --project Samples/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj -c Release
 ```
 
-[消费工程](Pulse.csproj)关闭默认源码收集，以相对路径编译三份真实源码。修改玩法后重跑即可，不需要同步副本。
+[消费工程](Pulse.csproj)关闭默认源码收集，以相对路径编译三份真实源码。修改玩法后重跑即可，不需要同步副本。[本地全量验证](../../../../Tools/Scripts/verify_all.sh)第 3 阶段和 [GitHub CI](../../../../.github/workflows/hcgf-ci.yml) 的 `dotnet-cli-gate` 都执行上述命令。编译或行为断言失败会中止验证。
 
 | 需要的部分 | 文件与依赖 |
 | --- | --- |

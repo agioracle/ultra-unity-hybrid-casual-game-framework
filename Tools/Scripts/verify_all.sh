@@ -262,6 +262,9 @@ else
   echo "  (No pure .NET test suites found)"
 fi
 
+echo "--- Standalone Pulse consumer ---"
+dotnet run --project "$REPO_ROOT/Samples/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj" -c Release
+
 echo "=== [4/5] Run Zero-Waiver Baseline, Lock & Anti-Drift Gate ==="
 GATE_CSPROJ="$REPO_ROOT/Tools/DotNet/HCGF.BaselineGate/HCGF.BaselineGate.csproj"
 dotnet msbuild "$GATE_CSPROJ" -t:Restore -m:1 -nr:false -v:quiet

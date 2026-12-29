@@ -10,7 +10,7 @@
 | :---: | :--- | :--- |
 | **[1/5]** | 使用 Unity 2022.3 内置 Roslyn 4.3.1 `csc.dll` 重建 `HCGF.Codegen.dll`（`-warnaserror`） | 防止源码与分析器二进制漂移 |
 | **[2/5]** | 挂载 `HCGF.Codegen.dll` 逐个编译 `Kernel` / `Contracts` / `Runtime` / `ToolingCore` / 8 模块 / 5 商业化程序集 / `Online` / `Algorithms` / `Templates` / 4 适配器 + `Tools/DotNet/HCGF.BridgeCompileStubs/BridgeCompileStubs.cs` 桥接（`-warnaserror`） | 验证 `netstandard2.1` 兼容、触发 `HCGF001–HCGF014`、防 `#if HCGF_HAS_*` 桥接腐烂 |
-| **[3/5]** | 运行 `Tools/DotNet/Tests/*` 全部纯 `.NET` 套件（`Kernel` / `Codegen` / `Runtime` / `Engine` / `Monetization` / `PlatformStudio` / `FitnessAndConsumers` / `Tooling`） | L1–L4 业务逻辑、事务存档、商业状态机、工具链与适配度函数 |
+| **[3/5]** | 运行 `Tools/DotNet/Tests/*` 全部纯 `.NET` 套件及 [Pulse 独立消费工程](../../Samples/OrbitMergeFlagship/Verification/Pulse/README.md) | L1–L4 业务逻辑、事务存档、商业状态机、工具链与适配度函数。与 CI 同步验证 Pulse 脱离 Unity 后的编译、重试、胜负和触感请求 |
 | **[4/5]** | 运行 `HCGF.BaselineGate`（含 `--api-dir`）+ `HCGF.Cli`（`ownership` / `lock --verify` / `doctor` / `platform validate`） | 8 包拓扑、`.asmdef` 边界、反 Stub、GUID 冻结、公开 API 兼容、RTM 完整性、10 维体检 |
 | **[5/5]** | `cd Server/hcgf-bff && go test -race -v ./...` | Go + Gin + SQLite BFF 鉴权、CAS、游客迁移、双协议 IAP 与并发竞态检测 |
 
