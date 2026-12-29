@@ -87,9 +87,19 @@ namespace Game.Tests.PlayMode
             Assert.IsNotNull(popup);
             string Heading() => GameObject.Find("SamplesTitle0").GetComponent<TMPro.TMP_Text>().text;
             var previous = Heading();
+            var cachedTab = GameObject.Find("SamplesTab1").GetComponent<Button>();
             Assert.IsTrue(ui.HandleBackPressed());
             Assert.IsNull(GameObject.Find("SamplesMask"));
             Assert.IsFalse(ui.HandleBackPressed());
+
+            // Simulate a late event on the cached view. The next open must still show page zero.
+            cachedTab.onClick.Invoke();
+            Tap("OpenSamples");
+            yield return null;
+            Assert.AreSame(popup, GameObject.Find("SamplesMask"));
+            Assert.AreEqual(previous, Heading(), "Closed menu still handled a tab event");
+            Tap("SamplesClose");
+            cachedTab.onClick.Invoke();
 
             var tabs = new[] { "Puzzles", "Arcade", "Systems", "Store", "Online" };
             var rowCounts = new[] { 7, 7, 7, 6, 6 };

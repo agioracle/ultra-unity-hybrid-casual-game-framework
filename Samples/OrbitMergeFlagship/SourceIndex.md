@@ -173,7 +173,7 @@
 
 | 接口 | 声明成员 | 直接派生线索 | 样本引用线索 |
 | --- | --- | --- | --- |
-| [IConsentPersistenceStatus](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L15) | HasUnsavedDecision、GrantEpoch | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L290) |
+| [IConsentPersistenceStatus](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L15) | HasUnsavedDecision、GrantEpoch | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | [OrbitMergeUseCase](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L293) |
 | [IConsentChangeSource](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L23) | ConsentChanged | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | 未直接命名 |
 | [IConsentService](../../Packages/com.hcgf.framework/Contracts/PrivacyContracts.cs#L32) | CurrentState、AllowsThirdPartySdks、ApplyDecision、EnsureConsentAsync | [LocalConsentService](../../Packages/com.hcgf.framework/Runtime/Privacy/LocalConsentService.cs) | [OrbitMergeLifetimeScope](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs)、[OrbitMergeUseCase](../../Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs) |
 

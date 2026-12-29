@@ -22,7 +22,13 @@
 - [BeaconSession](Assets/Game/Bootstrap/Gameplay/BeaconSession.cs) 使用注入的计时服务。暂停保留剩余时间，Stop 取消计时并断开渲染回调。宿主不释放共享计时服务。
 - [ForgeTurn](Assets/Game/Bootstrap/Gameplay/ForgeTurn.cs) 每局持有独立命令队列。能量不足和取消分别返回提示，finally 清空待执行命令。宿主的 StopForge 在退出或重开时释放这一局的队列。
 
-这四个实现由 [ExitCurrentMode](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L516) 统一结束当前玩法。新增资源时同时检查重开、切换、异步返回和宿主销毁四条路径。
+这四个实现由 [ExitCurrentMode](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L537) 统一结束当前玩法。新增资源时同时检查重开、切换、异步返回和宿主销毁四条路径。
+
+### 三种不同的清理时机
+
+- [宿主用例](Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs#L405)先检查构造参数，再订阅红点和暂停事件。订阅中途或首次快照失败时，容器还没有接管实例，构造函数须自行逆序释放已取得的句柄并重新抛出异常。正常销毁复用同一清理方法。
+- [大厅窗口](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs)每次打开都绑定具名事件，关闭前成对解绑。缓存保留上次分类，关闭后迟到的按钮事件不能改动分类。响应式窗口另见[绑定指南](../../Docs/modules/ui-system.md#4-生命周期与性能契约)。
+- [订单实验](Assets/Game/Bootstrap/OrderLab.cs)的服务对象在启动时参与补单。进入实验才创建交互会话，返回 Merge 时结束会话。不要用宿主的 Lazy 访问次数推断容器已经创建了哪些对象。计数口径见[性能记录](Performance.md)。
 
 ## 只想提取一个玩法
 

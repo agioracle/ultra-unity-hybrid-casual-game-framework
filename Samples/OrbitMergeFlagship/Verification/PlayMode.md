@@ -4,25 +4,29 @@
 
 从仓库根运行 `./Tools/Scripts/run_unity_tests.sh sample`。脚本创建隔离工程和本地 Go 服务，需要真实服务器夹具和多次进程重启的测试请走脚本。只查普通场景用例时，在 Unity Test Runner 的 PlayMode 页搜索方法名。
 
+## 订阅和实验生命周期回归
+
+2026-12-29，新增构造失败用例。覆盖参数检查、四个订阅位置以及首次快照异常。缓存菜单、订单和性能用例分别补查关闭后的迟到事件、交互会话开关及工厂创建数。隔离 PlayMode 的 66 个通过结果按方法名与下表和源码声明逐项匹配，未跳过。见[性能记录](../Performance.md)。
+
 ## 目录调整后核对
 
-2026-12-29，eff2390 隔离 PlayMode 65/65。与上轮 XML 对照，64 个原有用例全名、结果和相对顺序未变。新增关卡依赖与开局边界测试。逐行校验下表中 65 个方法名和源码链接，均能定位到对应声明。
+2026-12-29，eff2390 隔离 PlayMode 65/65。与上轮 XML 对照，64 个原有用例全名、结果和相对顺序未变。新增关卡依赖与开局边界测试。当时逐行校验了 65 个方法名和源码链接，均能定位到对应声明。
 
 ## 拆分前后核对
 
 2026-12-29，Unity 2022.3.62f3。按两次 TestResults-SampleFlagship-PlayMode.xml 的 test-case 全名和结果逐项比对。bb5bb15 为 63/63，da00e03 为 64/64。原有 63 项全部保留且 XML 中的相对顺序一致。下表按职责重排，容量保护和关卡启动检查分别标明引入轮次。运行时不依赖用例顺序。
 
-[共享夹具](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.cs)保留 SetUp、TearDown、隔离存档、服务注入和点击命中检查。十个主题文件通过 partial 共用同一类型，当前 59 个方法都使用 `Game.Tests.PlayMode.OrbitMergePlayModeTests.方法名`。另有五项 IntegrationCoverageTests 和一项 Generated.GeneratedModuleChecksTests，均位于 Game.Tests.PlayMode 命名空间。
+[共享夹具](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.cs)保留 SetUp、TearDown、隔离存档、服务注入和点击命中检查。十个主题文件通过 partial 共用同一类型，当前 60 个方法都使用 `Game.Tests.PlayMode.OrbitMergePlayModeTests.方法名`。另有五项 IntegrationCoverageTests 和一项 Generated.GeneratedModuleChecksTests，均位于 Game.Tests.PlayMode 命名空间。
 
 同一脚本在两版均完成 GrantStart、GrantResume、GrantDone。筛选器仍定位 LocalGoBff_GrantIntent_SurvivesPlayerRestart。最终数据库记录为一次发奖、七颗宝石、两个会话。这三轮不重复计入用例数。
 
 ## 大厅、适配与弹窗（5）
 
 - [Hud_ReservesMenuClearance_WhenSafeAreaChanges](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L19)
-- [PopupProbe_Back_Close_DelayedCompletion_AndReuse](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L161)
-- [PopupTour_Priority_Mask_Back_Skip_AndReopen](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L211)
+- [PopupProbe_Back_Close_DelayedCompletion_AndReuse](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L171)
+- [PopupTour_Priority_Mask_Back_Skip_AndReopen](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L221)
 - [SamplesMenu_CachedPopup_AllRoutes_AndPausedRound](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L66)
-- [SamplesMenu_ReportsOverflowBeforeBuildingTheView](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L258) **容量保护新增**
+- [SamplesMenu_ReportsOverflowBeforeBuildingTheView](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L268) **容量保护新增**
 
 ## 玩法与关卡（14）
 
@@ -80,13 +84,13 @@
 
 ## 订单、广告与经济（5）
 
-- [AdLab_Consent_Banner_FrozenRetry_AndReplay](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L250)
+- [AdLab_Consent_Banner_FrozenRetry_AndReplay](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L253)
 - [LocalGoBff_GrantIntent_SurvivesPlayerRestart](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L16)
 - [LocalGoBff_OrderLab_ReceiptBinding_AndLostAck](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L58)
-- [Vault_Rollback_Recall_DualSpend_AndExpiry](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L356)
-- [Vault_SwitchPlayers_RestoresLedgerKeysAndRegenAnchor](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L304)
+- [Vault_Rollback_Recall_DualSpend_AndExpiry](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L359)
+- [Vault_SwitchPlayers_RestoresLedgerKeysAndRegenAnchor](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Commerce.cs#L307)
 
-## 设备、调试、事件、配置与隐私（7）
+## 设备、调试、事件、配置、窗口构造与隐私（8）
 
 - [ConfigLab_RealInputs_Freeze_Stop_Rollback_AndStickyExposure](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L348)
 - [DebugLab_CommandOwnership_AnchoredTime_AndIsolation](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L140)
@@ -94,6 +98,7 @@
 - [Device_UnsupportedRecording_AndNumberRush](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L318)
 - [EditorDefaults_DeviceFallbacks_AndSimulatedCloudCas](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L245)
 - [EventLab_Privacy_Retry_Reload_AndBatch](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L71)
+- [HudConstruction_ReleasesSubscriptionsAfterEveryFailure](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L485)
 - [Privacy_LateNativeReply_CannotOverrideDenialOrCancellation](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Services.cs#L419)
 
 ## 分配与性能（2）

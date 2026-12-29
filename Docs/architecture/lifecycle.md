@@ -6,7 +6,7 @@
 ## 1. 冷启动与隐私门控时序
 
 - [宿主 Boot](../../Assets/Game/Bootstrap/GameLifetimeScope.cs)通过 `GameEntry.StartAsync` 启动。Stage 0 内先建立本地游客会话，再由依赖该步骤的 `LocalSaveBootStep` 读档。宿主不负责打开旗舰 HUD。
-- 下图对应[独立样本](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L626)。固定本地身份供演示，不能证明渠道登录成功。流水线的首屏标记与样本 HUD 打开后的标记是两个观察点。
+- 下图对应[独立样本](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L636)。固定本地身份供演示，不能证明渠道登录成功。流水线的首屏标记与样本 HUD 打开后的标记是两个观察点。
 
 ```mermaid
 sequenceDiagram

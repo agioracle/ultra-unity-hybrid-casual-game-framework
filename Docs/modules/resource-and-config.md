@@ -59,7 +59,7 @@ flowchart LR
 
 | 来源 | 表与语言包接入方式 | 使用边界 |
 |---|---|---|
-| 随场景发布的内置资源 | [样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L335)向 `JsonConfigTableLoader<T>` 传入读取 `TextAsset.text` 的委托和生成的解析器。关卡表另传 `ValidateReferences`。语言用 `LoadJsonInto(loc, language.name, language.text)` 注册 | 业务只读强类型表。改内容后重新导入资源，新增表或语言还要更新绑定和注册 |
+| 随场景发布的内置资源 | [样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs#L344)向 `JsonConfigTableLoader<T>` 传入读取 `TextAsset.text` 的委托和生成的解析器。关卡表另传 `ValidateReferences`。语言用 `LoadJsonInto(loc, language.name, language.text)` 注册 | 业务只读强类型表。改内容后重新导入资源，新增表或语言还要更新绑定和注册 |
 | 需要按地址加载或换源 | [表加载示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L35)使用 `FromAssetService<TextAsset>`，[语言示例](../../Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L92)使用 `LocalizationJsonLoader.LoadFromAssetAsync` | 组合根向 `IAssetService` 注册地址。两个加载入口负责释放租约。示例中的 `AssetDatabase` 只供 Editor 测试使用。Player 要提供可用的资源后端 |
 | 可读的本地文件或目录 | [FromFile](../../Packages/com.hcgf.framework/Modules/Config/ConfigService.cs#L80)读取 UTF-8 文件。[LoadDirectoryInto](../../Packages/com.hcgf.framework/Modules/Config/LocalizationService.cs#L54)按文件名注册语言，目录不存在或无 JSON 时返回 0 | 适用于工具和有文件访问权限的运行环境。不要假定打包后仍能从 `Application.dataPath/Game/Configs` 读到原始工程文件 |
 
