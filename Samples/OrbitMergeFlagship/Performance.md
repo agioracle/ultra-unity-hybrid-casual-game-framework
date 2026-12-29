@@ -17,7 +17,7 @@
 
 ### 正确性与资源
 
-- 启动时九个受监测实验对象均未解析。收件箱状态变化不替换棋盘快照、不触发格子刷新。交替进入 Duel、Memory、Cargo、Snake、Pulse 并返回 Merge 共 1000 次切换，旧棋盘快照保持不变。Rail 再进入 20 次只创建一个实验外壳。上述操作未推进 HotProgress 序号。
+- 旧记录中的 `idleLabs=0` 仅表示宿主用例没有访问九个实验入口。启动补单已经解析 Order Lab，旧探针没有统计这次创建。收件箱状态变化不替换棋盘快照、不触发格子刷新。交替进入 Duel、Memory、Cargo、Snake、Pulse 并返回 Merge 共 1000 次切换，旧棋盘快照保持不变。Rail 再进入 20 次只创建一个实验外壳。上述操作未推进 HotProgress 序号。
 - `ORBIT_SOAK=1 ./Tools/Scripts/run_unity_tests.sh all` 在本地资源模式下执行五组各 20 次 Trail 往返。每次退出检查场景数量、资源引用、标记和 TrailMap。五组引用均为零，回收后托管差值均为 0 B，Editor 总分配差值有正有负。未据此推断长时间运行或真机峰值。Sound Lab 另测持有、低内存、退出、重进、再持有与显式释放。
 - 默认门禁通过 .NET 270 项、Node 51 项、Go race 46 项顶层测试。Samples 的 Release Doctor 仅拒绝两个模拟商业提供者。Unity 主工程 EditMode 14、PlayMode 2、Samples PlayMode 63 项通过。Editor 联调本地 Go BFF，三进程恢复最终为一次发奖、七颗宝石、两个会话。
 - 框架包和实际存档事务未修改。共享门禁 HotProgress P95 为 7.83 ms。导出完成后串行执行严格模式 P95 为 6.97 ms，4 KiB 直接写入为 7.09 ms，**未达到 5 ms**。保留强制落盘和原子替换。

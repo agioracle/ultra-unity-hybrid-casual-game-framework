@@ -147,6 +147,15 @@ namespace Game.Bootstrap
         [SerializeField] private TextAsset _products;
         [SerializeField] private TextAsset[] _languages;
 
+        // Count successful singleton factories, including consumers outside the HUD.
+        public int CreatedLabCount { get; private set; }
+
+        private T CreatedLab<T>(T instance) where T : class
+        {
+            CreatedLabCount++;
+            return instance;
+        }
+
         private static SummitPanel.Expedition CreateExpedition(HCGF.Contracts.Modules.IServiceResolver resolver, bool dev)
         {
             var owner = new PlayerSessionService();
@@ -398,21 +407,21 @@ namespace Game.Bootstrap
                 r.Resolve<IRewardFulfillmentPort>(), r.Resolve<IEconomyExchangePort>(), r.Resolve<IEconomyQueryPort>()));
             registrar.RegisterSingletonAsSelfAnd<OrbitMergeSaveModel, ISaveableModel>();
             // Keep fault injection outside the game session and never resolve the platform store here.
-            registrar.RegisterFactory<IVaultLab>(r => new VaultLab(items =>
+            registrar.RegisterFactory<IVaultLab>(r => CreatedLab(new VaultLab(items =>
             {
                 var owner = new PlayerSessionService();
                 return (owner, new ShardedSaveService(new InMemoryBucketStore(), owner, new ISaveableModel[] { items }));
-            }));
-            registrar.RegisterFactory<IRailLab>(_ => new RailLab(
-                () => new PlayerSessionService(), () => new SerialAsyncQueue(), new HCGF.Runtime.Events.StructEventBus()));
-            registrar.RegisterFactory<ISessionLab>(_ => new SessionLab(() =>
+            })));
+            registrar.RegisterFactory<IRailLab>(_ => CreatedLab(new RailLab(
+                () => new PlayerSessionService(), () => new SerialAsyncQueue(), new HCGF.Runtime.Events.StructEventBus())));
+            registrar.RegisterFactory<ISessionLab>(_ => CreatedLab(new SessionLab(() =>
             {
                 var scopes = new LifecycleScopeRegistry();
                 var session = new PlayerSessionService(scopes);
                 var store = new InMemoryBucketStore();
                 return new SessionLab.Run(scopes, session, new HCGF.Runtime.Lifecycle.WindowScope(),
                     record => new ShardedSaveService(store, session, new ISaveableModel[] { record }));
-            }));
+            })));
             registrar.RegisterFactory<ISaveLab>(r =>
             {
                 var labSession = new PlayerSessionService();
@@ -442,54 +451,54 @@ namespace Game.Bootstrap
                             new ShardedSaveService(host, owner, new ISaveableModel[] { model }));
                     };
                 }
-                return new SaveLab(labSession, new PlayerSessionService(), () => new InMemoryBucketStore(),
+                return CreatedLab(new SaveLab(labSession, new PlayerSessionService(), () => new InMemoryBucketStore(),
                     (store, models, migrations) => new ShardedSaveService(store, labSession, models, migrations),
                     (destination, store, save) => new HCGF.Online.CloudSave.GuestAccountMigrationService(
                         transport, destination, store, save),
                     ctx.IsDevelopmentBuild ? transport : null,
-                    transport is HCGF.Online.CloudSave.HttpCloudSaveTransport ? "BFF" : "Sim", race, checkHost);
+                    transport is HCGF.Online.CloudSave.HttpCloudSaveTransport ? "BFF" : "Sim", race, checkHost));
             });
-            registrar.RegisterFactory<IEventLab>(r => new EventLab(ctx.IsDevelopmentBuild ? r.Resolve<ISaveBucketStore>() : null,
+            registrar.RegisterFactory<IEventLab>(r => CreatedLab(new EventLab(ctx.IsDevelopmentBuild ? r.Resolve<ISaveBucketStore>() : null,
                 () => new LocalConsentService(new ConsentPrefsModel()),
                 new HCGF.Runtime.Diagnostics.OperationTracer(new HCGF.Kernel.Time.ManualClock(1700000000000L), 8),
                 lab => new HCGF.Monetization.Core.Revenue.RevenueAttributionBridge(lab.Consent,
                     new IAttributionProvider[] { new EventLab.Attribution(lab, true), new EventLab.Attribution(lab, false) }),
                 lab => new AnalyticsPipelineService(new IAnalyticsSink[] { new EventLab.First(lab), new EventLab.Second(lab) },
                     lab.Consent, offlineBufferCapacity: 8, eventFilter: name => name != "retired",
-                    optionalPersistStore: lab.Store, persistScopeId: lab.Scope, eventBus: lab.Bus)));
-            registrar.RegisterFactory<SummitPanel>(r => new SummitPanel(() => CreateExpedition(r, ctx.IsDevelopmentBuild)));
+                    optionalPersistStore: lab.Store, persistScopeId: lab.Scope, eventBus: lab.Bus))));
+            registrar.RegisterFactory<SummitPanel>(r => CreatedLab(new SummitPanel(() => CreateExpedition(r, ctx.IsDevelopmentBuild))));
             registrar.RegisterFactory<IOrderLab>(r =>
             {
                 var port = _developmentBffPort;
                 if (port == 0 && Application.isEditor &&
                     ushort.TryParse(Environment.GetEnvironmentVariable("HCGF_TEST_BFF_PORT"), out var testPort)) port = testPort;
-                if (!ctx.IsDevelopmentBuild || port <= 0 || port > ushort.MaxValue) return new OrderLab(null);
+                if (!ctx.IsDevelopmentBuild || port <= 0 || port > ushort.MaxValue) return CreatedLab(new OrderLab(null));
                 // The automated restart test must never consume a previous manual save.
                 ISaveBucketStore host = Application.isEditor && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HCGF_TEST_REFUND_MARKER"))
                     ? new FileBucketStore(System.IO.Path.Combine(Application.dataPath, "..", "Library", "OrbitGrantLab"))
                     : r.Resolve<ISaveBucketStore>();
                 var origin = _developmentBffPort == 0 ? DevelopmentBff.EditorOrigin(port) : DevelopmentBff.Origin(port, _developmentBffHttps);
                 var key = "resume_" + r.Resolve<IPlatformService>().Kind + (origin.StartsWith("https://", StringComparison.Ordinal) ? "_tls_" : "_") + port;
-                return new OrderLab(() => CreateOrderRun(origin), (boot, ct) => ResumeGrantAsync(origin, host, key, boot, ct));
+                return CreatedLab(new OrderLab(() => CreateOrderRun(origin), (boot, ct) => ResumeGrantAsync(origin, host, key, boot, ct)));
             });
             registrar.RegisterFactory<IAdLab>(r =>
             {
                 Func<HCGF.Contracts.Debug.ISimulationFaultSource, IAdMediationProvider> factory = null;
                 if (ctx.IsDevelopmentBuild) r.TryResolve(out factory);
-                return factory == null ? new AdLab(null) : new AdLab(() => CreateAdRun(factory));
+                return CreatedLab(factory == null ? new AdLab(null) : new AdLab(() => CreateAdRun(factory)));
             });
             registrar.RegisterFactory<BootTimings>(r => new BootTimings(r.Resolve<HCGF.Kernel.Time.IClock>()));
             registrar.RegisterFactory<IDebugLab>(r =>
             {
-                if (!ctx.IsDevelopmentBuild) return new DebugLab(null, null, null);
+                if (!ctx.IsDevelopmentBuild) return CreatedLab(new DebugLab(null, null, null));
                 if (!r.TryResolve<HCGF.Debug.DebugCommandRegistry>(out var commands))
-                    return new DebugLab(null, null, null, modules: r.Resolve<IModuleReadinessRegistry>(), boot: r.Resolve<BootTimings>());
+                    return CreatedLab(new DebugLab(null, null, null, modules: r.Resolve<IModuleReadinessRegistry>(), boot: r.Resolve<BootTimings>()));
                 var gameClock = r.Resolve<ITrustedClock>();
                 var bff = DevelopmentClient(r);
-                return new DebugLab(commands, new HCGF.Debug.RuntimeSimulationFaultSource(),
+                return CreatedLab(new DebugLab(commands, new HCGF.Debug.RuntimeSimulationFaultSource(),
                     (wall, faults) => new HCGF.Runtime.Time.TrustedClockService(wall, faultSource: faults),
                     bff, gameClock, r.Resolve<IModuleReadinessRegistry>(), r.Resolve<BootTimings>(),
-                    new InputWindowLab(settings, ctx.ActivePlatform));
+                    new InputWindowLab(settings, ctx.ActivePlatform)));
             });
             registrar.RegisterFactory<OrbitMergeUseCase>(r =>
             {
@@ -571,6 +580,7 @@ namespace Game.Bootstrap
         private readonly ExpeditionUseCase _expedition;
         private readonly OrbitMergeUseCase _useCase;
         private readonly IOrderLab _orders;
+        public bool OrderRunActive => _orders.HasActiveRun;
         public bool GrantCheckFinished { get; private set; }
         private readonly OrbitMergeHudPresenter _hudPresenter;
         private readonly StagedBootPipeline _pipeline;

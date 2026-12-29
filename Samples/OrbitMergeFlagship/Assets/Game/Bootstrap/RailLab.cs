@@ -15,6 +15,7 @@ namespace Game.Bootstrap
         private readonly Func<SerialAsyncQueue> _queueFactory;
         private readonly StructEventBus _bus;
         private PlayerSessionService _session;
+        public bool HasActiveRun => _session != null;
         private SerialAsyncQueue _queue;
         private UniTaskCompletionSource _signal;
         private RailYard _yard;

@@ -75,9 +75,11 @@ namespace Game.Tests.PlayMode
                 if (expected != null) StringAssert.Contains(expected, view.RenderedStatusText, "Order action " + index);
             }
             void Stats(string expected) => StringAssert.Contains(expected, view.RenderedStatsText);
+            Assert.IsFalse(boot.OrderRunActive);
             Click(view.LiveButton);
             Click(view.ToggleLangButton);
             Click(view.CloudSyncButton);
+            Assert.IsTrue(boot.OrderRunActive);
             Stats("Coins 0   Gems 0");
             yield return Step(0, "com.studio.orbitmerge.starter.ios");
             yield return Step(1, "Checkout Completed");
@@ -243,6 +245,7 @@ namespace Game.Tests.PlayMode
 
             }
             Click(view.MergeButton);
+            Assert.IsFalse(boot.OrderRunActive);
             Assert.AreEqual(baseline, view.RenderedStatsText);
         }
 

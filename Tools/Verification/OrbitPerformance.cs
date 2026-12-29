@@ -38,7 +38,8 @@ public sealed class OrbitPerformance : MonoBehaviour
             var sequence = localSave.GetSequence(SaveBucket.HotProgress);
             var cells = view.RenderedCells;
             int renders = view.BoardRenderCount;
-            if (cells == null || game.CreatedLabCount != 0) throw new InvalidOperationException("Unexpected boot state");
+            bool IdleLabs() => root.CreatedLabCount == 1 && game.AccessedLabCount == 0 && !boot.OrderRunActive;
+            if (cells == null || !IdleLabs()) throw new InvalidOperationException("Unexpected boot state");
             for (int i = 0; i < 100; ++i)
             {
                 var before = view.RenderedStatusText;
@@ -46,7 +47,7 @@ public sealed class OrbitPerformance : MonoBehaviour
                 if (before == view.RenderedStatusText || !ReferenceEquals(cells, view.RenderedCells))
                     throw new InvalidOperationException("Inbox update or snapshot reuse failed");
             }
-            if (view.BoardRenderCount != renders || game.CreatedLabCount != 0 ||
+            if (view.BoardRenderCount != renders || !IdleLabs() ||
                 sequence != localSave.GetSequence(SaveBucket.HotProgress))
                 throw new InvalidOperationException("Inbox caused board, lab or save work");
             var store = root.Container.Resolve<ISaveBucketStore>();
@@ -75,7 +76,7 @@ public sealed class OrbitPerformance : MonoBehaviour
             }
             finally { store.DeleteScope(scope.StorageId); }
             Array.Sort(times);
-            _result = $"Inbox 100/100   Host 105/105\nHUD {hud}ms   Unity {ready:F2}s\nP95 {times[94]:F2}ms   P99 {times[98]:F2}ms";
+            _result = $"Inbox 100/100   Host 105/105\nLabs {root.CreatedLabCount}/{game.AccessedLabCount}/{(boot.OrderRunActive ? 1 : 0)}\nHUD {hud}ms   Unity {ready:F2}s\nP95 {times[94]:F2}ms   P99 {times[98]:F2}ms";
             Debug.Log("[PERF] " + _result);
         }
         catch (OperationCanceledException) { }
@@ -86,7 +87,7 @@ public sealed class OrbitPerformance : MonoBehaviour
     private void OnGUI()
     {
         if (_result == null) return;
-        GUI.Box(new Rect(0, Screen.height / 3, Screen.width, Screen.width / 4), _result,
+        GUI.Box(new Rect(0, Screen.height / 3, Screen.width, Screen.width / 3), _result,
             new GUIStyle(GUI.skin.box) { fontSize = Mathf.Max(12, Screen.width / 24) });
     }
 }

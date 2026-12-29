@@ -173,6 +173,7 @@ namespace Game.Features.OrbitMerge
 
     public interface IRailLab : IDisposable
     {
+        bool HasActiveRun { get; }
         string Open();
         string Stats { get; }
         int Cell(int index);
@@ -202,6 +203,7 @@ namespace Game.Features.OrbitMerge
 
     public interface IOrderLab : IDisposable
     {
+        bool HasActiveRun { get; }
         UniTask RecoverOnBootAsync(CancellationToken ct);
         string Open();
         string Stats { get; }
@@ -433,8 +435,8 @@ namespace Game.Features.OrbitMerge
             _inboxWatch?.Dispose();
         }
 
-        // Expose activation without resolving anything, including during teardown.
-        public int CreatedLabCount =>
+        // Count only labs accessed by this use case. Boot recovery also resolves IOrderLab.
+        public int AccessedLabCount =>
             (_saveLab == null ? 0 : 1) + (_vault.IsValueCreated ? 1 : 0) +
             (_rail.IsValueCreated ? 1 : 0) + (_sessions.IsValueCreated ? 1 : 0) +
             (_eventsLab.IsValueCreated ? 1 : 0) + (_summit.IsValueCreated ? 1 : 0) +

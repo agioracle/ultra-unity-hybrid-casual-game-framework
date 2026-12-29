@@ -133,7 +133,13 @@ namespace Game.Tests.PlayMode
 
             var game = root.Container.Resolve<OrbitMergeUseCase>();
             var save = root.Container.Resolve<ISaveService>();
-            Assert.AreEqual(0, game.CreatedLabCount);
+            void AssertIdleLabs()
+            {
+                Assert.AreEqual(1, root.CreatedLabCount, "Only boot order recovery needs a lab");
+                Assert.AreEqual(0, game.AccessedLabCount);
+                Assert.IsFalse(boot.OrderRunActive);
+            }
+            AssertIdleLabs();
             var sequence = save.GetSequence(SaveBucket.HotProgress);
             var board = view.RenderedCells;
             var renders = view.BoardRenderCount;
@@ -159,7 +165,7 @@ namespace Game.Tests.PlayMode
             Assert.LessOrEqual(allocations, 2000, "Inbox averaged over 20 main-thread GC.Alloc events");
             Assert.AreEqual(renders, view.BoardRenderCount);
             Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
-            Assert.AreEqual(0, game.CreatedLabCount);
+            AssertIdleLabs();
             var original = new int[board.Count];
             for (int i = 0; i < board.Count; ++i) original[i] = board[i];
             var modes = new[] { Game.Core.BoardMode.Duel, Game.Core.BoardMode.Memory,
@@ -175,15 +181,19 @@ namespace Game.Tests.PlayMode
             CollectionAssert.AreEqual(original, board);
             CollectionAssert.AreEqual(original, view.RenderedCells);
             Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
-            Assert.AreEqual(0, game.CreatedLabCount);
+            AssertIdleLabs();
             for (int i = 0; i < 20; ++i)
             {
                 game.SelectMode(Game.Core.BoardMode.Rail);
-                Assert.AreEqual(1, game.CreatedLabCount);
+                Assert.AreEqual(2, root.CreatedLabCount);
+                Assert.AreEqual(1, game.AccessedLabCount);
+                var rail = root.Container.Resolve<IRailLab>();
+                Assert.IsTrue(rail.HasActiveRun);
                 game.SelectMode(Game.Core.BoardMode.Merge);
+                Assert.IsFalse(rail.HasActiveRun);
             }
             Assert.AreEqual(sequence, save.GetSequence(SaveBucket.HotProgress));
-            Debug.Log("[Samples] idleLabs=0 switches=1000 railVisits=20 extraHotCommits=0 inboxBoardRedraws=0");
+            Debug.Log("[Samples] startupCreated=1 startupAccessed=0 orderRun=0 switches=1000 railVisits=20 extraHotCommits=0 inboxBoardRedraws=0");
             System.Array.Sort(times);
             Debug.Log($"[PERF] sceneToHudMs={elapsed:F2} bootHudMs={timings.HudMs} idleTickAllocations={idleCount} calibration={control} editorAllocationsPerFrame={editorCount/60.0:F2} inboxAllocations={allocations/100.0:F2} inboxP95ms={times[94]:F3} inboxP99ms={times[98]:F3}");
         }
