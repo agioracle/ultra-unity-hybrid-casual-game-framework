@@ -48,7 +48,7 @@ W 和 T 的性能探针实测均通过。Inbox 100/100、Host 105/105、Labs 1/0
 2026-12-29，基于 f561820。五类 33 行的目标、标题和源码路径与变更前一致。未移动场景、预制体或资源，未改框架包。[接入指南](SampleGuide.md) · [小游戏复验步骤](PlatformVerification.md)
 
 - 仓库根执行 `HCGF_CHECK_PACKAGED_ANALYZER=1 ./Tools/Scripts/verify_all.sh`，共享门禁通过，含 .NET 270 项、Node 51 项和 Go race（复用缓存）。并行导入期间 HotProgress P95 为 7.01 ms。Unity 退出后单跑 HCGF.FitnessAndConsumers.Tests，`HCGF_STRICT_PERF=1` 下 14/15 通过。存档 P95 为 5.62 ms，同盘 4 KiB 对照为 5.36 ms。**严格门禁未通过**，沿用原有强制落盘与 5 ms 标准。
-- `./Tools/Scripts/run_unity_tests.sh all` 隔离导入，宿主 EditMode 14/14、PlayMode 2/2。首次 Samples 62/63，新增测试在关闭后查找已隐藏标题。仅将标题读取移到关闭前，重跑 `./Tools/Scripts/run_unity_tests.sh sample`，PlayMode 63/63。[大厅用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L66)覆盖返回、缓存分类、短页隐藏、文字溢出、入口文件、全模式导航与暂停。[远征用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Expedition.cs#L116)覆盖离开再进入与结算。
+- `./Tools/Scripts/run_unity_tests.sh all` 隔离导入，宿主 EditMode 14/14、PlayMode 2/2。首次 Samples 62/63，新增测试在关闭后查找已隐藏标题。仅将标题读取移到关闭前，重跑 `./Tools/Scripts/run_unity_tests.sh sample`，PlayMode 63/63。[大厅用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L67)覆盖返回、缓存分类、短页隐藏、文字溢出、入口文件、全模式导航与暂停。[远征用例](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Expedition.cs#L116)覆盖离开再进入与结算。
 - 本地 Go BFF 联调通过。发奖、恢复、完成三个独立进程结束后的数据库记录依次为 1/7/1、1/7/2、1/7/2（发奖操作数、宝石数、会话数）。未更改平台或通信实现，本轮未重导小游戏、未复测开发者工具及真机。历史平台结果仍按原版本解读。
 
 ## 验收状态与退出条件

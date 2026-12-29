@@ -22,11 +22,11 @@
 
 ## 大厅、适配与弹窗（5）
 
-- [Hud_ReservesMenuClearance_WhenSafeAreaChanges](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L19)
-- [PopupProbe_Back_Close_DelayedCompletion_AndReuse](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L171)
-- [PopupTour_Priority_Mask_Back_Skip_AndReopen](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L221)
-- [SamplesMenu_CachedPopup_AllRoutes_AndPausedRound](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L66)
-- [SamplesMenu_ReportsOverflowBeforeBuildingTheView](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L268) **容量保护新增**
+- [Hud_ReservesMenuClearance_WhenSafeAreaChanges](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L20)
+- [PopupProbe_Back_Close_DelayedCompletion_AndReuse](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L174)
+- [PopupTour_Priority_Mask_Back_Skip_AndReopen](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L224)
+- [SamplesMenu_CachedPopup_AllRoutes_AndPausedRound](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L67)
+- [SamplesMenu_ReportsOverflowBeforeBuildingTheView](../Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L271) **容量保护新增**
 
 ## 玩法与关卡（14）
 

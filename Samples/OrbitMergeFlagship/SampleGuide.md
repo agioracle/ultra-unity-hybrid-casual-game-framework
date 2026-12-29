@@ -59,7 +59,7 @@
 
 1. 在 [SampleCatalog](Assets/Game/Features/SampleMenu/SampleCatalog.cs) 找到分类。每项填写目标 `BoardMode`、短标题和能直接打开的源码相对路径。可用多行解释同一页面的不同功能，例如 Trail 和 Slide。
 2. 已有页面复用 `NavigateToSample`。同一目标保留当前进度，切换时走宿主退出逻辑。新增独立模式还需接入创建、输入、状态渲染和退出。入口只导航，购买、领奖等动作由玩家另行确认。
-3. [视图](Assets/Game/Features/SampleMenu/SampleMenuView.cs) 的画布目前容纳五个分类，每页最多七行。创建遮罩前，ValidateCapacity 会检查全部分类。第六个分类或某一页的第八行会触发异常，提示实际数量与上限，行数超限还会报告分类名。扩容前先修改布局与[路由测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L66)，核对短页、标题和源码路径均可见且不溢出。
+3. [视图](Assets/Game/Features/SampleMenu/SampleMenuView.cs) 的画布目前容纳五个分类，每页最多七行。创建遮罩前，ValidateCapacity 会检查全部分类。第六个分类或某一页的第八行会触发异常，提示实际数量与上限，行数超限还会报告分类名。扩容前先修改布局与[路由测试](Assets/Game/Tests/PlayMode/OrbitMerge/OrbitMergePlayModeTests.Navigation.cs#L67)，核对短页、标题和源码路径均可见且不溢出。调整入口时，同步核对测试中的独立预期表 `ExpectedRoutes`。每行都要匹配实际标题、源码路径和点击后的目标模式，共用页面的入口也要逐行检查。
 4. [大厅 Presenter](Assets/Game/Features/SampleMenu/SampleMenuPresenter.cs) 在窗口关闭成功后才调用目标回调。重新打开缓存窗口会恢复上次分类。**Back** 关闭大厅，Beacon 等暂停中的玩法仍需手动恢复。
 
 组合根的 RegisterWindows 在绑定宿主和视图后注册窗口工厂，再恢复存档并打开 HUD。宿主用例的 IsCurrentScreen 同时检查释放、取消、模式和页面版本，防止离开后重新进入相同模式时显示旧请求结果。ReadRoundStats 只读取当前页面需要的状态，避免触发其他实验服务的延迟创建。
