@@ -374,12 +374,9 @@ namespace Game.Features.OrbitMerge
             _ads = ads;
             _purchases = purchases;
             _cloud = cloud;
-            _redDots = redDots;
-            // Subscribe delivers the initial count. Avoid repeated path parsing on unrelated updates.
-            _inboxWatch = redDots.Subscribe("home/inbox", count => _inbox = count);
-            _newsWatch = redDots.Subscribe("home/news", count => _news = count);
-            _homeWatch = redDots.Subscribe("home", count => _unread = count);
-            _haptics = haptics;
+            _redDots = redDots ?? throw new ArgumentNullException(nameof(redDots));
+            if (events == null) throw new ArgumentNullException(nameof(events));
+            _haptics = haptics ?? throw new ArgumentNullException(nameof(haptics));
             _moves = moves;
             _body = body;
             _createLab = createLab;
@@ -388,11 +385,6 @@ namespace Game.Features.OrbitMerge
             _pressure = pressure;
             _createTurn = createTurn;
             _beacon = beacon;
-            _pauseSubscription = events.Subscribe<AppPauseEvent>(evt =>
-            {
-                if (evt.IsPaused) _turn?.Cancel();
-                if (evt.IsPaused && !_beacon.Paused) _beacon.TogglePause();
-            });
             _live = live;
             _sound = sound;
             _tuning = tuning;
@@ -401,7 +393,6 @@ namespace Game.Features.OrbitMerge
             _redacted = redacted;
             _showToast = showToast;
 
-            _hudState = new ReactiveProperty<OrbitMergeHudState>(BuildSnapshot());
             _device = device;
             _debugLab = debugLab;
             _adLab = adLab;
@@ -412,6 +403,34 @@ namespace Game.Features.OrbitMerge
             _createDuel = createDuel ?? throw new ArgumentNullException(nameof(createDuel));
             _sessions = sessions;
             _eventsLab = eventsLab;
+
+            // The container can only dispose successfully constructed instances.
+            try
+            {
+                // Subscribe delivers the initial count. Avoid repeated path parsing on unrelated updates.
+                _inboxWatch = redDots.Subscribe("home/inbox", count => _inbox = count);
+                _newsWatch = redDots.Subscribe("home/news", count => _news = count);
+                _homeWatch = redDots.Subscribe("home", count => _unread = count);
+                _pauseSubscription = events.Subscribe<AppPauseEvent>(evt =>
+                {
+                    if (evt.IsPaused) _turn?.Cancel();
+                    if (evt.IsPaused && !_beacon.Paused) _beacon.TogglePause();
+                });
+                _hudState = new ReactiveProperty<OrbitMergeHudState>(BuildSnapshot());
+            }
+            catch
+            {
+                ReleaseSubscriptions();
+                throw;
+            }
+        }
+
+        private void ReleaseSubscriptions()
+        {
+            _pauseSubscription?.Dispose();
+            _homeWatch?.Dispose();
+            _newsWatch?.Dispose();
+            _inboxWatch?.Dispose();
         }
 
         // Expose activation without resolving anything, including during teardown.
@@ -1265,10 +1284,7 @@ namespace Game.Features.OrbitMerge
             if (_disposed) return;
             _disposed = true;
             ExitCurrentMode();
-            _pauseSubscription.Dispose();
-            _inboxWatch.Dispose();
-            _newsWatch.Dispose();
-            _homeWatch.Dispose();
+            ReleaseSubscriptions();
             _sound.Dispose();
             if (_vault.IsValueCreated) _vault.Value.Dispose();
             _hudState.Dispose();

@@ -446,5 +446,70 @@ namespace Game.Tests.PlayMode
             Assert.AreEqual(ConsentState.GrantedNonPersonalized, retry.GetAwaiter().GetResult());
             Assert.IsTrue(consent.AllowsThirdPartySdks);
         }
+
+        private sealed class StartupProbe : IRedDotService, IEventBus, IHapticsService, IConfigService
+        {
+            public bool IsLoaded => throw new System.InvalidOperationException("snapshot");
+            public TTable Get<TTable>() where TTable : class => null;
+            public UniTask LoadAllAsync(System.Threading.CancellationToken ct = default) => UniTask.CompletedTask;
+
+            public int FailAt;
+            public int Attempts;
+            public int Active;
+
+            private sealed class Watch : System.IDisposable
+            {
+                private readonly StartupProbe _owner;
+                public Watch(StartupProbe owner) => _owner = owner;
+                public void Dispose() => _owner.Active--;
+            }
+
+            private System.IDisposable Acquire()
+            {
+                if (++Attempts == FailAt) throw new System.InvalidOperationException("subscribe");
+                Active++;
+                return new Watch(this);
+            }
+
+            public System.IDisposable Subscribe(string path, System.Action<int> listener) => Acquire();
+            public System.IDisposable Subscribe<T>(System.Action<T> handler) where T : struct => Acquire();
+            public void Publish<T>(in T evt) where T : struct { }
+            public void SetCount(string path, int count) { }
+            public int GetCount(string path) => 0;
+            public bool Enabled { get; set; }
+            public HapticStrength Strength { get; set; }
+            public void Play(HapticIntensity intensity) { }
+        }
+
+        [Test]
+        public void HudConstruction_ReleasesSubscriptionsAfterEveryFailure()
+        {
+            using var owner = new HCGF.Runtime.Lifecycle.PlayerSessionService();
+            var claims = new HCGF.Runtime.Save.LocalClaimLedgerModel();
+            var save = new HCGF.Runtime.Save.ShardedSaveService(new HCGF.Runtime.Save.InMemoryBucketStore(),
+                owner, new HCGF.Contracts.Save.ISaveableModel[] { claims });
+            var probe = new StartupProbe();
+            // No game is opened. Fail in validation, in each subscription, then in the first snapshot.
+            OrbitMergeUseCase Construct(bool valid) => new OrbitMergeUseCase(
+                new OrbitMergeSaveModel(), new OrbitPreferences(), save, claims,
+                fulfillment: null, economy: null, entitlements: null, config: probe, loc: null,
+                consent: null, ads: null, purchases: null, cloud: null, redDots: probe, haptics: probe,
+                moves: null, body: null, createLab: null, vault: null, device: null, trail: null,
+                pressure: null, createTurn: null, beacon: null, events: probe, live: null, sound: null,
+                tuning: null, analytics: null, setOffline: null, redacted: null, showToast: null,
+                debugLab: null, adLab: null, orderLab: null, summit: null, eventsLab: null,
+                sessions: null, rail: null, createDuel: () => null, createStage: valid ? _ => null : null);
+            Assert.Throws<System.ArgumentNullException>(() => Construct(false));
+            Assert.AreEqual(0, probe.Attempts);
+            for (var step = 1; step <= 5; step++)
+            {
+                probe.Attempts = 0;
+                probe.FailAt = step;
+                var error = Assert.Throws<System.InvalidOperationException>(() => Construct(true));
+                Assert.AreEqual(step == 5 ? "snapshot" : "subscribe", error.Message);
+                Assert.AreEqual(System.Math.Min(step, 4), probe.Attempts);
+                Assert.AreEqual(0, probe.Active, "Leaked subscription at step " + step);
+            }
+        }
     }
 }
