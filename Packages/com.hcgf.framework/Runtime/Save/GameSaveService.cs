@@ -108,10 +108,10 @@ namespace HCGF.Runtime.Save
             var hasKey = !string.IsNullOrWhiteSpace(idempotencyKey);
             if (hasKey)
             {
-                if (!OperationId.TryParse(idempotencyKey, out opId))
+                if (bucket != SaveBucket.HotProgress || !OperationId.TryParse(idempotencyKey, out opId))
                     return OperationResult.Rejected(ErrorCode.InvalidArgument);
-                if (_claims != null && _claims.HasClaimed(opId))
-                    return OperationResult.Completed(opId.Value);
+                if (_claims == null)
+                    return OperationResult.Unavailable(ErrorCode.NotReady);
             }
 
             if (_save.RecoveryRequired)
@@ -123,11 +123,9 @@ namespace HCGF.Runtime.Save
 
             using (var batch = _save.BeginBatch(bucket))
             {
-                if (hasKey && bucket == SaveBucket.HotProgress && _claims != null)
-                {
-                    if (!_claims.TryReserveOnce(batch, opId))
-                        return OperationResult.Completed(opId.Value);
-                }
+                // A pending frame already contains its in-memory reservation. Only trust it after recovery.
+                if (hasKey && !_claims.TryReserveOnce(batch, opId))
+                    return OperationResult.Completed(opId.Value);
 
                 var txOpId = hasKey
                     ? opId

@@ -8,7 +8,7 @@ using HCGF.Contracts.Modules;
 using HCGF.Contracts.Platform;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
-using HCGF.Contracts.Time;
+using ITimer = HCGF.Contracts.Time.ITimer;
 using HCGF.Runtime.DI;
 using HCGF.Runtime.Lifecycle;
 using HCGF.Runtime.Providers;
@@ -64,7 +64,9 @@ namespace HCGF.Runtime.Bootstrap
             InstallBootstrap(registrar, ctx);
             ConfigureGame(registrar, ctx);
 
-            builder.RegisterInstance<HcgfGameScope>(this);
+            // LifetimeScope already registers the concrete GameScope as itself. A factory
+            // exposes only the base type and leaves disposal to the owning Unity component.
+            registrar.RegisterFactory<HcgfGameScope>(_ => this, singleton: false);
             // Subscribe Application.lowMemory immediately on container build before any pressure warning arrives.
             builder.RegisterBuildCallback(r => { r.TryResolve<IMemoryPressureService>(out _); });
             builder.Register(r =>

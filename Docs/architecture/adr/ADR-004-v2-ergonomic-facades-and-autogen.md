@@ -12,7 +12,8 @@
    - **底层扩展点（带明确职责后缀，仅框架内部与适配器包实现）**：`*Provider`、`*Channel`、`*Gateway`、`*Store`、`*Transport`、`*Sink`、`*Driver`；
    - 20% 专家能力保留并通过 `.Advanced` 或独立契约接口按需暴露，零能力降级。
 2. **Roslyn 编译期零 GC 存档编解码（`[HcgfSave]` / `[HcgfSaveStruct]` / `[SaveField]`）与分级刷盘**：
-   - 在严格遵守 ADR-001（零外部序列化库、零运行期反射、标准 `SaveBinaryIO`）前提下，由 `HcgfSaveModelGenerator` 自动生成 `ISaveableModel`、`[Preserve]`、向后兼容追加字段反序列化（支持基础类型、枚举、`T[]`、`List<T>`、`HashSet<T>`、`Dictionary<K, V>` 与嵌套 `[HcgfSaveStruct]`）及可选 `OnMigrate` 钩子，配合 `HCGF015–HCGF017` 编译期诊断防错；
+   - `HcgfSaveModelGenerator` 遵循 ADR-001，生成 `ISelfMigratingSaveModel`（继承 `ISaveableModel`）和 `[Preserve]`，配合 `HCGF015–HCGF017` 诊断。基础类型、枚举、数组、`List<T>`、`HashSet<T>`、`Dictionary<K,V>` 与嵌套 `[HcgfSaveStruct]` 均可作为追加字段。每个集合读写上限均为 65,536 项。
+   - 每个非空嵌套值写入 8 字节标记 `HCGFNST1` 和 4 字节小端正文长度。读取只访问本段。框架的 `SaveByteBufferWriter` 原位回填长度，其他 `IBufferWriter<byte>` 写含嵌套值的模型时使用临时缓冲。旧无边界格式需要显式升级。没有为该键注册外部迁移器时，加载器才允许模型通过 `OnMigrate` 完成升级。详见[迁移步骤](../../recipes/migrate-save-schema.md)。
    - `IGameSave` / `ShardedSaveService` 支持 `SaveFlushMode.Immediate` 与 `SaveFlushMode.Coalesced` 分级刷盘（高频玩法合并写盘，`AppPause`/`AppQuit`/`Shutdown` 与定时窗口自动落盘，`CommercialLedger` 强制立即落盘）；`IAds` 与 `IStore` 绑定 `LifecycleScopeRegistry.TransactionScope`，关窗绝不中断商业履约。
 3. **约定驱动 0 手改自动装配 + `HcgfGameScope`**：
    - 扩展 Stage A/B Roslyn 生成器自动发现 `[HcgfSave]`、`[HcgfFeature]` 与 `[HcgfWindow]`（默认约定地址 `"ui/<presenter>"`），编译期直接生成零反射构造工厂与 `WindowFactoryRegistration`，业务新增 Feature 无需手改 `GameScope`；

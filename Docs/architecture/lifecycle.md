@@ -40,7 +40,7 @@ sequenceDiagram
 
 ### 观察步骤与会话
 
-需要补跑时，调用方在授权后显式调用 `ResumeConsentGatedStepsAsync(ct)`。这是框架提供的恢复入口，图中的样本启动流程没有自动调用它。
+授权后，使用 v2 启动器的项目显式调用 `await coordinator.ResumeConsentGatedStepsAsync(ct)`。旧调用方也可以直接恢复同一个 `StagedBootPipeline`。首次启动、补跑和重试共用 Stage 2 就绪条件。全部步骤完成后，`HcgfBootCoordinator` 才启用商业模块，并保留产品策略与实时隐私门控。图中的独立样本没有自动调用恢复入口。
 
 在阶段结束后复制 `StagedBootPipeline.Outcomes`，按步骤标识检查。未授权跳过会留下 `SkippedForConsent` 记录。允许降级的步骤可能同时有 `Executed` 和 `DegradedError`。授权恢复会追加执行结果，保留先前的跳过记录，不重跑已完成的降级步骤。同一波的完成顺序不固定。
 
@@ -58,6 +58,8 @@ sequenceDiagram
 - **进度事件**：每完成一个 Step 自动向 `IEventBus` 发布 `BootProgressEvent(stage, completed, total, progress, description)`。
 
 ### 切号和释放期间的回调
+
+若有合并写入尚未落盘，内置会话在更新快照之前先以旧身份刷盘。失败时保留原会话，具体重试条件见[存档契约](../modules/save-and-data.md#4-生命周期并发与升级契约)。
 
 [PlayerSessionService](../../Packages/com.hcgf.framework/Runtime/Lifecycle/PlayerSessionService.cs) 更新快照后再取消旧作用域。SignIn 和 SignOut 执行期间禁止在取消、释放或 SessionChanged 回调里同步嵌套切号，否则抛出 InvalidOperationException。需要再次切换时在外层调用返回后重新检查当前会话。Dispose 使 Current 失效，结束游戏会话，释放玩家作用域，清除事件订阅。重复 Dispose 安全，已释放实例不能重新登录。注册表仍由创建者管理，交易作用域保留至其释放。
 

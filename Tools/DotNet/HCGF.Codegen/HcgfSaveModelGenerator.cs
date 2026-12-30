@@ -19,6 +19,8 @@ namespace HCGF.Codegen
         private const string SaveAttr = "HCGF.Contracts.Save.HcgfSaveAttribute";
         private const string SaveStructAttr = "HCGF.Contracts.Save.HcgfSaveStructAttribute";
         private const string SaveFieldAttr = "HCGF.Contracts.Save.SaveFieldAttribute";
+        private const int MaxCollectionCount = 65536;
+        private const string NestedMarker = "0x3154534E46474348UL"; // HCGFNST1 in little-endian order
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
@@ -419,7 +421,7 @@ namespace HCGF.Codegen
             if (!m.IsNestedStruct)
             {
                 sb.AppendLine($"{indent}[HCGF.Contracts.Modules.Preserve]");
-                sb.AppendLine($"{indent}{m.Accessibility} partial class {m.TypeName} : ISaveableModel");
+                sb.AppendLine($"{indent}{m.Accessibility} partial class {m.TypeName} : ISelfMigratingSaveModel");
                 sb.AppendLine($"{indent}{{");
                 var body = indent + "    ";
 
@@ -528,6 +530,18 @@ namespace HCGF.Codegen
             sb.AppendLine($"{body}public void Serialize(IBufferWriter<byte> writer)");
             sb.AppendLine($"{body}{{");
             var inner = body + "    ";
+            // Only nested values need backpatching. Adapt other IBufferWriters once per model.
+            if (fields.Any(f => f.Codec.Kind == FieldCodecKind.Nested || f.Codec.Element?.Kind == FieldCodecKind.Nested))
+            {
+                sb.AppendLine($"{inner}if (writer is SaveByteBufferWriter buffer) {{ __HcgfSerialize(buffer); return; }}");
+                sb.AppendLine($"{inner}var scratch = new SaveByteBufferWriter();");
+                sb.AppendLine($"{inner}__HcgfSerialize(scratch);");
+                sb.AppendLine($"{inner}scratch.WrittenSpan.CopyTo(writer.GetSpan(scratch.WrittenSpan.Length));");
+                sb.AppendLine($"{inner}writer.Advance(scratch.WrittenSpan.Length);");
+                sb.AppendLine($"{body}}}");
+                sb.AppendLine($"{body}private void __HcgfSerialize(SaveByteBufferWriter writer)");
+                sb.AppendLine($"{body}{{");
+            }
             for (var i = 0; i < fields.Count; i++)
                 EmitWriteField(sb, inner, "this." + fields[i].Name, fields[i].Codec, i);
             sb.AppendLine($"{body}}}");
@@ -535,17 +549,26 @@ namespace HCGF.Codegen
 
         private static void EmitDeserializeMethod(StringBuilder sb, string body, List<SaveFieldModel> fields)
         {
+            var inner = body + "    ";
+            sb.AppendLine($"{body}bool ISelfMigratingSaveModel.TryMigrateFrom(ReadOnlySpan<byte> payload, int fromVersion)");
+            sb.AppendLine($"{body}{{");
+            sb.AppendLine($"{inner}if (fromVersion < 1 || fromVersion >= SchemaVersion) return false;");
+            sb.AppendLine($"{inner}ResetToDefault();");
+            sb.AppendLine($"{inner}var reader = new SaveReader(payload);");
+            sb.AppendLine($"{inner}var handled = false;");
+            sb.AppendLine($"{inner}OnMigrate(fromVersion, ref reader, ref handled);");
+            sb.AppendLine($"{inner}if (handled) OnAfterDeserialize(fromVersion);");
+            sb.AppendLine($"{inner}return handled;");
+            sb.AppendLine($"{body}}}");
+            sb.AppendLine();
             sb.AppendLine($"{body}public void Deserialize(ReadOnlySpan<byte> payload, int schemaVersion)");
             sb.AppendLine($"{body}{{");
-            var inner = body + "    ";
-            sb.AppendLine($"{inner}ResetToDefault();");
             sb.AppendLine($"{inner}if (schemaVersion != SchemaVersion)");
             sb.AppendLine($"{inner}{{");
-            sb.AppendLine($"{inner}    var reader = new SaveReader(payload);");
-            sb.AppendLine($"{inner}    var handled = false;");
-            sb.AppendLine($"{inner}    OnMigrate(schemaVersion, ref reader, ref handled);");
-            sb.AppendLine($"{inner}    if (handled) {{ OnAfterDeserialize(schemaVersion); return; }}");
+            sb.AppendLine($"{inner}    if (((ISelfMigratingSaveModel)this).TryMigrateFrom(payload, schemaVersion)) return;");
+            sb.AppendLine($"{inner}    throw new InvalidOperationException(\"Unsupported save schema version.\");");
             sb.AppendLine($"{inner}}}");
+            sb.AppendLine($"{inner}ResetToDefault();");
             sb.AppendLine($"{inner}if (payload.Length == 0) {{ OnAfterDeserialize(schemaVersion); return; }}");
             sb.AppendLine($"{inner}var off = 0;");
             for (var i = 0; i < fields.Count; i++)
@@ -562,30 +585,47 @@ namespace HCGF.Codegen
 
         private static void EmitNestedWriteMethod(StringBuilder sb, string body, List<SaveFieldModel> fields)
         {
-            sb.AppendLine($"{body}internal void __HcgfWriteTo(IBufferWriter<byte> writer)");
+            sb.AppendLine($"{body}internal void __HcgfWriteTo(SaveByteBufferWriter writer)");
             sb.AppendLine($"{body}{{");
             var inner = body + "    ";
+            sb.AppendLine($"{inner}SaveBinaryIO.WriteUInt64(writer, {NestedMarker});");
+            sb.AppendLine($"{inner}var lengthOffset = writer.WrittenSpan.Length;");
+            sb.AppendLine($"{inner}SaveBinaryIO.WriteInt32(writer, 0);");
             for (var i = 0; i < fields.Count; i++)
                 EmitWriteField(sb, inner, "this." + fields[i].Name, fields[i].Codec, i);
+            sb.AppendLine($"{inner}writer.PatchInt32(lengthOffset, writer.WrittenSpan.Length - lengthOffset - sizeof(int));");
             sb.AppendLine($"{body}}}");
         }
 
         private static void EmitNestedReadMethod(StringBuilder sb, string body, SaveTypeModel m)
         {
-            sb.AppendLine($"{body}internal static bool __HcgfTryReadFrom(ReadOnlySpan<byte> payload, ref int off, out {m.TypeName} result)");
+            sb.AppendLine($"{body}internal static bool __HcgfTryReadFrom(ReadOnlySpan<byte> source, ref int position, out {m.TypeName} result)");
             sb.AppendLine($"{body}{{");
             var inner = body + "    ";
-            if (m.IsValueType)
-                sb.AppendLine($"{inner}result = default;");
-            else
+            sb.AppendLine($"{inner}result = default;");
+            sb.AppendLine($"{inner}if (!SaveBinaryIO.TryReadUInt64(source, ref position, out var marker) || marker != {NestedMarker} ||");
+            sb.AppendLine($"{inner}    !SaveBinaryIO.TryReadInt32(source, ref position, out var length) || length < 0 || length > source.Length - position) return false;");
+            sb.AppendLine($"{inner}var payload = source.Slice(position, length);");
+            sb.AppendLine($"{inner}position += length;");
+            sb.AppendLine($"{inner}var off = 0;");
+            if (!m.IsValueType)
                 sb.AppendLine($"{inner}result = new {m.TypeName}();");
             for (var i = 0; i < m.Fields.Count; i++)
             {
                 var f = m.Fields[i];
-                EmitReadField(sb, inner, "result." + f.Name, f.CanSet, f.Codec, i, throwOnFail: false);
+                sb.AppendLine($"{inner}if (off == payload.Length) return true;");
+                sb.AppendLine($"{inner}{{");
+                EmitReadField(sb, inner + "    ", "result." + f.Name, f.CanSet, f.Codec, i, throwOnFail: false);
+                sb.AppendLine($"{inner}}}");
             }
-            sb.AppendLine($"{inner}return true;");
+            sb.AppendLine($"{inner}return off == payload.Length;");
             sb.AppendLine($"{body}}}");
+        }
+
+        private static void EmitCollectionCount(StringBuilder sb, string ind, string count)
+        {
+            sb.AppendLine($"{ind}    if ({count} > {MaxCollectionCount}) throw new ArgumentOutOfRangeException(\"count\", \"Save collection exceeds {MaxCollectionCount} elements.\");");
+            sb.AppendLine($"{ind}    SaveBinaryIO.WriteInt32(writer, {count});");
         }
 
         private static void EmitWriteField(StringBuilder sb, string ind, string expr, FieldCodec codec, int idx)
@@ -618,7 +658,7 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}if (__a{idx} == null) SaveBinaryIO.WriteInt32(writer, -1);");
                     sb.AppendLine($"{ind}else");
                     sb.AppendLine($"{ind}{{");
-                    sb.AppendLine($"{ind}    SaveBinaryIO.WriteInt32(writer, __a{idx}.Length);");
+                    EmitCollectionCount(sb, ind, $"__a{idx}.Length");
                     sb.AppendLine($"{ind}    for (var __i{idx} = 0; __i{idx} < __a{idx}.Length; __i{idx}++)");
                     sb.AppendLine($"{ind}    {{");
                     EmitWriteField(sb, ind + "        ", $"__a{idx}[__i{idx}]", codec.Element, idx * 100 + 1);
@@ -630,7 +670,7 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}if (__l{idx} == null) SaveBinaryIO.WriteInt32(writer, -1);");
                     sb.AppendLine($"{ind}else");
                     sb.AppendLine($"{ind}{{");
-                    sb.AppendLine($"{ind}    SaveBinaryIO.WriteInt32(writer, __l{idx}.Count);");
+                    EmitCollectionCount(sb, ind, $"__l{idx}.Count");
                     sb.AppendLine($"{ind}    for (var __i{idx} = 0; __i{idx} < __l{idx}.Count; __i{idx}++)");
                     sb.AppendLine($"{ind}    {{");
                     EmitWriteField(sb, ind + "        ", $"__l{idx}[__i{idx}]", codec.Element, idx * 100 + 1);
@@ -642,7 +682,7 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}if (__hs{idx} == null) SaveBinaryIO.WriteInt32(writer, -1);");
                     sb.AppendLine($"{ind}else");
                     sb.AppendLine($"{ind}{{");
-                    sb.AppendLine($"{ind}    SaveBinaryIO.WriteInt32(writer, __hs{idx}.Count);");
+                    EmitCollectionCount(sb, ind, $"__hs{idx}.Count");
                     sb.AppendLine($"{ind}    foreach (var __el{idx} in __hs{idx})");
                     sb.AppendLine($"{ind}    {{");
                     EmitWriteField(sb, ind + "        ", $"__el{idx}", codec.Element, idx * 100 + 1);
@@ -654,7 +694,7 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}if (__d{idx} == null) SaveBinaryIO.WriteInt32(writer, -1);");
                     sb.AppendLine($"{ind}else");
                     sb.AppendLine($"{ind}{{");
-                    sb.AppendLine($"{ind}    SaveBinaryIO.WriteInt32(writer, __d{idx}.Count);");
+                    EmitCollectionCount(sb, ind, $"__d{idx}.Count");
                     sb.AppendLine($"{ind}    foreach (var __kv{idx} in __d{idx})");
                     sb.AppendLine($"{ind}    {{");
                     EmitWriteField(sb, ind + "        ", $"__kv{idx}.Key", codec.Key, idx * 100 + 1);
@@ -703,7 +743,7 @@ namespace HCGF.Codegen
                     }
                     break;
                 case FieldCodecKind.Array:
-                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > 65536) {failStmt}");
+                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > {MaxCollectionCount}) {failStmt}");
                     sb.AppendLine($"{ind}if (__len{idx} < 0) {{ {targetExpr} = null; }}");
                     sb.AppendLine($"{ind}else");
                     sb.AppendLine($"{ind}{{");
@@ -716,7 +756,7 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}}}");
                     break;
                 case FieldCodecKind.List:
-                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > 65536) {failStmt}");
+                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > {MaxCollectionCount}) {failStmt}");
                     sb.AppendLine($"{ind}if (__len{idx} < 0)");
                     sb.AppendLine($"{ind}{{");
                     if (canSet)
@@ -745,7 +785,7 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}}}");
                     break;
                 case FieldCodecKind.HashSet:
-                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > 65536) {failStmt}");
+                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > {MaxCollectionCount}) {failStmt}");
                     sb.AppendLine($"{ind}if (__len{idx} < 0)");
                     sb.AppendLine($"{ind}{{");
                     if (canSet)
@@ -779,7 +819,7 @@ namespace HCGF.Codegen
                     sb.AppendLine($"{ind}}}");
                     break;
                 case FieldCodecKind.Dictionary:
-                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > 65536) {failStmt}");
+                    sb.AppendLine($"{ind}if (!SaveBinaryIO.TryReadInt32(payload, ref off, out var __len{idx}) || __len{idx} < -1 || __len{idx} > {MaxCollectionCount}) {failStmt}");
                     sb.AppendLine($"{ind}if (__len{idx} < 0)");
                     sb.AppendLine($"{ind}{{");
                     if (canSet)

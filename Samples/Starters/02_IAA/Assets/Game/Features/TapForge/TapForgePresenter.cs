@@ -54,12 +54,12 @@ namespace Game.Features.TapForge
 #if UNITY_5_3_OR_NEWER
             BindClick(View.ConsentButton, () =>
             {
-                _game.GrantConsent();
-                Refresh("Privacy consent granted");
+                _game.GrantPrivacyConsent(personalized: false);
+                Refresh(_game.ConsentGranted ? "Non-personalized ads allowed" : "Consent not saved");
             });
             BindClickAsync(View.ClearStageButton, async token =>
             {
-                var res = await _game.ClearStageAndMaybeShowAdAsync(token);
+                var res = await _game.ClearStageAsync(token);
                 Refresh(res.Succeeded ? "Stage cleared!" : "Clear: " + res.Reason);
             });
             BindClickAsync(View.WatchAdButton, OnWatchRewardedAsync);

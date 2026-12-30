@@ -271,6 +271,14 @@ namespace HCGF.Contracts.Save
         public ReadOnlySpan<byte> WrittenSpan => new ReadOnlySpan<byte>(_buffer, 0, _written);
         public void Clear() => _written = 0;
 
+        /// <summary>Backfill a reserved length after writing a variable-size frame, even after buffer growth.</summary>
+        public void PatchInt32(int offset, int value)
+        {
+            if (offset < 0 || offset > _written - sizeof(int))
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            BinaryPrimitives.WriteInt32LittleEndian(_buffer.AsSpan(offset, sizeof(int)), value);
+        }
+
         public void Advance(int count)
         {
             if (count < 0 || _written + count > _buffer.Length)

@@ -15,7 +15,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace HCGF.Codegen.Tests
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static int _passed;
         private static int _failed;
@@ -53,8 +53,12 @@ namespace HCGF.Codegen.Tests
             Run(nameof(Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014), Wave4_HcgfAlgorithmsEnforcesHcgf001_002_014);
             Run(nameof(V2_HcgfSaveModelGenerator_RoundTrip_AdditiveEvolution_And_Migrate), V2_HcgfSaveModelGenerator_RoundTrip_AdditiveEvolution_And_Migrate);
             Run(nameof(V2_HcgfSaveModelGenerator_Dictionary_And_HashSet_RoundTrip), V2_HcgfSaveModelGenerator_Dictionary_And_HashSet_RoundTrip);
+            Run(nameof(GeneratedCollections_EnforceReadLimitOnCommit), GeneratedCollections_EnforceReadLimitOnCommit);
+            Run(nameof(GeneratedNestedValues_EvolveWithinTheirOwnFrame), GeneratedNestedValues_EvolveWithinTheirOwnFrame);
+            Run(nameof(GeneratedMigrations_LoadThroughService_WithoutBypassingChains), GeneratedMigrations_LoadThroughService_WithoutBypassingChains);
             Run(nameof(V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017), V2_HcgfSaveModelGenerator_Diagnostics_HCGF015_016_017);
             Run(nameof(V2_ZeroTouchAutoWiring_Save_Feature_Window_In_Bootstrap), V2_ZeroTouchAutoWiring_Save_Feature_Window_In_Bootstrap);
+            Run(nameof(Starters_CompileUnityFeatures), Starters_CompileUnityFeatures);
 
             Console.WriteLine($"HCGF Ultra Roslyn 4.3 Codegen Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;

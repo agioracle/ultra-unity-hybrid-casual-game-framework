@@ -102,15 +102,24 @@ namespace HCGF.Runtime.Bootstrap
             FirstInteractiveReached = true;
 
             await _pipeline.RunBackgroundAndCommercialStagesAsync(ct);
-            if (!ct.IsCancellationRequested && _pipeline.CommercialReadyReached)
-                EnableStage(commercial: true);
+            if (ct.IsCancellationRequested || _readiness == null) return;
+            // Existing callers can resume the pipeline directly after the consent dialog.
+            // Observe the same barrier for that path and for an explicit Stage 2 retry.
+            _pipeline.CommercialReady -= EnableCommercialModules;
+            if (_pipeline.CommercialReadyReached) EnableCommercialModules();
+            else _pipeline.CommercialReady += EnableCommercialModules;
         }
+
+        public UniTask<int> ResumeConsentGatedStepsAsync(CancellationToken ct = default)
+            => _pipeline.ResumeConsentGatedStepsAsync(ct);
+
+        private void EnableCommercialModules() => EnableStage(commercial: true);
 
         private void SeedReadiness(HcgfBootMetadata metadata)
         {
             if (_readiness == null || metadata == null) return;
             _readiness.SeedFromBootstrap(metadata.RegisteredModuleIds, metadata.DeactivatedModuleIds);
-            Func<bool> adsAllowed = _consent != null ? (Func<bool>)(() => _consent.AllowsThirdPartySdks) : null;
+            Func<bool> adsAllowed = () => _consent != null && _consent.AllowsThirdPartySdks;
             if (metadata.ProvidedCapabilities == null) return;
             for (var i = 0; i < metadata.ProvidedCapabilities.Length; i++)
             {

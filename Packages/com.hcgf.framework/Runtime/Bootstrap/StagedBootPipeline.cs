@@ -55,6 +55,7 @@ namespace HCGF.Runtime.Bootstrap
 
         public bool FirstInteractiveReached { get; private set; }
         public bool CommercialReadyReached { get; private set; }
+        internal event Action CommercialReady;
         public IReadOnlyList<BootStepOutcome> Outcomes => _outcomes;
 
         public StagedBootPipeline(IEnumerable<IBootStep> steps, IPrivacy consent = null, IEventBus eventBus = null)
@@ -93,8 +94,16 @@ namespace HCGF.Runtime.Bootstrap
         public async UniTask RunStage2CommercialReadyAsync(CancellationToken ct = default)
         {
             await RunWavesAsync(_stage2Waves, throwOnCancel: false, ct);
-            if (!ct.IsCancellationRequested && _stage2Completed == _stage2Total)
-                CommercialReadyReached = true;
+            if (!ct.IsCancellationRequested) TryCompleteCommercialStage();
+        }
+
+        private void TryCompleteCommercialStage()
+        {
+            if (CommercialReadyReached || _stage2Completed != _stage2Total) return;
+            CommercialReadyReached = true;
+            var ready = CommercialReady;
+            CommercialReady = null;
+            ready?.Invoke();
         }
 
         /// <summary>
@@ -160,8 +169,7 @@ namespace HCGF.Runtime.Bootstrap
                     }
                     if (!progressed) break;
                 }
-                if (_stage2Total > 0 && _stage2Completed == _stage2Total)
-                    CommercialReadyReached = true;
+                if (_stage2Total > 0) TryCompleteCommercialStage();
                 return executed;
             }
             finally { _resuming = false; }

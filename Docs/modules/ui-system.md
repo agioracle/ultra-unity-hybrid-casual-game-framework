@@ -10,6 +10,9 @@
 
 ## 2. 窗口生命周期与防重入/防泄漏时序（Mermaid）
 
+- 如果窗口工厂已通过 `AttachView` 绑定场景或动态生成的视图，框架保留该视图并跳过预制体加载。未绑定视图时，框架才按窗口地址加载预制体。
+- 使用 `await ui.CloseAsync<TPresenter>()` 等待退场完成。退场期间再次对同类型调用 `CloseAsync` 返回 `false`，调用 `OpenAsync` 会抛出 `InvalidOperationException`。等待关闭完成后可以安全重开缓存窗口。见[暂停退场动画的 PlayMode 回归](../../Tools/Verification/StarterPlayMode/WindowTransitionTests.cs)。
+- [PrototypeUI](../../Samples/Starters/01_Prototype/Assets/Game/Bootstrap/PrototypeUI.cs) 演示运行时创建并绑定 `UIRoot`，提供 `ui/tapforge` 模板。自有场景需要在首次开窗前绑定宿主，并确保对应地址能加载带有匹配 View 的资源。
 - 同一 Presenter 正在加载、执行 OnOpenAsync 或播放入场动效时，再次 OpenAsync 会抛出 InvalidOperationException。应先等待原请求结束。刷新已完成打开的窗口会沿用实例，WindowPresenterBase 先执行 OnBeforeClose、清理旧作用域、执行 OnClosed，再绑定新参数。
 - Close<T> 或对已入栈且允许返回的窗口调用 HandleBackPressed 会取消对应的打开任务。调用方应等待任务退出后再重开。协作式异步操作应传入 windowCt。无法中断的加载返回后，服务会再次检查取消状态，清理未成功打开的对象并释放输入阻塞。
 - 首次打开成功前，CacheOnClose 不保证保留实例。首次打开失败会销毁视图，已缓存窗口重开失败则关闭并保留缓存。UIService.Dispose 取消在途任务并释放活动视图和缓存。参考 [Cancel UI 实验](../../Samples/Verification/OrbitMergeFlagship/README.md#cancel-ui-取消打开中的弹窗)。

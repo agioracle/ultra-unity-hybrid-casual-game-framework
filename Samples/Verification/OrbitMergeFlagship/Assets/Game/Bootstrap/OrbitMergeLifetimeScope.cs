@@ -18,6 +18,7 @@ using HCGF.Monetization.Core.Entitlements;
 using HCGF.Monetization.Core.Fulfillment;
 using HCGF.Economy;
 using HCGF.Contracts.Time;
+using ITimer = HCGF.Contracts.Time.ITimer;
 using HCGF.Contracts.Network;
 using Game.Bootstrap.Gameplay;
 using System;

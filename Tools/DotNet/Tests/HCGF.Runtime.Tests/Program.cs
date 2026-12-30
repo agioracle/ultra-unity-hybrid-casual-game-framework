@@ -89,7 +89,13 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Commands_MixedExpiry), Commands_MixedExpiry);
             Run(nameof(V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery), V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery);
             Run(nameof(V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial), V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial);
+            Run(nameof(Save_ReplayWaitsForDurableClaim), Save_ReplayWaitsForDurableClaim);
+            Run(nameof(Save_RejectsUnsupportedKeysBeforeEdit), Save_RejectsUnsupportedKeysBeforeEdit);
+            Run(nameof(Save_SerializationFailureRollsBackEntireBatch), Save_SerializationFailureRollsBackEntireBatch);
+            Run(nameof(Save_FlushBeforeSessionChange), Save_FlushBeforeSessionChange);
+            Run(nameof(Save_FailedFlushRetainsSession), Save_FailedFlushRetainsSession);
             Run(nameof(V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn), V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn);
+            Run(nameof(Boot_ConsentResumeEnablesCommercialModules), Boot_ConsentResumeEnablesCommercialModules);
             Run(nameof(V2_RuntimeNetworkStatus_TracksReachabilityAndFaults), V2_RuntimeNetworkStatus_TracksReachabilityAndFaults);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
@@ -1753,10 +1759,12 @@ namespace HCGF.Runtime.Tests
         {
             private readonly InMemoryBucketStore _inner = new InMemoryBucketStore();
             public int WriteCount;
+            public BucketWriteOutcome Outcome;
             public byte[] ReadSlotBytes(string scopeId, SaveBucket bucket, int slotIndex) => _inner.ReadSlotBytes(scopeId, bucket, slotIndex);
             public BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data)
             {
                 WriteCount++;
+                if (Outcome != BucketWriteOutcome.Succeeded) return Outcome;
                 return _inner.WriteSlotBytes(scopeId, bucket, slotIndex, data);
             }
             public void DeleteScope(string scopeId) => _inner.DeleteScope(scopeId);

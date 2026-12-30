@@ -43,11 +43,16 @@ jobs:
         working-directory: Server/hcgf-bff
         run: go build -o "$RUNNER_TEMP/hcgf-bff" ./cmd/hcgf-bff
       - name: Run Pure .NET Verification Suites
+        shell: bash
         run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/hcgf-tests.log"
           for csproj in $(find Tools/DotNet/Tests -maxdepth 2 -name '*.csproj' 2>/dev/null | sort); do
             echo "=== Running $csproj ==="
-            dotnet run --project "$csproj" -c Release
+            dotnet run --project "$csproj" -c Release | tee -a "$RUNNER_TEMP/hcgf-tests.log"
           done
+      - name: Require V2 save, migration, consent, UI and Unity-conditional Starter tests
+        run: ./Tools/Scripts/check_v2_regressions.sh "$RUNNER_TEMP/hcgf-tests.log"
       - name: Run standalone Pulse consumer without Unity
         run: dotnet run --project Samples/Verification/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj -c Release
       - name: Run Zero-Waiver Baseline, Meta GUID & Public API Surface Gate

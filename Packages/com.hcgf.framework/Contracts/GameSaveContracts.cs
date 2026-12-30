@@ -24,7 +24,8 @@ namespace HCGF.Contracts.Save
     }
 
     /// <summary>
-    /// Marks a nested partial struct or class as inline-serializable inside [HcgfSave] models.
+    /// Marks a nested partial struct or class for length-delimited encoding inside [HcgfSave] models.
+    /// Legacy unframed values require a version bump and explicit migration.
     /// </summary>
     [AttributeUsage(AttributeTargets.Struct | AttributeTargets.Class, Inherited = false)]
     public sealed class HcgfSaveStructAttribute : Attribute { }
@@ -38,6 +39,16 @@ namespace HCGF.Contracts.Save
     {
         public int Order { get; }
         public SaveFieldAttribute(int order) => Order = order;
+    }
+
+    /// <summary>
+    /// Optional direct migration from an older payload to current model state.
+    /// Used only when no external ISaveMigrator is registered for this key.
+    /// Returning false rejects the load. The service clears partial state on failure.
+    /// </summary>
+    public interface ISelfMigratingSaveModel : ISaveableModel
+    {
+        bool TryMigrateFrom(ReadOnlySpan<byte> payload, int fromVersion);
     }
 
     /// <summary>

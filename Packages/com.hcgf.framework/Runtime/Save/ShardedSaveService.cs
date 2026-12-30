@@ -6,6 +6,7 @@ using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
+using HCGF.Runtime.Lifecycle;
 
 namespace HCGF.Runtime.Save
 {
@@ -41,9 +42,11 @@ namespace HCGF.Runtime.Save
         private readonly Dictionary<(string Key, int FromVersion), ISaveMigrator> _migrators = new Dictionary<(string, int), ISaveMigrator>();
         private readonly SaveByteBufferWriter _encodeScratch = new SaveByteBufferWriter(4096);
         private readonly SaveByteBufferWriter _modelScratch = new SaveByteBufferWriter(1024);
+        private readonly List<KeyValuePair<string, byte[]>> _stagedSnapshots = new List<KeyValuePair<string, byte[]>>();
 
         private PlayerSessionSnapshot _loadedOwner;
         private ActiveBatch _activeBatch;
+        private bool _guardingSession;
         private bool _disposed;
 
         public bool IsLoaded { get; private set; }
@@ -149,16 +152,35 @@ namespace HCGF.Runtime.Save
         {
             if (_disposed) return;
             _disposed = true;
+            if (_guardingSession && _session is PlayerSessionService session)
+                session.BeforeSessionChange -= FlushBeforeSessionChange;
             if (IsLoaded && HasPendingFlush && _activeBatch == null)
                 FlushPending();
             _pauseSub?.Dispose();
             _quitSub?.Dispose();
         }
 
+        private void FlushBeforeSessionChange()
+        {
+            if (!HasPendingFlush) return;
+            if (_activeBatch != null)
+                throw new InvalidOperationException("Finish the active SaveBatch before flushing pending progress.");
+
+            if (RecoveryRequired && !RetryPendingRecovery().Succeeded)
+                throw new InvalidOperationException("Recover the pending save frame before changing session.");
+            var result = FlushPending();
+            if (!result.Succeeded)
+                throw new InvalidOperationException($"Cannot flush pending progress before changing session ({result.Reason}).");
+            // A commit observer can enqueue another deferred edit during the flush.
+            if (HasPendingFlush || RecoveryRequired || _activeBatch != null)
+                throw new InvalidOperationException("New save work started during the flush. Retry the session change.");
+        }
+
         public void LoadForCurrentSession()
         {
             if (_activeBatch != null)
                 throw new InvalidOperationException("Cannot reload save while a SaveBatch is active.");
+            FlushBeforeSessionChange();
             var owner = _session.Current;
             if (!owner.IsReady)
                 throw new InvalidOperationException("Cannot load save before PlayerSession is ready.");
@@ -333,13 +355,34 @@ namespace HCGF.Runtime.Save
                 return new SaveCommitResult(SaveCommitStatus.Indeterminate, ErrorCode.SaveRecoveryRequired, state.Sequence);
             }
 
-            foreach (var model in active.DirtyModels)
+            // Keep the previous rollback point intact until every dirty model has serialized.
+            try
             {
-                _modelScratch.Clear();
-                model.Serialize(_modelScratch);
-                state.CommittedSnapshots[model.SaveKey] = _modelScratch.ToArray();
+                foreach (var model in active.DirtyModels)
+                {
+                    _modelScratch.Clear();
+                    model.Serialize(_modelScratch);
+                    _stagedSnapshots.Add(new KeyValuePair<string, byte[]>(model.SaveKey, _modelScratch.ToArray()));
+                }
+                if (!_session.IsCurrent(active.Owner))
+                {
+                    active.RollbackInternal();
+                    _activeBatch = null;
+                    return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.OwnerChanged, state.Sequence);
+                }
+                foreach (var snapshot in _stagedSnapshots)
+                    state.CommittedSnapshots[snapshot.Key] = snapshot.Value;
+            }
+            finally
+            {
+                _stagedSnapshots.Clear();
             }
 
+            if (!_guardingSession && _session is PlayerSessionService session)
+            {
+                session.BeforeSessionChange += FlushBeforeSessionChange;
+                _guardingSession = true;
+            }
             state.HasDeferredWrite = true;
             state.PendingCoalescedCount++;
             active.MarkFinalized();
@@ -666,11 +709,23 @@ namespace HCGF.Runtime.Save
                     continue;
                 }
 
+                // Never use a model hook to fill gaps in a registered migration chain.
+                if (rec.SchemaVersion < model.SchemaVersion && model is ISelfMigratingSaveModel self &&
+                    !HasExternalMigrator(rec.SaveKey) && self.TryMigrateFrom(rec.Payload, rec.SchemaVersion))
+                    continue;
+
                 var payload = MigratePayloadIfNeeded(rec.SaveKey, rec.SchemaVersion, model.SchemaVersion, rec.Payload, out var effectiveVersion);
                 model.Deserialize(payload, effectiveVersion);
             }
 
             CaptureInitialModelSnapshots(state);
+        }
+
+        private bool HasExternalMigrator(string saveKey)
+        {
+            foreach (var key in _migrators.Keys)
+                if (key.Key == saveKey) return true;
+            return false;
         }
 
         private byte[] MigratePayloadIfNeeded(string saveKey, int fromVersion, int targetVersion, byte[] payload, out int effectiveVersion)

@@ -1,0 +1,23 @@
+{
+  "name": "Starter.Tests.PlayMode",
+  "rootNamespace": "Starter.Tests.PlayMode",
+  "references": [
+    "Game.Core",
+    "Game.Features",
+    "Game.Bootstrap",
+    "HCGF.Kernel",
+    "HCGF.Contracts",
+    "HCGF.Runtime",
+    "HCGF.UI",
+    "UniTask",
+    "VContainer",
+    "UnityEngine.UI",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+  "noEngineReferences": false
+}

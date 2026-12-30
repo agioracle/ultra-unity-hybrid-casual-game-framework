@@ -81,9 +81,11 @@ sequenceDiagram
 ## 4. 生命周期、并发与升级契约
 
 - **禁止嵌套/并发 Batch**：同一时刻仅允许一个 `ActiveBatch`；离开 `using` 块未调用 `Commit` 会自动按 `CommittedSnapshots` 回滚内存状态。
-- **高频合并刷盘（`SaveFlushMode.Coalesced`）**：对高频微操（点击/合成/数值累加），业务可调用 `IGameSave.Update(..., SaveFlushMode.Coalesced)` 或 `IGameSave.Commit(..., SaveFlushMode.Coalesced)` 先完成内存事务提交并更新快照（失败仍自动回滚），由 3 秒定时窗口、`AppPauseEvent(true)`、`AppQuitEvent`、`IShutdownCoordinator`、后续立即提交或显式 `FlushPending()` 统一原子刷盘；`SaveBucket.CommercialLedger` 强制立即落盘，永不延迟。
+- **幂等提交**。带操作号的 `IGameSave.Commit` 仅支持 `HotProgress`，其他桶返回 `InvalidArgument`。缺少 `ILocalClaimLedger` 时返回 `NotReady`，两种情况均不执行编辑回调。钱包同样要求带操作号的调用配置领取账本。写入结果不明时，使用相同操作号重试。存档与钱包会先恢复待确认帧，再判断是否已领取。未确认前，内存中的领取记录不能作为成功凭据。
+- **高频合并刷盘**。使用 `SaveFlushMode.Coalesced` 调用 `IGameSave.Update` 或 `Commit` 时，成功只表示内存事务已提交。所有脏模型完成序列化后才更新快照。序列化抛错时，整个批次连同领取记录回滚，保留之前尚未刷盘的进度。默认组合根每 3 秒尝试刷盘，暂停、退出、关闭、同桶立即提交或显式 `FlushPending()` 也会触发写入。`CommercialLedger` 始终立即落盘。
+- **切号与登出**。内置 `PlayerSessionService` 在切换账号、同号重登或登出前，先以旧身份刷盘。若有待刷进度且批次仍在编辑，或写入未确认，切换会抛出 `InvalidOperationException`，原会话、作用域和待刷进度保留。结束批次或排除存储故障后重试切换。自定义 `IPlayerSession` 应在改变身份前完成恢复和刷盘。重新加载时引擎也会检查待刷进度，拒绝覆盖无法写入的旧档。回归见[存档事务测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/SaveTransactionTests.cs)和[钱包恢复测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/WalletRecoveryTests.cs)。
 - **离线/实时存档检查器（`SaveBucketInspector`）**：可在 Unity `HCGF -> Studio -> Open Save Inspector`（或无头命令行 `hcgf save inspect <path>`）直接查看四桶 `.hcgf` 文件的 CRC32 校验、序号、各 `SaveKey` 的 `SchemaVersion` 与载荷，支持改版本/载荷重算 CRC32、JSON 快照导入导出与一键备份。
-- **单向 Schema 迁移**：读取时若 `persistedVersion > runtimeVersion` 直接抛异常拒绝降级；若 `< runtimeVersion`，按 `(SaveKey, FromVersion)` 串联执行 `ISaveMigrator`（`ToVersion` 必须严格大于 `FromVersion`）。
+- **单向 Schema 迁移**。拒绝降级。旧版本按 `(SaveKey, FromVersion)` 串联执行 `ISaveMigrator`，每步都须前进。仅当该键没有注册任何外部迁移器时，生成的模型才能用 `OnMigrate` 直接升级。旧版无边界 `[HcgfSaveStruct]` 需显式迁移，详见[迁移步骤](../recipes/migrate-save-schema.md)。
 - **存档 Schema 锁同步**：任何 `ISaveableModel` 新增或变更 `SchemaVersion` 后，须运行 `hcgf lock --generate` 更新 `ProjectSettings/HCGF/hcgf-lock.json` 的 `saveSchemas`。
 
 ## 5. 严禁事项（Anti-Patterns）
@@ -97,7 +99,7 @@ sequenceDiagram
 | 现象 / 报错 | 根因 | 确定性修复 |
 | :--- | :--- | :--- |
 | `Bucket '...' has an indeterminate commit awaiting RetryPendingRecovery` | 上次写入返回 `Indeterminate` 触发写保护锁 | 优先调用 `RetryPendingRecovery()`。明确放弃该操作时才由存档管理层调用 `RollbackPendingRecovery()`，失败时保留写保护 |
-| `Missing ISaveMigrator for '...' from vN towards vM` | 提高了 `SchemaVersion` 但未注册对应 `ISaveMigrator` | 实现并注册 `ISaveMigrator`（详见 [migrate-save-schema.md](../recipes/migrate-save-schema.md)） |
+| `Missing ISaveMigrator for '...' from vN towards vM` | 外部迁移链缺步，或模型钩子未处理旧版本 | 补全迁移链。未注册外部迁移器时，检查 `OnMigrate` 能否处理该版本（详见[迁移步骤](../recipes/migrate-save-schema.md)） |
 | `Commit` 返回 `ErrorCode.StorageCapacityExceeded` | 小游戏 10MB 配额不足或故障模拟开启了 `StorageCapacity.Full` | 清理 `ColdArchive`/缓存或关闭 Simulation Center 容量故障 |
 | BFF `PUT /v1/save` 返回 `409 version_conflict` | 本地持有的 `expectedVersion` 落后于远端 | 读取 `LastConflictRemoteDocument` 按策略合并后以新版本号重试 |
 

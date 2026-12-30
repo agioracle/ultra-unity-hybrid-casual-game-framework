@@ -11,6 +11,7 @@
     "HCGF.UI",
     "HCGF.Audio",
     "HCGF.Economy",
+    "UnityEngine.UI",
     "UniTask",
     "VContainer"
   ],

@@ -71,6 +71,7 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Checkout_EntitlementSwitch), Checkout_EntitlementSwitch);
             Run(nameof(Checkout_WalletOverflow), Checkout_WalletOverflow);
             Run(nameof(V2_L0_Facades_Wallet_Ads_Store_And_GameSave_Integration), V2_L0_Facades_Wallet_Ads_Store_And_GameSave_Integration);
+            Run(nameof(Wallet_ReplayWaitsForDurableClaim), Wallet_ReplayWaitsForDurableClaim);
             Run(nameof(V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose), V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose);
             Run("RefundSync_FirstAfterRepurchase", () => CheckRefundSync(bundle: true, retained: true));
             Run(nameof(RefundSync_PaidBundle), RefundSync_PaidBundle);

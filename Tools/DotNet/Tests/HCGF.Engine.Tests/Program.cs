@@ -72,6 +72,7 @@ namespace HCGF.Engine.Tests
             Run(nameof(Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute), Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute);
             Run(nameof(V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade), V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade);
             Run(nameof(V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay), V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay);
+            Run(nameof(UI_RejectReopenWhileClosing), UI_RejectReopenWhileClosing);
             Run(nameof(V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments), V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments);
 
             Console.WriteLine($"HCGF Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
@@ -1261,6 +1262,25 @@ namespace HCGF.Engine.Tests
             public UniTask TriggerCommercialAsync<T>(object key, Func<UniTask<T>> work, Action<T> onDone)
                 => RunCommercialBusyAsync(key, work, r => { CallbackWhileOpenCount++; onDone?.Invoke(r); });
             public bool CheckKeyBusy(object key) => IsKeyBusy(key);
+        }
+
+        private static void UI_RejectReopenWhileClosing()
+        {
+            using var ui = new UIService();
+            ui.RegisterFactory(() => new PerButtonPresenter());
+            var original = ui.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult();
+            var rejected = false;
+            // Acquire runs inside CloseAsync before the first await, including on CI without Unity.
+            ui.SetInputBlockerHooks(() =>
+            {
+                ui.SetInputBlockerHooks(null, null);
+                try { ui.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult(); }
+                catch (InvalidOperationException) { rejected = true; }
+            }, null);
+            Assert(ui.CloseAsync<PerButtonPresenter>().GetAwaiter().GetResult() && rejected && !original.IsOpen,
+                "A reentrant Open must not slip between CloseAsync and its removal from the stack");
+            Assert(ui.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult().IsOpen,
+                "A completed close must release the type guard");
         }
 
         private static void V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay()

@@ -270,10 +270,12 @@ if [ -n "$TEST_PROJS" ]; then
     echo "--- $proj_name ---"
     dotnet msbuild "$csproj" -t:Restore -m:1 -nr:false -v:quiet
     dotnet msbuild "$csproj" -m:1 -nr:false -p:UseSharedCompilation=false -v:quiet
-    dotnet "$proj_dir/bin/Debug/net9.0/$proj_name.dll"
+    dotnet "$proj_dir/bin/Debug/net9.0/$proj_name.dll" | tee -a "$TMP_OUT/tests.log"
   done
+  "$REPO_ROOT/Tools/Scripts/check_v2_regressions.sh" "$TMP_OUT/tests.log"
 else
-  echo "  (No pure .NET test suites found)"
+  echo "No pure .NET test suites found" >&2
+  exit 1
 fi
 
 echo "--- Standalone Pulse consumer ---"

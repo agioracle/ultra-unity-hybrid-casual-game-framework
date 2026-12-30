@@ -1,21 +1,27 @@
-# HCGF v2 极简教学样板（Canonical Teaching Starters）
+# HCGF v2 教学样板
 
-> **面向初级游戏开发者与 AI Agent 的唯一权威示范教科书**。
-> 零压测 Lab 代码、零手动组合根接线、零手写二进制序列化；每个垂直切片控制在 **~100 行以内**，5 分钟看懂全部正确用法。
+先运行 [01_Prototype](01_Prototype/)，再对照两个商业化切片学习广告和内购。三个目录共用程序集名，不能同时复制到同一个 Unity 项目。
 
-## 三阶段平滑演进一览
+## 运行 TapForge
 
-| 教学样板 | 适用阶段 | 展示的核心 v2 能力 | 升级至下一阶段的业务重写量 |
-| :--- | :--- | :--- | :--- |
-| **[01_Prototype](01_Prototype/)** | 核心玩法原型验证 | `[HcgfSave]` 声明式存档、`IGameSave` 原子事务、`IWallet` 经济与兑换、`[HcgfFeature]` / `[HcgfWindow]` 全自动装配、2 文件极简 UI（`ViewBase` + `WindowPresenter<TView>`）、18 行 `HcgfGameScope` | 升级 IAA 时 **0 行重写**（既有存档与钱包完全不变） |
-| **[02_IAA](02_IAA/)** | 广告变现（IAA） | 在 `01_Prototype` 基础上零重写增量接入：`IAds.ShowRewardedAsync`（自动冻结报价 + 幂等发奖）、`IAds.TryShowInterstitialAsync`（自动走 12 规则频控）、`IPrivacy` Fail-Closed 隐私同意 | 升级 Hybrid 时 **0 行重写**（`IAds` 自动感应 `no_ads` 权益） |
-| **[03_Hybrid](03_Hybrid/)** | 混合变现（IAA + IAP） | 在 `02_IAA` 基础上新增独立 `Shop/` 垂直切片：`IStore.GetProduct` / `PurchaseAsync` / `HasEntitlement("no_ads")` / `RestoreAsync` | 已覆盖完整商业化形态 |
+从仓库根执行 `./Tools/Scripts/run_unity_tests.sh starter`。脚本将宿主的包和项目设置、原型的 `Assets/Game` 与[测试程序集](../../Tools/Verification/StarterPlayMode/)复制到隔离工程。PlayMode 测试在空场景创建 `GameScope`，使用内存存档，等首屏打开后按按钮的屏幕坐标依次点击。
 
-## 推荐阅读顺序（5 分钟上手）
-1. 看 [01_Prototype/Assets/Game/Features/TapForge/TapForgeSave.cs](01_Prototype/Assets/Game/Features/TapForge/TapForgeSave.cs)（12 行声明式零 GC 存档）
-2. 看 [01_Prototype/Assets/Game/Features/TapForge/TapForgeUseCase.cs](01_Prototype/Assets/Game/Features/TapForge/TapForgeUseCase.cs)（`IGameSave` + `IWallet` 原子发奖与兑换）
-3. 看 [01_Prototype/Assets/Game/Features/TapForge/TapForgePresenter.cs](01_Prototype/Assets/Game/Features/TapForge/TapForgePresenter.cs)（`WindowPresenter<TView>` + `BindClick` 自动释放）
-4. 看 [01_Prototype/Assets/Game/Bootstrap/GameScope.cs](01_Prototype/Assets/Game/Bootstrap/GameScope.cs)（18 行零样板组合根）
-5. 按需对照 `02_IAA`（加 3 行 `IAds`）与 `03_Hybrid`（加 `Shop` 切片用 `IStore`）。
+手动体验时，在使用本仓库 `Packages` 和 `ProjectSettings` 的独立工程中，将 [01 的 Game 目录](01_Prototype/Assets/Game/)放到空的 `Assets/Game`。打开空场景，给一个空物体添加 `Game.Bootstrap.GameScope`，点击 Play。默认使用本地文件存档。新玩家依次操作应看到以下结果。
 
-> 需要查看极限故障注入、双槽损坏恢复与并发竞态压测的框架维护者，请前往 [Samples/Verification/OrbitMergeFlagship](../Verification/OrbitMergeFlagship/README.md)。
+| 按钮 | 结果 |
+| --- | --- |
+| Clear stage | 进入第 2 关，获得 20 金币 |
+| Daily bonus | 金币增至 70，当天领取按钮禁用 |
+| Upgrade forge | 消耗 25 金币，锻炉升至 1 级，剩余 45 金币 |
+
+[GameScope](01_Prototype/Assets/Game/Bootstrap/GameScope.cs) 通过 [PrototypeUI](01_Prototype/Assets/Game/Bootstrap/PrototypeUI.cs) 绑定 `UIRoot`，在场景缺少 `EventSystem` 时创建一个并使用宿主的旧版输入管理器。内存中的 uGUI 模板注册在 `ui/tapforge`，无需导入 TMP 字体或手动绑定 Prefab。`UIService` 通过生成的窗口描述和工厂加载模板、创建实例并连接 Presenter。
+
+## 阅读顺序
+
+1. [TapForgeSave](01_Prototype/Assets/Game/Features/TapForge/TapForgeSave.cs) 声明存档字段，Roslyn 生成编解码和注册代码。
+2. [TapForgeUseCase](01_Prototype/Assets/Game/Features/TapForge/TapForgeUseCase.cs) 在同一次提交中修改关卡并发放金币，再通过 `IWallet.Exchange` 兑换升级。
+3. [TapForgePresenter](01_Prototype/Assets/Game/Features/TapForge/TapForgePresenter.cs) 用 `BindClick` 订阅按钮，关闭窗口时自动退订。[TapForgeView](01_Prototype/Assets/Game/Features/TapForge/TapForgeView.cs) 负责刷新界面。
+4. [02_IAA](02_IAA/Assets/Game/Features/TapForge/) 演示授权、通关后尝试插屏和观看激励视频。示例授权按钮代表玩家明确选择非个性化广告。正式接入时须提供同意、拒绝和撤回入口，遵守[隐私及商业化约定](../../Docs/modules/monetization-sdk.md)。
+5. [03_Hybrid](03_Hybrid/Assets/Game/Features/Shop/) 展示商店切片如何通过 `IStore` 查价、购买、恢复订单和检查 `no_ads` 权益。
+
+02 和 03 只提供 Core 与 Features 示例代码。独立运行还需要宿主组合根、UI 资源、商业模块和渠道配置。需要查看完整开发模拟及故障回归工程时，参见 [OrbitMergeFlagship](../Verification/OrbitMergeFlagship/README.md)。

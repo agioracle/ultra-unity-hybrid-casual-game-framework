@@ -67,8 +67,6 @@ namespace HCGF.Economy
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (!TryResolveOperationId(idempotencyKey, "wallet.grant", out var opId))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (!TryEnsureRecovered(opId, out var recoveryFailure))
-                return recoveryFailure;
             return GrantIdempotent(itemId, amount, isPaid: false, string.IsNullOrWhiteSpace(reason) ? "wallet.grant" : reason, opId);
         }
 
@@ -81,8 +79,6 @@ namespace HCGF.Economy
                     return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (!TryResolveOperationId(idempotencyKey, "wallet.grant", out var opId))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (_claims != null && _claims.HasClaimed(opId))
-                return OperationResult.Completed(opId.Value);
             if (!TryEnsureRecovered(opId, out var recoveryFailure))
                 return recoveryFailure;
 
@@ -107,8 +103,6 @@ namespace HCGF.Economy
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
             if (!TryResolveOperationId(idempotencyKey, "wallet.spend", out var opId))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (!TryEnsureRecovered(opId, out var recoveryFailure))
-                return recoveryFailure;
             return TrySpend(new[] { new ItemAmount(itemId, amount) }, order, string.IsNullOrWhiteSpace(reason) ? "wallet.spend" : reason, opId);
         }
 
@@ -141,8 +135,6 @@ namespace HCGF.Economy
         {
             if (!TryResolveOperationId(idempotencyKey, "wallet.exchange", out var opId))
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (!TryEnsureRecovered(opId, out var recoveryFailure))
-                return recoveryFailure;
             return TryAtomicExchange(costs, spendOrder, reward, string.IsNullOrWhiteSpace(reason) ? "wallet.exchange" : reason, opId);
         }
 
@@ -174,14 +166,14 @@ namespace HCGF.Economy
             return _inventory.TrySpendBundle(hotProgressBatch, costs, order, source, operationId, _clock?.UtcNowMilliseconds ?? 0L);
         }
 
-        private static bool TryResolveOperationId(string idempotencyKey, string prefix, out OperationId opId)
+        private bool TryResolveOperationId(string idempotencyKey, string prefix, out OperationId opId)
         {
             if (string.IsNullOrWhiteSpace(idempotencyKey))
             {
                 opId = OperationId.Compose(prefix, Guid.NewGuid().ToString("N"));
                 return true;
             }
-            return OperationId.TryParse(idempotencyKey, out opId);
+            return OperationId.TryParse(idempotencyKey, out opId) && _claims != null;
         }
 
         private bool TryEnsureRecovered(OperationId opId, out OperationResult failure)
@@ -203,8 +195,8 @@ namespace HCGF.Economy
         {
             if (string.IsNullOrWhiteSpace(itemId) || amount <= 0 || !opId.IsValid)
                 return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (_claims != null && _claims.HasClaimed(opId))
-                return OperationResult.Completed(opId.Value);
+            if (!TryEnsureRecovered(opId, out var recoveryFailure))
+                return recoveryFailure;
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
@@ -222,8 +214,8 @@ namespace HCGF.Economy
             for (var i = 0; i < costs.Count; i++)
                 if (costs[i].Authority != AssetAuthority.Local || costs[i].Amount <= 0)
                     return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (_claims != null && _claims.HasClaimed(opId))
-                return OperationResult.Completed(opId.Value);
+            if (!TryEnsureRecovered(opId, out var recoveryFailure))
+                return recoveryFailure;
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {
@@ -256,8 +248,8 @@ namespace HCGF.Economy
                 for (var i = 0; i < reward.Items.Count; i++)
                     if (reward.Items[i].Authority != AssetAuthority.Local || reward.Items[i].Amount <= 0)
                         return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            if (_claims != null && _claims.HasClaimed(operationId))
-                return OperationResult.Completed(operationId.Value);
+            if (!TryEnsureRecovered(operationId, out var recoveryFailure))
+                return recoveryFailure;
 
             var now = _clock?.UtcNowMilliseconds ?? 0L;
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
@@ -283,8 +275,8 @@ namespace HCGF.Economy
         {
             if (string.IsNullOrWhiteSpace(itemId) || amount <= 0 || !revocationId.IsValid)
                 return OperationResult<long>.Rejected(ErrorCode.InvalidArgument);
-            if (_claims != null && _claims.HasClaimed(revocationId))
-                return OperationResult<long>.Completed(0, revocationId.Value);
+            if (!TryEnsureRecovered(revocationId, out var recoveryFailure))
+                return new OperationResult<long>(recoveryFailure.Status, 0, recoveryFailure.Reason, recoveryFailure.Receipt);
 
             using (var batch = _save.BeginBatch(SaveBucket.HotProgress))
             {

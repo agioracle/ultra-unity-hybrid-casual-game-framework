@@ -30,11 +30,16 @@ namespace HCGF.UI
         bool TryAttachView(object viewInstance);
     }
 
+    internal interface IWindowViewBinding
+    {
+        bool HasAttachedView { get; }
+    }
+
     /// <summary>
     /// Passive MVP presenter owning an explicit WindowScope: closing cancels open-scoped tasks
     /// and disposes UI subscriptions cleanly without ever cancelling commercial transactions.
     /// </summary>
-    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable, IViewAttachablePresenter, IWindowDescriptorConfigurable where TView : class, IWindowView
+    public abstract class WindowPresenterBase<TView, TArgs> : IWindowPresenter, IFullscreenCullable, IViewAttachablePresenter, IWindowDescriptorConfigurable, IWindowViewBinding where TView : class, IWindowView
     {
         private bool _hasDescriptor;
         private UILayer _descLayer = UILayer.Popup;
@@ -61,6 +66,7 @@ namespace HCGF.UI
             _descCloseOnBack = descriptor.CloseOnBack;
         }
 
+        bool IWindowViewBinding.HasAttachedView => View != null;
         public void AttachView(TView view) => View = view;
 
         public bool TryAttachView(object viewInstance)
@@ -261,6 +267,8 @@ namespace HCGF.UI
             var type = typeof(TPresenter);
 
             if (_disposed) throw new ObjectDisposedException(nameof(UIService));
+            if (_closingTypes.Contains(type))
+                throw new InvalidOperationException($"Window presenter '{type.Name}' is still closing. Await CloseAsync before reopening.");
             if (!_openingTypes.Add(type))
                 throw new InvalidOperationException($"Window presenter '{type.Name}' is already opening.");
 
@@ -300,7 +308,10 @@ namespace HCGF.UI
                     }
 
 #if UNITY_5_3_OR_NEWER
+                    // A factory may already own a scene or procedural view. Do not delay
+                    // its first visible frame or replace it with a second prefab.
                     if (_assets != null && _unityRoot != null &&
+                        !(presenter is IWindowViewBinding binding && binding.HasAttachedView) &&
                         _descriptors.TryGetValue(type, out var desc) &&
                         !string.IsNullOrEmpty(desc.Address))
                     {

@@ -5,14 +5,15 @@ using Game.Features.TapForge;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.UI;
 using HCGF.Generated;
+using HCGF.Runtime.Assets;
 using HCGF.Runtime.Bootstrap;
+using HCGF.UI;
 using VContainer;
 
 namespace Game.Bootstrap
 {
     /// <summary>
-    /// Complete v2 composition root (18 lines). All [HcgfSave], [HcgfFeature], and [HcgfWindow]
-    /// classes are auto-discovered and wired at compile time.
+    /// Roslyn wires the save, use case and window factory. The scene supplies only this scope.
     /// </summary>
     public sealed class GameScope : HcgfGameScope
     {
@@ -25,6 +26,9 @@ namespace Game.Bootstrap
             DeactivatedModuleIds = HcgfGeneratedBootstrap.DeactivatedModuleIds,
             ProvidedCapabilities = HcgfGeneratedBootstrap.ProvidedCapabilities
         };
+
+        protected override void OnPrepareUnityHost(IObjectResolver resolver)
+            => PrototypeUI.Install(transform, resolver.Resolve<UIService>(), resolver.Resolve<LocalAssetService>());
 
         protected override UniTask OnFirstInteractiveAsync(IObjectResolver resolver, CancellationToken ct)
             => resolver.Resolve<IUI>().OpenAsync<TapForgePresenter>(ct);

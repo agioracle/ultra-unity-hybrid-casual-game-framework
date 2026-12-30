@@ -33,6 +33,8 @@ Ubuntu 的 .NET 作业先在 `Server/hcgf-bff` 编译 `./cmd/hcgf-bff`，预热�
 
 第 4 阶段对宿主和独立样本运行普通 Doctor、归属和平台检查，检查宿主已有锁、样本锁及样本导表。Release Doctor 单独执行。[CI 工作流](../../.github/workflows/hcgf-ci.yml)要求根工程 Release Doctor 成功，并对独立样本依次执行 `ownership`、`lock --verify`、`config check`、`doctor`、`platform validate`。随后样本 `doctor --release` 必须返回 1，且仅报告广告和支付两个模拟提供者的 CommercialReadiness 错误。意外放行、漏报或多出错误都导致作业失败。预期的拒绝项见[排错说明](troubleshooting.md#独立样本与本机服务)。
 
+本地全量脚本和 Ubuntu CI 都通过 [check_v2_regressions.sh](../../Tools/Scripts/check_v2_regressions.sh) 核对必跑用例的通过记录。即使套件退出码为 0，缺少注册也会失败。`Starters_CompileUnityFeatures` 用 Roslyn 及桥接替身定义 `UNITY_5_3_OR_NEWER`，分别编译三份教学样板的 Core 和 Features。Unity 容器装配、屏幕点击和真实退场等待由下面的独立 PlayMode 工程验证。
+
 ## 2. 隔离 Unity EditMode / PlayMode 测试（`./Tools/Scripts/run_unity_tests.sh`）
 
 - **严禁直接对正在被 Unity Editor 打开（存在 `Temp/UnityLockfile`）的主目录启动 Unity Batchmode**。
@@ -42,11 +44,14 @@ Ubuntu 的 .NET 作业先在 `Server/hcgf-bff` 编译 `./cmd/hcgf-bff`，预热�
 ```bash
 ./Tools/Scripts/run_unity_tests.sh edit    # Host EditMode
 ./Tools/Scripts/run_unity_tests.sh play    # Host PlayMode (Boot.unity)
+./Tools/Scripts/run_unity_tests.sh starter # Prototype 首屏、按钮交互及退场期间重开
 ./Tools/Scripts/run_unity_tests.sh sample  # 独立旗舰工程 Samples/Verification/OrbitMergeFlagship PlayMode
 ./Tools/Scripts/run_unity_tests.sh all     # 全部执行（单阶段默认超时 300s，可设 UNITY_TEST_TIMEOUT_SEC）
 ```
 
-标准 `sample` 和 `all` 在运行 SampleFlagship 时启动回环 Go 服务，使用独立的临时 SQLite 文件。准备好 go、curl、sqlite3 和 rsync。按[脚本断言](../../Tools/Scripts/run_unity_tests.sh#L448)核对七项 `LocalGoBff_*` 用例，覆盖迁移订单冲突、旧游客交易、会话存储中断、校时与账号隔离、验单确认丢失、配置重试和档案冲突。另有玩法、棋盘恢复及数据库检查。
+`all` 包含 `starter`。脚本为 Prototype 建立独立工程，避免与宿主的同名程序集冲突。测试要求 `GameScopeOpensPlayableTapForge`、`ReopenWaitsForHideCompletion` 和 `FactoryViewSkipsPrefabLoad` 均通过。可设置 `HCGF_TEST_RESULTS_DIR` 指向工程外目录，在清理前保存每阶段的 NUnit XML。
+
+标准 `sample` 和 `all` 在运行 SampleFlagship 时启动回环 Go 服务，使用独立的临时 SQLite 文件。准备好 go、curl、sqlite3 和 rsync。按[脚本断言](../../Tools/Scripts/run_unity_tests.sh)核对七项 `LocalGoBff_*` 用例，覆盖迁移订单冲突、旧游客交易、会话存储中断、校时与账号隔离、验单确认丢失、配置重试和档案冲突。另有玩法、棋盘恢复及数据库检查。
 
 随后用三个 Unity 进程验证发奖恢复。按“奖励操作数、宝石余额、会话数”依次检查 `GrantStart` 为 `1/7/1`、`GrantResume` 和 `GrantDone` 均为 `1/7/2`。XML 通过还需进程正常退出。可选的 [YooAsset 远程模式](../../Samples/Verification/OrbitMergeFlagship/README.md#trail-切换到-yooasset)追加 `TrailWarm` 和 `TrailRepair`。检查末行 `ALL ISOLATED UNITY TESTS PASSED` 和脚本退出码。双端开发者工具需[另外导出与联调](../../Samples/Verification/OrbitMergeFlagship/README.md#连接本机-go-bff)。
 
