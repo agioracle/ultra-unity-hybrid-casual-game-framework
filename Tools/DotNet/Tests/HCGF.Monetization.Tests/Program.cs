@@ -1586,21 +1586,44 @@ namespace HCGF.Monetization.Tests
 
         private static void Bff_CancelledLoginCannotSeedCache()
         {
-            int calls = 0;
-            var gate = new UniTaskCompletionSource<HttpResponse>();
-            var transport = new AsyncStubHttpTransport((req, ct) => ++calls == 1 ? gate.Task :
-                UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"fresh\"}")));
-            var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
-            using var cancel = new CancellationTokenSource();
-            var pending = client.EnsureScopeTokenAsync("owner", cancel.Token);
-            cancel.Cancel();
-            gate.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"stale\"}"));
-            try { pending.GetAwaiter().GetResult(); Assert(false, "Cancelled session was returned"); }
-            catch (OperationCanceledException) { }
-            Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
-                "Cancelled session was reused");
-            try { client.EnsureScopeTokenAsync("owner", cancel.Token).GetAwaiter().GetResult(); Assert(false, "Cancelled cache hit"); }
-            catch (OperationCanceledException) { }
+            // Case 1: Cancelled caller unblocks and a new caller arrives BEFORE the stale HTTP response returns.
+            // Without atomic eviction on last-waiter cancellation, the new caller joins the cancelled InFlightAuth and throws.
+            {
+                int calls = 0;
+                var gate = new UniTaskCompletionSource<HttpResponse>();
+                var transport = new AsyncStubHttpTransport((req, ct) => ++calls == 1 ? gate.Task :
+                    UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"fresh\"}")));
+                var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+                using var cancel = new CancellationTokenSource();
+                var pending = client.EnsureScopeTokenAsync("owner", cancel.Token);
+                cancel.Cancel();
+                try { pending.GetAwaiter().GetResult(); Assert(false, "Cancelled session was returned"); }
+                catch (OperationCanceledException) { }
+                Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
+                    "New caller after last-waiter cancellation must not join cancelled in-flight auth");
+                gate.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"stale\"}"));
+                Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
+                    "Late completion of cancelled login must not overwrite fresh cached token");
+            }
+
+            // Case 2: Stale response arrives immediately after cancel before caller resumes.
+            {
+                int calls = 0;
+                var gate = new UniTaskCompletionSource<HttpResponse>();
+                var transport = new AsyncStubHttpTransport((req, ct) => ++calls == 1 ? gate.Task :
+                    UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"fresh\"}")));
+                var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+                using var cancel = new CancellationTokenSource();
+                var pending = client.EnsureScopeTokenAsync("owner", cancel.Token);
+                cancel.Cancel();
+                gate.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"stale\"}"));
+                try { pending.GetAwaiter().GetResult(); Assert(false, "Cancelled session was returned"); }
+                catch (OperationCanceledException) { }
+                Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
+                    "Cancelled session was reused");
+                try { client.EnsureScopeTokenAsync("owner", cancel.Token).GetAwaiter().GetResult(); Assert(false, "Cancelled cache hit"); }
+                catch (OperationCanceledException) { }
+            }
         }
 
         private static void Bff_PostHeadersBoundBeforeAuthentication()

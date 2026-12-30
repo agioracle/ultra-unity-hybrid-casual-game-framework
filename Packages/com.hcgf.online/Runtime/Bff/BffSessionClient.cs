@@ -33,6 +33,8 @@ namespace HCGF.Online.Bff
             public readonly UniTaskCompletionSource<OperationResult> Tcs = new UniTaskCompletionSource<OperationResult>();
             public readonly CancellationTokenSource InnerCts = new CancellationTokenSource();
             public int ActiveWaiters = 1;
+            public bool Evicted;
+            public bool Completed;
         }
 
         private readonly Dictionary<string, InFlightAuth> _inFlightAuth =
@@ -72,13 +74,16 @@ namespace HCGF.Online.Bff
                             return OperationResult.Completed(cached);
                         _tokensByScope.Remove(scopeId);
                     }
-                    if (_inFlightAuth.TryGetValue(scopeId, out sharedInFlight))
+                    if (_inFlightAuth.TryGetValue(scopeId, out sharedInFlight) && !sharedInFlight.Evicted)
                         sharedInFlight.ActiveWaiters++;
                     else
+                    {
+                        sharedInFlight = null;
                         _inFlightAuth[scopeId] = owned = new InFlightAuth();
+                    }
                 }
                 if (sharedInFlight != null)
-                    return await WaitOnInFlightAsync(sharedInFlight, ct);
+                    return await WaitOnInFlightAsync(scopeId, sharedInFlight, ct);
             }
 
             if (owned != null)
@@ -86,17 +91,18 @@ namespace HCGF.Online.Bff
                 // Run the shared auth call against owned.InnerCts so cancelling the leader
                 // never poisons unrelated uncancelled waiters sharing this scope reservation.
                 RunSharedAuthAsync(scopeId, owned).Forget();
-                return await WaitOnInFlightAsync(owned, ct);
+                return await WaitOnInFlightAsync(scopeId, owned, ct);
             }
 
             return await ExecuteAuthRequestAsync(scopeId, credential, ct);
         }
 
-        private async UniTask<OperationResult> WaitOnInFlightAsync(InFlightAuth inFlight, CancellationToken ct)
+        private async UniTask<OperationResult> WaitOnInFlightAsync(string scopeId, InFlightAuth inFlight, CancellationToken ct)
         {
             var released = false;
             void ReleaseWaiter()
             {
+                CancellationTokenSource ctsToCancel = null;
                 lock (_authGate)
                 {
                     if (released) return;
@@ -104,8 +110,16 @@ namespace HCGF.Online.Bff
                     inFlight.ActiveWaiters--;
                     if (inFlight.ActiveWaiters <= 0)
                     {
-                        try { inFlight.InnerCts.Cancel(); } catch (ObjectDisposedException) { }
+                        inFlight.Evicted = true;
+                        if (_inFlightAuth.TryGetValue(scopeId, out var current) && ReferenceEquals(current, inFlight))
+                            _inFlightAuth.Remove(scopeId);
+                        if (!inFlight.Completed)
+                            ctsToCancel = inFlight.InnerCts;
                     }
+                }
+                if (ctsToCancel != null)
+                {
+                    try { ctsToCancel.Cancel(); } catch (ObjectDisposedException) { }
                 }
             }
 
@@ -198,7 +212,7 @@ namespace HCGF.Online.Bff
             lock (_authGate)
             {
                 ct.ThrowIfCancellationRequested();
-                if (owned != null && owned.ActiveWaiters <= 0)
+                if (owned != null && (owned.Evicted || owned.ActiveWaiters <= 0))
                     throw new OperationCanceledException(ct);
                 _tokensByScope[scopeId] = tok;
             }
@@ -210,6 +224,8 @@ namespace HCGF.Online.Bff
             if (owned == null) return;
             lock (_authGate)
             {
+                owned.Completed = true;
+                owned.Evicted = true;
                 if (_inFlightAuth.TryGetValue(scopeId, out var current) && ReferenceEquals(current, owned))
                     _inFlightAuth.Remove(scopeId);
             }
