@@ -49,7 +49,7 @@ jobs:
             dotnet run --project "$csproj" -c Release
           done
       - name: Run standalone Pulse consumer without Unity
-        run: dotnet run --project Samples/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj -c Release
+        run: dotnet run --project Samples/Verification/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj -c Release
       - name: Run Zero-Waiver Baseline, Meta GUID & Public API Surface Gate
         run: dotnet run --project Tools/DotNet/HCGF.BaselineGate/HCGF.BaselineGate.csproj -c Release -- --api-dir Tools/DotNet/HCGF.Contracts.CompileVerify/bin/Release/netstandard2.1
       - name: Run HCGF CLI Ownership, Lock Integrity & Strict Release Doctor
@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sample=Samples/OrbitMergeFlagship
+          sample=Samples/Verification/OrbitMergeFlagship
           check_sample() {
             dotnet run --no-build --project Tools/DotNet/HCGF.Cli -c Release -- "$@" --project "$sample"
           }

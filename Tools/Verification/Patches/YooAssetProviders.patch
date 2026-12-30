@@ -1,7 +1,7 @@
-diff --git a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
+diff --git a/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef b/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
 index 2cdeb19..c18366b 100644
---- a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
-+++ b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
+--- a/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
++++ b/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/Game.YooTrail.Editor.asmdef
 @@ -2,6 +2,7 @@
    "name": "Game.YooTrail.Editor",
    "references": [
@@ -10,10 +10,10 @@ index 2cdeb19..c18366b 100644
      "HCGF.Adapter.YooAsset",
      "HCGF.Adapter.YooAsset.Bridge",
      "HCGF.Contracts",
-diff --git a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
+diff --git a/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs b/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
 index beddc37..1ec85bd 100644
---- a/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
-+++ b/Samples/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
+--- a/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
++++ b/Samples/Verification/OrbitMergeFlagship/Assets/Game/Optional/YooTrail/YooTrail.cs
 @@ -6,6 +6,12 @@ using UnityEditor.Build.Player;
  using System.Threading;
  using Cysharp.Threading.Tasks;

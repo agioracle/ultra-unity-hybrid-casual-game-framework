@@ -21,7 +21,7 @@ command -v node >/dev/null || { echo "Node.js required to check the development 
 node --test "$repo/Tools/Verification/Douyin/check-export.test.cjs"
 node --test "$repo/Tools/Verification/WebGL/texture-depth.test.cjs"
 root=$(mktemp -d /tmp/orbit-douyin.XXXXXXXX)
-sample=Samples/OrbitMergeFlagship
+sample=Samples/Verification/OrbitMergeFlagship
 project="$root/$sample"
 echo "Isolated workspace: $root"
 mkdir -p "$project"
