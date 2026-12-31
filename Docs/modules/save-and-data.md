@@ -52,11 +52,11 @@ sequenceDiagram
 
 [MiniGameSyncBucketStore](../../Packages/com.hcgf.framework/Modules/Platform/MiniGameSyncStorage.cs) 在写入前按 ASCII 键长加 4 × ceil(原始字节数 / 3) 计算 Base64 槽位用量。超出已知剩余容量或单槽超过 10 MiB 时返回 BucketWriteOutcome.CapacityExceeded，首次提交按 StorageCapacityExceeded 回滚。预检不假定覆盖前可以释放旧槽，剩余空间紧张时可能保守拒绝覆盖。容量未知时仍需验证写入。宿主报成功但读回缺失、出错或与写入不符时，结果为 Indeterminate。重试成功前保留原帧和写保护。
 
-[Host Slots 操作步骤](../../Samples/OrbitMergeFlagship/README.md#host-slots-平台双槽读写) 展示新建模型和跨启动的读回。微信同步键值剩余空间与 SDK 文件缓存分别核对。抖音 PlayerPrefs 桥以持久化索引在多个账号、桶和槽之间共享 10 MiB 预算，计入 ASCII 槽键、Base64 值和索引。新增或扩容先预留并回读索引，缩容和删除先核实数据，重启或写入结果不明时按实际槽位核销未兑现的预留。要求单写入者，禁止单独清除索引。预算只统计通过此桥写入的槽，不含 SDK 缓存及平台开销，总占用仍需真机实测。
+[Host Slots 操作步骤](../../Samples/Verification/OrbitMergeFlagship/README.md#host-slots-平台双槽读写) 展示新建模型和跨启动的读回。微信同步键值剩余空间与 SDK 文件缓存分别核对。抖音 PlayerPrefs 桥以持久化索引在多个账号、桶和槽之间共享 10 MiB 预算，计入 ASCII 槽键、Base64 值和索引。新增或扩容先预留并回读索引，缩容和删除先核实数据，重启或写入结果不明时按实际槽位核销未兑现的预留。要求单写入者，禁止单独清除索引。预算只统计通过此桥写入的槽，不含 SDK 缓存及平台开销，总占用仍需真机实测。
 
 ## 3. 黄金样板指针与在线权威模式
 
-- **活代码样板**：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs` 中的 `OrbitMergeSaveModel`（`SaveBinaryIO` 零分配读写 + `ILocalClaimLedger.TryReserveOnce` 同桶原子防重）。
+- **活代码样板**：`Samples/Verification/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs` 中的 `OrbitMergeSaveModel`（`SaveBinaryIO` 零分配读写 + `ILocalClaimLedger.TryReserveOnce` 同桶原子防重）。
 - **4 种云存档权威模式（`DataAuthorityMode`）**：
   - `ModeA_PureOffline`：纯本地，不访问云端。Push 的 `offline_noop` 只返回当前账号、所请求桶的已知版本，未读过该桶或尚未登录时返回 0。该结果不代表已上传，也不会推进版本。`LastKnownServerVersion` 仅对应 HotProgress。
   - `ModeB_LocalFirstCloudProgress`：本地优先，异步上传/拉取进度快照。
@@ -66,8 +66,8 @@ sequenceDiagram
 - **CAS 冲突处理**。同一个 [CloudSaveSyncService](../../Packages/com.hcgf.online/Runtime/CloudSave/CloudSaveSyncService.cs) 对同账号、同桶只允许一个在途读写，其余返回 busy。调用方应等待当前操作完成。并发设备各有自己的版本缓存。两个本地 Go 进程共用同一 SQLite 文件时，[存储层](../../Server/hcgf-bff/internal/store/sqlite_store.go)用条件插入或更新作为事务首句，版本不匹配时在同一事务读回当前记录并返回 409。迁移失效的游客仍回滚写入。参见[双进程 PUT/POST 回归](../../Tools/Verification/orbit-bff.test.cjs)。数据库不可用或锁等待超时仍属于服务错误，客户端不能当成版本冲突处理。
   - 默认 KeepRemote 收到 409 后只更新观察到的版本。重复 Push 仍拒绝，直到成功 Pull 对应桶。调用方须校验并合并拉取的内容再提交，成功拉取本身不会合并业务数据。LastConflictRemoteDocument 只对发生冲突的会话可见。切号时丢弃旧的拉取结果，写入响应遇到切号按 PendingRecovery 处理。
   - 仅在业务明确允许本地覆盖时传 PreferLocalOverwrite。冲突后最多额外写一次，若再次冲突，保留最新远端文档。Mode D 不自动重试。跨桶请求或 Mode D 写入要求 IBucketedCloudSaveTransport，防止旧传输把其他桶写入 HotProgress 或丢弃权威令牌。实际令牌校验需服务端实现。
-  - [Save Lab 的 Race](../../Samples/OrbitMergeFlagship/README.md#race-双客户端存档冲突) 演示永久解锁项的集合合并。不要把这种规则用于金币、体力、付费道具或商业履约。
-- **拉取后保护本地和远端**。Pull 成功会更新本地已知版本。若在校验快照、提交本地存档或等待 UI 时中断，不应直接继续上传。参见 [Restore Board](../../Samples/OrbitMergeFlagship/README.md#跨设备恢复合成棋盘)，先锁住上传，校验确定性布局和 HotProgress 序号，只允许空棋盘恢复或同一棋盘确认版本。用 ISaveBatch 只写棋盘模型，提交成功后替换内存棋盘。旧统计摘要不能还原棋盘，保留原档等待迁移。
+  - [Save Lab 的 Race](../../Samples/Verification/OrbitMergeFlagship/README.md#race-双客户端存档冲突) 演示永久解锁项的集合合并。不要把这种规则用于金币、体力、付费道具或商业履约。
+- **拉取后保护本地和远端**。Pull 成功会更新本地已知版本。若在校验快照、提交本地存档或等待 UI 时中断，不应直接继续上传。参见 [Restore Board](../../Samples/Verification/OrbitMergeFlagship/README.md#跨设备恢复合成棋盘)，先锁住上传，校验确定性布局和 HotProgress 序号，只允许空棋盘恢复或同一棋盘确认版本。用 ISaveBatch 只写棋盘模型，提交成功后替换内存棋盘。旧统计摘要不能还原棋盘，保留原档等待迁移。
 
 - **Go BFF 核心端点与客户端传输约定（见 `Server/hcgf-bff/api/openapi.yaml` 与 `HttpCloudSaveTransport.cs`）**：
   - `GET /healthz`、`POST /v1/auth/session`、`GET|PUT|POST /v1/save`、`GET /v1/wallet/{itemId}`、`POST /v1/account/migrate-guest`（严禁跨平台迁移，403）、`POST /v1/iap/{verify-receipt,precreate,webhook/push,refund}`、`GET /v1/iap/orders/{orderId}`。
@@ -81,7 +81,11 @@ sequenceDiagram
 ## 4. 生命周期、并发与升级契约
 
 - **禁止嵌套/并发 Batch**：同一时刻仅允许一个 `ActiveBatch`；离开 `using` 块未调用 `Commit` 会自动按 `CommittedSnapshots` 回滚内存状态。
-- **单向 Schema 迁移**：读取时若 `persistedVersion > runtimeVersion` 直接抛异常拒绝降级；若 `< runtimeVersion`，按 `(SaveKey, FromVersion)` 串联执行 `ISaveMigrator`（`ToVersion` 必须严格大于 `FromVersion`）。
+- **幂等提交**。带操作号的 `IGameSave.Commit` 仅支持 `HotProgress`，其他桶返回 `InvalidArgument`。缺少 `ILocalClaimLedger` 时返回 `NotReady`，两种情况均不执行编辑回调。钱包同样要求带操作号的调用配置领取账本。写入结果不明时，使用相同操作号重试。存档与钱包会先恢复待确认帧，再判断是否已领取。未确认前，内存中的领取记录不能作为成功凭据。
+- **高频合并刷盘**。使用 `SaveFlushMode.Coalesced` 调用 `IGameSave.Update` 或 `Commit` 时，成功只表示内存事务已提交。所有脏模型完成序列化后才更新快照。序列化抛错时，整个批次连同领取记录回滚，保留之前尚未刷盘的进度。默认组合根每 3 秒尝试刷盘，暂停、退出、关闭、同桶立即提交或显式 `FlushPending()` 也会触发写入。`CommercialLedger` 始终立即落盘。
+- **切号与登出**。内置 `PlayerSessionService` 在切换账号、同号重登或登出前，先以旧身份刷盘。若有待刷进度且批次仍在编辑，或写入未确认，切换会抛出 `InvalidOperationException`，原会话、作用域和待刷进度保留。结束批次或排除存储故障后重试切换。自定义 `IPlayerSession` 应在改变身份前完成恢复和刷盘。重新加载时引擎也会检查待刷进度，拒绝覆盖无法写入的旧档。回归见[存档事务测试](../../Tools/DotNet/Tests/HCGF.Runtime.Tests/SaveTransactionTests.cs)和[钱包恢复测试](../../Tools/DotNet/Tests/HCGF.Monetization.Tests/WalletRecoveryTests.cs)。
+- **离线/实时存档检查器（`SaveBucketInspector`）**：可在 Unity `HCGF -> Studio -> Open Save Inspector`（或无头命令行 `hcgf save inspect <path>`）直接查看四桶 `.hcgf` 文件的 CRC32 校验、序号、各 `SaveKey` 的 `SchemaVersion` 与载荷，支持改版本/载荷重算 CRC32、JSON 快照导入导出与一键备份。
+- **单向 Schema 迁移**。拒绝降级。旧版本按 `(SaveKey, FromVersion)` 串联执行 `ISaveMigrator`，每步都须前进。仅当该键没有注册任何外部迁移器时，生成的模型才能用 `OnMigrate` 直接升级。旧版无边界 `[HcgfSaveStruct]` 需显式迁移，详见[迁移步骤](../recipes/migrate-save-schema.md)。
 - **存档 Schema 锁同步**：任何 `ISaveableModel` 新增或变更 `SchemaVersion` 后，须运行 `hcgf lock --generate` 更新 `ProjectSettings/HCGF/hcgf-lock.json` 的 `saveSchemas`。
 
 ## 5. 严禁事项（Anti-Patterns）
@@ -95,7 +99,7 @@ sequenceDiagram
 | 现象 / 报错 | 根因 | 确定性修复 |
 | :--- | :--- | :--- |
 | `Bucket '...' has an indeterminate commit awaiting RetryPendingRecovery` | 上次写入返回 `Indeterminate` 触发写保护锁 | 优先调用 `RetryPendingRecovery()`。明确放弃该操作时才由存档管理层调用 `RollbackPendingRecovery()`，失败时保留写保护 |
-| `Missing ISaveMigrator for '...' from vN towards vM` | 提高了 `SchemaVersion` 但未注册对应 `ISaveMigrator` | 实现并注册 `ISaveMigrator`（详见 [migrate-save-schema.md](../recipes/migrate-save-schema.md)） |
+| `Missing ISaveMigrator for '...' from vN towards vM` | 外部迁移链缺步，或模型钩子未处理旧版本 | 补全迁移链。未注册外部迁移器时，检查 `OnMigrate` 能否处理该版本（详见[迁移步骤](../recipes/migrate-save-schema.md)） |
 | `Commit` 返回 `ErrorCode.StorageCapacityExceeded` | 小游戏 10MB 配额不足或故障模拟开启了 `StorageCapacity.Full` | 清理 `ColdArchive`/缓存或关闭 Simulation Center 容量故障 |
 | BFF `PUT /v1/save` 返回 `409 version_conflict` | 本地持有的 `expectedVersion` 落后于远端 | 读取 `LastConflictRemoteDocument` 按策略合并后以新版本号重试 |
 
@@ -127,7 +131,7 @@ BffSessionClient 对同一 scope 的缓存检查、失效判断和鉴权任务�
 
 ### 读取失败和回退的处理
 
-参见 [Save Lab](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/SaveLab.cs)。[样本组合根](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 通过 ISaveLab 工厂提供独立的测试会话、存储和存档服务工厂。正式游戏从容器注入 ISaveService。
+参见 [Save Lab](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/SaveLab.cs)。[样本组合根](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs) 通过 ISaveLab 工厂提供独立的测试会话、存储和存档服务工厂。正式游戏从容器注入 ISaveService。
 
 - 任意非空槽的帧校验失败都会置位 ShardedSaveService.LastLoadHadCorruption。用 GetSequence 区分退回另一个有效帧和没有可用帧。回退后不会立即覆写损坏的槽，下一次成功提交才替换它。
 - 迁移的 ToVersion 必须高于当前版本且不能越过运行时版本。缺少迁移器、越界或反序列化异常时加载抛错，IsLoaded 保持 false，清除未完成加载的内存模型。禁止在此时用默认值覆盖已有存档。纠正迁移链并成功重新加载后再写入。
@@ -137,7 +141,7 @@ BffSessionClient 对同一 scope 的缓存检查、失效判断和鉴权任务�
 
 组合根装配 `hcgf.online.bff.http` 时，将同一容器的 `ITrustedClock` 作为校时接收端。业务调用 `IBffHttpClient.FetchServerTimeUtcMsAsync(ct)`。成功时由客户端向时钟应用服务器锚点，业务不要再应用一次。核心时钟默认没有主动拉取委托，单独调用 `RefreshServerAnchorAsync` 不会发起 BFF 请求。
 
-Go 的 `GET /v1/time` 返回 `Cache-Control: no-store`。在同一个带时钟接收端的 BffSessionClient 内，较新请求已成功应用后，先发后到的旧请求返回 null。失败、非正时间和已取消的请求均不更新锚点，调用方需处理取消。此机制防止本地响应乱序，不能证明服务器本身的时间正确。示例见 [Debug Lab](../../Samples/OrbitMergeFlagship/README.md)。
+Go 的 `GET /v1/time` 返回 `Cache-Control: no-store`。在同一个带时钟接收端的 BffSessionClient 内，较新请求已成功应用后，先发后到的旧请求返回 null。失败、非正时间和已取消的请求均不更新锚点，调用方需处理取消。此机制防止本地响应乱序，不能证明服务器本身的时间正确。示例见 [Debug Lab](../../Samples/Verification/OrbitMergeFlagship/README.md)。
 
 设备授权使用 v2 格式。开发设备上不含授权期的 v1 记录读作 Unknown，需重新选择。其他偏好和玩家进度保留。
 
@@ -154,4 +158,4 @@ Go 的 `GET /v1/time` 返回 `Cache-Control: no-store`。在同一个带时钟�
 - 合并前，Go 在同一写事务中核对双方订单编号。任一账号的非空 clientOrderId 与另一方 clientOrderId 或服务端 orderId 相同，或双方使用相同的非空预下单幂等键，均返回 409 operation_owner_conflict，原账号和迁移编号保持可用。此错误也可能表示迁移编号已绑定其他账号。客户端收到 Rejected / VerificationFailed 时应保留原始账号对和订单，按服务端记录对账。不能靠更换迁移编号消除订单冲突。参见[商业账本处理](monetization-sdk.md#游客迁移后的交易恢复)。
 - Go 记录迁移编号及原始来源和目标。异账号复用编号返回 409。同编号且同来源、同目标的请求返回成功，不重复转移。SQLite 在同一事务内先按编号条件插入，再检查迁移资格、转移资产。失败会回滚编号。两个服务进程共库时，并发重放同一次迁移都应成功，钱包只增加一次。可从仓库根运行 `node --test Tools/Verification/orbit-bff.test.cjs` 验证并发、拒绝后的编号复用和重启读回。开发模拟只验证云档和重放，不涉及真实身份、订单、钱包和服务端会话证明。
 
-可操作示例见 [Save Lab](../../Samples/OrbitMergeFlagship/README.md)。
+可操作示例见 [Save Lab](../../Samples/Verification/OrbitMergeFlagship/README.md)。

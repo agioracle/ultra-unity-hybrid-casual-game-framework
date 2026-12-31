@@ -15,6 +15,8 @@ namespace HCGF.Runtime.Lifecycle
         public ManagedLifetimeScope PlayerScope { get; } = new ManagedLifetimeScope(LifetimeScopeKind.Player);
 
         public PlayerSessionSnapshot Current => _current;
+        // A failing guard must leave the epoch, player scope and observers untouched.
+        internal event Action BeforeSessionChange;
         public event Action<PlayerSessionSnapshot> SessionChanged;
 
         public PlayerSessionService(LifecycleScopeRegistry scopes = null) => _scopes = scopes;
@@ -36,6 +38,8 @@ namespace HCGF.Runtime.Lifecycle
             _changing = true;
             try
             {
+                if (_current.IsReady) BeforeSessionChange?.Invoke();
+                if (_disposed) throw new ObjectDisposedException(nameof(PlayerSessionService));
                 // Invalidate the old snapshot before any cancellation or disposal callbacks.
                 _epoch = _epoch.Next();
                 _current = scope.IsValid ? new PlayerSessionSnapshot(scope, _epoch, authenticated) : default;
@@ -69,6 +73,7 @@ namespace HCGF.Runtime.Lifecycle
             if (_disposed) return;
             _disposed = true;
             _current = default;
+            BeforeSessionChange = null;
             SessionChanged = null;
             _scopes?.EndGameSession();
             PlayerScope.Dispose();

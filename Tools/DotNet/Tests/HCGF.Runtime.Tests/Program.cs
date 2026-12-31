@@ -87,6 +87,16 @@ namespace HCGF.Runtime.Tests
             Run(nameof(Commands_FailingListenersCannotChangeOutcome), Commands_FailingListenersCannotChangeOutcome);
             Run(nameof(Commands_Composite_HistoryTransactions_Queue_And_Buffer), Commands_Composite_HistoryTransactions_Queue_And_Buffer);
             Run(nameof(Commands_MixedExpiry), Commands_MixedExpiry);
+            Run(nameof(V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery), V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery);
+            Run(nameof(V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial), V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial);
+            Run(nameof(Save_ReplayWaitsForDurableClaim), Save_ReplayWaitsForDurableClaim);
+            Run(nameof(Save_RejectsUnsupportedKeysBeforeEdit), Save_RejectsUnsupportedKeysBeforeEdit);
+            Run(nameof(Save_SerializationFailureRollsBackEntireBatch), Save_SerializationFailureRollsBackEntireBatch);
+            Run(nameof(Save_FlushBeforeSessionChange), Save_FlushBeforeSessionChange);
+            Run(nameof(Save_FailedFlushRetainsSession), Save_FailedFlushRetainsSession);
+            Run(nameof(V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn), V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn);
+            Run(nameof(Boot_ConsentResumeEnablesCommercialModules), Boot_ConsentResumeEnablesCommercialModules);
+            Run(nameof(V2_RuntimeNetworkStatus_TracksReachabilityAndFaults), V2_RuntimeNetworkStatus_TracksReachabilityAndFaults);
 
             Console.WriteLine($"HCGF Ultra Runtime L2/L3/L6 Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -1119,7 +1129,7 @@ namespace HCGF.Runtime.Tests
             public UniTask ExecuteAsync(CancellationToken ct) { _run(); return UniTask.CompletedTask; }
         }
 
-        private sealed class DeniedConsent : IConsentService
+        private sealed class DeniedConsent : IPrivacy
         {
             public ConsentState CurrentState { get; private set; } = ConsentState.Denied;
             public bool AllowsThirdPartySdks => CurrentState == ConsentState.GrantedPersonalized;
@@ -1596,6 +1606,253 @@ namespace HCGF.Runtime.Tests
             queue.Enqueue(_ => { ranAfterCancel = true; return Cysharp.Threading.Tasks.UniTask.CompletedTask; });
             queue.WaitIdleAsync().AsTask().Wait(2000);
             Assert(ranAfterCancel, "SerialAsyncQueue dropped item enqueued immediately after Cancel()!");
+        }
+
+        private sealed class V2DemoPrefs : ISaveableModel
+        {
+            public string SaveKey => "v2.prefs";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.Prefs;
+            public string Lang { get; set; } = "en";
+            public void ResetToDefault() => Lang = "en";
+            public void Serialize(IBufferWriter<byte> w) => SaveBinaryIO.WriteString(w, Lang);
+            public void Deserialize(ReadOnlySpan<byte> p, int v) { int o = 0; Lang = SaveBinaryIO.TryReadString(p, ref o, out var s) ? s : "en"; }
+        }
+
+        private sealed class V2DemoProgress : ISaveableModel
+        {
+            public string SaveKey => "v2.progress";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.HotProgress;
+            public int Level { get; set; }
+            public void ResetToDefault() => Level = 0;
+            public void Serialize(IBufferWriter<byte> w) => SaveBinaryIO.WriteInt32(w, Level);
+            public void Deserialize(ReadOnlySpan<byte> p, int v) { int o = 0; Level = SaveBinaryIO.TryReadInt32(p, ref o, out var n) ? n : 0; }
+        }
+
+        private sealed class V2FakeWalletModel : ISaveableModel, ISaveEconomyParticipant
+        {
+            public string SaveKey => "v2.wallet";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.HotProgress;
+            public long Coins { get; set; }
+            public void ResetToDefault() => Coins = 0;
+            public void Serialize(IBufferWriter<byte> w) => SaveBinaryIO.WriteInt64(w, Coins);
+            public void Deserialize(ReadOnlySpan<byte> p, int v) { int o = 0; Coins = SaveBinaryIO.TryReadInt64(p, ref o, out var n) ? n : 0; }
+
+            public bool TryPrepareGrant(ISaveBatch batch, RewardSpec reward, string source, OperationId opId)
+            {
+                batch.MarkDirty(this);
+                foreach (var item in reward.Items)
+                    if (item.ItemId == "coins") Coins += item.Amount;
+                return true;
+            }
+
+            public bool TryPrepareSpend(ISaveBatch batch, IReadOnlyList<ItemAmount> costs, SpendOrder order, string source, OperationId opId)
+            {
+                long total = 0;
+                foreach (var c in costs) if (c.ItemId == "coins") total += c.Amount;
+                if (Coins < total) return false;
+                batch.MarkDirty(this);
+                Coins -= total;
+                return true;
+            }
+        }
+
+        private static void V2_GameSaveService_Update_AtomicCommit_Rollback_Idempotency_And_Recovery()
+        {
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.v2.test", "app", PlayerId.Parse("u1")), true);
+            var prefs = new V2DemoPrefs();
+            var progress = new V2DemoProgress();
+            var claims = new LocalClaimLedgerModel();
+            var wallet = new V2FakeWalletModel();
+            var models = new ISaveableModel[] { prefs, progress, claims, wallet };
+            var rawSave = new ShardedSaveService(store, session, models);
+            rawSave.LoadForCurrentSession();
+
+            IGameSave save = new GameSaveService(rawSave, models, claims, wallet);
+
+            // 1. Single-model Update auto-selects Prefs bucket
+            var upd = save.Update<V2DemoPrefs>(p => p.Lang = "zh-CN");
+            Assert(upd.Succeeded && save.Read<V2DemoPrefs>().Lang == "zh-CN", "Single Update failed");
+
+            // 2. Atomic Commit: edit progress + grant coins with idempotency key
+            var c1 = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 5;
+                tx.Grant("coins", 100, "stage_clear");
+            }, idempotencyKey: "stage:clear:5");
+            Assert(c1.Succeeded && progress.Level == 5 && wallet.Coins == 100, "Atomic Commit grant failed");
+
+            // 3. Replaying same idempotency key is a no-op (no double grant!)
+            var c2 = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 99;
+                tx.Grant("coins", 100, "stage_clear");
+            }, idempotencyKey: "stage:clear:5");
+            Assert(c2.Succeeded && progress.Level == 5 && wallet.Coins == 100, "Idempotent replay mutated state");
+
+            // 4. Failed spend inside Commit rolls back BOTH model edit AND wallet!
+            var c3 = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 10;
+                tx.Spend("coins", 500, SpendOrder.FreeFirst, "too_expensive");
+            }, idempotencyKey: "shop:buy:1");
+            Assert(!c3.Succeeded && c3.Reason == ErrorCode.InsufficientBalance, "Expected InsufficientBalance");
+            Assert(progress.Level == 5 && wallet.Coins == 100, "Failed Commit did not roll back model edit!");
+
+            // 5. Exception inside Commit rolls back cleanly!
+            var threw = false;
+            try
+            {
+                save.Commit(tx =>
+                {
+                    tx.Edit<V2DemoProgress>().Level = 77;
+                    tx.Grant("coins", 50, "boom");
+                    throw new InvalidOperationException("simulated crash");
+                });
+            }
+            catch (InvalidOperationException) { threw = true; }
+            Assert(threw && progress.Level == 5 && wallet.Coins == 100, "Exception inside Commit did not roll back!");
+
+            // 6. Auto-recovery from Indeterminate on next Commit
+            store.NextWriteOutcome = BucketWriteOutcome.Indeterminate;
+            var indet = save.Update<V2DemoProgress>(p => p.Level = 6);
+            Assert(indet.Status == SaveCommitStatus.Indeterminate && save.NeedsRecovery, "Expected Indeterminate");
+            store.NextWriteOutcome = BucketWriteOutcome.Succeeded;
+            var afterRec = save.Update<V2DemoProgress>(p => p.Level = 7);
+            Assert(afterRec.Succeeded && !save.NeedsRecovery && progress.Level == 7, "Auto-recovery on next Update failed");
+        }
+
+        private static void V2_HcgfBootCoordinator_ThreeStageBoot_And_AutoSignIn()
+        {
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            var save = new ShardedSaveService(store, session, null);
+            var pipeline = new StagedBootPipeline(null);
+            var readiness = new CapabilityReadinessService();
+            var coordinator = new HcgfBootCoordinator(session, save, pipeline, readiness);
+
+            var meta = new HcgfBootMetadata
+            {
+                RegisteredModuleIds = new[] { "hcgf.runtime.core", "hcgf.monetization.ads" }
+            };
+            var firstInteractiveInvoked = false;
+            coordinator.RunAsync(meta, new HcgfBootOptions { GameId = "com.v2.demo", DefaultPlayerId = "p99" }, _ =>
+            {
+                firstInteractiveInvoked = true;
+                Assert(session.Current.IsReady && save.IsLoaded, "Session and save must be ready at FirstInteractive");
+                Assert(readiness.IsModuleOperational("hcgf.runtime.core"), "Core module must be enabled at Stage 0");
+                return UniTask.CompletedTask;
+            }).GetAwaiter().GetResult();
+
+            Assert(firstInteractiveInvoked && coordinator.FirstInteractiveReached && coordinator.CommercialReadyReached,
+                "HcgfBootCoordinator did not complete all three stages");
+            Assert(readiness.IsModuleOperational("hcgf.monetization.ads"), "Commercial module must be enabled after Stage 2");
+            Assert(!session.Current.IsAuthenticated && session.Current.Scope.PlatformKey == "app",
+                "Default local auto sign-in should be an unauthenticated guest with app platform key");
+        }
+
+        private sealed class CountingBucketStore : ISaveBucketStore
+        {
+            private readonly InMemoryBucketStore _inner = new InMemoryBucketStore();
+            public int WriteCount;
+            public BucketWriteOutcome Outcome;
+            public byte[] ReadSlotBytes(string scopeId, SaveBucket bucket, int slotIndex) => _inner.ReadSlotBytes(scopeId, bucket, slotIndex);
+            public BucketWriteOutcome WriteSlotBytes(string scopeId, SaveBucket bucket, int slotIndex, ReadOnlySpan<byte> data)
+            {
+                WriteCount++;
+                if (Outcome != BucketWriteOutcome.Succeeded) return Outcome;
+                return _inner.WriteSlotBytes(scopeId, bucket, slotIndex, data);
+            }
+            public void DeleteScope(string scopeId) => _inner.DeleteScope(scopeId);
+            public long? GetRemainingCapacityBytes() => _inner.GetRemainingCapacityBytes();
+        }
+
+        private sealed class V2CommercialDummy : ISaveableModel
+        {
+            public int Value;
+            public string SaveKey => "v2.commercial.dummy";
+            public int SchemaVersion => 1;
+            public SaveBucket Bucket => SaveBucket.CommercialLedger;
+            public void ResetToDefault() => Value = 0;
+            public void Serialize(IBufferWriter<byte> writer) => SaveBinaryIO.WriteInt32(writer, Value);
+            public void Deserialize(ReadOnlySpan<byte> payload, int schemaVersion)
+            {
+                ResetToDefault();
+                var off = 0;
+                if (SaveBinaryIO.TryReadInt32(payload, ref off, out var v)) Value = v;
+            }
+        }
+
+        private static void V2_CoalescedSave_FlushesOnDemandPauseQuit_And_NeverDefersCommercial()
+        {
+            var store = new CountingBucketStore();
+            var bus = new StructEventBus();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.v2.coalesce", "wx", PlayerId.Parse("p1")), false);
+
+            var progress = new V2DemoProgress();
+            var commercial = new V2CommercialDummy();
+            var claims = new LocalClaimLedgerModel();
+            var wallet = new V2FakeWalletModel();
+            var models = new ISaveableModel[] { progress, commercial, claims, wallet };
+            using var rawSave = new ShardedSaveService(store, session, models, bus: bus);
+            rawSave.LoadForCurrentSession();
+
+            IGameSave save = new GameSaveService(rawSave, models, claims, wallet);
+
+            // 1. 10 rapid coalesced updates produce ZERO storage writes until flushed!
+            for (var i = 1; i <= 10; i++)
+            {
+                var r = save.Update<V2DemoProgress>(p => p.Level = i, SaveFlushMode.Coalesced);
+                Assert(r.Succeeded, "Coalesced update failed");
+            }
+            Assert(progress.Level == 10 && save.HasPendingFlush && store.WriteCount == 0,
+                $"Expected 0 disk writes while coalesced, got {store.WriteCount}");
+
+            // 2. Failed coalesced Commit rolls back cleanly to last coalesced snapshot (Level=10)
+            var bad = save.Commit(tx =>
+            {
+                tx.Edit<V2DemoProgress>().Level = 999;
+                tx.Spend("coins", 999, SpendOrder.FreeFirst, "fail");
+            }, SaveFlushMode.Coalesced);
+            Assert(!bad.Succeeded && progress.Level == 10 && store.WriteCount == 0, "Failed coalesced commit did not roll back");
+
+            // 3. AppPauseEvent(true) auto-flushes in a SINGLE storage write!
+            bus.Publish(new AppPauseEvent(true));
+            Assert(!save.HasPendingFlush && store.WriteCount == 1 && rawSave.GetSequence(SaveBucket.HotProgress) == 1,
+                $"AppPause should flush once, writes={store.WriteCount}");
+
+            // 4. Reload from disk proves coalesced edits persisted durably
+            progress.ResetToDefault();
+            rawSave.LoadForCurrentSession();
+            Assert(progress.Level == 10, $"Reloaded Level mismatch: {progress.Level}");
+
+            // 5. CommercialLedger NEVER defers even if SaveFlushMode.Coalesced is requested
+            var commRes = save.Update<V2CommercialDummy>(c => c.Value = 42, SaveFlushMode.Coalesced);
+            Assert(commRes.Succeeded && !rawSave.HasPendingFlushFor(SaveBucket.CommercialLedger) && store.WriteCount == 2,
+                "CommercialLedger must never defer disk commit");
+
+            // 6. Explicit FlushPending + AppQuit auto-flush
+            save.Update<V2DemoProgress>(p => p.Level = 11, SaveFlushMode.Coalesced);
+            Assert(save.HasPendingFlush && store.WriteCount == 2, "Expected pending flush before quit");
+            bus.Publish(new AppQuitEvent());
+            Assert(!save.HasPendingFlush && store.WriteCount == 3, "AppQuit must auto-flush pending writes");
+        }
+
+        private static void V2_RuntimeNetworkStatus_TracksReachabilityAndFaults()
+        {
+            var net = new HCGF.Runtime.Providers.RuntimeNetworkStatusService();
+            var events = new List<bool>();
+            net.OnlineChanged += online => events.Add(online);
+            Assert(net.IsOnline, "Default RuntimeNetworkStatusService should be online");
+            net.SetReachability(HCGF.Contracts.Network.NetworkReachabilityKind.Offline);
+            Assert(!net.IsOnline && events.Count == 1 && !events[0], "Expected offline transition event");
+            net.SetReachability(HCGF.Contracts.Network.NetworkReachabilityKind.Wifi);
+            Assert(net.IsOnline && events.Count == 2 && events[1], "Expected online transition event");
         }
 
         private static void Run(string name, Action test)

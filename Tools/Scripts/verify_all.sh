@@ -180,6 +180,20 @@ if [ -n "$KERNEL_SRCS" ] && [ -f "$ANALYZER_DLL" ]; then
       -out:"$TMP_OUT/Game.FeatureTemplates.Verify.dll" $FEAT_TPL_SRCS
   fi
 
+  for starter in 01_Prototype 02_IAA 03_Hybrid; do
+    ST_CORE=$(find "$REPO_ROOT/Samples/Starters/$starter/Assets/Game/Core" -name '*.cs' 2>/dev/null || true)
+    ST_FEAT=$(find "$REPO_ROOT/Samples/Starters/$starter/Assets/Game/Features" -name '*.cs' 2>/dev/null || true)
+    if [ -n "$ST_CORE" ] && [ -n "$ST_FEAT" ]; then
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/Starter.$starter.Core.dll" $ST_CORE
+      dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
+        -r:"$NS21" -r:"$TMP_OUT/HCGF.Kernel.dll" -r:"$TMP_OUT/HCGF.Contracts.dll" -r:"$TMP_OUT/HCGF.UI.dll" \
+        -r:"$TMP_OUT/Starter.$starter.Core.dll" -analyzer:"$ANALYZER_DLL" \
+        -out:"$TMP_OUT/Starter.$starter.Features.dll" $ST_FEAT
+    fi
+  done
+
   YOO_SRCS=$(find "$REPO_ROOT/Packages/com.hcgf.adapter.yooasset/Runtime" -maxdepth 1 -name '*.cs' 2>/dev/null || true)
   if [ -n "$YOO_SRCS" ]; then
     dotnet "$CSC" -nologo -target:library -langversion:9.0 -warnaserror -noconfig -nostdlib \
@@ -256,14 +270,16 @@ if [ -n "$TEST_PROJS" ]; then
     echo "--- $proj_name ---"
     dotnet msbuild "$csproj" -t:Restore -m:1 -nr:false -v:quiet
     dotnet msbuild "$csproj" -m:1 -nr:false -p:UseSharedCompilation=false -v:quiet
-    dotnet "$proj_dir/bin/Debug/net9.0/$proj_name.dll"
+    dotnet "$proj_dir/bin/Debug/net9.0/$proj_name.dll" | tee -a "$TMP_OUT/tests.log"
   done
+  "$REPO_ROOT/Tools/Scripts/check_v2_regressions.sh" "$TMP_OUT/tests.log"
 else
-  echo "  (No pure .NET test suites found)"
+  echo "No pure .NET test suites found" >&2
+  exit 1
 fi
 
 echo "--- Standalone Pulse consumer ---"
-dotnet run --project "$REPO_ROOT/Samples/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj" -c Release
+dotnet run --project "$REPO_ROOT/Samples/Verification/OrbitMergeFlagship/Verification/Pulse/Pulse.csproj" -c Release
 
 echo "=== [4/5] Run Zero-Waiver Baseline, Lock & Anti-Drift Gate ==="
 GATE_CSPROJ="$REPO_ROOT/Tools/DotNet/HCGF.BaselineGate/HCGF.BaselineGate.csproj"
@@ -282,7 +298,7 @@ if [ -f "$CLI_CSPROJ" ]; then
   fi
   dotnet "$CLI_DLL" doctor --release --project "$REPO_ROOT"
   dotnet "$CLI_DLL" platform validate --project "$REPO_ROOT"
-  SAMPLE="$REPO_ROOT/Samples/OrbitMergeFlagship"
+  SAMPLE="$REPO_ROOT/Samples/Verification/OrbitMergeFlagship"
   echo "=== Check standalone sample package links, lock, tables and platform profiles ==="
   dotnet "$CLI_DLL" ownership --project "$SAMPLE"
   dotnet "$CLI_DLL" lock --verify --project "$SAMPLE"

@@ -62,10 +62,10 @@ test('keeps pre-existing Unity metadata immutable while allowing SDK additions',
         platform, baseline: 'a', lock: 'b', effective: platform, output: platform,
         profile: { port: 0, https: false, ads: 'sim' }
     }));
-    const game = 'Samples/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs.meta';
+    const game = 'Samples/Verification/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs.meta';
     const adapter = 'Packages/com.hcgf.adapter.wechat/Runtime.meta';
     const original = { [game]: 'game', [adapter]: 'adapter' };
-    records[1].changedFiles = { 'Samples/OrbitMergeFlagship/Assets/SDK/New.cs.meta': 'new' };
+    records[1].changedFiles = { 'Samples/Verification/OrbitMergeFlagship/Assets/SDK/New.cs.meta': 'new' };
     compare(records, original);
     records[2].changedFiles = { [game]: 'modified' };
     assert.throws(() => compare(records, original), /metadata/);

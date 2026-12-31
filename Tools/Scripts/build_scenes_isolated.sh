@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Generates real Unity scene assets for BOTH:
 #   1. Host starter project: Assets/Game/Scenes/Boot.unity + EditorBuildSettings.asset
-#   2. Standalone Flagship Sample: Samples/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity
+#   2. Standalone Flagship Sample: Samples/Verification/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity
 # Runs inside isolated /tmp copies so it NEVER conflicts with an open Unity Editor lockfile.
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,10 +27,10 @@ rsync -a \
   --exclude '/.git/' \
   --exclude '/TargetPlatforms/' \
   --exclude '/Server/' \
-  --exclude 'Samples/*/Library/' \
-  --exclude 'Samples/*/Temp/' \
-  --exclude 'Samples/*/Logs/' \
-  --exclude 'Samples/*/UserSettings/' \
+  --exclude 'Samples/Verification/*/Library/' \
+  --exclude 'Samples/Verification/*/Temp/' \
+  --exclude 'Samples/Verification/*/Logs/' \
+  --exclude 'Samples/Verification/*/UserSettings/' \
   --exclude 'Tools/DotNet/**/bin/' \
   --exclude 'Tools/DotNet/**/obj/' \
   "$REPO_ROOT/" "$ISO_DIR/"
@@ -48,9 +48,9 @@ cp "$ISO_DIR/Assets/Game/Scenes/Boot.unity" "$REPO_ROOT/Assets/Game/Scenes/Boot.
 cp "$ISO_DIR/Assets/Game/Scenes/Boot.unity.meta" "$REPO_ROOT/Assets/Game/Scenes/Boot.unity.meta"
 cp "$ISO_DIR/ProjectSettings/EditorBuildSettings.asset" "$REPO_ROOT/ProjectSettings/EditorBuildSettings.asset"
 
-SAMPLE_ISO="$ISO_DIR/Samples/OrbitMergeFlagship"
+SAMPLE_ISO="$ISO_DIR/Samples/Verification/OrbitMergeFlagship"
 if [ -d "$SAMPLE_ISO" ]; then
-  echo "=== [2/2] Building Standalone Samples/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity ==="
+  echo "=== [2/2] Building Standalone Samples/Verification/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity ==="
   if ! "$UNITY_BIN" -batchmode -nographics -quit -projectPath "$SAMPLE_ISO" \
     -executeMethod Game.Editor.OrbitMergeSceneBuilder.BuildScene \
     -logFile "$ISO_DIR/Unity-FlagshipScene.log"; then
@@ -58,12 +58,12 @@ if [ -d "$SAMPLE_ISO" ]; then
     exit 1
   fi
 
-  mkdir -p "$REPO_ROOT/Samples/OrbitMergeFlagship/Assets/Game/Scenes"
-  cp "$SAMPLE_ISO/Assets/Game/Scenes/OrbitMergeFlagship.unity" "$REPO_ROOT/Samples/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity"
-  cp "$SAMPLE_ISO/Assets/Game/Scenes/OrbitMergeFlagship.unity.meta" "$REPO_ROOT/Samples/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity.meta"
-  cp "$SAMPLE_ISO/ProjectSettings/EditorBuildSettings.asset" "$REPO_ROOT/Samples/OrbitMergeFlagship/ProjectSettings/EditorBuildSettings.asset"
+  mkdir -p "$REPO_ROOT/Samples/Verification/OrbitMergeFlagship/Assets/Game/Scenes"
+  cp "$SAMPLE_ISO/Assets/Game/Scenes/OrbitMergeFlagship.unity" "$REPO_ROOT/Samples/Verification/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity"
+  cp "$SAMPLE_ISO/Assets/Game/Scenes/OrbitMergeFlagship.unity.meta" "$REPO_ROOT/Samples/Verification/OrbitMergeFlagship/Assets/Game/Scenes/OrbitMergeFlagship.unity.meta"
+  cp "$SAMPLE_ISO/ProjectSettings/EditorBuildSettings.asset" "$REPO_ROOT/Samples/Verification/OrbitMergeFlagship/ProjectSettings/EditorBuildSettings.asset"
   rsync -a --include='*/' --include='*.meta' --exclude='*' \
-    "$SAMPLE_ISO/Assets/" "$REPO_ROOT/Samples/OrbitMergeFlagship/Assets/"
+    "$SAMPLE_ISO/Assets/" "$REPO_ROOT/Samples/Verification/OrbitMergeFlagship/Assets/"
 fi
 
 echo "=== Generated real Boot.unity & Standalone OrbitMergeFlagship.unity successfully ==="

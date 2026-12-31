@@ -25,7 +25,7 @@
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/UI/*.cs" Link="Modules/UI/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Modules/Debug/*.cs" Link="Modules/Debug/%(Filename)%(Extension)" />
     <Compile Include="../../../../Packages/com.hcgf.framework/Tools/ToolingCore/**/*.cs" Link="ToolingCore/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../../../../Samples/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs" Link="SampleCore/OrbitMergeBoard.cs" />
+    <Compile Include="../../../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs" Link="SampleCore/OrbitMergeBoard.cs" />
     <Compile Include="../../../Verification/ExternalFixtures/com.acme.hcgf.battlepass/Runtime/AcmeBattlePassModule.cs" Link="ExternalFixtures/AcmeBattlePassModule.cs" />
   </ItemGroup>
 </Project>

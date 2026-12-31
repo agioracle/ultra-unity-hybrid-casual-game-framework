@@ -8,7 +8,7 @@ sdk="${1:?Usage: export_sample_wechat.sh /absolute/path/to/minigame.unitypackage
 node --test "$repo/Tools/Verification/WeChat/check-export.test.cjs"
 node --test "$repo/Tools/Verification/WebGL/texture-depth.test.cjs"
 root=$(mktemp -d /tmp/orbit-wechat.XXXXXXXX)
-sample=Samples/OrbitMergeFlagship
+sample=Samples/Verification/OrbitMergeFlagship
 project="$root/$sample"
 echo "Isolated workspace: $root"
 mkdir -p "$project"

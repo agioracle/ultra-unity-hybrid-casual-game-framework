@@ -6,6 +6,7 @@ using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
+using HCGF.Runtime.Lifecycle;
 
 namespace HCGF.Runtime.Save
 {
@@ -25,7 +26,7 @@ namespace HCGF.Runtime.Save
     /// - True IDisposable batch rollback on exception / NotCommitted / capacity exceeded
     /// - Indeterminate write lock + exact pending frame replay via RetryPendingRecovery
     /// </summary>
-    public sealed class ShardedSaveService : ISaveService
+    public sealed class ShardedSaveService : ISaveService, ICoalescedSaveService, IDisposable
     {
         public const string DevicePrefsScopeId = "__hcgf_device__";
 
@@ -34,14 +35,19 @@ namespace HCGF.Runtime.Save
         private readonly IEventBus _bus;
         private readonly IOperationTracer _tracer;
         private readonly ISimulationFaultSource _faults;
+        private readonly IDisposable _pauseSub;
+        private readonly IDisposable _quitSub;
         private readonly Dictionary<SaveBucket, BucketState> _buckets = new Dictionary<SaveBucket, BucketState>();
         private readonly Dictionary<string, ISaveableModel> _modelsByKey = new Dictionary<string, ISaveableModel>(StringComparer.Ordinal);
         private readonly Dictionary<(string Key, int FromVersion), ISaveMigrator> _migrators = new Dictionary<(string, int), ISaveMigrator>();
         private readonly SaveByteBufferWriter _encodeScratch = new SaveByteBufferWriter(4096);
         private readonly SaveByteBufferWriter _modelScratch = new SaveByteBufferWriter(1024);
+        private readonly List<KeyValuePair<string, byte[]>> _stagedSnapshots = new List<KeyValuePair<string, byte[]>>();
 
         private PlayerSessionSnapshot _loadedOwner;
         private ActiveBatch _activeBatch;
+        private bool _guardingSession;
+        private bool _disposed;
 
         public bool IsLoaded { get; private set; }
         public bool LastLoadHadCorruption { get; private set; }
@@ -54,6 +60,32 @@ namespace HCGF.Runtime.Save
                     if (kv.Value.PendingFrame != null) return true;
                 return false;
             }
+        }
+
+        public bool HasPendingFlush
+        {
+            get
+            {
+                foreach (var kv in _buckets)
+                    if (kv.Value.HasDeferredWrite) return true;
+                return false;
+            }
+        }
+
+        public bool HasPendingFlushFor(SaveBucket bucket)
+            => _buckets.TryGetValue(bucket, out var st) && st.HasDeferredWrite;
+
+        public IReadOnlyList<string> GetDiagnosticsSummary()
+        {
+            var lines = new List<string>(_buckets.Count + 1);
+            var ownerId = _loadedOwner.IsReady ? _loadedOwner.Scope.StorageId : "(unloaded)";
+            lines.Add($"Loaded={IsLoaded} | Owner={ownerId} | RecoveryRequired={RecoveryRequired} | PendingFlush={HasPendingFlush}");
+            foreach (var kv in _buckets)
+            {
+                var st = kv.Value;
+                lines.Add($"[{kv.Key}] seq={st.Sequence} slot={st.ActiveSlot} models={st.Models.Count} unknown={st.UnknownRecords.Count} dirty={st.HasDeferredWrite}({st.PendingCoalescedCount}) pendingRec={st.PendingFrame != null}");
+            }
+            return lines;
         }
 
         public ShardedSaveService(
@@ -93,12 +125,62 @@ namespace HCGF.Runtime.Save
                 foreach (var m in migrators)
                     if (m != null) _migrators[(m.SaveKey, m.FromVersion)] = m;
             }
+
+            if (_bus != null)
+            {
+                _pauseSub = _bus.Subscribe<AppPauseEvent>(e =>
+                {
+                    if (e.IsPaused && IsLoaded && HasPendingFlush && _activeBatch == null)
+                        FlushPending();
+                });
+                _quitSub = _bus.Subscribe<AppQuitEvent>(_ =>
+                {
+                    if (IsLoaded && HasPendingFlush && _activeBatch == null)
+                        FlushPending();
+                });
+            }
+        }
+
+        public Cysharp.Threading.Tasks.UniTask OnShutdownAsync(System.Threading.CancellationToken ct = default)
+        {
+            if (IsLoaded && HasPendingFlush && _activeBatch == null)
+                FlushPending();
+            return Cysharp.Threading.Tasks.UniTask.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_guardingSession && _session is PlayerSessionService session)
+                session.BeforeSessionChange -= FlushBeforeSessionChange;
+            if (IsLoaded && HasPendingFlush && _activeBatch == null)
+                FlushPending();
+            _pauseSub?.Dispose();
+            _quitSub?.Dispose();
+        }
+
+        private void FlushBeforeSessionChange()
+        {
+            if (!HasPendingFlush) return;
+            if (_activeBatch != null)
+                throw new InvalidOperationException("Finish the active SaveBatch before flushing pending progress.");
+
+            if (RecoveryRequired && !RetryPendingRecovery().Succeeded)
+                throw new InvalidOperationException("Recover the pending save frame before changing session.");
+            var result = FlushPending();
+            if (!result.Succeeded)
+                throw new InvalidOperationException($"Cannot flush pending progress before changing session ({result.Reason}).");
+            // A commit observer can enqueue another deferred edit during the flush.
+            if (HasPendingFlush || RecoveryRequired || _activeBatch != null)
+                throw new InvalidOperationException("New save work started during the flush. Retry the session change.");
         }
 
         public void LoadForCurrentSession()
         {
             if (_activeBatch != null)
                 throw new InvalidOperationException("Cannot reload save while a SaveBatch is active.");
+            FlushBeforeSessionChange();
             var owner = _session.Current;
             if (!owner.IsReady)
                 throw new InvalidOperationException("Cannot load save before PlayerSession is ready.");
@@ -231,9 +313,165 @@ namespace HCGF.Runtime.Save
             }
 
             CommitInMemoryState(state, nextSlot, nextSequence, records);
+            state.HasDeferredWrite = false;
+            state.PendingCoalescedCount = 0;
             active.MarkFinalized();
             _activeBatch = null;
             _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_committed", $"seq={nextSequence}");
+            _bus?.Publish(new SaveBucketCommittedEvent(state.Bucket, nextSequence));
+            return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, nextSequence);
+        }
+
+        /// <summary>
+        /// Commits mutations transactionally in memory without immediate storage I/O so high-frequency
+        /// hybrid-casual interactions avoid per-tap serialization and MiniGame sync-storage stalls.
+        /// CommercialLedger always falls back to immediate durable Commit.
+        /// </summary>
+        public SaveCommitResult CommitCoalesced(ISaveBatch batch)
+        {
+            if (batch == null) throw new ArgumentNullException(nameof(batch));
+            if (!ReferenceEquals(batch, _activeBatch))
+                throw new InvalidOperationException("Batch does not belong to this active SaveService transaction.");
+
+            var active = (ActiveBatch)batch;
+            if (active.IsDisposed || active.IsCommitted)
+                throw new InvalidOperationException("Batch was already finalized.");
+
+            var state = active.BucketState;
+            if (state.Bucket == SaveBucket.CommercialLedger)
+                return Commit(batch);
+
+            if (!_session.IsCurrent(active.Owner) || !active.Owner.Equals(_loadedOwner))
+            {
+                active.RollbackInternal();
+                _activeBatch = null;
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.OwnerChanged, state.Sequence);
+            }
+
+            if (state.PendingFrame != null)
+            {
+                active.RollbackInternal();
+                _activeBatch = null;
+                return new SaveCommitResult(SaveCommitStatus.Indeterminate, ErrorCode.SaveRecoveryRequired, state.Sequence);
+            }
+
+            // Keep the previous rollback point intact until every dirty model has serialized.
+            try
+            {
+                foreach (var model in active.DirtyModels)
+                {
+                    _modelScratch.Clear();
+                    model.Serialize(_modelScratch);
+                    _stagedSnapshots.Add(new KeyValuePair<string, byte[]>(model.SaveKey, _modelScratch.ToArray()));
+                }
+                if (!_session.IsCurrent(active.Owner))
+                {
+                    active.RollbackInternal();
+                    _activeBatch = null;
+                    return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.OwnerChanged, state.Sequence);
+                }
+                foreach (var snapshot in _stagedSnapshots)
+                    state.CommittedSnapshots[snapshot.Key] = snapshot.Value;
+            }
+            finally
+            {
+                _stagedSnapshots.Clear();
+            }
+
+            if (!_guardingSession && _session is PlayerSessionService session)
+            {
+                session.BeforeSessionChange += FlushBeforeSessionChange;
+                _guardingSession = true;
+            }
+            state.HasDeferredWrite = true;
+            state.PendingCoalescedCount++;
+            active.MarkFinalized();
+            _activeBatch = null;
+            return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, state.Sequence);
+        }
+
+        public SaveCommitResult FlushPending(SaveBucket? bucket = null)
+        {
+            if (!IsLoaded)
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.NotReady);
+            if (_activeBatch != null)
+                throw new InvalidOperationException("Cannot FlushPending while a SaveBatch is active.");
+
+            var owner = _session.Current;
+            if (!_session.IsCurrent(_loadedOwner) || !owner.Equals(_loadedOwner))
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.OwnerChanged);
+
+            long lastSeq = 0;
+            foreach (var kv in _buckets)
+            {
+                if (bucket.HasValue && kv.Key != bucket.Value) continue;
+                var state = kv.Value;
+                if (!state.HasDeferredWrite) continue;
+
+                if (state.PendingFrame != null)
+                    return new SaveCommitResult(SaveCommitStatus.Indeterminate, ErrorCode.SaveRecoveryRequired, state.Sequence);
+
+                var res = FlushBucketState(owner, state);
+                if (!res.Succeeded)
+                    return res;
+                lastSeq = res.Sequence;
+            }
+
+            return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, lastSeq);
+        }
+
+        private SaveCommitResult FlushBucketState(PlayerSessionSnapshot owner, BucketState state)
+        {
+            var nextSequence = state.Sequence + 1;
+            var nextSlot = state.ActiveSlot == 0 ? 1 : 0;
+            var records = CaptureBucketRecords(state);
+
+            BucketFrameCodec.Encode(_encodeScratch, state.Bucket, nextSequence, records);
+            var encodedBytes = _encodeScratch.WrittenSpan;
+
+            var remaining = _store is ICapacityCheckedBucketStore ? null : _store.GetRemainingCapacityBytes();
+            var simStorageFull = _faults != null && _faults.IsActive && _faults.Current.StorageCapacity == SimulatedStorageCapacity.Full;
+            if (simStorageFull || (remaining.HasValue && remaining.Value < encodedBytes.Length))
+            {
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_capacity_exceeded", state.Bucket.ToString());
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted, ErrorCode.StorageCapacityExceeded, state.Sequence);
+            }
+
+            BucketWriteOutcome outcome;
+            if (_faults != null && _faults.IsActive && _faults.Current.StorageCommitMode != SimulatedStorageCommitMode.Normal)
+            {
+                outcome = _faults.Current.StorageCommitMode == SimulatedStorageCommitMode.Indeterminate
+                    ? BucketWriteOutcome.Indeterminate
+                    : BucketWriteOutcome.Failed;
+            }
+            else
+            {
+                outcome = _store.WriteSlotBytes(ResolveBucketScope(owner.Scope.StorageId, state.Bucket), state.Bucket, nextSlot, encodedBytes);
+            }
+
+            if (outcome != BucketWriteOutcome.Succeeded && outcome != BucketWriteOutcome.Indeterminate)
+            {
+                bool capacity = outcome == BucketWriteOutcome.CapacityExceeded;
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()),
+                    capacity ? "save_capacity_exceeded" : "save_failed", state.Bucket.ToString());
+                return new SaveCommitResult(SaveCommitStatus.NotCommitted,
+                    capacity ? ErrorCode.StorageCapacityExceeded : ErrorCode.Unknown, state.Sequence);
+            }
+
+            if (outcome == BucketWriteOutcome.Indeterminate)
+            {
+                state.PendingFrame = encodedBytes.ToArray();
+                state.PendingSlot = nextSlot;
+                state.PendingSequence = nextSequence;
+                state.PendingRecords = records;
+                _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_indeterminate", $"seq={nextSequence}");
+                return new SaveCommitResult(SaveCommitStatus.Indeterminate, ErrorCode.SaveRecoveryRequired, state.Sequence);
+            }
+
+            CommitInMemoryState(state, nextSlot, nextSequence, records);
+            state.HasDeferredWrite = false;
+            state.PendingCoalescedCount = 0;
+            _tracer?.Record(OperationId.Compose("save", state.Bucket.ToString()), "save_flushed", $"seq={nextSequence}");
             _bus?.Publish(new SaveBucketCommittedEvent(state.Bucket, nextSequence));
             return new SaveCommitResult(SaveCommitStatus.Committed, ErrorCode.None, nextSequence);
         }
@@ -289,6 +527,8 @@ namespace HCGF.Runtime.Save
                 lastSeq = state.Sequence;
                 state.PendingFrame = null;
                 state.PendingRecords = null;
+                state.HasDeferredWrite = false;
+                state.PendingCoalescedCount = 0;
                 _bus?.Publish(new SaveBucketCommittedEvent(state.Bucket, state.Sequence));
             }
 
@@ -416,6 +656,8 @@ namespace HCGF.Runtime.Save
             state.ActiveSlot = 0;
             state.PendingFrame = null;
             state.PendingRecords = null;
+            state.HasDeferredWrite = false;
+            state.PendingCoalescedCount = 0;
             state.UnknownRecords.Clear();
             state.CommittedSnapshots.Clear();
 
@@ -467,11 +709,23 @@ namespace HCGF.Runtime.Save
                     continue;
                 }
 
+                // Never use a model hook to fill gaps in a registered migration chain.
+                if (rec.SchemaVersion < model.SchemaVersion && model is ISelfMigratingSaveModel self &&
+                    !HasExternalMigrator(rec.SaveKey) && self.TryMigrateFrom(rec.Payload, rec.SchemaVersion))
+                    continue;
+
                 var payload = MigratePayloadIfNeeded(rec.SaveKey, rec.SchemaVersion, model.SchemaVersion, rec.Payload, out var effectiveVersion);
                 model.Deserialize(payload, effectiveVersion);
             }
 
             CaptureInitialModelSnapshots(state);
+        }
+
+        private bool HasExternalMigrator(string saveKey)
+        {
+            foreach (var key in _migrators.Keys)
+                if (key.Key == saveKey) return true;
+            return false;
         }
 
         private byte[] MigratePayloadIfNeeded(string saveKey, int fromVersion, int targetVersion, byte[] payload, out int effectiveVersion)
@@ -553,6 +807,8 @@ namespace HCGF.Runtime.Save
             public int PendingSlot;
             public long PendingSequence;
             public List<BucketRecordFrame> PendingRecords;
+            public bool HasDeferredWrite;
+            public int PendingCoalescedCount;
 
             public BucketState(SaveBucket bucket) => Bucket = bucket;
         }
@@ -565,6 +821,7 @@ namespace HCGF.Runtime.Save
             public BucketState BucketState { get; }
             public PlayerSessionSnapshot Owner { get; }
             public SaveBucket Bucket => BucketState.Bucket;
+            public IEnumerable<ISaveableModel> DirtyModels => _dirty;
             public bool IsCommitted { get; private set; }
             public bool IsDisposed { get; private set; }
 

@@ -398,4 +398,333 @@ namespace HCGF.Tooling.Core
         private static void WriteUtf8(string path, string content)
             => File.WriteAllText(path, content, Utf8NoBom);
     }
+
+    public sealed class InspectedSaveRecord
+    {
+        public string SaveKey { get; set; } = string.Empty;
+        public int SchemaVersion { get; set; } = 1;
+        public byte[] Payload { get; set; } = Array.Empty<byte>();
+    }
+
+    public sealed class InspectedSaveFrame
+    {
+        public string FilePath { get; set; } = string.Empty;
+        public string RelativePath { get; set; } = string.Empty;
+        public bool IsValid { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public byte FormatVersion { get; set; }
+        public byte Bucket { get; set; }
+        public string BucketName { get; set; } = string.Empty;
+        public long Sequence { get; set; }
+        public int RawLength { get; set; }
+        public uint StoredCrc32 { get; set; }
+        public uint ComputedCrc32 { get; set; }
+        public List<InspectedSaveRecord> Records { get; } = new List<InspectedSaveRecord>();
+    }
+
+    /// <summary>
+    /// Pure-C# binary four-bucket save inspector, CRC32 editor, JSON snapshot exporter/importer,
+    /// and backup utility shared by Unity HCGF Studio and headless HCGF.Cli.
+    /// </summary>
+    public static class SaveBucketInspector
+    {
+        private const int HeaderSize = 18;
+        private const int FooterSize = 4;
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly uint[] CrcTable = BuildCrcTable();
+
+        public static string GetBucketName(byte bucket)
+        {
+            switch (bucket)
+            {
+                case 0: return "Prefs";
+                case 1: return "HotProgress";
+                case 2: return "ColdArchive";
+                case 3: return "CommercialLedger";
+                default: return "Unknown(" + bucket + ")";
+            }
+        }
+
+        public static List<InspectedSaveFrame> ScanSaveDirectory(string rootDir)
+        {
+            var results = new List<InspectedSaveFrame>();
+            if (string.IsNullOrWhiteSpace(rootDir) || !Directory.Exists(rootDir))
+                return results;
+
+            var files = Directory.GetFiles(rootDir, "*.hcgf", SearchOption.AllDirectories);
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < files.Length; i++)
+            {
+                var file = files[i];
+                var frame = InspectFile(file, rootDir);
+                results.Add(frame);
+            }
+            return results;
+        }
+
+        public static InspectedSaveFrame InspectFile(string filePath, string rootDir = null)
+        {
+            var rel = !string.IsNullOrWhiteSpace(rootDir)
+                ? FileOwnershipClassifier.Normalize(FileOwnershipClassifier.GetRelativePathCompat(rootDir, filePath))
+                : Path.GetFileName(filePath);
+            if (!File.Exists(filePath))
+                return new InspectedSaveFrame { FilePath = filePath, RelativePath = rel, IsValid = false, Error = "File not found." };
+
+            var raw = File.ReadAllBytes(filePath);
+            var frame = DecodeFrame(raw);
+            frame.FilePath = filePath;
+            frame.RelativePath = rel;
+            return frame;
+        }
+
+        public static InspectedSaveFrame DecodeFrame(byte[] raw)
+        {
+            var frame = new InspectedSaveFrame { RawLength = raw?.Length ?? 0 };
+            if (raw == null || raw.Length < HeaderSize + FooterSize)
+            {
+                frame.Error = "Frame shorter than minimum header + CRC32 footer (22 bytes).";
+                return frame;
+            }
+            if (raw[0] != (byte)'H' || raw[1] != (byte)'C' || raw[2] != (byte)'G' || raw[3] != (byte)'F')
+            {
+                frame.Error = "Invalid magic header (expected 'HCGF').";
+                return frame;
+            }
+
+            frame.FormatVersion = raw[4];
+            frame.Bucket = raw[5];
+            frame.BucketName = GetBucketName(frame.Bucket);
+            frame.StoredCrc32 = ReadUInt32Le(raw, raw.Length - FooterSize);
+            frame.ComputedCrc32 = ComputeCrc32(raw, 0, raw.Length - FooterSize);
+            if (frame.FormatVersion != 1)
+            {
+                frame.Error = $"Unsupported formatVersion={frame.FormatVersion}.";
+                return frame;
+            }
+            if (frame.StoredCrc32 != frame.ComputedCrc32)
+            {
+                frame.Error = $"CRC32 mismatch: stored=0x{frame.StoredCrc32:X8}, computed=0x{frame.ComputedCrc32:X8}.";
+                return frame;
+            }
+
+            var bodyLen = raw.Length - FooterSize;
+            frame.Sequence = ReadInt64Le(raw, 6);
+            var count = ReadInt32Le(raw, 14);
+            if (count < 0 || count > 4096)
+            {
+                frame.Error = $"Invalid record count: {count}.";
+                return frame;
+            }
+
+            var off = HeaderSize;
+            for (var i = 0; i < count; i++)
+            {
+                if (off + 2 > bodyLen) { frame.Error = $"Truncated key length at record {i}."; return frame; }
+                var keyLen = ReadUInt16Le(raw, off);
+                off += 2;
+                if (off + keyLen + 8 > bodyLen) { frame.Error = $"Truncated record header at record {i}."; return frame; }
+                var key = Encoding.UTF8.GetString(raw, off, keyLen);
+                off += keyLen;
+                var schemaVer = ReadInt32Le(raw, off);
+                var payloadLen = ReadInt32Le(raw, off + 4);
+                off += 8;
+                if (payloadLen < 0 || off + payloadLen > bodyLen) { frame.Error = $"Invalid payload length at record {i} ('{key}')."; return frame; }
+                var payload = new byte[payloadLen];
+                if (payloadLen > 0) Buffer.BlockCopy(raw, off, payload, 0, payloadLen);
+                off += payloadLen;
+                frame.Records.Add(new InspectedSaveRecord { SaveKey = key, SchemaVersion = schemaVer, Payload = payload });
+            }
+
+            if (off != bodyLen)
+            {
+                frame.Error = $"Trailing unparsed bytes ({bodyLen - off} bytes).";
+                return frame;
+            }
+
+            frame.IsValid = true;
+            return frame;
+        }
+
+        public static byte[] EncodeFrame(byte bucket, long sequence, IReadOnlyList<InspectedSaveRecord> records)
+        {
+            var list = records ?? Array.Empty<InspectedSaveRecord>();
+            using (var ms = new MemoryStream(256))
+            {
+                ms.WriteByte((byte)'H');
+                ms.WriteByte((byte)'C');
+                ms.WriteByte((byte)'G');
+                ms.WriteByte((byte)'F');
+                ms.WriteByte(1);
+                ms.WriteByte(bucket);
+                WriteInt64Le(ms, sequence);
+                WriteInt32Le(ms, list.Count);
+
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var rec = list[i];
+                    var keyBytes = Encoding.UTF8.GetBytes(rec.SaveKey ?? string.Empty);
+                    if (keyBytes.Length > ushort.MaxValue)
+                        throw new ArgumentException($"SaveKey too long: {rec.SaveKey}");
+                    var payload = rec.Payload ?? Array.Empty<byte>();
+                    WriteUInt16Le(ms, (ushort)keyBytes.Length);
+                    ms.Write(keyBytes, 0, keyBytes.Length);
+                    WriteInt32Le(ms, rec.SchemaVersion);
+                    WriteInt32Le(ms, payload.Length);
+                    if (payload.Length > 0) ms.Write(payload, 0, payload.Length);
+                }
+
+                var body = ms.ToArray();
+                var crc = ComputeCrc32(body, 0, body.Length);
+                var result = new byte[body.Length + FooterSize];
+                Buffer.BlockCopy(body, 0, result, 0, body.Length);
+                result[body.Length] = (byte)(crc & 0xFF);
+                result[body.Length + 1] = (byte)((crc >> 8) & 0xFF);
+                result[body.Length + 2] = (byte)((crc >> 16) & 0xFF);
+                result[body.Length + 3] = (byte)((crc >> 24) & 0xFF);
+                return result;
+            }
+        }
+
+        public static void WriteEditedFrame(string filePath, byte bucket, long sequence, IReadOnlyList<InspectedSaveRecord> records)
+        {
+            var encoded = EncodeFrame(bucket, sequence, records);
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var tmp = filePath + ".inspect.tmp";
+            File.WriteAllBytes(tmp, encoded);
+            if (File.Exists(filePath)) File.Delete(filePath);
+            File.Move(tmp, filePath);
+        }
+
+        public static string ExportJsonSnapshot(InspectedSaveFrame frame)
+        {
+            if (frame == null) throw new ArgumentNullException(nameof(frame));
+            var sb = new StringBuilder(512);
+            sb.AppendLine("{");
+            sb.AppendLine($"  \"bucket\": {frame.Bucket},");
+            sb.AppendLine($"  \"bucketName\": \"{ToolingJson.Escape(frame.BucketName)}\",");
+            sb.AppendLine($"  \"sequence\": {frame.Sequence},");
+            sb.AppendLine("  \"records\": [");
+            for (var i = 0; i < frame.Records.Count; i++)
+            {
+                var r = frame.Records[i];
+                var b64 = Convert.ToBase64String(r.Payload ?? Array.Empty<byte>());
+                var comma = i < frame.Records.Count - 1 ? "," : "";
+                sb.AppendLine($"    {{ \"saveKey\": \"{ToolingJson.Escape(r.SaveKey)}\", \"schemaVersion\": {r.SchemaVersion}, \"payloadBase64\": \"{b64}\" }}{comma}");
+            }
+            sb.AppendLine("  ]");
+            sb.AppendLine("}");
+            return sb.ToString();
+        }
+
+        public static InspectedSaveFrame ImportJsonSnapshot(string json)
+        {
+            var root = ToolingJson.ParseObject(json);
+            var bucket = (byte)ToolingJson.GetInt(root, "bucket", 1);
+            var seqStr = ToolingJson.GetString(root, "sequence", "1");
+            long.TryParse(seqStr, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var seq);
+            var frame = new InspectedSaveFrame
+            {
+                IsValid = true,
+                FormatVersion = 1,
+                Bucket = bucket,
+                BucketName = GetBucketName(bucket),
+                Sequence = seq
+            };
+            foreach (var row in ToolingJson.GetObjectArray(root, "records"))
+            {
+                var key = ToolingJson.GetString(row, "saveKey", string.Empty);
+                var ver = ToolingJson.GetInt(row, "schemaVersion", 1);
+                var b64 = ToolingJson.GetString(row, "payloadBase64", string.Empty);
+                var bytes = string.IsNullOrEmpty(b64) ? Array.Empty<byte>() : Convert.FromBase64String(b64);
+                frame.Records.Add(new InspectedSaveRecord { SaveKey = key, SchemaVersion = ver, Payload = bytes });
+            }
+            return frame;
+        }
+
+        public static int BackupSaveDirectory(string sourceDir, string backupDir)
+        {
+            if (string.IsNullOrWhiteSpace(sourceDir) || !Directory.Exists(sourceDir)) return 0;
+            Directory.CreateDirectory(backupDir);
+            var count = 0;
+            foreach (var file in Directory.GetFiles(sourceDir, "*.hcgf", SearchOption.AllDirectories))
+            {
+                var rel = FileOwnershipClassifier.GetRelativePathCompat(sourceDir, file);
+                var dst = Path.Combine(backupDir, rel);
+                var parent = Path.GetDirectoryName(dst);
+                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                File.Copy(file, dst, overwrite: true);
+                count++;
+            }
+            return count;
+        }
+
+        public static string FormatHexPreview(byte[] payload, int maxBytes = 32)
+        {
+            if (payload == null || payload.Length == 0) return "(empty)";
+            var take = Math.Min(payload.Length, Math.Max(1, maxBytes));
+            var sb = new StringBuilder(take * 3 + 8);
+            for (var i = 0; i < take; i++)
+            {
+                if (i > 0) sb.Append(' ');
+                sb.Append(payload[i].ToString("X2", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            if (payload.Length > take) sb.Append($" ... (+{payload.Length - take}B)");
+            return sb.ToString();
+        }
+
+        public static string FormatAsciiPreview(byte[] payload, int maxBytes = 48)
+        {
+            if (payload == null || payload.Length == 0) return string.Empty;
+            var take = Math.Min(payload.Length, Math.Max(1, maxBytes));
+            var chars = new char[take];
+            for (var i = 0; i < take; i++)
+            {
+                var b = payload[i];
+                chars[i] = (b >= 32 && b <= 126) ? (char)b : '.';
+            }
+            return new string(chars);
+        }
+
+        private static uint[] BuildCrcTable()
+        {
+            var t = new uint[256];
+            for (uint i = 0; i < 256; i++)
+            {
+                var c = i;
+                for (var bit = 0; bit < 8; bit++)
+                    c = (c & 1) != 0 ? 0xEDB88320U ^ (c >> 1) : c >> 1;
+                t[i] = c;
+            }
+            return t;
+        }
+
+        private static uint ComputeCrc32(byte[] data, int offset, int length)
+        {
+            var crc = 0xFFFFFFFFU;
+            for (var i = offset; i < offset + length; i++)
+                crc = CrcTable[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+            return ~crc;
+        }
+
+        private static ushort ReadUInt16Le(byte[] b, int o) => (ushort)(b[o] | (b[o + 1] << 8));
+        private static int ReadInt32Le(byte[] b, int o) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
+        private static uint ReadUInt32Le(byte[] b, int o) => (uint)ReadInt32Le(b, o);
+        private static long ReadInt64Le(byte[] b, int o)
+            => (uint)ReadInt32Le(b, o) | ((long)ReadInt32Le(b, o + 4) << 32);
+
+        private static void WriteUInt16Le(Stream s, ushort v) { s.WriteByte((byte)(v & 0xFF)); s.WriteByte((byte)((v >> 8) & 0xFF)); }
+        private static void WriteInt32Le(Stream s, int v)
+        {
+            s.WriteByte((byte)(v & 0xFF));
+            s.WriteByte((byte)((v >> 8) & 0xFF));
+            s.WriteByte((byte)((v >> 16) & 0xFF));
+            s.WriteByte((byte)((v >> 24) & 0xFF));
+        }
+        private static void WriteInt64Le(Stream s, long v)
+        {
+            WriteInt32Le(s, (int)(v & 0xFFFFFFFFL));
+            WriteInt32Le(s, (int)((v >> 32) & 0xFFFFFFFFL));
+        }
+    }
 }

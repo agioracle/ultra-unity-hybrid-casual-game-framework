@@ -14,7 +14,7 @@ using UnityEngine.SceneManagement;
 
 namespace HCGF.Adapter.YooAsset
 {
-    public sealed class YooAssetService : IAssetService, IMemoryPressureResponder
+    public sealed class YooAssetService : IAssets, IMemoryPressureResponder
     {
         private readonly string _packageName;
         private readonly int _maxConcurrentDownloads;
@@ -108,10 +108,10 @@ namespace HCGF.Adapter.YooAsset
     }
 
     /// <summary>
-    /// YooAsset-backed ISceneService provider supporting serial transitions, duplicate additive guards,
+    /// YooAsset-backed IScenes provider supporting serial transitions, duplicate additive guards,
     /// LifecycleScopeRegistry.SceneScope invalidation on Single loads, and clean scene unloading.
     /// </summary>
-    public sealed class YooSceneService : ISceneService
+    public sealed class YooSceneService : IScenes
     {
         private readonly string _packageName;
         private readonly LifecycleScopeRegistry _scopes;
@@ -354,7 +354,7 @@ namespace HCGF.Adapter.YooAsset
         }
     }
 
-    [HcgfProvider(Contract = typeof(IAssetService), Id = "hcgf.assets.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
+    [HcgfProvider(Contract = typeof(IAssets), Id = "hcgf.assets.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
     internal sealed class YooAssetProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -363,7 +363,7 @@ namespace HCGF.Adapter.YooAsset
             registrar.RegisterInstance(settings);
             registrar.RegisterFactory<YooAssetService>(_ =>
                 new YooAssetService(settings.PackageName, settings.MaxConcurrentDownloads, settings.DownloadRetryCount));
-            registrar.RegisterFactory<IAssetService>(r => r.Resolve<YooAssetService>());
+            registrar.RegisterFactory<IAssets>(r => r.Resolve<YooAssetService>());
             registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<YooAssetService>());
             registrar.RegisterSingleton<TagPreloadService, IPreloadService>();
             registrar.RegisterFactory<IBootStep>(r =>
@@ -374,7 +374,7 @@ namespace HCGF.Adapter.YooAsset
         }
     }
 
-    [HcgfProvider(Contract = typeof(ISceneService), Id = "hcgf.scenes.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
+    [HcgfProvider(Contract = typeof(IScenes), Id = "hcgf.scenes.yooasset", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.All)]
     internal sealed class YooSceneProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -385,7 +385,7 @@ namespace HCGF.Adapter.YooAsset
                 r.TryResolve<LifecycleScopeRegistry>(out var scopes);
                 return new YooSceneService(scopes, settings.PackageName);
             });
-            registrar.RegisterFactory<ISceneService>(r => r.Resolve<YooSceneService>());
+            registrar.RegisterFactory<IScenes>(r => r.Resolve<YooSceneService>());
         }
     }
 }

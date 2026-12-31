@@ -108,14 +108,25 @@ namespace HCGF.Audio
         }
     }
 
-    public sealed class AudioService : IAudioService, IMemoryPressureResponder, IDisposable
+    /// <summary>
+    /// Configurable audio runtime policy (SFX pool capacity, per-address throttle window, and lazy first-play behavior).
+    /// </summary>
+    [Serializable]
+    public sealed class AudioRuntimeSettings
     {
-        private const long SfxThrottleMs = 50;
-        private const int MaxUnitySfxPool = 8;
+        public int MaxSfxPoolSize { get; set; } = 8;
+        public long SfxThrottleMs { get; set; } = 50;
+        /// <summary>When true, calling PlaySfx on an uncached clip preloads it and plays immediately upon completion.</summary>
+        public bool PlayAfterLazyLoad { get; set; } = true;
+    }
+
+    public sealed class AudioService : IAudio, IMemoryPressureResponder, IDisposable
+    {
+        private readonly AudioRuntimeSettings _settings;
         private readonly AudioPrefsModel _prefs;
         private readonly ISaveService _save;
         private readonly IClock _clock;
-        private readonly IAssetService _assets;
+        private readonly IAssets _assets;
         private readonly AudioInterruptionGuard _guard = new AudioInterruptionGuard();
         private readonly Dictionary<string, long> _lastSfxMs = new Dictionary<string, long>(StringComparer.Ordinal);
         private readonly Dictionary<string, IDisposable> _sfxLeases = new Dictionary<string, IDisposable>(StringComparer.Ordinal);
@@ -135,7 +146,7 @@ namespace HCGF.Audio
         private IDisposable _unityBgmLease;
         private IDisposable _unityBgmFadeOutLease;
         private CancellationTokenSource _bgmFadeCts;
-        private readonly List<UnityEngine.AudioSource> _unitySfxSources = new List<UnityEngine.AudioSource>(MaxUnitySfxPool);
+        private readonly List<UnityEngine.AudioSource> _unitySfxSources = new List<UnityEngine.AudioSource>(8);
         private readonly Dictionary<string, UnityEngine.AudioClip> _unitySfxClips = new Dictionary<string, UnityEngine.AudioClip>(StringComparer.Ordinal);
         private int _sfxCursor;
 
@@ -146,9 +157,11 @@ namespace HCGF.Audio
 
         // Release idle clips before LocalAssetService (20) and YooAssetService (25).
         public int Order => 10;
+        public AudioRuntimeSettings Settings => _settings;
         public string ActiveMusicAddress => _activeMusicAddress;
         public bool IsSuspended => _guard.ShouldSuspendPlayback;
         public int CachedSfxCount => _sfxLeases.Count;
+        public int SfxPlayedCount { get; private set; }
         public bool IsMusicActive => _musicPlaying && MusicEnabled && !_guard.ShouldSuspendPlayback;
 
         public bool MusicEnabled
@@ -197,13 +210,15 @@ namespace HCGF.Audio
             AudioPrefsModel prefs,
             ISaveService save = null,
             IClock clock = null,
-            IAssetService assets = null,
-            IEventBus eventBus = null)
+            IAssets assets = null,
+            IEventBus eventBus = null,
+            AudioRuntimeSettings settings = null)
         {
             _prefs = prefs ?? new AudioPrefsModel();
             _save = save;
             _clock = clock;
             _assets = assets;
+            _settings = settings ?? new AudioRuntimeSettings();
             _pauseSub = eventBus?.Subscribe<AppPauseEvent>(e =>
             {
                 _guard.SetAppPaused(e.IsPaused);
@@ -359,26 +374,63 @@ namespace HCGF.Audio
 
         public void PlaySfx(string address, float volume = 1f, float pitch = 1f)
         {
-            if (!SfxEnabled || _guard.ShouldSuspendPlayback || string.IsNullOrWhiteSpace(address)) return;
-            if (_clock != null)
+            if (_disposed || !SfxEnabled || _guard.ShouldSuspendPlayback || string.IsNullOrWhiteSpace(address)) return;
+            var throttleMs = Math.Max(0L, _settings.SfxThrottleMs);
+            if (_clock != null && throttleMs > 0L)
             {
                 var now = _clock.MonotonicMilliseconds;
-                if (_lastSfxMs.TryGetValue(address, out var prev) && now - prev < SfxThrottleMs)
+                if (_lastSfxMs.TryGetValue(address, out var prev) && now - prev < throttleMs)
                     return;
                 _lastSfxMs[address] = now;
             }
+            var safePitch = pitch <= 0.05f ? 1f : pitch;
 #if UNITY_5_3_OR_NEWER
             EnsureUnityAudioHost();
-            var src = RentUnitySfxSource();
-            if (src != null && _unitySfxClips.TryGetValue(address, out var clip) && clip != null)
+            if (_unitySfxClips.TryGetValue(address, out var clip) && clip != null)
             {
-                src.pitch = pitch <= 0.05f ? 1f : pitch;
-                src.PlayOneShot(clip, UnityEngine.Mathf.Clamp01(volume) * SfxVolume);
+                PlayClipOnPooledSource(clip, volume, safePitch);
             }
             else if (_assets != null && _assets.ContainsAddress(address))
             {
-                PreloadSfxAsync(address).Forget();
+                if (_settings.PlayAfterLazyLoad)
+                    LoadAndPlaySfxAsync(address, volume, safePitch).Forget();
+                else
+                    PreloadSfxAsync(address).Forget();
             }
+#else
+            if (_sfxLeases.ContainsKey(address))
+            {
+                SfxPlayedCount++;
+            }
+            else if (_assets != null && _assets.ContainsAddress(address))
+            {
+                if (_settings.PlayAfterLazyLoad)
+                    LoadAndPlaySfxAsync(address, volume, safePitch).Forget();
+                else
+                    PreloadSfxAsync(address).Forget();
+            }
+#endif
+        }
+
+        private async UniTaskVoid LoadAndPlaySfxAsync(string address, float volume, float safePitch)
+        {
+            var cacheGen = _sfxCacheGeneration;
+            try
+            {
+                await PreloadSfxAsync(address);
+            }
+            catch (OperationCanceledException) { return; }
+            catch { return; }
+
+            if (_disposed || cacheGen != _sfxCacheGeneration || !SfxEnabled || _guard.ShouldSuspendPlayback)
+                return;
+
+#if UNITY_5_3_OR_NEWER
+            if (_unitySfxClips.TryGetValue(address, out var clip) && clip != null)
+                PlayClipOnPooledSource(clip, volume, safePitch);
+#else
+            if (_sfxLeases.ContainsKey(address))
+                SfxPlayedCount++;
 #endif
         }
 
@@ -538,20 +590,36 @@ namespace HCGF.Audio
             }
         }
 
-        private UnityEngine.AudioSource RentUnitySfxSource()
+        private void PlayClipOnPooledSource(UnityEngine.AudioClip clip, float volume, float safePitch)
+        {
+            var src = RentUnitySfxSource(safePitch);
+            if (src == null || clip == null) return;
+            src.pitch = safePitch;
+            src.PlayOneShot(clip, UnityEngine.Mathf.Clamp01(volume) * SfxVolume);
+            SfxPlayedCount++;
+        }
+
+        private UnityEngine.AudioSource RentUnitySfxSource(float targetPitch)
         {
             if (_unityAudioHost == null) return null;
             for (var i = 0; i < _unitySfxSources.Count; i++)
                 if (!_unitySfxSources[i].isPlaying) return _unitySfxSources[i];
-            if (_unitySfxSources.Count < MaxUnitySfxPool)
+            var maxPool = Math.Max(1, _settings.MaxSfxPoolSize);
+            if (_unitySfxSources.Count < maxPool)
             {
                 var src = _unityAudioHost.AddComponent<UnityEngine.AudioSource>();
                 src.playOnAwake = false;
                 _unitySfxSources.Add(src);
                 return src;
             }
+            // Prefer sharing a playing source whose pitch already matches to avoid pitch-shifting active one-shots.
+            for (var i = 0; i < _unitySfxSources.Count; i++)
+                if (Math.Abs(_unitySfxSources[i].pitch - targetPitch) < 0.01f)
+                    return _unitySfxSources[i];
             _sfxCursor = (_sfxCursor + 1) % _unitySfxSources.Count;
-            return _unitySfxSources[_sfxCursor];
+            var recycled = _unitySfxSources[_sfxCursor];
+            recycled.Stop();
+            return recycled;
         }
 #endif
 
@@ -576,22 +644,24 @@ namespace HCGF.Audio
     [HcgfModule(Id = "hcgf.audio", DisplayName = "HCGF Audio Service", Order = 60, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Runtime)]
     [HcgfModuleSave(AudioPrefsModel.Key, 1)]
-    [HcgfProvidesCapability(typeof(IAudioService))]
+    [HcgfProvidesCapability(typeof(IAudio))]
     internal sealed class AudioModuleInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
+            var settings = context.GetSettingsOrDefault<AudioRuntimeSettings>();
+            registrar.RegisterInstance(settings);
             registrar.RegisterSingletonAsSelfAnd<AudioPrefsModel, ISaveableModel>();
             registrar.RegisterFactory<AudioService>(r =>
             {
                 var prefs = r.Resolve<AudioPrefsModel>();
                 r.TryResolve<ISaveService>(out var save);
                 r.TryResolve<IClock>(out var clock);
-                r.TryResolve<IAssetService>(out var assets);
+                r.TryResolve<IAssets>(out var assets);
                 r.TryResolve<IEventBus>(out var bus);
-                return new AudioService(prefs, save, clock, assets, bus);
+                return new AudioService(prefs, save, clock, assets, bus, settings);
             });
-            registrar.RegisterFactory<IAudioService>(r => r.Resolve<AudioService>());
+            registrar.RegisterFactory<IAudio>(r => r.Resolve<AudioService>());
             registrar.RegisterFactory<IMemoryPressureResponder>(r => r.Resolve<AudioService>());
         }
     }

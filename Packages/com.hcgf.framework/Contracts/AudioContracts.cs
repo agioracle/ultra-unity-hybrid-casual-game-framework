@@ -5,7 +5,7 @@ using HCGF.Contracts.Modules;
 namespace HCGF.Contracts.Audio
 {
     [HcgfCapability(ProviderCardinality.Single)]
-    public interface IAudioService
+    public interface IAudio
     {
         bool MusicEnabled { get; set; }
         bool SfxEnabled { get; set; }

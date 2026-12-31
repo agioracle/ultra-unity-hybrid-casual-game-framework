@@ -70,6 +70,9 @@ namespace HCGF.Monetization.Tests
             Run(nameof(Checkout_LatePush), Checkout_LatePush);
             Run(nameof(Checkout_EntitlementSwitch), Checkout_EntitlementSwitch);
             Run(nameof(Checkout_WalletOverflow), Checkout_WalletOverflow);
+            Run(nameof(V2_L0_Facades_Wallet_Ads_Store_And_GameSave_Integration), V2_L0_Facades_Wallet_Ads_Store_And_GameSave_Integration);
+            Run(nameof(Wallet_ReplayWaitsForDurableClaim), Wallet_ReplayWaitsForDurableClaim);
+            Run(nameof(V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose), V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose);
             Run("RefundSync_FirstAfterRepurchase", () => CheckRefundSync(bundle: true, retained: true));
             Run(nameof(RefundSync_PaidBundle), RefundSync_PaidBundle);
             Run(nameof(RefundSync_PendingGrant), RefundSync_PendingGrant);
@@ -1584,21 +1587,44 @@ namespace HCGF.Monetization.Tests
 
         private static void Bff_CancelledLoginCannotSeedCache()
         {
-            int calls = 0;
-            var gate = new UniTaskCompletionSource<HttpResponse>();
-            var transport = new AsyncStubHttpTransport((req, ct) => ++calls == 1 ? gate.Task :
-                UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"fresh\"}")));
-            var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
-            using var cancel = new CancellationTokenSource();
-            var pending = client.EnsureScopeTokenAsync("owner", cancel.Token);
-            cancel.Cancel();
-            gate.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"stale\"}"));
-            try { pending.GetAwaiter().GetResult(); Assert(false, "Cancelled session was returned"); }
-            catch (OperationCanceledException) { }
-            Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
-                "Cancelled session was reused");
-            try { client.EnsureScopeTokenAsync("owner", cancel.Token).GetAwaiter().GetResult(); Assert(false, "Cancelled cache hit"); }
-            catch (OperationCanceledException) { }
+            // Case 1: Cancelled caller unblocks and a new caller arrives BEFORE the stale HTTP response returns.
+            // Without atomic eviction on last-waiter cancellation, the new caller joins the cancelled InFlightAuth and throws.
+            {
+                int calls = 0;
+                var gate = new UniTaskCompletionSource<HttpResponse>();
+                var transport = new AsyncStubHttpTransport((req, ct) => ++calls == 1 ? gate.Task :
+                    UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"fresh\"}")));
+                var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+                using var cancel = new CancellationTokenSource();
+                var pending = client.EnsureScopeTokenAsync("owner", cancel.Token);
+                cancel.Cancel();
+                try { pending.GetAwaiter().GetResult(); Assert(false, "Cancelled session was returned"); }
+                catch (OperationCanceledException) { }
+                Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
+                    "New caller after last-waiter cancellation must not join cancelled in-flight auth");
+                gate.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"stale\"}"));
+                Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
+                    "Late completion of cancelled login must not overwrite fresh cached token");
+            }
+
+            // Case 2: Stale response arrives immediately after cancel before caller resumes.
+            {
+                int calls = 0;
+                var gate = new UniTaskCompletionSource<HttpResponse>();
+                var transport = new AsyncStubHttpTransport((req, ct) => ++calls == 1 ? gate.Task :
+                    UniTask.FromResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"fresh\"}")));
+                var client = new BffSessionClient(new UnityHttpService("https://bff.hcgf.local", transport));
+                using var cancel = new CancellationTokenSource();
+                var pending = client.EnsureScopeTokenAsync("owner", cancel.Token);
+                cancel.Cancel();
+                gate.TrySetResult(new HttpResponse(200, "{\"scopeId\":\"owner\",\"token\":\"stale\"}"));
+                try { pending.GetAwaiter().GetResult(); Assert(false, "Cancelled session was returned"); }
+                catch (OperationCanceledException) { }
+                Assert(client.EnsureScopeTokenAsync("owner").GetAwaiter().GetResult() == "fresh" && calls == 2,
+                    "Cancelled session was reused");
+                try { client.EnsureScopeTokenAsync("owner", cancel.Token).GetAwaiter().GetResult(); Assert(false, "Cancelled cache hit"); }
+                catch (OperationCanceledException) { }
+            }
         }
 
         private static void Bff_PostHeadersBoundBeforeAuthentication()
@@ -2664,8 +2690,8 @@ namespace HCGF.Monetization.Tests
 
         private sealed class WithdrawAttribution : IAttributionProvider
         {
-            private readonly IConsentService _consent;
-            public WithdrawAttribution(IConsentService consent) => _consent = consent;
+            private readonly IPrivacy _consent;
+            public WithdrawAttribution(IPrivacy consent) => _consent = consent;
             public void ReportAdRevenue(in AdRevenueInfo info) => _consent.ApplyDecision(ConsentState.Denied);
             public void ReportPurchaseRevenue(string productId, double amount, string currency, string transactionId)
                 => _consent.ApplyDecision(ConsentState.Denied);
@@ -2908,7 +2934,7 @@ namespace HCGF.Monetization.Tests
                 => UniTask.FromResult(OperationResult.Completed(migId));
         }
 
-        private sealed class FakeConsent : IConsentService
+        private sealed class FakeConsent : IPrivacy
         {
             public bool Allows;
             public ConsentState CurrentState => Allows ? ConsentState.GrantedPersonalized : ConsentState.Denied;
@@ -2962,6 +2988,210 @@ namespace HCGF.Monetization.Tests
             private readonly Func<HttpTransportRequest, CancellationToken, UniTask<HttpResponse>> _handler;
             public AsyncStubHttpTransport(Func<HttpTransportRequest, CancellationToken, UniTask<HttpResponse>> handler) => _handler = handler;
             public UniTask<HttpResponse> SendAsync(HttpTransportRequest req, CancellationToken ct) => _handler(req, ct);
+        }
+
+        private static void V2_L0_Facades_Wallet_Ads_Store_And_GameSave_Integration()
+        {
+            var store = new InMemoryBucketStore();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.v2.hybrid", "app", PlayerId.Parse("player1")), true);
+            var clock = new ManualClock(1_700_000_000_000L);
+            var inv = new DualLedgerInventoryModel();
+            var claims = new LocalClaimLedgerModel();
+            var prefs = new ConsentPrefsModel();
+            var quotes = new FrozenQuoteLedgerModel();
+            var adState = new AdPolicyStateModel();
+            var pending = new PendingFulfillmentLedgerModel();
+            var entitlementsModel = new EntitlementLedgerModel();
+            var ordersModel = new PendingOrderLedgerModel();
+            var models = new ISaveableModel[] { inv, claims, prefs, quotes, adState, pending, entitlementsModel, ordersModel };
+
+            var rawSave = new ShardedSaveService(store, session, models);
+            rawSave.LoadForCurrentSession();
+
+            var econ = new EconomyService(rawSave, inv, claims, clock);
+            IWallet wallet = econ;
+            IGameSave gameSave = new GameSaveService(rawSave, models, claims, econ);
+
+            // 1. IWallet Grant / Has / Spend / Exchange + IGameSave.Commit atomic grant
+            Assert(wallet.Grant("coins", 100, "welcome", "welcome:1").Succeeded, "IWallet.Grant failed");
+            Assert(wallet.Get("coins") == 100 && wallet.Has("coins", 80), "IWallet balance check failed");
+            Assert(wallet.Grant("coins", 100, "welcome", "welcome:1").Succeeded && wallet.Get("coins") == 100, "IWallet idempotency failed");
+            Assert(wallet.Exchange("coins", 40, "sword", 1, SpendOrder.FreeFirst, "shop", "shop:sword:1").Succeeded, "IWallet.Exchange failed");
+            Assert(wallet.Get("coins") == 60 && wallet.Get("sword") == 1, "IWallet post-exchange balance mismatch");
+
+            var txRes = gameSave.Commit(tx =>
+            {
+                tx.Grant("coins", 50, "daily");
+                tx.Spend("coins", 10, SpendOrder.FreeFirst, "tax");
+            }, idempotencyKey: "daily:1");
+            Assert(txRes.Succeeded && wallet.Get("coins") == 100, "IGameSave.Commit economy integration failed");
+
+            // 2. IAds Fail-Closed Consent + Rewarded Ad Frozen Quote Grant + Interstitial NoAds blocking via IStore
+            var consent = new LocalConsentService(prefs, rawSave);
+            var faults = new RuntimeSimulationFaultSource();
+            var adProv = new DevSimAdMediationProvider(faults);
+            var pres = new AdPresentationCoordinator(adProv, consent);
+            var entSvc = new EntitlementService(rawSave, entitlementsModel);
+            var fulfillPort = new EconomyFulfillmentPort(inv, clock);
+            var fulfill = new MonetizationFulfillmentService(rawSave, pending, claims, fulfillPort);
+            var freq = new AdFrequencyTracker(rawSave, adState, clock, session);
+            var policySettings = new AdPolicySettings { MinLevelForInterstitial = 1, RequireTutorialCompleted = false, InterstitialCooldownSeconds = 0, PostRewardedCooldownSeconds = 0 };
+            var rules = AdPolicyPipeline.CreateDefaultInterstitialRules(policySettings, freq, adProv, entitlementsModel, consent, null, faults);
+            var policy = new AdPolicyPipeline(policySettings, rules, null, clock);
+            IAds ads = new AdServiceFacade(
+                new InterstitialAdService(policy, pres, freq),
+                new RewardedAdService(pres, rawSave, claims, quotes, fulfill, freq, policySettings),
+                new BannerAdService(pres, entitlementsModel, policySettings));
+
+            // Fail-closed before consent
+            var deniedAd = ads.ShowRewardedAsync("double_coins", Reward.Of("coins", 200)).GetAwaiter().GetResult();
+            Assert(!deniedAd.Succeeded && wallet.Get("coins") == 100, "IAds must fail-closed before consent");
+
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+            var okAd = ads.ShowRewardedAsync("double_coins", Reward.Of("coins", 200)).GetAwaiter().GetResult();
+            Assert(okAd.Succeeded && wallet.Get("coins") == 300, "IAds.ShowRewardedAsync should grant frozen reward");
+
+            // 3. IStore Purchase "no_ads_pack" -> entitlement automatically blocks subsequent interstitial!
+            var channel = new DevSimPurchaseChannel(faults);
+            var gateway = new DevSimPurchaseVerificationGateway(faults);
+            var catalog = new ProductCatalog(requireRegisteredProducts: true, storeId: channel.StoreId);
+            catalog.Register(new ProductDefinition("no_ads_pack", ProductKind.NonConsumable, null, 2.99, "USD"));
+            var guard = new MonetizationTransactionGuard(null, session);
+            var proc = new PurchaseOrderProcessor(channel, gateway, rawSave, ordersModel, entSvc, fulfill, guard, catalog: catalog);
+            var purchaseSvc = new PurchaseService(channel, gateway, session, rawSave, ordersModel, proc, entSvc, fulfill, guard, catalog);
+            IStore iStore = new StoreFacade(purchaseSvc, catalog, entitlementsModel);
+
+            var disp = iStore.GetProduct("no_ads_pack");
+            Assert(disp.ProductId == "no_ads_pack" && !iStore.HasEntitlement("no_ads"), "IStore initial state mismatch");
+            var buyRes = iStore.PurchaseAsync("no_ads_pack").GetAwaiter().GetResult();
+            Assert(buyRes.Succeeded && iStore.HasEntitlement("no_ads"), "IStore.PurchaseAsync failed to grant entitlement");
+
+            var blockedInter = ads.TryShowInterstitialAsync("level_complete").GetAwaiter().GetResult();
+            Assert(!blockedInter.Succeeded, "Interstitial must be automatically blocked once IStore grants no_ads");
+        }
+
+        private sealed class FakeNetworkStatus : INetworkStatus
+        {
+            private bool _online = true;
+            public bool IsOnline => _online;
+            public NetworkReachabilityKind Reachability => _online ? NetworkReachabilityKind.Wifi : NetworkReachabilityKind.Offline;
+            public event Action<bool> OnlineChanged;
+            public void SetOnline(bool online)
+            {
+                if (_online == online) return;
+                _online = online;
+                OnlineChanged?.Invoke(online);
+            }
+        }
+
+        private sealed class V2NetRecordingSink : IAnalyticsSink
+        {
+            public readonly List<string> Events = new List<string>();
+            public void Track(in AnalyticsEvent evt) => Events.Add(evt.Name);
+        }
+
+        private sealed class DelayedAdProvider : IAdMediationProvider
+        {
+            public UniTaskCompletionSource<OperationResult> Gate;
+            public bool ObservedCancelled;
+#pragma warning disable CS0067
+            public event Action<AdRevenueInfo> RevenueObserved;
+#pragma warning restore CS0067
+            public CapabilityReadiness CheckReadiness(string operation = null) => CapabilityReadiness.Ready();
+            public UniTask<OperationResult> ShowInterstitialAsync(string placement, CancellationToken ct = default)
+                => UniTask.FromResult(OperationResult.Completed());
+            public async UniTask<OperationResult> ShowRewardedAsync(string placement, OperationId operationId, CancellationToken ct = default)
+            {
+                using (ct.Register(() => ObservedCancelled = true))
+                    return await Gate.Task;
+            }
+        }
+
+        private static void V2_NetworkStatus_GatesAdsAndAnalytics_And_TransactionScopeIsolatesUiClose()
+        {
+            var net = new FakeNetworkStatus();
+            var store = new InMemoryBucketStore();
+            var clock = new FakeClock();
+            var session = new PlayerSessionService();
+            session.SignIn(new PlatformScope("com.v2.net", "app", PlayerId.Parse("p1")), true);
+            var inv = new DualLedgerInventoryModel();
+            var claims = new LocalClaimLedgerModel();
+            var prefs = new ConsentPrefsModel();
+            var quotes = new FrozenQuoteLedgerModel();
+            var adState = new AdPolicyStateModel();
+            var pending = new PendingFulfillmentLedgerModel();
+            var entModel = new EntitlementLedgerModel();
+            var models = new ISaveableModel[] { inv, claims, prefs, quotes, adState, pending, entModel };
+            var rawSave = new ShardedSaveService(store, session, models);
+            rawSave.LoadForCurrentSession();
+
+            var consent = new LocalConsentService(prefs, rawSave);
+            consent.ApplyDecision(ConsentState.GrantedNonPersonalized);
+
+            // 1. AnalyticsPipelineService respects INetworkStatus and auto-flushes when back online
+            var sink = new V2NetRecordingSink();
+            using var analytics = new AnalyticsPipelineService(new IAnalyticsSink[] { sink }, consent, networkStatus: net);
+            net.SetOnline(false);
+            Assert(analytics.Track("level_start") && sink.Events.Count == 0 && analytics.BufferedCount == 1,
+                "Analytics should buffer while INetworkStatus reports offline");
+            net.SetOnline(true);
+            Assert(sink.Events.Count == 1 && analytics.BufferedCount == 0,
+                "Analytics should auto-flush when INetworkStatus transitions back online");
+
+            // 2. AdPolicyPipeline NetworkOnlineRule blocks interstitial when INetworkStatus reports offline (no simulation faults!)
+            var adProv = new DelayedAdProvider();
+            var pres = new AdPresentationCoordinator(adProv, consent);
+            var fulfillPort = new EconomyFulfillmentPort(inv, clock);
+            var fulfill = new MonetizationFulfillmentService(rawSave, pending, claims, fulfillPort);
+            var freq = new AdFrequencyTracker(rawSave, adState, clock, session);
+            var policySettings = new AdPolicySettings { MinLevelForInterstitial = 1, RequireTutorialCompleted = false, InterstitialCooldownSeconds = 0, PostRewardedCooldownSeconds = 0 };
+            var rules = AdPolicyPipeline.CreateDefaultInterstitialRules(policySettings, freq, adProv, entModel, consent, null, faults: null, networkStatus: net);
+            var policy = new AdPolicyPipeline(policySettings, rules, null, clock);
+
+            net.SetOnline(false);
+            var offTrace = policy.Evaluate(new AdPlacementContext("opp", "inter_1"), isShowingAd: false);
+            Assert(!offTrace.Allowed && offTrace.Steps.Any(s => s.RuleName == "NetworkOnline" && !s.Passed && s.Detail == "device_offline"),
+                "NetworkOnlineRule must block when INetworkStatus is offline");
+            net.SetOnline(true);
+            var onTrace = policy.Evaluate(new AdPlacementContext("opp", "inter_1"), isShowingAd: false);
+            Assert(onTrace.Allowed, "NetworkOnlineRule should allow when INetworkStatus is back online");
+
+            // 3. AdServiceFacade with LifecycleScopeRegistry isolates rewarded ad fulfillment from WindowScope close!
+            using var scopes = new LifecycleScopeRegistry();
+            using var winScope = new WindowScope();
+            IAds ads = new AdServiceFacade(
+                new InterstitialAdService(policy, pres, freq),
+                new RewardedAdService(pres, rawSave, claims, quotes, fulfill, freq, policySettings),
+                new BannerAdService(pres, entModel, policySettings),
+                scopes);
+
+            adProv.Gate = new UniTaskCompletionSource<OperationResult>();
+            var uiTask = ads.ShowRewardedAsync("bonus", Reward.Of("coins", 150), winScope.OpenToken);
+            // User closes the UI window mid-ad -> UI task cancels, but underlying ad transaction stays alive!
+            winScope.CloseAndReset();
+            var uiCancelled = false;
+            try { uiTask.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { uiCancelled = true; }
+            Assert(uiCancelled && !adProv.ObservedCancelled,
+                "Closing WindowScope must cancel UI waiter WITHOUT cancelling underlying ad transaction");
+
+            // Ad SDK finishes rewarding after window closed -> player STILL receives coins!
+            adProv.Gate.TrySetResult(OperationResult.Completed());
+            var waitUntil = Environment.TickCount64 + 2000;
+            while (inv.GetTotal("coins") != 150 && Environment.TickCount64 < waitUntil)
+                Thread.Sleep(5);
+            Assert(inv.GetTotal("coins") == 150,
+                $"Rewarded ad should still credit 150 coins after UI window closed, got {inv.GetTotal("coins")}");
+
+            // 4. Parameterized DebugCommandRegistry
+            var cmdReg = new DebugCommandRegistry();
+            string receivedArg = null;
+            using (cmdReg.Register("Eco", "add_coins", arg => receivedArg = arg, defaultArgument: "500"))
+            {
+                Assert(cmdReg.TryInvoke("Eco", "add_coins") && receivedArg == "500", "Default parameterized arg failed");
+                Assert(cmdReg.TryInvoke("Eco", "add_coins", "9999") && receivedArg == "9999", "Explicit parameterized arg failed");
+            }
         }
 
         private static void Run(string name, Action test)

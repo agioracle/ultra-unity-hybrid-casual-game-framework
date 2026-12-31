@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -6,6 +7,26 @@ using HCGF.Kernel.Results;
 
 namespace HCGF.Contracts.Network
 {
+    public enum NetworkReachabilityKind : byte
+    {
+        Unknown = 0,
+        Offline = 1,
+        Cellular = 2,
+        Wifi = 3
+    }
+
+    /// <summary>
+    /// Lightweight runtime device network reachability contract (pure C#).
+    /// Powers production offline gating for AdPolicyPipeline, AnalyticsPipelineService, and CloudSave
+    /// without coupling pure assemblies to UnityEngine.Application.internetReachability.
+    /// </summary>
+    public interface INetworkStatus
+    {
+        bool IsOnline { get; }
+        NetworkReachabilityKind Reachability { get; }
+        event Action<bool> OnlineChanged;
+    }
+
     public readonly struct HttpResponse
     {
         public int StatusCode { get; }

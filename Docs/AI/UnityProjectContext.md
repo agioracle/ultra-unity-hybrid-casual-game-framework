@@ -1,8 +1,8 @@
 # 独立样本首轮验证记录
 
-本文保留首轮两至五种玩法版本的工程配置、实测结果与排障过程。当前接入步骤见[样本说明](../../Samples/OrbitMergeFlagship/README.md)，最新验证范围和限制见[开发集成验收报告](../../Samples/OrbitMergeFlagship/Acceptance.md)与[能力清单](../../Samples/OrbitMergeFlagship/DevelopmentCoverage.md)。
+本文保留首轮两至五种玩法版本的工程配置、实测结果与排障过程。当前接入步骤见[样本说明](../../Samples/Verification/OrbitMergeFlagship/README.md)，最新验证范围和限制见[开发集成验收报告](../../Samples/Verification/OrbitMergeFlagship/Acceptance.md)与[能力清单](../../Samples/Verification/OrbitMergeFlagship/DevelopmentCoverage.md)。
 
-2026-12-26，从 c922b59 开始。独立工程位于 `Samples/OrbitMergeFlagship`。以下路径相对该工程。
+2026-12-26，从 c922b59 开始。独立工程位于 `Samples/Verification/OrbitMergeFlagship`。以下路径相对该工程。
 
 ## 工程与入口
 
@@ -15,7 +15,7 @@
 
 首轮在仓库根目录运行 `./Tools/Scripts/run_unity_tests.sh all`。用 `sample` 参数可只跑独立工程。测试在临时目录使用独立的 FileBucketStore，重复进场景读取同一份存档。脚本编译当前 Go 后端，只在回环地址的系统分配端口开放开发鉴权，使用临时 SQLite，退出时清理。不要将该鉴权配置用于线上。
 
-逐个入口、接入文件、验证步骤、实测结果和缺口记录在 [Validation.md](../../Samples/OrbitMergeFlagship/Validation.md)。此处仅保留构建与排查线索。
+逐个入口、接入文件、验证步骤、实测结果和缺口记录在 [Validation.md](../../Samples/Verification/OrbitMergeFlagship/Validation.md)。此处仅保留构建与排查线索。
 
 ### Unity
 
@@ -23,7 +23,7 @@
 
 ### 微信开发者工具
 
-使用 WX-WASM-SDK-V2，WebGL 2 和 Unity 内置 Brotli。构建命令、环境变量见[样本说明](../../Samples/OrbitMergeFlagship/README.md)。工具会解压 Wasm 分包、比对 Unity 编译结果并检查主目录文件大小。初次游客/内置测试账号无法加载 UnityPlugin。换授权 AppID 后需要重新导入，已有项目可能沿用旧账号。只用本地项目，无需开云服务或服务端口。
+使用 WX-WASM-SDK-V2，WebGL 2 和 Unity 内置 Brotli。构建命令、环境变量见[样本说明](../../Samples/Verification/OrbitMergeFlagship/README.md)。工具会解压 Wasm 分包、比对 Unity 编译结果并检查主目录文件大小。初次游客/内置测试账号无法加载 UnityPlugin。换授权 AppID 后需要重新导入，已有项目可能沿用旧账号。只用本地项目，无需开云服务或服务端口。
 
 Stable 2.01.2510280 已显示游戏和 WeChatMiniGame 初始化日志。替换导出目录时遇到 mismatch data size，清理编译缓存后恢复首屏。在隔离场景绑定 SDK 的 WXTouchInputOverride。四玩法版本切到 iPhone 12/13 mini 75% 后可操作，切回 12/13 Pro 75% 后存档恢复，但再次遇到点击无响应。五玩法构建在两机型均复现首次点击在 Loaded 后无响应。点编译，在「初始化中」阶段先点一次画布，Loaded 后再点 Cargo，mini 和 Pro 都能操作。此操作只证明存在可重复的启动时序差异，尚不能确定根因。在仅用于定位问题的副本中打开 Application.runInBackground，首次在 Loaded 后点击 Cargo 无响应，150、500 帧均为 focus=True，WX.OnTouchStart 和 Unity Input 均没有触摸日志。重新编译同一副本，初始化时先触摸画布，随后点击 Cargo 收到 SDK 坐标 (985.97,1880.02)、native=1、hit=Label。后台运行开关未解决问题，未纳入常规包。开发者工具有 worker 和图形警告，需与游戏端异常分开判断。
 

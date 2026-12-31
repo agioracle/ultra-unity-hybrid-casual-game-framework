@@ -30,7 +30,7 @@ namespace HCGF.Config
 
     /// <summary>
     /// Reusable runtime JSON table loader bridging exported Assets/Game/Configs/Tables/*.json
-    /// (loaded via file I/O, IAssetService, or TextAsset delegate) to generated TTable.ParseJson(json).
+    /// (loaded via file I/O, IAssets, or TextAsset delegate) to generated TTable.ParseJson(json).
     /// </summary>
     public sealed class JsonConfigTableLoader<TTable> : IConfigTableLoader where TTable : class
     {
@@ -51,7 +51,7 @@ namespace HCGF.Config
         }
 
         public static JsonConfigTableLoader<TTable> FromAssetService<TAsset>(
-            IAssetService assets,
+            IAssets assets,
             string assetAddress,
             Func<TAsset, string> extractJson,
             Func<string, TTable> parser,
@@ -71,7 +71,7 @@ namespace HCGF.Config
         }
 
         public static JsonConfigTableLoader<TTable> FromAssetService(
-            IAssetService assets,
+            IAssets assets,
             string assetAddress,
             Func<string, TTable> parser,
             Action<TTable, Func<Type, object>> validateReferences = null)
@@ -207,8 +207,9 @@ namespace HCGF.Config
     [HcgfModule(Id = "hcgf.config", DisplayName = "HCGF Config & Localization", Order = 30, Platforms = HcgfPlatforms.All)]
     [HcgfModuleCategory(ModuleCategory.Runtime)]
     [HcgfModuleSave(ExperimentSaveModel.Key, 1)]
+    [HcgfProvidesCapability(typeof(IConfig))]
     [HcgfProvidesCapability(typeof(IConfigService))]
-    [HcgfProvidesCapability(typeof(ILocalizationService))]
+    [HcgfProvidesCapability(typeof(ILocalization))]
     [HcgfProvidesCapability(typeof(IRemoteConfigService))]
     [HcgfProvidesCapability(typeof(IExperimentService))]
     internal sealed class ConfigModuleInstaller : IHcgfModuleInstaller
@@ -222,7 +223,7 @@ namespace HCGF.Config
                 r.TryResolve<IEnumerable<IConfigReferenceValidator>>(out var validators);
                 return new ConfigService(loaders, validators);
             });
-            registrar.RegisterFactory<ILocalizationService>(r =>
+            registrar.RegisterFactory<ILocalization>(r =>
             {
                 r.TryResolve<IEventBus>(out var bus);
                 return new LocalizationService(bus);
@@ -232,7 +233,7 @@ namespace HCGF.Config
                 var expStore = r.Resolve<ExperimentSaveModel>();
                 r.TryResolve<ISaveService>(out var save);
                 r.TryResolve<ISimulationFaultSource>(out var faults);
-                r.TryResolve<IAnalyticsService>(out var analytics);
+                r.TryResolve<IAnalytics>(out var analytics);
                 Action<string, string, string> onExposure = analytics == null
                     ? (Action<string, string, string>)null
                     : (expKey, variant, policyVer) => analytics.Track(
@@ -250,6 +251,10 @@ namespace HCGF.Config
             });
             registrar.RegisterFactory<IRemoteConfigService>(r => r.Resolve<FiveLayerRemoteConfigService>());
             registrar.RegisterFactory<IExperimentService>(r => r.Resolve<FiveLayerRemoteConfigService>());
+            registrar.RegisterFactory<IConfig>(r => new ConfigFacade(
+                r.Resolve<IConfigService>(),
+                r.Resolve<IRemoteConfigService>(),
+                r.Resolve<IExperimentService>()));
         }
     }
 }

@@ -5,6 +5,7 @@ using HCGF.Contracts.Debug;
 using HCGF.Contracts.Lifecycle;
 using HCGF.Contracts.Modules;
 using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Network;
 using HCGF.Contracts.Privacy;
 using HCGF.Contracts.Save;
 using HCGF.Kernel.Time;
@@ -32,6 +33,7 @@ namespace HCGF.Monetization.Ads
     [HcgfProvidesCapability(typeof(IRewardedAdService))]
     [HcgfProvidesCapability(typeof(IBannerAdService))]
     [HcgfProvidesCapability(typeof(IAdService))]
+    [HcgfProvidesCapability(typeof(IAds))]
     internal sealed class AdsModuleInstaller : IHcgfModuleInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -54,7 +56,7 @@ namespace HCGF.Monetization.Ads
             registrar.RegisterFactory<AdPresentationCoordinator>(r =>
             {
                 var provider = r.Resolve<IAdMediationProvider>();
-                r.TryResolve<IConsentService>(out var consent);
+                r.TryResolve<IPrivacy>(out var consent);
                 r.TryResolve<IRemoteConfigService>(out var rc);
                 r.TryResolve<ISimulationFaultSource>(out var faults);
                 r.TryResolve<IEventBus>(out var bus);
@@ -69,15 +71,16 @@ namespace HCGF.Monetization.Ads
                 var freq = r.Resolve<AdFrequencyTracker>();
                 var provider = r.Resolve<IAdMediationProvider>();
                 r.TryResolve<IEntitlementQuery>(out var ent);
-                r.TryResolve<IConsentService>(out var consent);
+                r.TryResolve<IPrivacy>(out var consent);
                 r.TryResolve<IRemoteConfigService>(out var rc);
                 r.TryResolve<ISimulationFaultSource>(out var faults);
+                r.TryResolve<INetworkStatus>(out var netStatus);
                 r.TryResolve<IClock>(out var clock);
                 r.TryResolve<IAdContextProvider>(out var ctxProvider);
                 r.TryResolve<IEnumerable<IAdPolicyRule>>(out var customRules);
 
                 var allRules = new List<IAdPolicyRule>(
-                    AdPolicyPipeline.CreateDefaultInterstitialRules(cfg, freq, provider, ent, consent, rc, faults));
+                    AdPolicyPipeline.CreateDefaultInterstitialRules(cfg, freq, provider, ent, consent, rc, faults, netStatus));
                 if (customRules != null)
                 {
                     foreach (var rule in customRules)
@@ -116,10 +119,17 @@ namespace HCGF.Monetization.Ads
             });
             registrar.RegisterFactory<IBannerAdService>(r => r.Resolve<BannerAdService>());
 
-            registrar.RegisterFactory<IAdService>(r => new AdServiceFacade(
-                r.Resolve<IInterstitialAdService>(),
-                r.Resolve<IRewardedAdService>(),
-                r.Resolve<IBannerAdService>()));
+            registrar.RegisterFactory<AdServiceFacade>(r =>
+            {
+                r.TryResolve<HCGF.Runtime.Lifecycle.LifecycleScopeRegistry>(out var scopes);
+                return new AdServiceFacade(
+                    r.Resolve<IInterstitialAdService>(),
+                    r.Resolve<IRewardedAdService>(),
+                    r.Resolve<IBannerAdService>(),
+                    scopes);
+            });
+            registrar.RegisterFactory<IAdService>(r => r.Resolve<AdServiceFacade>());
+            registrar.RegisterFactory<IAds>(r => r.Resolve<AdServiceFacade>());
 
             registrar.RegisterFactory<IOpportunityExecutionStrategy>(r =>
                 new RewardedAdOpportunityStrategy(r.Resolve<IRewardedAdService>()));

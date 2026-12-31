@@ -14,14 +14,15 @@ namespace HCGF.Tooling.Core.Scaffolding
         Casual = 1,
         Iaa = 2,
         Hybrid = 3,
-        Custom = 4
+        Custom = 4,
+        Prototype = 5
     }
 
     public sealed class CreateGameRequest
     {
         public string GameId { get; set; } = "com.studio.game";
         public string DisplayName { get; set; } = "New HCGF Game";
-        public GamePresetKind Preset { get; set; } = GamePresetKind.Casual;
+        public GamePresetKind Preset { get; set; } = GamePresetKind.Prototype;
         public ConfigSourceKind ConfigSource { get; set; } = ConfigSourceKind.Json;
         public List<string> CustomModules { get; set; } = new List<string>();
         public List<string> FeatureTemplates { get; set; } = new List<string>();
@@ -60,8 +61,9 @@ namespace HCGF.Tooling.Core.Scaffolding
             {
                 case GamePresetKind.Minimal:
                     break;
+                case GamePresetKind.Prototype:
                 case GamePresetKind.Casual:
-                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics" });
+                    mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.economy" });
                     break;
                 case GamePresetKind.Iaa:
                     mods.AddRange(new[] { "hcgf.config", "hcgf.ui", "hcgf.audio", "hcgf.haptics", "hcgf.economy", "hcgf.monetization.core", "hcgf.monetization.ads" });
@@ -366,7 +368,12 @@ namespace HCGF.Tooling.Core.Scaffolding
             return Path.Combine(projectRoot, "Tools", "Templates", "Features");
         }
 
-        public static ScaffoldResult CreateFeature(string projectRoot, string featureName, bool withUiWindow = true, string uiLayer = "Popup")
+        public static ScaffoldResult CreateFeature(
+            string projectRoot,
+            string featureName,
+            bool withUiWindow = true,
+            string uiLayer = "Popup",
+            bool withSaveModel = false)
         {
             var res = new ScaffoldResult();
             if (string.IsNullOrWhiteSpace(featureName) || !PascalRegex.IsMatch(featureName))
@@ -378,28 +385,34 @@ namespace HCGF.Tooling.Core.Scaffolding
             var featureDir = Path.Combine(projectRoot, "Assets", "Game", "Features", featureName);
             Directory.CreateDirectory(featureDir);
 
-            // 1. L1 UseCase facade (depends strictly on Game.Core + HCGF.Contracts; zero Runtime/VContainer)
+            // Optional declarative [HcgfSave] model (Roslyn generates zero-alloc SaveBinaryIO codec + DI registration)
+            if (withSaveModel)
+            {
+                var savePath = Path.Combine(featureDir, featureName + "Save.cs");
+                if (!File.Exists(savePath))
+                {
+                    File.WriteAllText(savePath, BuildSaveModelTemplate(featureName), Utf8NoBom);
+                    res.CreatedFiles.Add($"Assets/Game/Features/{featureName}/{featureName}Save.cs");
+                }
+            }
+
+            // 1. Auto-wired L1 UseCase ([HcgfFeature]: zero manual Bootstrap edits)
             var useCasePath = Path.Combine(featureDir, featureName + "UseCase.cs");
             if (!File.Exists(useCasePath))
             {
-                File.WriteAllText(useCasePath, BuildUseCaseTemplate(featureName), Utf8NoBom);
+                File.WriteAllText(useCasePath, BuildUseCaseTemplate(featureName, withSaveModel), Utf8NoBom);
                 res.CreatedFiles.Add($"Assets/Game/Features/{featureName}/{featureName}UseCase.cs");
             }
 
+            // 2. v2 Minimal 2-file UI (View + unified WindowPresenter, auto-registered via [HcgfWindow])
             if (withUiWindow)
             {
                 var viewPath = Path.Combine(featureDir, featureName + "View.cs");
-                var viewBehaviourPath = Path.Combine(featureDir, featureName + "ViewBehaviour.cs");
                 var presenterPath = Path.Combine(featureDir, featureName + "Presenter.cs");
                 if (!File.Exists(viewPath))
                 {
                     File.WriteAllText(viewPath, BuildViewTemplate(featureName), Utf8NoBom);
                     res.CreatedFiles.Add($"Assets/Game/Features/{featureName}/{featureName}View.cs");
-                }
-                if (!File.Exists(viewBehaviourPath))
-                {
-                    File.WriteAllText(viewBehaviourPath, BuildViewBehaviourTemplate(featureName), Utf8NoBom);
-                    res.CreatedFiles.Add($"Assets/Game/Features/{featureName}/{featureName}ViewBehaviour.cs");
                 }
                 if (!File.Exists(presenterPath))
                 {
@@ -413,40 +426,96 @@ namespace HCGF.Tooling.Core.Scaffolding
             var testPath = Path.Combine(testDir, featureName + "PlayTests.cs");
             if (!File.Exists(testPath))
             {
-                File.WriteAllText(testPath, BuildFeatureTestTemplate(featureName), Utf8NoBom);
+                File.WriteAllText(testPath, BuildFeatureTestTemplate(featureName, withSaveModel), Utf8NoBom);
                 res.CreatedFiles.Add($"Assets/Game/Tests/PlayMode/{featureName}PlayTests.cs");
+            }
+
+            // Auto-sync lock manifest when project is already initialized (zero manual CLI lock step)
+            var lockPath = Path.Combine(projectRoot, "ProjectSettings", "HCGF", "hcgf-lock.json");
+            if (File.Exists(lockPath))
+            {
+                try { ProjectLockManager.GenerateAndWriteAll(projectRoot); }
+                catch { /* Keep scaffolding resilient when running on minimal temp directories */ }
             }
 
             res.Succeeded = true;
             return res;
         }
 
-        private static string BuildUseCaseTemplate(string name)
+        private static string BuildSaveModelTemplate(string name)
         {
-            return $@"using System;
+            var key = "game." + name.ToLowerInvariant();
+            return $@"using HCGF.Contracts.Save;
+
+namespace Game.Features.{name}
+{{
+    /// <summary>
+    /// Declarative v2 save model for {name}. HCGF.Codegen generates zero-GC binary serialization
+    /// and automatic DI registration at compile time.
+    /// </summary>
+    [HcgfSave(""{key}"", Version = 1)]
+    public sealed partial class {name}Save
+    {{
+        [SaveField(0)] public int Count {{ get; set; }}
+    }}
+}}
+";
+        }
+
+        private static string BuildUseCaseTemplate(string name, bool withSaveModel)
+        {
+            var lower = name.ToLowerInvariant();
+            if (withSaveModel)
+            {
+                return $@"using HCGF.Contracts.Modules;
 using HCGF.Contracts.Save;
-using HCGF.Kernel.Identity;
 using HCGF.Kernel.Results;
 
 namespace Game.Features.{name}
 {{
     /// <summary>
-    /// L1 feature use-case facade for {name}. Keep domain math in Game.Core and storage commits atomic via ISaveService.
+    /// Auto-wired v2 feature UseCase for {name}. Fill in feature rules here; no Bootstrap edits required.
     /// </summary>
+    [HcgfFeature]
     public sealed class {name}UseCase
     {{
-        private readonly ISaveService _save;
+        private readonly IGameSave _save;
 
-        public {name}UseCase(ISaveService save)
+        public {name}UseCase(IGameSave save) => _save = save;
+
+        public int Count => _save.Read<{name}Save>().Count;
+
+        public OperationResult Execute(string idempotencyKey = null)
         {{
-            _save = save ?? throw new ArgumentNullException(nameof(save));
+            return _save.Commit(tx =>
+            {{
+                tx.Edit<{name}Save>().Count++;
+            }}, idempotencyKey: idempotencyKey ?? ""{lower}:step"" + (Count + 1));
         }}
+    }}
+}}
+";
+            }
 
-        public OperationResult Execute(OperationId operationId)
+            return $@"using HCGF.Contracts.Modules;
+using HCGF.Contracts.Save;
+using HCGF.Kernel.Results;
+
+namespace Game.Features.{name}
+{{
+    /// <summary>
+    /// Auto-wired v2 feature UseCase for {name}. Fill in feature rules here; no Bootstrap edits required.
+    /// </summary>
+    [HcgfFeature]
+    public sealed class {name}UseCase
+    {{
+        private readonly IGameSave _save;
+
+        public {name}UseCase(IGameSave save) => _save = save;
+
+        public OperationResult Execute(string idempotencyKey = null)
         {{
-            if (!operationId.IsValid)
-                return OperationResult.Rejected(ErrorCode.InvalidArgument);
-            return OperationResult.Completed(operationId.Value);
+            return _save.Commit(_ => {{ }}, idempotencyKey: idempotencyKey);
         }}
     }}
 }}
@@ -455,21 +524,8 @@ namespace Game.Features.{name}
 
         private static string BuildViewTemplate(string name)
         {
-            return $@"using HCGF.Contracts.UI;
-
-namespace Game.Features.{name}
-{{
-    public interface I{name}View : IWindowView
-    {{
-        void RenderTitle(string title);
-    }}
-}}
-";
-        }
-
-        private static string BuildViewBehaviourTemplate(string name)
-        {
             return $@"#if UNITY_5_3_OR_NEWER
+using HCGF.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -477,48 +533,48 @@ using UnityEngine.UI;
 namespace Game.Features.{name}
 {{
     /// <summary>
-    /// Passive uGUI + TextMeshPro View component for {name}. Keep business logic in {name}UseCase and {name}Presenter.
+    /// Minimal v2 passive uGUI View for {name}. Inherit ViewBase and expose UI controls/render methods only.
     /// </summary>
-    [RequireComponent(typeof(Canvas), typeof(CanvasGroup))]
-    public sealed class {name}ViewBehaviour : MonoBehaviour, I{name}View
+    public sealed class {name}View : ViewBase
     {{
-        [SerializeField] private TMP_Text _titleTmpText;
-        [SerializeField] private Text _titleText;
-        private Canvas _canvas;
-        private CanvasGroup _group;
+        [SerializeField] private TMP_Text _titleText;
+        [SerializeField] private TMP_Text _statusText;
+        [SerializeField] private Button _actionButton;
+        [SerializeField] private Button _closeButton;
 
-        public void RenderTitle(string title)
-        {{
-            var text = title ?? string.Empty;
-            if (_titleTmpText != null) _titleTmpText.text = text;
-            else if (_titleText != null) _titleText.text = text;
-        }}
+        public Button ActionButton => _actionButton;
+        public Button CloseButton => _closeButton;
 
-        public void SetVisible(bool visible)
+        public void Render(string title, string status)
         {{
-            if (_canvas == null) _canvas = GetComponent<Canvas>();
-            if (_group == null) _group = GetComponent<CanvasGroup>();
-            if (_canvas != null) _canvas.enabled = visible;
-            if (_group != null)
-            {{
-                _group.alpha = visible ? 1f : 0f;
-                _group.interactable = visible;
-                _group.blocksRaycasts = visible;
-            }}
+            if (_titleText != null) _titleText.text = title ?? string.Empty;
+            if (_statusText != null) _statusText.text = status ?? string.Empty;
         }}
+    }}
+}}
+#else
+using HCGF.Contracts.UI;
 
-        public void DestroyView()
-        {{
-            if (this != null && gameObject != null) Destroy(gameObject);
-        }}
+namespace Game.Features.{name}
+{{
+    public sealed class {name}View : IWindowView
+    {{
+        public string LastTitle {{ get; private set; }}
+        public string LastStatus {{ get; private set; }}
+        public void Render(string title, string status) {{ LastTitle = title; LastStatus = status; }}
+        public void SetVisible(bool visible) {{ }}
+        public void DestroyView() {{ }}
     }}
 }}
 #endif
 ";
         }
 
-        private static string BuildFeatureTestTemplate(string name)
+        private static string BuildFeatureTestTemplate(string name, bool withSaveModel)
         {
+            var modelWire = withSaveModel
+                ? $"var model = new {name}Save();\n            var models = new ISaveableModel[] {{ model, claims }};"
+                : "var models = new ISaveableModel[] { claims };";
             return $@"#if UNITY_INCLUDE_TESTS
 using NUnit.Framework;
 using HCGF.Contracts.Save;
@@ -532,16 +588,17 @@ namespace Game.Tests.PlayMode
     public sealed class {name}PlayTests
     {{
         [Test]
-        public void {name}UseCase_Executes_WithValidOperationId()
+        public void {name}UseCase_Executes_Atomically()
         {{
             var session = new PlayerSessionService();
             session.SignIn(new PlatformScope(""com.studio.test"", ""app"", PlayerId.Parse(""p1"")), isAuthenticated: false);
-            var save = new ShardedSaveService(new InMemoryBucketStore(), session, null);
-            save.LoadForCurrentSession();
+            var claims = new LocalClaimLedgerModel();
+            {modelWire}
+            var rawSave = new ShardedSaveService(new InMemoryBucketStore(), session, models);
+            rawSave.LoadForCurrentSession();
 
-            var useCase = new {name}UseCase(save);
-            var op = OperationId.Compose(""{name.ToLowerInvariant()}"", ""1"");
-            var result = useCase.Execute(op);
+            var useCase = new {name}UseCase(new GameSaveService(rawSave, models, claims));
+            var result = useCase.Execute(""{name.ToLowerInvariant()}:1"");
             Assert.IsTrue(result.Succeeded);
         }}
     }}
@@ -561,24 +618,35 @@ using HCGF.UI;
 
 namespace Game.Features.{name}
 {{
-    public readonly struct {name}Args
+    /// <summary>
+    /// Auto-wired v2 WindowPresenter for {name}. Open anywhere with: await _ui.OpenAsync&lt;{name}Presenter&gt;(ct);
+    /// </summary>
+    [HcgfWindow(Layer = UILayer.{uiLayer}, Cache = false, CloseOnBack = true, Address = ""{addr}"")]
+    public sealed class {name}Presenter : WindowPresenter<{name}View>
     {{
-        public string Title {{ get; }}
-        public {name}Args(string title) => Title = title ?? string.Empty;
-    }}
+        private readonly {name}UseCase _useCase;
+        private readonly IUI _ui;
 
-    [HcgfWindow(Layer = UILayer.{uiLayer}, Cache = false, Fullscreen = false, CloseOnBack = true, Address = ""{addr}"")]
-    public sealed class {name}Presenter : ReactivePresenterBase<I{name}View, {name}Args>
-    {{
-        public override UILayer Layer => UILayer.{uiLayer};
-        public override bool CacheOnClose => false;
-        public override bool Fullscreen => false;
-        public override bool CloseOnBack => true;
-
-        protected override UniTask OnOpenAsync({name}Args args, CancellationToken windowCt)
+        public {name}Presenter({name}UseCase useCase, IUI ui)
         {{
-            View?.RenderTitle(args.Title);
+            _useCase = useCase;
+            _ui = ui;
+        }}
+
+        protected override UniTask OnOpenAsync(CancellationToken ct)
+        {{
+#if UNITY_5_3_OR_NEWER
+            BindClick(View.ActionButton, OnAction);
+            BindClick(View.CloseButton, () => _ui.Close<{name}Presenter>());
+#endif
+            View?.Render(""{name}"", ""Ready"");
             return UniTask.CompletedTask;
+        }}
+
+        private void OnAction()
+        {{
+            var result = _useCase.Execute();
+            View?.Render(""{name}"", result.Succeeded ? ""Done!"" : result.Reason.ToString());
         }}
     }}
 }}
@@ -613,6 +681,49 @@ namespace Game.Features.{name}
                     Utf8NoBom);
                 createdFiles.Add("Assets/Game/Bootstrap/Game.Bootstrap.asmdef");
             }
+
+            var gameScopePath = Path.Combine(projectRoot, "Assets", "Game", "Bootstrap", "GameScope.cs");
+            if (!File.Exists(gameScopePath))
+            {
+                File.WriteAllText(gameScopePath, BuildStarterGameScopeTemplate(), Utf8NoBom);
+                createdFiles.Add("Assets/Game/Bootstrap/GameScope.cs");
+            }
+        }
+
+        private static string BuildStarterGameScopeTemplate()
+        {
+            return @"#if UNITY_5_3_OR_NEWER
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using HCGF.Contracts.Modules;
+using HCGF.Generated;
+using HCGF.Runtime.Bootstrap;
+using VContainer;
+
+namespace Game.Bootstrap
+{
+    /// <summary>
+    /// Minimal v2 composition root. All [HcgfSave], [HcgfFeature], and [HcgfWindow] types
+    /// are auto-wired by HcgfGeneratedBootstrap.InstallAll without editing this file.
+    /// </summary>
+    public sealed class GameScope : HcgfGameScope
+    {
+        protected override void InstallBootstrap(IServiceRegistrar registrar, IModuleInstallContext context)
+            => HcgfGeneratedBootstrap.InstallAll(registrar, context);
+
+        protected override HcgfBootMetadata GetBootMetadata() => new HcgfBootMetadata
+        {
+            RegisteredModuleIds = HcgfGeneratedBootstrap.RegisteredModuleIds,
+            DeactivatedModuleIds = HcgfGeneratedBootstrap.DeactivatedModuleIds,
+            ProvidedCapabilities = HcgfGeneratedBootstrap.ProvidedCapabilities
+        };
+
+        protected override UniTask OnFirstInteractiveAsync(IObjectResolver resolver, CancellationToken ct)
+            => UniTask.CompletedTask;
+    }
+}
+#endif
+";
         }
 
         private static void CopyDirectory(string srcDir, string dstDir, string projectRoot, List<string> createdFiles)

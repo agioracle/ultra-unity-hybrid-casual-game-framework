@@ -2,7 +2,7 @@
 
 > 任何发版（Android / iOS / 微信小游戏 / 抖音小游戏）或线上热更前，必须完成本清单的**机器门禁**与**真机人工核验**两部分。
 
-[开发集成验收](../../Samples/OrbitMergeFlagship/Acceptance.md)已经完成，[十组生产条件](../../Samples/OrbitMergeFlagship/ReleaseGates.md)仍待核实。按目标渠道列明适用条件、负责人、设备、构建摘要、实际提供者和证据。对未接入的平台明确排除范围。开发者工具内的域名豁免、本地身份、模拟商业渠道和基本目录体积均不能作正式发布凭据。
+[开发集成验收](../../Samples/Verification/OrbitMergeFlagship/Acceptance.md)已经完成，[十组生产条件](../../Samples/Verification/OrbitMergeFlagship/ReleaseGates.md)仍待核实。按目标渠道列明适用条件、负责人、设备、构建摘要、实际提供者和证据。对未接入的平台明确排除范围。开发者工具内的域名豁免、本地身份、模拟商业渠道和基本目录体积均不能作正式发布凭据。
 
 ## 1. 机器门禁（全部通过后再发布）
 

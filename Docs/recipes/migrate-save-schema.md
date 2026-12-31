@@ -1,11 +1,36 @@
 # 配方：存档 Model 加字段与 Schema 版本迁移（`migrate-save-schema`）
 
-先在 [Save Lab](../../Samples/OrbitMergeFlagship/README.md#save-lab-存档恢复)观察旧档升级和失败恢复。对照 [Record 和 AddStars](../../Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/SaveLab.cs#L226)核对二进制字段顺序。实验使用隔离存储。发布前另用脱敏旧档验证实际账号和桶，保留回滚副本。
+先在 [Save Lab](../../Samples/Verification/OrbitMergeFlagship/README.md#save-lab-存档恢复)观察旧档升级和失败恢复。对照 [Record 和 AddStars](../../Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/SaveLab.cs#L226)核对二进制字段顺序。实验使用隔离存储。发布前另用脱敏旧档验证实际账号和桶，保留回滚副本。
 
 - **前置必读**：[Docs/modules/save-and-data.md](../modules/save-and-data.md) · [ADR-001](../architecture/adr/ADR-001-contracts-save-codec.md)
 - **核心契约**：`Packages/com.hcgf.framework/Contracts/SaveContracts.cs`（`ISaveableModel`、`ISaveMigrator`、`SaveBinaryIO`、`SaveByteBufferWriter`）
 
-## 涉及文件清单
+## 生成式存档的兼容范围
+
+对 `[HcgfSave]` 模型，同版本内只能在末尾追加更大序号的字段。已有字段的顺序和类型须保持不变。每个数组、列表、集合和字典最多 65,536 项。超限写入抛出 `ArgumentOutOfRangeException`。使用 `using` 管理批次，确保失败时释放并回滚。
+
+**已发布无边界嵌套存档的项目需要迁移**。现在每个非空 `[HcgfSaveStruct]` 值都有独立标记和字节长度，包括集合元素。新格式可独立追加嵌套字段。旧格式无法辨认嵌套值的结尾，直接用新格式读会失败。升级生成器时，先备份旧档，递增所有受影响模型的 `Version`，按原字段布局解码。没有嵌套值的模型无须为此升级。
+
+若该键没有注册任何 `ISaveMigrator`，可在模型内实现 `OnMigrate`。下例将 v1 的内联整数 `Stats.Level` 和紧随其后的 `Coins` 迁入 v2，新增的 `Stats.Extra` 保留默认值。
+
+```csharp
+partial void OnMigrate(int fromVersion, ref SaveReader reader, ref bool handled)
+{
+    if (fromVersion != 1 || !reader.TryReadInt32(out var level) ||
+        !reader.TryReadInt32(out var coins) || !reader.IsEnd)
+        return;
+
+    Stats = new PlayerStats { Level = level };
+    Coins = coins;
+    handled = true;
+}
+```
+
+只在读完并校验旧布局后设置 `handled = true`。成功时生成器调用 `OnAfterDeserialize(fromVersion)`，下一次提交写入当前版本。未处理、加载异常和降级均会中止加载。通过 `LoadForCurrentSession()` 加载真实旧帧，核对旧字段和外层余额，提交后再加载，确认迁移只执行一次。参见[生成器回归测试](../../Tools/DotNet/Tests/HCGF.Codegen.Tests/SaveCodecTests.cs)。
+
+只要为该键注册过外部迁移器，就必须补全整条链，钩子不会补缺。手写模型和采用外部迁移链的项目按以下步骤操作。
+
+## 外部迁移链涉及文件清单
 
 - 修改：目标 `ISaveableModel` 所在 `.cs`（递增 `SchemaVersion`，更新 `Serialize`/`Deserialize`）
 - 新增：对应版本的 `ISaveMigrator` 实现类（`FromVersion -> ToVersion`）

@@ -70,6 +70,10 @@ namespace HCGF.Engine.Tests
             Run(nameof(RefreshPopupResetsScopeAndCanBeCanceled), RefreshPopupResetsScopeAndCanBeCanceled);
             Run(nameof(DisposeDuringPopupOpenRejectsLateCallback), DisposeDuringPopupOpenRejectsLateCallback);
             Run(nameof(Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute), Wave3_UICloseDuringOpenRace_LayerCulling_MiniGameHash_And_FeedbackMute);
+            Run(nameof(V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade), V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade);
+            Run(nameof(V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay), V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay);
+            Run(nameof(UI_RejectReopenWhileClosing), UI_RejectReopenWhileClosing);
+            Run(nameof(V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments), V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments);
 
             Console.WriteLine($"HCGF Engine & Pipeline Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -994,15 +998,20 @@ namespace HCGF.Engine.Tests
                 {
                     GameId = "com.studio.orbitmerge",
                     DisplayName = "Orbit Merge",
-                    Preset = GamePresetKind.Casual,
+                    Preset = GamePresetKind.Prototype,
                     ConfigSource = ConfigSourceKind.Json
                 };
                 var preview = GameScaffoldingEngine.PreviewCreateGame(tmp, req, Path.Combine(RepoRoot, "Tools/Templates/ConfigSource"));
-                Assert(preview.CanApply && preview.SelectedModules.Contains("hcgf.ui") && preview.SelectedModules.Contains("hcgf.config"), "Casual preset preview mismatch");
+                Assert(preview.CanApply &&
+                       preview.SelectedModules.Contains("hcgf.ui") &&
+                       preview.SelectedModules.Contains("hcgf.config") &&
+                       preview.SelectedModules.Contains("hcgf.economy"),
+                    "Prototype preset must include UI, Config, and Economy (IWallet)");
 
                 var tplRoot = Path.Combine(RepoRoot, "Tools/Templates/ConfigSource");
                 var created = GameScaffoldingEngine.ApplyCreateGame(tmp, req, tplRoot);
                 Assert(created.Succeeded && File.Exists(Path.Combine(tmp, "ProjectSettings/HCGF/game-profile.json")), "ApplyCreateGame failed");
+                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Bootstrap/GameScope.cs")), "Missing starter GameScope.cs");
                 Assert(File.Exists(Path.Combine(tmp, "Sources/ConfigSource/JSON/schema.json")), "JSON template not copied");
                 Assert(!Directory.Exists(Path.Combine(tmp, "Sources/ConfigSource/Luban")), "Must not copy both config sources");
 
@@ -1016,12 +1025,15 @@ namespace HCGF.Engine.Tests
                        File.Exists(Path.Combine(tmp, "Assets/Game/Features/Quest/QuestFeature.cs")),
                     "ImportFeatureTemplates failed to copy CheckIn/Quest templates");
 
-                var feat = GameScaffoldingEngine.CreateFeature(tmp, "DailyBonus", withUiWindow: true);
+                var feat = GameScaffoldingEngine.CreateFeature(tmp, "DailyBonus", withUiWindow: true, withSaveModel: true);
                 Assert(feat.Succeeded && feat.CreatedFiles.Count == 5,
-                    $"CreateFeature expected 5 files (UseCase, View, ViewBehaviour, Presenter, PlayTests), got {feat.CreatedFiles.Count}");
+                    $"CreateFeature expected 5 v2 files (Save, UseCase, View, Presenter, PlayTests), got {feat.CreatedFiles.Count}");
                 var pres = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusPresenter.cs"));
-                Assert(pres.Contains("[HcgfWindow(") && pres.Contains("ui/dailybonus"), "Generated presenter missing [HcgfWindow]");
-                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusViewBehaviour.cs")), "Missing generated ViewBehaviour");
+                Assert(pres.Contains("[HcgfWindow(") && pres.Contains("ui/dailybonus") && pres.Contains("WindowPresenter<DailyBonusView>"),
+                    "Generated v2 presenter missing [HcgfWindow] or WindowPresenter<DailyBonusView>");
+                var saveCode = File.ReadAllText(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusSave.cs"));
+                Assert(saveCode.Contains("[HcgfSave(\"game.dailybonus\""), "Generated v2 save model missing [HcgfSave]");
+                Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Features/DailyBonus/DailyBonusView.cs")), "Missing generated v2 View");
                 Assert(File.Exists(Path.Combine(tmp, "Assets/Game/Tests/PlayMode/DailyBonusPlayTests.cs")), "Missing generated PlayTests");
             }
             finally
@@ -1197,6 +1209,150 @@ namespace HCGF.Engine.Tests
         private sealed class FullscreenTestPresenter : WindowPresenterBase<FakeView, string>
         {
             public override bool Fullscreen => true;
+        }
+
+        private sealed class V2AutoPresenter : WindowPresenter<FakeView>
+        {
+            public int OpenCalls { get; private set; }
+            public int DisposedCount { get; private set; }
+            protected override UniTask OnOpenAsync(CancellationToken ct)
+            {
+                OpenCalls++;
+                BindDisposable(new ActionDisp(() => DisposedCount++));
+                return UniTask.CompletedTask;
+            }
+            private sealed class ActionDisp : IDisposable
+            {
+                private readonly Action _a;
+                public ActionDisp(Action a) => _a = a;
+                public void Dispose() => _a();
+            }
+        }
+
+        private static void V2_UnifiedWindowPresenter_AutoDescriptor_And_IUI_Facade()
+        {
+            using var ui = new UIService();
+            IUI facade = ui;
+            var view = new FakeView();
+            ui.RegisterDescriptor(new RegisteredWindowDescriptor(typeof(V2AutoPresenter), UILayer.Overlay, cache: true, fullscreen: true, closeOnBack: true, address: "ui/v2auto"));
+            ui.RegisterFactory(typeof(V2AutoPresenter), () =>
+            {
+                var p = new V2AutoPresenter();
+                p.AttachView(view);
+                return p;
+            });
+
+            var p1 = facade.OpenAsync<V2AutoPresenter>().GetAwaiter().GetResult();
+            Assert(p1.Layer == UILayer.Overlay && p1.CacheOnClose && p1.Fullscreen && p1.OpenCalls == 1,
+                "Descriptor metadata was not automatically applied to WindowPresenter");
+            Assert(facade.RedDots != null && facade.Popups != null, "IUI facade missing RedDots/Popups");
+            facade.RedDots.SetCount("shop/daily", 2);
+            Assert(facade.RedDots.GetCount("shop") == 2, "IUI.RedDots aggregation failed");
+            Assert(facade.HandleBack() && !p1.IsOpen && p1.DisposedCount == 1 && view.Destroyed == 0,
+                "IUI.HandleBack should close cached presenter and dispose WindowScope bindings");
+            var p2 = facade.OpenAsync<V2AutoPresenter>().GetAwaiter().GetResult();
+            Assert(ReferenceEquals(p1, p2) && p2.OpenCalls == 2, "Cached WindowPresenter was not reused");
+        }
+
+        private sealed class PerButtonPresenter : WindowPresenter<FakeView>
+        {
+            public int CallbackWhileOpenCount;
+            public UniTask TriggerKeyedAsync(object key, Func<CancellationToken, UniTask> work)
+                => RunBusyAsync(key, work, Scope.OpenToken);
+            public UniTask TriggerCommercialAsync<T>(object key, Func<UniTask<T>> work, Action<T> onDone)
+                => RunCommercialBusyAsync(key, work, r => { CallbackWhileOpenCount++; onDone?.Invoke(r); });
+            public bool CheckKeyBusy(object key) => IsKeyBusy(key);
+        }
+
+        private static void UI_RejectReopenWhileClosing()
+        {
+            using var ui = new UIService();
+            ui.RegisterFactory(() => new PerButtonPresenter());
+            var original = ui.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult();
+            var rejected = false;
+            // Acquire runs inside CloseAsync before the first await, including on CI without Unity.
+            ui.SetInputBlockerHooks(() =>
+            {
+                ui.SetInputBlockerHooks(null, null);
+                try { ui.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult(); }
+                catch (InvalidOperationException) { rejected = true; }
+            }, null);
+            Assert(ui.CloseAsync<PerButtonPresenter>().GetAwaiter().GetResult() && rejected && !original.IsOpen,
+                "A reentrant Open must not slip between CloseAsync and its removal from the stack");
+            Assert(ui.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult().IsOpen,
+                "A completed close must release the type guard");
+        }
+
+        private static void V2_UI_CloseAsync_PerButtonBusy_CommercialClick_And_AudioLazyPlay()
+        {
+            // 1. IUI.CloseAsync closes cleanly & prevents double-close
+            using var ui = new UIService();
+            IUI facade = ui;
+            var p = new PerButtonPresenter();
+            p.AttachView(new FakeView());
+            ui.RegisterFactory(() => p);
+
+            facade.OpenAsync<PerButtonPresenter>().GetAwaiter().GetResult();
+            Assert(p.IsOpen && ui.OpenCount == 1, "Presenter failed to open");
+
+            // 2. Per-button busy keys do not block sibling buttons
+            var gateA = new UniTaskCompletionSource();
+            var bRan = false;
+            var taskA = p.TriggerKeyedAsync("btnA", async ct => await gateA.Task);
+            Assert(p.CheckKeyBusy("btnA") && !p.CheckKeyBusy("btnB"), "Busy key A should not block key B");
+            p.TriggerKeyedAsync("btnB", _ => { bRan = true; return UniTask.CompletedTask; }).GetAwaiter().GetResult();
+            Assert(bRan, "Sibling button B should execute while button A is busy");
+            gateA.TrySetResult();
+            taskA.GetAwaiter().GetResult();
+
+            // 3. Commercial click outlives window close while suppressing stale UI callback
+            var txGate = new UniTaskCompletionSource<int>();
+            var txCompleted = false;
+            var commTask = p.TriggerCommercialAsync("buyBtn", async () =>
+            {
+                var v = await txGate.Task;
+                txCompleted = true;
+                return v;
+            }, _ => { });
+
+            Assert(facade.CloseAsync<PerButtonPresenter>().GetAwaiter().GetResult(), "IUI.CloseAsync should return true");
+            Assert(!p.IsOpen && ui.OpenCount == 0, "Window should be closed after CloseAsync");
+            Assert(!facade.CloseAsync<PerButtonPresenter>().GetAwaiter().GetResult(), "Closing already-closed window must return false");
+
+            txGate.TrySetResult(77);
+            commTask.GetAwaiter().GetResult();
+            Assert(txCompleted && p.CallbackWhileOpenCount == 0,
+                "Commercial work must finish after close without invoking UI callback on closed presenter");
+
+            // 4. AudioService first-play lazy load plays SFX instead of silently dropping + configurable settings
+            var assets = new LocalAssetService();
+            assets.RegisterLogicalAddress("sfx/click", _ => UniTask.FromResult<object>("clip_obj"));
+            var clock = new TestClock { MonoMs = 100 };
+            var settings = new AudioRuntimeSettings { MaxSfxPoolSize = 4, SfxThrottleMs = 20, PlayAfterLazyLoad = true };
+            using var audio = new AudioService(new AudioPrefsModel(), clock: clock, assets: assets, settings: settings);
+            audio.PlaySfx("sfx/click");
+            Assert(audio.CachedSfxCount == 1 && audio.SfxPlayedCount == 1,
+                $"Expected lazy first-play to cache & play SFX, cached={audio.CachedSfxCount}, played={audio.SfxPlayedCount}");
+            clock.MonoMs = 110; // within 20ms throttle
+            audio.PlaySfx("sfx/click");
+            Assert(audio.SfxPlayedCount == 1, "Throttle should block repeat within 20ms");
+            clock.MonoMs = 125; // past 20ms throttle
+            audio.PlaySfx("sfx/click");
+            Assert(audio.SfxPlayedCount == 2, "SFX should play after custom 20ms throttle");
+        }
+
+        private static void V2_IConfig_Facade_Aggregates_Tables_Remote_And_Experiments()
+        {
+            var tables = new ConfigService(new IConfigTableLoader[] { new StaticLoader(typeof(string), "demo_table") });
+            var remote = new FiveLayerRemoteConfigService();
+            remote.SetStaticDefault("max_lives", "5");
+            remote.SetEmergencySwitch("kill_event", true);
+            IConfig config = new ConfigFacade(tables, remote, remote);
+
+            config.LoadAllAsync().GetAwaiter().GetResult();
+            Assert(config.IsLoaded && config.Get<string>() == "demo_table", "IConfig static table lookup failed");
+            Assert(config.GetInt("max_lives") == 5 && config.IsEmergencyStopped("kill_event"), "IConfig remote/emergency lookup failed");
+            Assert(config.GetVariant("exp_shop", "control") == "control", "IConfig experiment fallback failed");
         }
 
         private sealed class TestClock : IClock

@@ -14,6 +14,7 @@ namespace HCGF.Online
     [HcgfModuleCategory(ModuleCategory.Online)]
     [HcgfRequiresCapability(typeof(IPlayerSession))]
     [HcgfRequiresCapability(typeof(ICloudSaveTransport))]
+    [HcgfProvidesCapability(typeof(ICloud))]
     [HcgfProvidesCapability(typeof(ICloudSaveService))]
     [HcgfProvidesCapability(typeof(IGuestAccountMigrationService))]
     internal sealed class CloudSaveModuleInstaller : IHcgfModuleInstaller
@@ -39,6 +40,9 @@ namespace HCGF.Online
                 return new GuestAccountMigrationService(transport, session, localStore, save, faults);
             });
             registrar.RegisterFactory<IGuestAccountMigrationService>(r => r.Resolve<GuestAccountMigrationService>());
+            registrar.RegisterFactory<ICloud>(r => new CloudFacade(
+                r.Resolve<ICloudSaveService>(),
+                r.Resolve<IGuestAccountMigrationService>()));
         }
     }
 }

@@ -169,9 +169,30 @@ namespace HCGF.Framework.Tests
             Assert.IsTrue(audio.IsMusicActive);
             Assert.IsTrue(audio.HasUnityAudioHost, "AudioService should manage a real Unity AudioSource host.");
             Assert.IsFalse(audio.IsUnityBgmMuted, "Unity BGM AudioSource should unmute when both flags clear.");
+        }
 
-            audio.PlaySfx("sfx/tap");
-            Assert.GreaterOrEqual(audio.UnitySfxPoolCount, 1, "AudioService should lazily allocate a Unity SFX AudioSource.");
+        [Test]
+        public void AudioService_LazySfx_AllocatesOnlyForLoadedClips()
+        {
+            var clip = AudioClip.Create("Tap", 441, 1, 44100, false);
+            try
+            {
+                var assets = new LocalAssetService();
+                assets.RegisterLogicalAddress("sfx/tap", _ => Cysharp.Threading.Tasks.UniTask.FromResult(clip));
+                using var audio = new AudioService(new AudioPrefsModel(), assets: assets);
+                audio.PlaySfx("sfx/missing");
+                Assert.AreEqual(0, audio.UnitySfxPoolCount);
+                Assert.AreEqual(0, audio.SfxPlayedCount);
+
+                audio.PlaySfx("sfx/tap");
+                Assert.AreEqual(1, audio.CachedSfxCount);
+                Assert.AreEqual(1, audio.SfxPlayedCount);
+                Assert.GreaterOrEqual(audio.UnitySfxPoolCount, 1, "AudioService should lazily allocate a Unity SFX AudioSource.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(clip);
+            }
         }
 
         [Test]

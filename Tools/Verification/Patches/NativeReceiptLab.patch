@@ -1,13 +1,13 @@
---- a/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Game.Bootstrap.asmdef
-+++ b/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/Game.Bootstrap.asmdef
+--- a/Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/Game.Bootstrap.asmdef
++++ b/Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/Game.Bootstrap.asmdef
 @@ -11,4 +11,5 @@
      "HCGF.UI",
      "HCGF.Platform",
 +    "HCGF.Adapter.Native",
      "HCGF.Network",
      "HCGF.Audio",
---- a/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs
-+++ b/Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs
+--- a/Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs
++++ b/Samples/Verification/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs
 @@ -236,5 +236,20 @@
              var catalog = new ProductCatalog(requireRegisteredProducts: true, storeId: "apple");
              catalog.AddSource(new BffProductCatalogSource(http));

@@ -8,12 +8,12 @@ namespace HCGF.UI
     public sealed class SafeAreaFitter : MonoBehaviour
     {
         private RectTransform _rect;
-        private IPlatformService _platform;
+        private IPlatform _platform;
         private Rect _lastSafeArea;
         private int _lastScreenW;
         private int _lastScreenH;
 
-        public void Bind(IPlatformService platform)
+        public void Bind(IPlatform platform)
         {
             _platform = platform;
             _lastScreenW = -1;

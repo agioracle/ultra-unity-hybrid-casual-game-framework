@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using HCGF.Contracts.Modules;
@@ -95,5 +96,36 @@ namespace HCGF.Contracts.CloudSave
             PlatformScope authScope,
             OperationId migrationId,
             CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// L0 business-facing online cloud save &amp; guest migration facade hiding Base64 encoding
+    /// and OperationId ceremony while retaining full CAS conflict and authority-mode guarantees.
+    /// </summary>
+    public interface ICloud
+    {
+        DataAuthorityMode Mode { get; set; }
+        long LastKnownVersion { get; }
+        long GetKnownVersion(string scopeId, SaveBucket bucket = SaveBucket.HotProgress);
+        UniTask<OperationResult<CloudSaveDocument>> PullAsync(SaveBucket? bucket = null, CancellationToken ct = default);
+        UniTask<OperationResult<long>> PushAsync(
+            ReadOnlyMemory<byte> payload,
+            CloudConflictStrategy conflictStrategy = CloudConflictStrategy.KeepRemote,
+            SaveBucket? bucket = null,
+            string serverAuthorityToken = null,
+            CancellationToken ct = default);
+        UniTask<OperationResult<long>> PushBase64Async(
+            string payloadBase64,
+            CloudConflictStrategy conflictStrategy = CloudConflictStrategy.KeepRemote,
+            SaveBucket? bucket = null,
+            string serverAuthorityToken = null,
+            CancellationToken ct = default);
+        UniTask<OperationResult> MigrateGuestAsync(
+            PlatformScope guestScope,
+            PlatformScope authScope,
+            string migrationKey = null,
+            CancellationToken ct = default);
+        ICloudSaveService SaveSync { get; }
+        IGuestAccountMigrationService Migration { get; }
     }
 }

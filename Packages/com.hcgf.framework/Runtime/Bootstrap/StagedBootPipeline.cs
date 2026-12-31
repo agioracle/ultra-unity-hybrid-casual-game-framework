@@ -44,7 +44,7 @@ namespace HCGF.Runtime.Bootstrap
         private int _stage1Completed;
         private int _stage2Completed;
         private bool _resuming;
-        private readonly IConsentService _consent;
+        private readonly IPrivacy _consent;
         private readonly IEventBus _eventBus;
         private readonly List<BootStepOutcome> _outcomes = new List<BootStepOutcome>();
         private readonly HashSet<IBootStep> _completedSteps = new HashSet<IBootStep>();
@@ -55,9 +55,10 @@ namespace HCGF.Runtime.Bootstrap
 
         public bool FirstInteractiveReached { get; private set; }
         public bool CommercialReadyReached { get; private set; }
+        internal event Action CommercialReady;
         public IReadOnlyList<BootStepOutcome> Outcomes => _outcomes;
 
-        public StagedBootPipeline(IEnumerable<IBootStep> steps, IConsentService consent = null, IEventBus eventBus = null)
+        public StagedBootPipeline(IEnumerable<IBootStep> steps, IPrivacy consent = null, IEventBus eventBus = null)
         {
             var all = (steps ?? Array.Empty<IBootStep>()).Where(s => s != null).ToArray();
             var stage0Steps = all.Where(s => s.Stage == BootStage.Stage0_Blocking).ToList();
@@ -93,8 +94,16 @@ namespace HCGF.Runtime.Bootstrap
         public async UniTask RunStage2CommercialReadyAsync(CancellationToken ct = default)
         {
             await RunWavesAsync(_stage2Waves, throwOnCancel: false, ct);
-            if (!ct.IsCancellationRequested && _stage2Completed == _stage2Total)
-                CommercialReadyReached = true;
+            if (!ct.IsCancellationRequested) TryCompleteCommercialStage();
+        }
+
+        private void TryCompleteCommercialStage()
+        {
+            if (CommercialReadyReached || _stage2Completed != _stage2Total) return;
+            CommercialReadyReached = true;
+            var ready = CommercialReady;
+            CommercialReady = null;
+            ready?.Invoke();
         }
 
         /// <summary>
@@ -160,8 +169,7 @@ namespace HCGF.Runtime.Bootstrap
                     }
                     if (!progressed) break;
                 }
-                if (_stage2Total > 0 && _stage2Completed == _stage2Total)
-                    CommercialReadyReached = true;
+                if (_stage2Total > 0) TryCompleteCommercialStage();
                 return executed;
             }
             finally { _resuming = false; }
@@ -282,7 +290,7 @@ namespace HCGF.Runtime.Bootstrap
             _eventBus.Publish(in evt);
         }
 
-        // Strict fail-closed privacy gate: missing IConsentService NEVER authorizes consent-gated 3rd-party SDKs!
+        // Strict fail-closed privacy gate: missing IPrivacy NEVER authorizes consent-gated 3rd-party SDKs!
         private bool ConsentGranted() => _consent != null && _consent.AllowsThirdPartySdks;
 
         private static void AddStepIds(List<IBootStep> steps, HashSet<string> ids)

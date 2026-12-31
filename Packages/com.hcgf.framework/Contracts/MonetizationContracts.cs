@@ -253,6 +253,23 @@ namespace HCGF.Contracts.Monetization
         IBannerAdService Banner { get; }
     }
 
+    /// <summary>
+    /// L0 business-facing advertising facade covering 80% of IAA scenarios with 1-line calls
+    /// while automatically enforcing frozen quotes, two-phase idempotent fulfillment,
+    /// fail-closed privacy consent, and the 12-rule AdPolicyPipeline.
+    /// </summary>
+    public interface IAds
+    {
+        bool IsRewardedReady { get; }
+        bool IsInterstitialReady { get; }
+        bool IsBannerVisible { get; }
+        UniTask<OperationResult> ShowRewardedAsync(string placement, RewardSpec reward = null, CancellationToken ct = default);
+        UniTask<OperationResult> TryShowInterstitialAsync(string placement, string opportunity = null, CancellationToken ct = default);
+        bool ShowBanner(string placement = "banner_default");
+        void HideBanner();
+        IAdService Advanced { get; }
+    }
+
     // ── Purchases (IAP) ─────────────────────────────────────────────────────
 
     public enum PurchaseProtocolFamily : byte
@@ -617,6 +634,23 @@ namespace HCGF.Contracts.Monetization
         UniTask<OperationResult> PurchaseAsync(string productId, CancellationToken ct = default);
         UniTask<OperationResult> RecoverPendingAsync(CancellationToken ct = default);
         UniTask<OperationResult> ProcessRefundAsync(EntitlementRevocationContext revocation, CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// L0 business-facing IAP &amp; entitlement facade unifying catalog queries, checkout,
+    /// restore/recovery, and entitlement checks behind a single intuitive contract.
+    /// </summary>
+    public interface IStore
+    {
+        bool CanPurchase { get; }
+        StorePaymentCapability PaymentCapability { get; }
+        IReadOnlyCollection<ProductDefinition> AllProducts { get; }
+        ProductDisplayInfo GetProduct(string productId);
+        bool HasEntitlement(string entitlementId);
+        event Action<string, bool> EntitlementChanged;
+        UniTask<OperationResult> PurchaseAsync(string productId, CancellationToken ct = default);
+        UniTask<OperationResult> RestoreAsync(CancellationToken ct = default);
+        IPurchaseService Advanced { get; }
     }
 
     // ── Monetization Opportunities ──────────────────────────────────────────

@@ -11,7 +11,7 @@
 4. **纯核纯净度**：`HCGF.Kernel`、`HCGF.Contracts`、`Game.Core`、`com.hcgf.monetization`、`com.hcgf.online`、`com.hcgf.algorithms` 强制 `"noEngineReferences": true`（由 `HCGF001` 与 `HCGF.BaselineGate` 守护）；`Game.Core` 禁止直接读系统当前时间/`TickCount`（注入 `IClock`，`HCGF010`）与 `System.Random`（改用 `DeterministicRng`，`HCGF011`）。
 5. **业务层仅依赖契约**：`Game.Features` 仅允许引用 `Game.Core`、`HCGF.Kernel`、`HCGF.Contracts`、`HCGF.UI`、`R3`/`R3.Unity`、`UniTask`、`Unity.TextMeshPro`、`UnityEngine.UI`；严禁 `using` 第三方 SDK 或绕过组合根手动 `new` 框架服务；严禁在 `Features/` 使用 `OnGUI()` 或跨切片访问兄弟 Feature 非契约类型（`HCGF007`）。
 6. **限域 R3 与异步规范**：R3 仅允许用于 UI / Passive MVP 表现层，禁止进入纯核或高频热路径（`HCGF014`）；异步统一使用 `UniTask`，禁止业务写 `Coroutine` 或在运行期做反射扫描/`Activator`（`HCGF009`）。
-7. **商业与隐私 Fail-Closed**：`IConsentService.AllowsThirdPartySdks == false` 时，0 次三方广告/归因/埋点 SDK 初始化与上报；本地软货币与远端权威付费货币禁止假原子混合提交（必须经 `MonetizationFulfillmentService` 两阶段幂等收敛）；`ILocalClaimLedger`（`LocalClaimLedgerModel`）必须内嵌于 `HotProgress` 单桶原子提交。
+7. **商业与隐私 Fail-Closed**：`IPrivacy.AllowsThirdPartySdks == false` 时，0 次三方广告/归因/埋点 SDK 初始化与上报；本地软货币与远端权威付费货币禁止假原子混合提交（必须经 `MonetizationFulfillmentService` 两阶段幂等收敛）；`ILocalClaimLedger`（`LocalClaimLedgerModel`）必须内嵌于 `HotProgress` 单桶原子提交。
 8. **多端零 `#if` 与网络禁令**：业务代码禁止平台 `#if` 宏（`HCGF008`），平台差异一律下沉至 `com.hcgf.adapter.*`；网络层统一走 `IHttpService`/`UnityHttpService`，严禁 `System.Net.Http.HttpClient`；小游戏单线程/4MB 首包/10MB 存储硬上限不可突破。
 9. **反 Stub / 零假闭环**：`ProviderKind.Production` 禁止 `throw new NotSupportedException`；Release 构建严禁选中 `DevelopmentSimulation` 提供者（`HCGF003`）；`Sources/ConfigSource/` 严禁混放 `.json` 与 `.xlsx`。
 10. **防锁冲突与 GUID 冻结**：已发布 `.meta` GUID 永久冻结（`Docs/baselines/meta-guids-v1.json`）；禁止对已打开 Unity Editor（存在 `Temp/UnityLockfile`）的主工程直接运行 Unity Batchmode，必须走 `./Tools/Scripts/run_unity_tests.sh`。
@@ -27,21 +27,26 @@
 | `TargetPlatforms/` | `PlatformSdk` | ❌ 禁止手改受保护 SDK/签名文件，统一走 `hcgf platform sync` | ✅ 同左 |
 | `*.prefab` / `*.unity` / `*.asset` / `*.meta` | Unity 资产 | ⚠️ 禁止盲改复杂 YAML 或伪造 `.meta`；重命名序列化字段必须加 `[FormerlySerializedAs]` | ⚠️ 禁止破坏已冻结 GUID |
 
-## 3. 权威黄金样板（Canonical Reference）
+## 3. 权威黄金样板（Canonical Reference — HCGF v2）
 
-新增业务功能、UI 窗口、存档模型或商业接入前，**先读取活代码样板**，严禁凭空编造框架 API：
-- 独立旗舰验证工程（按[开发集成验收报告](Samples/OrbitMergeFlagship/Acceptance.md)区分验证版本、环境和限制）：`Samples/OrbitMergeFlagship/Assets/Game/`
-  - **推荐新业务直接参考的干净垂直切片**：[Expedition](Samples/OrbitMergeFlagship/Assets/Game/Features/Expedition)（玩法 + 存档 + 经济 + 激励广告 + Passive MVP 弹窗）、[Duel](Samples/OrbitMergeFlagship/Assets/Game/Features/Duel)（Utility AI + Presenter）与 [SampleCatalog](Samples/OrbitMergeFlagship/Assets/Game/Features/SampleMenu/SampleCatalog.cs)
-  - 旗舰组合根（含 `HcgfGeneratedBootstrap.InstallAll` + `StagedBootPipeline` 主链路，以及仅用于交互测试的独立内存 QA Lab 沙箱，新项目请勿直接复制 Lab 工厂）：`Samples/OrbitMergeFlagship/Assets/Game/Bootstrap/OrbitMergeLifetimeScope.cs`
-  - 纯核玩法：`Samples/OrbitMergeFlagship/Assets/Game/Core/OrbitMergeBoard.cs`
-  - 旗舰聚合控制台 UseCase + Passive MVP + R3：`Samples/OrbitMergeFlagship/Assets/Game/Features/OrbitMerge/OrbitMergeUseCase.cs`、`OrbitMergeHudPresenter.cs` & `OrbitMergeHudViewBehaviour.cs`
-  - 配置与语言：[场景内置资源](Samples/OrbitMergeFlagship/Assets/Game/Editor/OrbitMergeSceneBuilder.cs#L245)与[按地址加载](Samples/OrbitMergeFlagship/Assets/Game/Tests/PlayMode/IntegrationCoverageTests.cs#L35)
-  - [按任务查验证](Samples/OrbitMergeFlagship/DevelopmentCoverage.md#按任务查找) · [按源码查能力](Samples/OrbitMergeFlagship/CapabilitySources.md) · [生产与真机条件](Samples/OrbitMergeFlagship/ReleaseGates.md)
-- 可复用垂直切片模板：`Tools/Templates/Features/{BattlePass,CheckIn,LimitedEvent,Offer,Quest}/`
+新增业务功能、UI 窗口、存档模型或商业接入前，**优先阅读极简教学样板**（每 Feature ≤ 150 行、0 噪音、0 手改 Bootstrap），严禁凭空编造框架 API：
+- **极简教学样板（新人 & AI Agent 首选教科书）**：[Samples/Starters/README.md](Samples/Starters/README.md)
+  - **Stage 1 原型期（`[HcgfSave]` + `IGameSave` + `IWallet` + `[HcgfFeature]` + 2 文件 UI + 18 行 `GameScope`）**：[01_Prototype](Samples/Starters/01_Prototype/Assets/Game/Features/TapForge/)
+  - **Stage 2 广告变现（零重写增量接入 `IAds` + Fail-Closed 隐私）**：[02_IAA](Samples/Starters/02_IAA/Assets/Game/Features/TapForge/TapForgeUseCase.cs)
+  - **Stage 3 混合变现（独立 `Shop` 切片接入 `IStore` + `no_ads` 自动拦插屏）**：[03_Hybrid](Samples/Starters/03_Hybrid/Assets/Game/Features/Shop/)
+- **v2 极简垂直切片速查（填空题标准姿势）**：
+  - **v2 统一业务接口命名铁律（无 `Service` 后缀 = 业务直接注入；`*Provider`/`*Channel`/`*Gateway`/`*Store`/`*Transport`/`*Sink` = 底层扩展点）**：
+    `IGameSave` · `IWallet` · `IAds` · `IStore` · `IUI` · `IConfig` · `ILocalization` · `IAudio` · `IHaptics` · `IAssets` · `IScenes` · `IPlatform` · `ICloud` · `IPrivacy` · `IAnalytics` · `IClock` · `ITimer`
+  - 声明存档：`[HcgfSave("game.xxx", Version = 1)] public sealed partial class XxxSave { [SaveField(0)] public int Count { get; set; } }`（Roslyn 自动生成零 GC 二进制编解码与 DI 注册）
+  - 原子读写：单表 `_save.Update<XxxSave>(s => ...)`；跨状态 + 经济 `_save.Commit(tx => { tx.Edit<XxxSave>()...; tx.Grant("coins", 50, "reason"); }, idempotencyKey: "...")`
+  - 商业调用：激励视频 `await _ads.ShowRewardedAsync("placement", Reward.Of("coins", 100), ct)`；插屏 `await _ads.TryShowInterstitialAsync("placement", ct)`；内购 `await _store.PurchaseAsync("product_id", ct)`
+  - 2 文件 UI：`ViewBase` 子类 + `[HcgfWindow]` `WindowPresenter<XxxView>`（内置 `BindClick` / `BindClickAsync` / `Bind` 自动释放，0 手改 Bootstrap）
+- **框架内部 QA 回归验证工程（含极限压测 `*Lab`，仅供框架维护与回归测试，勿作业务抄写样板）**：[Samples/Verification/OrbitMergeFlagship](Samples/Verification/OrbitMergeFlagship/README.md)
+- 可复用 LiveOps 逻辑模板：`Tools/Templates/Features/{BattlePass,CheckIn,LimitedEvent,Offer,Quest}/`
 
 ## 4. 机器可执行验证闭环（改完代码必跑）
 
-命令从仓库根执行。`--project .` 适用于宿主。检查独立工程时指定 `--project Samples/OrbitMergeFlagship`。默认样本用普通 Doctor，`doctor --release` 应拒绝模拟广告和内购。不要为通过检查放宽门禁。核对检出时的分析器版本见[验证指南](Docs/runbooks/verification-and-ci.md)。
+命令从仓库根执行。`--project .` 适用于宿主。检查独立 QA 回归工程时指定 `--project Samples/Verification/OrbitMergeFlagship`。默认样本用普通 Doctor，`doctor --release` 应拒绝模拟广告和内购。不要为通过检查放宽门禁。核对检出时的分析器版本见[验证指南](Docs/runbooks/verification-and-ci.md)。
 
 ```bash
 # 1. 全量离线门禁（重建 Roslyn 分析器 + netstandard2.1 编译 + 全部 .NET 测试 + BaselineGate + CLI Doctor/Lock/Ownership/Platform + Go BFF -race）
@@ -64,7 +69,7 @@ dotnet run --project Tools/DotNet/HCGF.Cli/HCGF.Cli.csproj -c Release -- config 
 | :--- | :--- |
 | 了解 8 包拓扑、`.asmdef` 白名单、`HCGF001–HCGF014` 规则 | [Docs/architecture/boundaries-and-asmdef.md](Docs/architecture/boundaries-and-asmdef.md) |
 | 修改启动流程、切场景、切前后台、切号或释放生命周期 | [Docs/architecture/lifecycle.md](Docs/architecture/lifecycle.md) |
-| 评估重大架构变更（防止回退已定决策） | [Docs/architecture/adr/ADR-001](Docs/architecture/adr/ADR-001-contracts-save-codec.md) · [ADR-002](Docs/architecture/adr/ADR-002-eight-package-roslyn-tooling.md) · [ADR-003](Docs/architecture/adr/ADR-003-monetization-online-privacy-boundary.md) |
+| 评估重大架构变更（防止回退已定决策） | [Docs/architecture/adr/ADR-001](Docs/architecture/adr/ADR-001-contracts-save-codec.md) · [ADR-002](Docs/architecture/adr/ADR-002-eight-package-roslyn-tooling.md) · [ADR-003](Docs/architecture/adr/ADR-003-monetization-online-privacy-boundary.md) · [ADR-004](Docs/architecture/adr/ADR-004-v2-ergonomic-facades-and-autogen.md) |
 | 接入广告、内购、隐私同意、冻结报价、商业履约或 Mock | [Docs/modules/monetization-sdk.md](Docs/modules/monetization-sdk.md) |
 | 编写 `ISaveableModel`、存档迁移、云存档 CAS 或 Go BFF | [Docs/modules/save-and-data.md](Docs/modules/save-and-data.md) |
 | 开发 UI 界面、弹窗队列、红点、安全区或 R3 绑定 | [Docs/modules/ui-system.md](Docs/modules/ui-system.md) |

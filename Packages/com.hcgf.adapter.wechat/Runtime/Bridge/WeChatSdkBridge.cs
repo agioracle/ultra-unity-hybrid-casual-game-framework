@@ -183,7 +183,7 @@ namespace HCGF.Adapter.WeChat
             return device != null && string.Equals(device.platform, "ios", StringComparison.OrdinalIgnoreCase);
         }
 
-        internal IAdMediationProvider CreateAdProvider(IConsentService consent)
+        internal IAdMediationProvider CreateAdProvider(IPrivacy consent)
         {
             // A placement override may supply the unit even when the format has no default.
             bool mapped = false;
@@ -216,7 +216,7 @@ namespace HCGF.Adapter.WeChat
                 });
         }
 
-        private async UniTask<OperationResult> ShowRewardedAdAsync(IConsentService consent, string placement, OperationId operationId, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowRewardedAdAsync(IPrivacy consent, string placement, OperationId operationId, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
@@ -287,7 +287,7 @@ namespace HCGF.Adapter.WeChat
             }
         }
 
-        private async UniTask<OperationResult> ShowInterstitialAdAsync(IConsentService consent, string placement, CancellationToken ct = default)
+        private async UniTask<OperationResult> ShowInterstitialAdAsync(IPrivacy consent, string placement, CancellationToken ct = default)
         {
             if (ct.IsCancellationRequested) return OperationResult.Cancelled();
             if (consent?.AllowsThirdPartySdks != true) return OperationResult.Unavailable(ErrorCode.ConsentRequired);
@@ -502,7 +502,7 @@ namespace HCGF.Adapter.WeChat
             => Shared.GetValue(registrar, _ => new WeChatSdkBridge(context.GetSettingsOrDefault<WeChatAdapterConfig>()));
     }
 
-    [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]
+    [HcgfProvider(Contract = typeof(IPlatform), Id = "hcgf.platform.wechat", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.WeChatMiniGame)]
     internal sealed class WeChatPlatformProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
@@ -510,7 +510,7 @@ namespace HCGF.Adapter.WeChat
             var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
             registrar.RegisterFactory<WeChatMemoryWarnings>(r =>
                 new WeChatMemoryWarnings(r.Resolve<IMemoryPressureService>()));
-            registrar.RegisterFactory<IPlatformService>(r => new WeChatPlatformService(
+            registrar.RegisterFactory<IPlatform>(r => new WeChatPlatformService(
                 loginBridge: bridge.LoginAsync,
                 shareBridge: bridge.ShareAsync,
                 initBridge: async ct =>
@@ -551,7 +551,7 @@ namespace HCGF.Adapter.WeChat
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
         {
             var bridge = WeChatBridgeLocator.GetOrCreate(registrar, context);
-            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IConsentService>()));
+            registrar.RegisterFactory<IAdMediationProvider>(r => bridge.CreateAdProvider(r.Resolve<IPrivacy>()));
         }
     }
 

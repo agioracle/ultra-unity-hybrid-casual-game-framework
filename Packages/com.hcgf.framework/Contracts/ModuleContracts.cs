@@ -326,6 +326,23 @@ namespace HCGF.Contracts.Modules
         System = 7
     }
 
+    public enum FeatureLifetime : byte
+    {
+        Singleton = 0,
+        Transient = 1
+    }
+
+    /// <summary>
+    /// Marks a business feature service/use-case for zero-reflection compile-time DI auto-registration.
+    /// Eliminates manual edits to GameLifetimeScope when adding vertical-slice features.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+    public sealed class HcgfFeatureAttribute : Attribute
+    {
+        public Type As { get; set; }
+        public FeatureLifetime Lifetime { get; set; } = FeatureLifetime.Singleton;
+    }
+
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     public sealed class HcgfWindowAttribute : Attribute
     {

@@ -66,15 +66,15 @@ namespace HCGF.PlatformStudio.Tests
         private static void TriggerGC_PlatformDelegatesAndFallback()
         {
             int wxCalls = 0, ttCalls = 0;
-            IPlatformService wx = new WeChatPlatformService(triggerGcBridge: () => wxCalls++);
-            IPlatformService tt = new DouyinPlatformService(triggerGcBridge: () => ttCalls++);
+            IPlatform wx = new WeChatPlatformService(triggerGcBridge: () => wxCalls++);
+            IPlatform tt = new DouyinPlatformService(triggerGcBridge: () => ttCalls++);
             wx.TriggerGC();
             Assert(wxCalls == 1 && ttCalls == 0, "WeChat delegate routing");
             tt.TriggerGC();
             Assert(wxCalls == 1 && ttCalls == 1, "Douyin delegate routing");
 
             // Isolated .NET process only. Do not schedule collection on a gameplay tick.
-            foreach (IPlatformService fallback in new IPlatformService[]
+            foreach (IPlatform fallback in new IPlatform[]
                      { new DefaultPlatformService(), new WeChatPlatformService(), new DouyinPlatformService() })
             {
                 int before = GC.CollectionCount(GC.MaxGeneration);

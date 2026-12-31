@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HCGF.Contracts.Config;
 using HCGF.Contracts.Debug;
 using HCGF.Contracts.Monetization;
+using HCGF.Contracts.Network;
 using HCGF.Contracts.Privacy;
 using HCGF.Kernel.Time;
 
@@ -109,15 +110,16 @@ namespace HCGF.Monetization.Ads.Policy
             AdFrequencyTracker frequency,
             IAdMediationProvider provider,
             IEntitlementQuery entitlements = null,
-            IConsentService consent = null,
+            IPrivacy consent = null,
             IRemoteConfigService remoteConfig = null,
-            ISimulationFaultSource faults = null)
+            ISimulationFaultSource faults = null,
+            INetworkStatus networkStatus = null)
         {
             var cfg = settings ?? new AdPolicySettings();
             return new IAdPolicyRule[]
             {
                 new EmergencyKillSwitchRule(remoteConfig),
-                new NetworkOnlineRule(faults),
+                new NetworkOnlineRule(faults, networkStatus),
                 new PrivacyConsentRule(consent),
                 new NoAdsEntitlementRule(entitlements, cfg),
                 new TutorialCompletedRule(cfg),
@@ -145,19 +147,32 @@ namespace HCGF.Monetization.Ads.Policy
     public sealed class NetworkOnlineRule : IAdPolicyRule
     {
         private readonly ISimulationFaultSource _faults;
+        private readonly INetworkStatus _networkStatus;
         public string RuleName => "NetworkOnline";
         public int Order => 20;
-        public NetworkOnlineRule(ISimulationFaultSource faults) => _faults = faults;
+        public NetworkOnlineRule(ISimulationFaultSource faults, INetworkStatus networkStatus = null)
+        {
+            _faults = faults;
+            _networkStatus = networkStatus;
+        }
         public AdDecisionStep Evaluate(in AdPolicyEvaluationInput input)
-            => new AdDecisionStep(RuleName, _faults == null || !_faults.IsActive || !_faults.Current.SimulateOffline, "offline_check");
+        {
+            var simOffline = _faults != null && _faults.IsActive && _faults.Current.SimulateOffline;
+            var deviceOffline = _networkStatus != null && !_networkStatus.IsOnline;
+            var online = !simOffline && !deviceOffline;
+            var detail = simOffline ? "simulated_offline"
+                : deviceOffline ? "device_offline"
+                : (_networkStatus != null ? _networkStatus.Reachability.ToString() : "online");
+            return new AdDecisionStep(RuleName, online, detail);
+        }
     }
 
     public sealed class PrivacyConsentRule : IAdPolicyRule
     {
-        private readonly IConsentService _consent;
+        private readonly IPrivacy _consent;
         public string RuleName => "PrivacyConsent";
         public int Order => 30;
-        public PrivacyConsentRule(IConsentService consent) => _consent = consent;
+        public PrivacyConsentRule(IPrivacy consent) => _consent = consent;
         public AdDecisionStep Evaluate(in AdPolicyEvaluationInput input)
             => new AdDecisionStep(RuleName, _consent != null && _consent.AllowsThirdPartySdks, _consent?.CurrentState.ToString() ?? "MissingConsentService");
     }

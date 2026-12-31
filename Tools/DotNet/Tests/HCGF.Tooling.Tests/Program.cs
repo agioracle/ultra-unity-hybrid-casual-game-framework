@@ -31,6 +31,8 @@ namespace HCGF.Tooling.Tests
             Run(nameof(MiniGameSelection_SwitchesIsolatedBridge), MiniGameSelection_SwitchesIsolatedBridge);
             Run(nameof(SwitchProvider_ScopesMiniGameBridgesToPlayer), SwitchProvider_ScopesMiniGameBridgesToPlayer);
             Run(nameof(Wave4_ToolingFixes_UpgradeSyncDoctorAndCustomPreset), Wave4_ToolingFixes_UpgradeSyncDoctorAndCustomPreset);
+            Run(nameof(V2_StageUpgradeEngine_Prototype_To_Iaa_To_Hybrid), V2_StageUpgradeEngine_Prototype_To_Iaa_To_Hybrid);
+            Run(nameof(V2_SaveBucketInspector_DecodeEditCrcJsonAndBackup), V2_SaveBucketInspector_DecodeEditCrcJsonAndBackup);
 
             Console.WriteLine($"HCGF Ultra ToolingCore Verification: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -38,7 +40,7 @@ namespace HCGF.Tooling.Tests
 
         private static void StandaloneSample_ResolvesLocalUpmSources()
         {
-            var sample = Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship");
+            var sample = Path.Combine(RepoRoot, "Samples/Verification/OrbitMergeFlagship");
             var expected = SourceMetadataScanner.ScanModules(RepoRoot).Select(m => m.Id).ToHashSet();
             var actual = SourceMetadataScanner.ScanModules(sample).Select(m => m.Id).ToList();
             Assert(expected.Count > 0 && actual.Count == expected.Count && expected.SetEquals(actual),
@@ -55,7 +57,7 @@ namespace HCGF.Tooling.Tests
         private static void StandaloneSample_TracksFeatureTemplates()
         {
             var templates = Path.Combine(RepoRoot, "Tools/Templates/Features");
-            var sample = Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship");
+            var sample = Path.Combine(RepoRoot, "Samples/Verification/OrbitMergeFlagship");
             var guide = File.ReadAllText(Path.Combine(sample, "Validation.md"));
             var files = Directory.GetFiles(templates, "*Feature.cs", SearchOption.AllDirectories);
             Assert(files.Length > 0, "Missing feature templates");
@@ -73,7 +75,7 @@ namespace HCGF.Tooling.Tests
         private static void SampleIndex_TracksModuleAndProviderSources()
         {
             // Documentation coverage only. A row is not evidence of device acceptance.
-            var rows = File.ReadAllLines(Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship/Validation.md"))
+            var rows = File.ReadAllLines(Path.Combine(RepoRoot, "Samples/Verification/OrbitMergeFlagship/Validation.md"))
                 .Where(line => line.StartsWith("| [`hcgf.", StringComparison.Ordinal)).ToList();
             var registrations = SourceMetadataScanner.ScanModules(RepoRoot).Select(m => (m.Id, m.SourcePath))
                 .Concat(SourceMetadataScanner.ScanProviders(RepoRoot).Select(p => (Id: p.ProviderId, p.SourcePath)));
@@ -106,15 +108,15 @@ namespace HCGF.Tooling.Tests
                 ProjectLockManager.GenerateAndWriteAll(root);
                 foreach (var channel in new[] { "wechat", "douyin", "douyin" })
                 {
-                    foreach (var contract in new[] { "IPlatformService", "IHapticsDriver" })
+                    foreach (var contract in new[] { "IPlatform", "IHapticsDriver" })
                     {
-                        var id = (contract == "IPlatformService" ? "hcgf.platform." : "hcgf.haptics.driver.") + channel;
+                        var id = (contract == "IPlatform" ? "hcgf.platform." : "hcgf.haptics.driver.") + channel;
                         var plan = ModulePlanEngine.PlanSwitchProvider(root, contract, id);
                         var result = TransactionalPlanExecutor.Apply(root, plan, plan.PreviewToken);
                         Assert(result.Succeeded, "Cannot apply " + id + ": " + result.Error);
                     }
                     var lines = File.ReadAllLines(Path.Combine(root, composition));
-                    foreach (var contract in new[] { "IPlatformService", "IHapticsDriver" })
+                    foreach (var contract in new[] { "IPlatform", "IHapticsDriver" })
                     {
                         var line = lines.Single(l => l.Contains("global::HCGF.Contracts.Platform." + contract + ")"));
                         var index = Array.IndexOf(lines, line);
@@ -147,7 +149,7 @@ namespace HCGF.Tooling.Tests
                 const string bootstrap = "Assets/Game/Bootstrap";
                 Directory.CreateDirectory(Path.Combine(root, bootstrap));
                 var target = Path.Combine(root, bootstrap, "Game.Bootstrap.asmdef");
-                File.Copy(Path.Combine(RepoRoot, "Samples/OrbitMergeFlagship", bootstrap, "Game.Bootstrap.asmdef"), target);
+                File.Copy(Path.Combine(RepoRoot, "Samples/Verification/OrbitMergeFlagship", bootstrap, "Game.Bootstrap.asmdef"), target);
                 foreach (var platform in new[] { "Douyin", "WeChat", "WeChat", "Douyin" })
                 {
                     TransactionalPlanExecutor.ConfigureMiniGameDevelopmentPlayer(root, platform);
@@ -398,7 +400,7 @@ namespace HCGF.Tooling.Tests
                 CopyFile(RepoRoot, tmp, "Packages/com.hcgf.adapter.yooasset/Runtime/Bridge/YooAssetBridge.cs");
                 ProjectLockManager.GenerateAndWriteAll(tmp);
 
-                var plan = ModulePlanEngine.PlanSwitchProvider(tmp, "IAssetService", "hcgf.assets.yooasset");
+                var plan = ModulePlanEngine.PlanSwitchProvider(tmp, "IAssets", "hcgf.assets.yooasset");
                 Assert(plan.CanApply, "PlanSwitchProvider blocked: " + string.Join("; ", plan.Blockers));
                 Assert(plan.AddedAssemblyRefs.Contains("HCGF.Adapter.YooAsset.Bridge"), "Expected HCGF.Adapter.YooAsset.Bridge asmdef ref");
 
@@ -488,6 +490,55 @@ namespace HCGF.Tooling.Tests
                     "Custom preset must preserve auto-pulled dependency hcgf.monetization.core: [" + string.Join(",", preview.SelectedModules) + "]");
             }
             finally { Directory.Delete(customRoot, true); }
+        }
+
+        private static void V2_SaveBucketInspector_DecodeEditCrcJsonAndBackup()
+        {
+            var root = Directory.CreateTempSubdirectory("hcgf-save-inspect-").FullName;
+            var backup = Directory.CreateTempSubdirectory("hcgf-save-backup-").FullName;
+            try
+            {
+                var slotPath = Path.Combine(root, "scope_a", "hotprogress_0.hcgf");
+                var records = new List<InspectedSaveRecord>
+                {
+                    new InspectedSaveRecord { SaveKey = "game.tapforge", SchemaVersion = 1, Payload = new byte[] { 7, 0, 0, 0, 1, 2 } },
+                    new InspectedSaveRecord { SaveKey = "hcgf.economy.inventory", SchemaVersion = 1, Payload = new byte[] { 0x41, 0x42, 0x43 } }
+                };
+
+                // 1. Encode -> Scan -> Decode with CRC32 validation
+                SaveBucketInspector.WriteEditedFrame(slotPath, bucket: 1, sequence: 5, records: records);
+                var scanned = SaveBucketInspector.ScanSaveDirectory(root);
+                Assert(scanned.Count == 1 && scanned[0].IsValid && scanned[0].BucketName == "HotProgress" && scanned[0].Sequence == 5,
+                    "SaveBucketInspector scan/decode failed");
+                Assert(scanned[0].Records.Count == 2 && scanned[0].Records[0].SaveKey == "game.tapforge" && scanned[0].Records[0].Payload.Length == 6,
+                    "SaveBucketInspector record mismatch");
+                Assert(SaveBucketInspector.FormatAsciiPreview(scanned[0].Records[1].Payload) == "ABC", "ASCII preview mismatch");
+
+                // 2. JSON snapshot export & import round-trip + schema version edit
+                var json = SaveBucketInspector.ExportJsonSnapshot(scanned[0]);
+                var imported = SaveBucketInspector.ImportJsonSnapshot(json);
+                Assert(imported.Bucket == 1 && imported.Sequence == 5 && imported.Records.Count == 2, "JSON snapshot round-trip failed");
+                imported.Records[0].SchemaVersion = 2;
+                SaveBucketInspector.WriteEditedFrame(slotPath, imported.Bucket, imported.Sequence + 1, imported.Records);
+                var edited = SaveBucketInspector.InspectFile(slotPath, root);
+                Assert(edited.IsValid && edited.Sequence == 6 && edited.Records[0].SchemaVersion == 2, "Edited frame CRC32/version verification failed");
+
+                // 3. Backup directory copies .hcgf files
+                var copied = SaveBucketInspector.BackupSaveDirectory(root, backup);
+                Assert(copied == 1 && SaveBucketInspector.ScanSaveDirectory(backup).Count == 1, "BackupSaveDirectory failed");
+
+                // 4. Bit flip corruption detected via CRC32 mismatch
+                var bytes = File.ReadAllBytes(slotPath);
+                bytes[bytes.Length - 6] ^= 0xFF;
+                var corrupt = SaveBucketInspector.DecodeFrame(bytes);
+                Assert(!corrupt.IsValid && corrupt.Error.Contains("CRC32 mismatch", StringComparison.Ordinal),
+                    "Corrupted frame must be flagged with CRC32 mismatch");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+                Directory.Delete(backup, true);
+            }
         }
 
         private static void CopyFile(string srcRoot, string dstRoot, string rel)

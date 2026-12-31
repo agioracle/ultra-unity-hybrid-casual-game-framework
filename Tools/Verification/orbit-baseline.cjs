@@ -6,7 +6,7 @@ const { createHash } = require('node:crypto');
 const assert = require('node:assert/strict');
 
 const repo = path.resolve(__dirname, '../..');
-const sample = 'Samples/OrbitMergeFlagship';
+const sample = 'Samples/Verification/OrbitMergeFlagship';
 const inputs = ['Assets', 'Packages', 'ProjectSettings', 'Sources'].map(p => sample + '/' + p);
 const adapters = { WeChat: 'BuildWX/minigame', Douyin: 'BuildTT/tt-minigame' };
 const digest = data => createHash('sha256').update(data).digest('hex');

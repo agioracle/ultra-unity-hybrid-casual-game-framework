@@ -96,6 +96,47 @@ namespace HCGF.Contracts.Economy
             => new RewardSpec(new ItemAmount(itemId, amount, AssetAuthority.Local, CurrencyOrigin.Paid));
     }
 
+    /// <summary>Concise L0 builder for local rewards.</summary>
+    public static class Reward
+    {
+        public static RewardSpec Of(string itemId, long amount)
+            => RewardSpec.Local(itemId, amount);
+
+        public static RewardSpec Paid(string itemId, long amount)
+            => RewardSpec.PaidLocal(itemId, amount);
+
+        public static RewardSpec Bundle(params ItemAmount[] items)
+            => new RewardSpec(items);
+    }
+
+    /// <summary>
+    /// L0 business-facing economy facade aggregating balance queries, idempotent grants,
+    /// spending, and single-batch atomic exchanges behind one intuitive contract.
+    /// </summary>
+    public interface IWallet : IEconomyQueryPort
+    {
+        long Get(string itemId);
+        DualBalance GetDual(string itemId);
+        bool Has(string itemId, long amount, SpendOrder order = SpendOrder.FreeFirst);
+        OperationResult Grant(string itemId, long amount, string reason = null, string idempotencyKey = null);
+        OperationResult Grant(RewardSpec reward, string reason = null, string idempotencyKey = null);
+        OperationResult Spend(string itemId, long amount, SpendOrder order = SpendOrder.FreeFirst, string reason = null, string idempotencyKey = null);
+        OperationResult Exchange(
+            string costItemId,
+            long costAmount,
+            string rewardItemId,
+            long rewardAmount,
+            SpendOrder spendOrder = SpendOrder.FreeFirst,
+            string reason = null,
+            string idempotencyKey = null);
+        OperationResult Exchange(
+            IReadOnlyList<ItemAmount> costs,
+            RewardSpec reward,
+            SpendOrder spendOrder = SpendOrder.FreeFirst,
+            string reason = null,
+            string idempotencyKey = null);
+    }
+
     public interface IEconomyQueryPort
     {
         DualBalance GetBalance(string itemId);

@@ -43,7 +43,7 @@ namespace HCGF.Contracts.Time
         public static bool operator !=(TimerHandle left, TimerHandle right) => !left.Equals(right);
     }
 
-    public interface ITimerService
+    public interface ITimer
     {
         int ActiveCount { get; }
         TimerHandle Schedule(float delaySeconds, Action callback, bool unscaled = false);

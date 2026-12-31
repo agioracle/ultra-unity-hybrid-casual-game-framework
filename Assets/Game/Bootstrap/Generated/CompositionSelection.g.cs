@@ -4,11 +4,11 @@ using HCGF.Contracts.Modules;
 [assembly: HcgfBootstrapAssembly]
 
 #if UNITY_EDITOR
-[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.IAssetService), "hcgf.assets.local", 0)]
-[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.ISceneService), "hcgf.scenes.local", 0)]
+[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.IAssets), "hcgf.assets.local", 0)]
+[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.IScenes), "hcgf.scenes.local", 0)]
 [assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Save.ISaveBucketStore), "hcgf.save.file", 0)]
 #elif UNITY_IOS || UNITY_ANDROID
-[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.IAssetService), "hcgf.assets.local", 0)]
-[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.ISceneService), "hcgf.scenes.local", 0)]
+[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.IAssets), "hcgf.assets.local", 0)]
+[assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Assets.IScenes), "hcgf.scenes.local", 0)]
 [assembly: HcgfSelectProvider(typeof(global::HCGF.Contracts.Save.ISaveBucketStore), "hcgf.save.file", 0)]
 #endif

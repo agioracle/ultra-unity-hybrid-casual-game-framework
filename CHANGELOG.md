@@ -14,6 +14,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 - **Go BFF 已退役游客只读端点返回 `409 guest_already_migrated`**：迁移完成后旧游客 Token 访问 `GET /v1/save`、`GET /v1/wallet/:itemId`、`GET /v1/account/entitlements`、`GET /v1/monetization/state` 统一返回 `409`（客户端 `HttpCloudSaveTransport` 与 `BffRevocationSyncService` 映射为 `OperationStatus.Rejected(ErrorCode.OwnerChanged)`），避免旧设备展示虚假零余额/空存档。
 
 ### Added
+- **v2 运行时与工具链增强**：
+  - 新增 `INetworkStatus` / `RuntimeNetworkStatusService` 真实设备联网感知，并接入 `AdPolicyPipeline`（`NetworkOnlineRule`）与 `AnalyticsPipelineService`（断网自动缓冲、恢复自动补发）。
+  - 新增存档分级刷盘 `SaveFlushMode`（`Immediate` vs `Coalesced`）与 `ICoalescedSaveService` / `IGameSave.FlushPending`，支持高频玩法内存合并提交，并在定时窗口 / `AppPause` / `AppQuit` / `Shutdown` / 立即提交时自动刷盘；`CommercialLedger` 强制立即落盘永不延迟。
+  - 新增 `IUI.CloseAsync<TPresenter>`（接通 `IViewTransition.HideAsync` 退场动效与防重复关闭）、`WindowPresenter` 按按钮粒度防重入及 `BindCommercialClickAsync` 商业点击封装；`AdServiceFacade`（`IAds`）与 `StoreFacade`（`IStore`）接入 `LifecycleScopeRegistry.TransactionScope`，关窗不再取消进行中的商业交易。
+  - `[HcgfSave]` Roslyn 源生成器新增 `Dictionary<K, V>` 与 `HashSet<T>` 零反射编译期编解码支持（含只读 getter 集合属性）。
+  - 新增 `AudioRuntimeSettings` 可配置音频池与节流阈值，修复 `PlaySfx` 未预加载首播静默丢音与池满轮转时的 Pitch 串扰。
+  - 新增共享纯 C# `SaveBucketInspector`（CRC32 四桶二进制检查、字段编辑重算校验、JSON 快照导入导出与备份），同时集成至 Unity `HCGF Studio -> Save Inspector` 页签与 `hcgf save inspect` CLI 子命令。
+  - 升级 `GMDebugOverlay` 支持 SafeArea 与高 DPI 缩放、参数化 GM 指令（`IParameterizedDebugCommandRegistry`）以及实时 `Save/Eco` / `Ads/Trace` / `Assets` 检查页签。
 - 新增可叠加契约接口与端点：`ICommercialPreservingSaveModel`、`IStorePendingTransactionQuery`、`IOrderReservationQuery`、`IPurchaseOrderRecoveryService`、`ErrorCode.NotFound` 以及 BFF 只读预订查询 `GET /v1/iap/reservations/:idempotencyKey`；`Docs/baselines/api-surface-v1.json` 同步包含公开字段并已更新基线。
 - CI 与 `verify_all.sh` 接入全部 8 组 Node 验证套件（`Tools/Verification/**/*.test.cjs`）、SQLite 碰撞校验（`orbit-order-collisions.test.sql`）以及宿主 `doctor --release` 严格检查。
 - 独立 Samples 增加[示例大厅和 Forge Expedition](Samples/OrbitMergeFlagship/README.md#第一次打开)，串联关卡、体力、成长、经济、结算、模拟广告和活动。提供资源、场景、UI、调试、在线服务与商业化实验。
@@ -21,6 +29,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 - 本机 Go 联调覆盖开发身份、校时、冲突读回、迁移、订单与发奖恢复、配置分发及服务故障。支持本机 TLS 和独立 Trail 资源服务。双端同版实测范围见[云档记录](Samples/OrbitMergeFlagship/ValidationEvidence/5fdfec5a/CloudSync.txt)。
 
 ### Fixed
+- 修复 `HcgfGameScope` 遗漏 `ApplicationLifecycleBridge`、`IMemoryPressureService` 与 `AppRuntimeSettings` 接线的问题，并修正 `HcgfBootCoordinator` 平台键自动推导与默认本地游客鉴权状态；统一 `README.md` 与 `Docs/` 中指向 `Samples/Verification/OrbitMergeFlagship/` 的路径，并为 `02_IAA` / `03_Hybrid` 补齐 `ViewBase` 表现层。
 - 隐私选择写入失败时保持本次运行关闭第三方服务，Samples 提示重试。微信和抖音广告桥在撤权后阻止后续加载和展示，保留已展示的结算回调。
 - Ubuntu CI 使用核验过摘要的 Roslyn 4.3.1 引用，增加独立样本五项 CLI 检查和 Release Doctor 拒绝断言。
 - 修正配置重载取消后的旧表保护、窗口与资源取消清理、对象池重入、切号和存档恢复边界。Trail 先释放标记再卸载场景并清理资源。Unity 批处理退出问题的处理范围见[专项记录](Samples/OrbitMergeFlagship/ValidationEvidence/DevelopmentIntegration/TrailExit-3dcaad1.txt)。

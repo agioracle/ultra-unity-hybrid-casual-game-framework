@@ -13,7 +13,7 @@ using HCGF.Kernel.Results;
 
 namespace HCGF.Adapter.Native
 {
-    public sealed class NativePlatformService : IPlatformService
+    public sealed class NativePlatformService : IPlatform
     {
         private readonly Func<CancellationToken, UniTask<OperationResult<string>>> _loginBridge;
         private readonly Func<string, string, CancellationToken, UniTask<OperationResult>> _shareBridge;
@@ -122,10 +122,10 @@ namespace HCGF.Adapter.Native
                 : UniTask.FromResult(OperationResult.Unavailable(ErrorCode.NotReady));
     }
 
-    [HcgfProvider(Contract = typeof(IPlatformService), Id = "hcgf.platform.native", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.NativeApp)]
+    [HcgfProvider(Contract = typeof(IPlatform), Id = "hcgf.platform.native", Kind = ProviderKind.Production, Platforms = HcgfPlatforms.NativeApp)]
     internal sealed class NativePlatformProviderInstaller : IHcgfProviderInstaller
     {
         public void Install(IServiceRegistrar registrar, IModuleInstallContext context)
-            => registrar.RegisterSingleton<NativePlatformService, IPlatformService>();
+            => registrar.RegisterSingleton<NativePlatformService, IPlatform>();
     }
 }

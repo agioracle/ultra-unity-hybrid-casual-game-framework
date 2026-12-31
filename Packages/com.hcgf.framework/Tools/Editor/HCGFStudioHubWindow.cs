@@ -26,7 +26,7 @@ namespace HCGF.Studio.Editor
     {
         private static readonly string[] Tabs =
         {
-            "Dashboard", "Config & Resources", "Platforms & Release", "7-Domain Simulation", "Diagnostics", "Doctor", "Upgrade"
+            "Dashboard", "Config & Resources", "Platforms & Release", "7-Domain Simulation", "Diagnostics", "Save Inspector", "Doctor", "Upgrade"
         };
         private int _tab;
         private Vector2 _scroll;
@@ -35,6 +35,8 @@ namespace HCGF.Studio.Editor
         private string _upgradeTarget = "1.1.0";
         private string _newFeatureName = "DailyBonus";
         private bool _newFeatureWithUi = true;
+        private bool _newFeatureWithSave = true;
+        private StageUpgradePlan _pendingStagePlan;
         private string _status = string.Empty;
 
         // Cached workspace metadata (refreshed on OnEnable / explicit user action — ZERO disk scans in OnGUI!)
@@ -62,11 +64,28 @@ namespace HCGF.Studio.Editor
         private string _simForcedVariant = string.Empty;
         private string _traceFilterOpId = string.Empty;
 
+        // Save Inspector state
+        private string _saveInspectDir = string.Empty;
+        private System.Collections.Generic.List<InspectedSaveFrame> _inspectedFrames = new System.Collections.Generic.List<InspectedSaveFrame>();
+        private int _selectedFrameIndex = -1;
+        private int _selectedRecordIndex = -1;
+        private int _editSchemaVersion = 1;
+        private string _editPayloadBase64 = string.Empty;
+
         [MenuItem("HCGF/Studio/Open HCGF Studio")]
         public static void Open()
         {
             var win = GetWindow<HCGFStudioHubWindow>("HCGF Studio");
             win.minSize = new Vector2(840, 560);
+        }
+
+        [MenuItem("HCGF/Studio/Open Save Inspector")]
+        public static void OpenSaveInspector()
+        {
+            var win = GetWindow<HCGFStudioHubWindow>("HCGF Studio");
+            win.minSize = new Vector2(840, 560);
+            win._tab = 5;
+            win.RefreshSaveInspection();
         }
 
         private string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
@@ -94,8 +113,9 @@ namespace HCGF.Studio.Editor
                 case 2: DrawPlatformsAndRelease(); break;
                 case 3: DrawSimulationCenter(); break;
                 case 4: DrawDiagnostics(); break;
-                case 5: DrawDoctor(); break;
-                case 6: DrawUpgrade(); break;
+                case 5: DrawSaveInspector(); break;
+                case 6: DrawDoctor(); break;
+                case 7: DrawUpgrade(); break;
             }
 
             if (!string.IsNullOrEmpty(_status))
@@ -130,56 +150,56 @@ namespace HCGF.Studio.Editor
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("Create Feature (Vertical Slice + Passive MVP UI + Prefab)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Stage Evolution (Prototype -> IAA -> Hybrid)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("Preview: Prototype")) _pendingStagePlan = StageUpgradeEngine.PlanUpgrade(ProjectRoot, GamePresetKind.Prototype);
+                if (GUILayout.Button("Preview: IAA")) _pendingStagePlan = StageUpgradeEngine.PlanUpgrade(ProjectRoot, GamePresetKind.Iaa);
+                if (GUILayout.Button("Preview: Hybrid")) _pendingStagePlan = StageUpgradeEngine.PlanUpgrade(ProjectRoot, GamePresetKind.Hybrid);
+                EditorGUILayout.EndHorizontal();
+
+                if (_pendingStagePlan != null)
+                {
+                    var msg = _pendingStagePlan.AlreadySatisfied
+                        ? $"Project already satisfies {_pendingStagePlan.TargetStage} stage."
+                        : $"Upgrade {_pendingStagePlan.CurrentStage} -> {_pendingStagePlan.TargetStage} | Enable: {string.Join(", ", _pendingStagePlan.ModulesToEnable)}";
+                    EditorGUILayout.HelpBox(msg, _pendingStagePlan.CanApply ? MessageType.Info : MessageType.Error);
+                    foreach (var w in _pendingStagePlan.Warnings) EditorGUILayout.HelpBox(w, MessageType.Warning);
+                    foreach (var b in _pendingStagePlan.Blockers) EditorGUILayout.HelpBox(b, MessageType.Error);
+                    using (new EditorGUI.DisabledScope(!_pendingStagePlan.CanApply || _pendingStagePlan.AlreadySatisfied))
+                    {
+                        if (GUILayout.Button($"Apply Upgrade to {_pendingStagePlan.TargetStage}"))
+                        {
+                            var res = StageUpgradeEngine.ApplyUpgrade(ProjectRoot, _pendingStagePlan, _pendingStagePlan.PreviewToken);
+                            _status = res.Succeeded ? res.Summary : string.Join("; ", res.Errors);
+                            _pendingStagePlan = null;
+                            RefreshWorkspaceCache();
+                            AssetDatabase.Refresh();
+                        }
+                    }
+                }
+            }
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Create Feature (v2 Zero-Wiring Vertical Slice + Auto Prefab)", EditorStyles.boldLabel);
             using (new EditorGUILayout.VerticalScope("box"))
             {
                 _newFeatureName = EditorGUILayout.TextField("Feature Name (PascalCase)", _newFeatureName);
-                _newFeatureWithUi = EditorGUILayout.Toggle("Generate Passive MVP UI + Prefab", _newFeatureWithUi);
+                _newFeatureWithSave = EditorGUILayout.Toggle("Generate [HcgfSave] Model", _newFeatureWithSave);
+                _newFeatureWithUi = EditorGUILayout.Toggle("Generate 2-File UI + Auto Prefab", _newFeatureWithUi);
                 if (GUILayout.Button("Generate Feature Slice"))
                 {
-                    var res = GameScaffoldingEngine.CreateFeature(ProjectRoot, _newFeatureName, _newFeatureWithUi);
+                    var res = GameScaffoldingEngine.CreateFeature(ProjectRoot, _newFeatureName, _newFeatureWithUi, withSaveModel: _newFeatureWithSave);
                     if (res.Succeeded && _newFeatureWithUi)
-                        CreateFeaturePrefab(_newFeatureName);
+                        StudioPostCompileHook.QueueFeaturePrefab(_newFeatureName);
+                    else
+                        AssetDatabase.Refresh();
                     _status = res.Succeeded
-                        ? $"Created feature '{_newFeatureName}' ({res.CreatedFiles.Count} files)."
+                        ? $"Created v2 feature '{_newFeatureName}' ({res.CreatedFiles.Count} files). Prefab attaches automatically after script compile."
                         : string.Join("; ", res.Errors);
-                    AssetDatabase.Refresh();
+                    RefreshWorkspaceCache();
                 }
-            }
-        }
-
-        private void CreateFeaturePrefab(string featureName)
-        {
-            var prefabDir = "Assets/Game/Features/" + featureName;
-            Directory.CreateDirectory(Path.Combine(ProjectRoot, prefabDir));
-            var prefabPath = prefabDir + "/" + featureName + "View.prefab";
-            if (File.Exists(Path.Combine(ProjectRoot, prefabPath))) return;
-
-            var go = new GameObject(featureName + "View", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
-            try
-            {
-                var viewType = Type.GetType($"Game.Features.{featureName}.{featureName}ViewBehaviour, Game.Features");
-                Component viewComp = viewType != null ? go.AddComponent(viewType) : null;
-
-                var titleGo = new GameObject("Title", typeof(RectTransform));
-                titleGo.transform.SetParent(go.transform, false);
-                var tmpType = Type.GetType("TMPro.TextMeshProUGUI, Unity.TextMeshPro");
-                Component titleComp = tmpType != null ? titleGo.AddComponent(tmpType) : null;
-                if (viewComp != null && titleComp != null)
-                {
-                    var so = new SerializedObject(viewComp);
-                    var prop = so.FindProperty("_titleTmpText");
-                    if (prop != null)
-                    {
-                        prop.objectReferenceValue = titleComp;
-                        so.ApplyModifiedPropertiesWithoutUndo();
-                    }
-                }
-                PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
-            }
-            finally
-            {
-                DestroyImmediate(go);
             }
         }
 
@@ -223,7 +243,7 @@ namespace HCGF.Studio.Editor
                 }
                 else
                 {
-                    EditorGUILayout.LabelField("(Enter PlayMode to inspect live IAssetService reference counts & leases)");
+                    EditorGUILayout.LabelField("(Enter PlayMode to inspect live IAssets reference counts & leases)");
                 }
             }
         }
@@ -356,6 +376,157 @@ namespace HCGF.Studio.Editor
                 var rows = HcgfLiveDiagnosticsBridge.QueryEconomyLedger?.Invoke();
                 if (rows == null || rows.Count == 0) EditorGUILayout.LabelField("(No economy ledger entries)");
                 else for (var i = Math.Max(0, rows.Count - 20); i < rows.Count; i++) EditorGUILayout.LabelField(rows[i], EditorStyles.miniLabel);
+            }
+        }
+
+        private void RefreshSaveInspection()
+        {
+            if (string.IsNullOrWhiteSpace(_saveInspectDir))
+                _saveInspectDir = Path.Combine(Application.persistentDataPath, "hcgf_saves");
+            _inspectedFrames = SaveBucketInspector.ScanSaveDirectory(_saveInspectDir);
+            if (_selectedFrameIndex >= _inspectedFrames.Count)
+                _selectedFrameIndex = _inspectedFrames.Count > 0 ? 0 : -1;
+            _selectedRecordIndex = -1;
+        }
+
+        private void DrawSaveInspector()
+        {
+            if (string.IsNullOrWhiteSpace(_saveInspectDir))
+                _saveInspectDir = Path.Combine(Application.persistentDataPath, "hcgf_saves");
+
+            EditorGUILayout.LabelField("Live PlayMode Save Buckets", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                var liveLines = HcgfLiveDiagnosticsBridge.QuerySaveBuckets?.Invoke();
+                if (liveLines == null || liveLines.Count == 0)
+                    EditorGUILayout.LabelField("(Enter PlayMode to view live sequences, dirty coalesced counts, and recovery state)");
+                else
+                    for (var i = 0; i < liveLines.Count; i++) EditorGUILayout.LabelField(liveLines[i], EditorStyles.miniLabel);
+            }
+
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Four-Bucket Binary Save Inspector (.hcgf CRC32 Editor & Migration Tester)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                EditorGUILayout.BeginHorizontal();
+                _saveInspectDir = EditorGUILayout.TextField("Saves Root", _saveInspectDir);
+                if (GUILayout.Button("Scan", GUILayout.Width(64))) RefreshSaveInspection();
+                if (GUILayout.Button("Backup", GUILayout.Width(64)))
+                {
+                    var dst = _saveInspectDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + "_backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                    var count = SaveBucketInspector.BackupSaveDirectory(_saveInspectDir, dst);
+                    _status = $"Backed up {count} .hcgf slot file(s) to {dst}.";
+                }
+                EditorGUILayout.EndHorizontal();
+
+                if (_inspectedFrames.Count == 0)
+                {
+                    EditorGUILayout.LabelField("(No .hcgf files scanned yet — click Scan or run the game once)");
+                    return;
+                }
+
+                for (var i = 0; i < _inspectedFrames.Count; i++)
+                {
+                    var f = _inspectedFrames[i];
+                    EditorGUILayout.BeginHorizontal();
+                    var badge = f.IsValid ? $"[OK] {f.BucketName} seq={f.Sequence} rec={f.Records.Count}" : $"[CORRUPT] {f.Error}";
+                    var label = $"{f.RelativePath}  |  {badge} ({f.RawLength} B)";
+                    if (GUILayout.Toggle(_selectedFrameIndex == i, label, "Button"))
+                    {
+                        if (_selectedFrameIndex != i) { _selectedFrameIndex = i; _selectedRecordIndex = -1; }
+                    }
+                    EditorGUILayout.EndHorizontal();
+                }
+
+                if (_selectedFrameIndex < 0 || _selectedFrameIndex >= _inspectedFrames.Count)
+                    return;
+
+                var sel = _inspectedFrames[_selectedFrameIndex];
+                EditorGUILayout.Space(6);
+                EditorGUILayout.LabelField($"Selected Frame: {sel.RelativePath} | CRC32=0x{sel.StoredCrc32:X8}", EditorStyles.boldLabel);
+
+                EditorGUILayout.BeginHorizontal();
+                if (sel.IsValid && GUILayout.Button("Export JSON Snapshot"))
+                {
+                    var outPath = EditorUtility.SaveFilePanel("Export Save Snapshot JSON", _saveInspectDir, Path.GetFileNameWithoutExtension(sel.FilePath) + ".json", "json");
+                    if (!string.IsNullOrEmpty(outPath))
+                    {
+                        File.WriteAllText(outPath, SaveBucketInspector.ExportJsonSnapshot(sel));
+                        _status = $"Exported JSON snapshot to {outPath}.";
+                    }
+                }
+                if (GUILayout.Button("Import JSON into This Slot"))
+                {
+                    var inPath = EditorUtility.OpenFilePanel("Import Save Snapshot JSON", _saveInspectDir, "json");
+                    if (!string.IsNullOrEmpty(inPath) && File.Exists(inPath))
+                    {
+                        try
+                        {
+                            var imported = SaveBucketInspector.ImportJsonSnapshot(File.ReadAllText(inPath));
+                            SaveBucketInspector.WriteEditedFrame(sel.FilePath, imported.Bucket, imported.Sequence, imported.Records);
+                            RefreshSaveInspection();
+                            _status = $"Imported snapshot into {sel.RelativePath} (seq={imported.Sequence}, records={imported.Records.Count}).";
+                        }
+                        catch (Exception ex) { _status = "Import failed: " + ex.Message; }
+                    }
+                }
+                EditorGUILayout.EndHorizontal();
+
+                if (!sel.IsValid)
+                {
+                    EditorGUILayout.HelpBox(sel.Error, MessageType.Error);
+                    return;
+                }
+
+                for (var r = 0; r < sel.Records.Count; r++)
+                {
+                    var rec = sel.Records[r];
+                    var hex = SaveBucketInspector.FormatHexPreview(rec.Payload, 16);
+                    var recLabel = $"{rec.SaveKey} (v{rec.SchemaVersion}, {rec.Payload.Length}B)  {hex}";
+                    if (GUILayout.Toggle(_selectedRecordIndex == r, recLabel, "Button"))
+                    {
+                        if (_selectedRecordIndex != r)
+                        {
+                            _selectedRecordIndex = r;
+                            _editSchemaVersion = rec.SchemaVersion;
+                            _editPayloadBase64 = Convert.ToBase64String(rec.Payload ?? Array.Empty<byte>());
+                        }
+                    }
+                }
+
+                if (_selectedRecordIndex >= 0 && _selectedRecordIndex < sel.Records.Count)
+                {
+                    var targetRec = sel.Records[_selectedRecordIndex];
+                    EditorGUILayout.Space(4);
+                    EditorGUILayout.LabelField($"Edit Record: {targetRec.SaveKey} (recomputes IEEE CRC32 & bumps Sequence)", EditorStyles.miniBoldLabel);
+                    EditorGUILayout.LabelField("ASCII Preview: " + SaveBucketInspector.FormatAsciiPreview(targetRec.Payload), EditorStyles.miniLabel);
+                    _editSchemaVersion = EditorGUILayout.IntField("SchemaVersion (for migration test)", _editSchemaVersion);
+                    _editPayloadBase64 = EditorGUILayout.TextField("Payload (Base64)", _editPayloadBase64);
+                    EditorGUILayout.BeginHorizontal();
+                    if (GUILayout.Button("Apply & Re-Encode Frame"))
+                    {
+                        try
+                        {
+                            targetRec.SchemaVersion = Math.Max(1, _editSchemaVersion);
+                            targetRec.Payload = string.IsNullOrWhiteSpace(_editPayloadBase64)
+                                ? Array.Empty<byte>()
+                                : Convert.FromBase64String(_editPayloadBase64.Trim());
+                            SaveBucketInspector.WriteEditedFrame(sel.FilePath, sel.Bucket, sel.Sequence + 1, sel.Records);
+                            RefreshSaveInspection();
+                            _status = $"Updated '{targetRec.SaveKey}' (v{targetRec.SchemaVersion}) and re-encoded {sel.RelativePath} with valid CRC32.";
+                        }
+                        catch (Exception ex) { _status = "Save edit failed: " + ex.Message; }
+                    }
+                    if (GUILayout.Button("Delete Record From Frame"))
+                    {
+                        sel.Records.RemoveAt(_selectedRecordIndex);
+                        SaveBucketInspector.WriteEditedFrame(sel.FilePath, sel.Bucket, sel.Sequence + 1, sel.Records);
+                        _selectedRecordIndex = -1;
+                        RefreshSaveInspection();
+                        _status = $"Removed '{targetRec.SaveKey}' and re-encoded {sel.RelativePath}.";
+                    }
+                    EditorGUILayout.EndHorizontal();
+                }
             }
         }
 
